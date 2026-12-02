@@ -22,7 +22,7 @@ Every Linux package on the releases has an SSH signature beside it (`.sig`). The
 `install-proxmox.sh` check it themselves. To check one by hand:
 
 ```sh
-printf 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg\n' > allowed_signers
+printf 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu\n' > allowed_signers
 ssh-keygen -Y verify -f allowed_signers -I message-link-release -n message-link-package \
     -s messages-server-linux-x64.tar.gz.sig < messages-server-linux-x64.tar.gz
 ```

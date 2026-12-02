@@ -22,7 +22,7 @@ its first visit and then walks you through Tailscale, your accounts, your phone 
   ```sh
   curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh
   curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh.sig
-  echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg' > allowed-signers
+  echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu' > allowed-signers
   ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-script -s install-proxmox.sh.sig < install-proxmox.sh && bash install-proxmox.sh
   ```
 

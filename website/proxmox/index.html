@@ -56,7 +56,7 @@
       <p>To check the script's signature before it runs, use these lines instead:</p>
 <pre><code>curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh
 curl -fsSLO --proto '=https' --tlsv1.2 https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh.sig
-echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg' &gt; allowed-signers
+echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu' &gt; allowed-signers
 ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-script -s install-proxmox.sh.sig &lt; install-proxmox.sh &amp;&amp; bash install-proxmox.sh</code></pre>
     </li>
     <li>

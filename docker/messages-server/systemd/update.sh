@@ -21,7 +21,7 @@ dropin=/etc/systemd/system/messages-server.service.d/google.conf
 
 # The key every release package is signed with (package-linux.sh). This script runs as root and installs what it downloads, and
 # the .sha256 comes from the same place as the package, so only the signature says the release's owner made it.
-signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg'
+signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu'
 
 say() { echo "update: $*"; }
 fail() { echo "update: $*" >&2; exit 1; }

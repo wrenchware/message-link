@@ -34,8 +34,8 @@ internal static class SecurityPageChecks
         (["src", "MessageLink.Backends", "Services", "Hermes", "HermesBackend.cs"], "MaxResponseContentBufferSize = 8 * 1024 * 1024", "Hermes answers buffered up to 8 MiB"),
         (["src", "MessageLink.Backends", "Services", "Hermes", "HermesBackend.cs"], "AllowAutoRedirect = false", "Hermes follows no redirects"),
         (["docker", "messages-server", "Dockerfile"], "ARG CHROME_SIGNER_FPRS=\"EB4C1BFD4F042F6DDDCCEC917721F63BD38B4796\"", "Chrome's apt key fingerprint"),
-        (["docker", "messages-server", "systemd", "update.sh"], "signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg'", "the Linux package signing key"),
-        (["SECURITY.md"], "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg", "the signing key in the repository's SECURITY.md"),
+        (["docker", "messages-server", "systemd", "update.sh"], "signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu'", "the Linux package signing key"),
+        (["SECURITY.md"], "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu", "the signing key in the repository's SECURITY.md"),
     ];
 
     public static void Run()

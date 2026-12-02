@@ -209,7 +209,7 @@ invalid() { # invalid <message>: with whiptail, says so and the question is aske
 # The key every release package is signed with (package-linux.sh, update.sh). The .sha256 comes from the same release as the
 # package; only the signature says the release's owner made it. A downloaded package must carry it; a file given with --tarball
 # (a test build) is checked when a .sig is beside it.
-signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIASDuy6t9lRx7d8PjcN7n7aYxvFR9AJkzDQA1z1huRWg'
+signer='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu'
 signed() {
     printf 'message-link-release %s\n' "$signer" > "$work/allowed-signers"
     ssh-keygen -Y verify -f "$work/allowed-signers" -I message-link-release -n message-link-package -s "$1" < "$package" >/dev/null 2>&1

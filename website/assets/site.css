@@ -1,0 +1,523 @@
+/* Message Link website. One stylesheet for every page, in the look of Message Link Server's own page: black, a side list
+   of places, a bar naming the page, plain section titles over bordered boxes. The colours are the server page's. */
+
+/* Inter, the server page's typeface, served from here (its licence is assets/inter-OFL.txt). */
+@font-face {
+  font-family: "Inter Variable";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url(inter.woff2) format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  color-scheme: dark;
+  --bg: #000;
+  --side: #111;
+  --sideline: #232323;
+  --here: #1c1c1c;
+  --fg: #ececec;
+  --soft: #bdbdbd;
+  --muted: #8c8c8c;
+  --faint: #808080;
+  --box: #080808;
+  --rowhover: #0f0f0f;
+  --line: #1e1e1e;
+  --hair: #151515;
+  --field: #111;
+  --fieldhover: #1a1a1a;
+  --fieldline: #2c2c2c;
+  --acc: #2f62d8;
+  --acchover: #3567df;
+  --link: #7fa6ff;
+  --warn: #f5a524;
+  --warnbg: rgba(245, 165, 36, .05);
+  --warnline: rgba(245, 165, 36, .3);
+  --mono: ui-monospace, "Cascadia Mono", Consolas, Menlo, monospace;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: flex-start;
+  font: 15px/1.6 "Inter Variable", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
+  color: var(--fg);
+  -webkit-font-smoothing: antialiased;
+}
+
+.pane { flex: 1; min-width: 0; }
+
+/* The side list of places */
+
+.side {
+  position: sticky;
+  top: 0;
+  flex: none;
+  width: 232px;
+  height: 100vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  background: var(--side);
+  border-right: 1px solid var(--sideline);
+  padding: 12px 10px;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.brand {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 10px 18px;
+  color: var(--fg);
+  font-weight: 600;
+  text-decoration: none;
+}
+.brand img { width: 40px; height: 40px; display: block; }
+.side nav { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.side nav a {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 7px;
+  color: var(--soft);
+  text-decoration: none;
+}
+.side nav a:hover { background: var(--here); color: var(--fg); }
+.side nav a.here { background: var(--here); color: var(--fg); font-weight: 600; }
+.side svg { flex: none; color: var(--muted); }
+.side a.here svg, .side a:hover svg { color: var(--fg); }
+.side nav a.end { margin-top: auto; }
+.grp { margin: 18px 10px 4px; font-size: 12px; font-weight: 500; color: var(--faint); }
+
+/* The bar naming the page */
+
+header.top {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 0 24px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--hair);
+  font-size: 14px;
+}
+header.top p { margin: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+header.top .here { color: var(--fg); font-weight: 600; }
+
+/* The page */
+
+main { max-width: 800px; margin: 0 auto; padding: 32px 24px 8px; }
+footer { max-width: 800px; margin: 0 auto; padding: 0 24px 48px; color: var(--muted); font-size: 13px; }
+footer p { margin: 32px 0 0; padding-top: 16px; border-top: 1px solid var(--hair); }
+
+[id] { scroll-margin-top: 68px; }
+
+h1 { font-size: 26px; line-height: 1.25; margin: 0 0 8px; font-weight: 600; letter-spacing: -0.015em; }
+h2 { font-size: 17px; line-height: 1.35; margin: 36px 0 10px; font-weight: 600; }
+h3 { font-size: 15px; line-height: 1.4; margin: 24px 0 8px; font-weight: 600; }
+p, ul, ol { margin: 0 0 12px; }
+ul, ol { padding-left: 22px; }
+li { margin-bottom: 6px; }
+li::marker { color: var(--muted); }
+li > ul, li > ol { margin-top: 6px; }
+.lead { font-size: 16px; color: var(--soft); margin-bottom: 20px; }
+.quiet { color: var(--muted); }
+strong { font-weight: 600; }
+hr { border: 0; border-top: 1px solid var(--hair); margin: 32px 0; }
+
+a { color: var(--link); text-decoration-color: rgba(127, 166, 255, .4); text-underline-offset: 3px; }
+a:hover { text-decoration-color: currentColor; }
+:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; border-radius: 4px; }
+
+/* Code */
+
+code, pre, kbd { font-family: var(--mono); }
+code {
+  font-size: 0.86em;
+  background: var(--field);
+  border: 1px solid var(--fieldline);
+  border-radius: 5px;
+  padding: 1px 5px;
+  overflow-wrap: anywhere;
+}
+pre {
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin: 8px 0 16px;
+  overflow-x: auto;
+  font-size: 12.5px;
+  line-height: 1.5;
+  max-width: 100%;
+}
+pre code { background: none; border: 0; padding: 0; font-size: inherit; overflow-wrap: normal; white-space: pre; }
+kbd { font-size: 0.86em; border: 1px solid var(--fieldline); border-bottom-width: 2px; border-radius: 5px; padding: 0 5px; background: var(--field); }
+
+/* Boxes: a notice, the status line, and settings to fill in */
+
+.status, .note {
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 11px 16px;
+  margin: 16px 0;
+}
+.note.warn { background: var(--warnbg); border-color: var(--warnline); }
+.note.warn strong:first-child { color: var(--warn); }
+.note > :last-child { margin-bottom: 0; }
+
+dl.fields { margin: 8px 0 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--box); }
+dl.fields > div { padding: 11px 16px; border-top: 1px solid var(--hair); }
+dl.fields > div:first-child { border-top: 0; }
+dl.fields dt { font-weight: 600; font-size: 14px; }
+dl.fields dd { margin: 1px 0 0; color: var(--muted); font-size: 13.5px; line-height: 1.5; }
+
+/* Places to go: one box of lines, each wholly a link with a chevron */
+
+.cards {
+  display: flex;
+  flex-direction: column;
+  margin: 12px 0 20px;
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 52px;
+  padding: 11px 44px 11px 16px;
+}
+.card + .card { border-top: 1px solid var(--hair); }
+.card h3 { margin: 0; font-size: 14px; line-height: 1.45; }
+.card p { margin: 1px 0 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+.card .more { display: none; }
+a.card { color: var(--fg); text-decoration: none; }
+a.card:hover { background: var(--rowhover); }
+a.card::after {
+  content: "";
+  position: absolute;
+  right: 20px;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  border: solid var(--faint);
+  border-width: 1.5px 1.5px 0 0;
+  transform: translateY(-50%) rotate(45deg);
+}
+a.card:hover::after { border-color: var(--soft); }
+a.card:focus-visible { outline-offset: -2px; border-radius: 0; }
+
+.tag {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--field);
+  border: 1px solid var(--fieldline);
+  color: var(--soft);
+  vertical-align: middle;
+}
+
+/* A tag beside a card's title keeps the row as tall as its neighbors. */
+.card h3 .tag { line-height: 16px; margin-left: 2px; }
+
+/* Steps */
+
+ol.steps { padding-left: 0; list-style: none; counter-reset: step; }
+ol.steps > li { counter-increment: step; position: relative; padding-left: 38px; margin-bottom: 16px; }
+ol.steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--field);
+  border: 1px solid var(--fieldline);
+  color: var(--fg);
+  font-size: 12.5px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Lists in a box, as the Security page lays them out: a plain list, a checklist of what's needed, and tiles */
+
+ul.box { list-style: none; padding: 0; margin: 8px 0 16px; background: var(--box); border: 1px solid var(--line); border-radius: 12px; }
+ul.box > li { position: relative; margin: 0; padding: 11px 16px 11px 38px; border-top: 1px solid var(--hair); line-height: 1.55; }
+ul.box > li:first-child { border-top: 0; }
+ul.box > li::before { content: ""; position: absolute; left: 17px; top: 20px; width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+ul.box.checks > li::before { left: 16px; top: 16px; width: 5px; height: 10px; border-radius: 0; background: none; border: solid var(--link); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.tile { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.tile svg { color: var(--link); display: block; margin-bottom: 8px; }
+.tile h3 { margin: 0 0 4px; font-size: 14px; }
+.tile p { margin: 0; color: var(--soft); font-size: 14px; line-height: 1.5; }
+.tile h3 + p { color: var(--muted); font-size: 13.5px; }
+/* Four tiles sit two by two rather than three and one. */
+.tiles:has(> .tile:nth-child(4):last-child) { grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+
+/* Buttons (the join page) */
+
+.button {
+  display: inline-block;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  padding: 7px 14px;
+  border-radius: 7px;
+  border: 1px solid var(--acc);
+  background: var(--acc);
+  color: #fff;
+  text-decoration: none;
+}
+.button:hover { background: var(--acchover); border-color: var(--acchover); }
+
+/* Pictures */
+
+figure.shot { margin: 12px 0 16px; }
+figure.shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+/* The Overview's one picture: the Windows window, with the phone set into its lower right corner, ringed in the page's
+   black so it reads as in front. Too small to see on a narrow screen, where the window shows alone. */
+figure.hero { position: relative; margin: 20px 0 8px; padding: 0 13% 28px 0; }
+figure.hero .phone {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 23%;
+  border-color: var(--fieldline);
+  border-radius: 18px;
+  box-shadow: 0 0 0 6px var(--bg), 0 16px 40px rgba(0, 0, 0, .7);
+}
+@media (max-width: 640px) {
+  figure.hero { padding: 0; margin-bottom: 12px; }
+  figure.hero .phone { display: none; }
+}
+
+/* A narrow window: the side list becomes a strip across the top that scrolls sideways, as on the server's page. */
+
+@media (max-width: 760px) {
+  body { display: block; }
+  .side {
+    position: static;
+    width: auto;
+    height: auto;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    border-right: 0;
+    border-bottom: 1px solid var(--sideline);
+    padding: 6px 10px;
+  }
+  .brand { flex: 1; flex-direction: row; padding: 6px 8px; }
+  .brand img { width: 22px; height: 22px; }
+  .side nav { order: 3; flex: 0 0 100%; min-width: 0; flex-direction: row; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+  .side nav::-webkit-scrollbar { display: none; }
+  .side nav a { flex: none; white-space: nowrap; }
+  .side nav a.end { margin-top: 0; }
+  .grp { display: none; }
+  header.top { position: static; padding: 0 16px; min-height: 46px; }
+  main { padding: 24px 16px 8px; }
+  footer { padding: 0 16px 40px; }
+  h1 { font-size: 23px; }
+  [id] { scroll-margin-top: 12px; }
+}
+
+/* A guide's pictures, two to a row, each a link to itself at full size. */
+.gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin: 12px 0 8px; }
+.gallery figure { margin: 0; }
+.gallery a { display: block; border-radius: 12px; }
+.gallery img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 12px; }
+.gallery a:hover img { border-color: var(--fieldline); }
+.gallery figcaption { margin-top: 6px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+@media (max-width: 560px) { .gallery { grid-template-columns: 1fr; } }
+
+/* How it fits together: devices above, joined to the one server below. */
+.shape { margin: 20px 0 8px; }
+.devices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.devices span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 10px;
+  background: var(--box);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  font-size: 14px;
+  font-weight: 500;
+  text-align: center;
+}
+.devices svg { flex: none; color: var(--muted); }
+.wires { display: block; width: 100%; height: 36px; }
+.wires path { fill: none; stroke: var(--fieldline); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.hub {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: 440px;
+  margin: 0 auto;
+  padding: 12px 16px;
+  background: var(--box);
+  border: 1px solid var(--acc);
+  border-radius: 12px;
+  text-align: center;
+}
+.hub strong { font-size: 14px; }
+.hub span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+
+/* The one choice: two places a server can run, side by side. */
+.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; margin: 12px 0 16px; }
+/* Each side's title, words and lines share rows with the other side's, so both lists start at the same height. */
+.choice { display: grid; grid-row: span 3; grid-template-rows: subgrid; row-gap: 0; align-content: start; }
+.choice > h3 { margin: 0 0 4px; }
+.choice > p { color: var(--soft); font-size: 14px; line-height: 1.5; }
+.choice .cards { margin: 0; align-self: start; }
+@media (max-width: 640px) {
+  .choices { grid-template-columns: 1fr; row-gap: 24px; }
+  .choice { grid-row: auto; grid-template-rows: none; }
+  .devices { gap: 8px; }
+  .devices span { flex-direction: column; gap: 4px; font-size: 13px; }
+}
+/* Phone pictures: three to a row, with the phone's rounder corners. */
+.gallery.tall { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.gallery.tall a, .gallery.tall img { border-radius: 18px; }
+@media (max-width: 560px) { .gallery.tall { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* The picture viewer (assets/viewer.js): a picture at full size over the dimmed page, its caption under it, Close at the
+   top right and arrows at the sides. */
+.zoom { cursor: zoom-in; }
+html:has(dialog.viewer[open]) { overflow: hidden; }
+dialog.viewer {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgba(0, 0, 0, .96);
+  color: var(--fg);
+  overflow: hidden;
+}
+dialog.viewer[open] { display: flex; align-items: center; justify-content: center; }
+dialog.viewer::backdrop { background: transparent; }
+.viewer figure {
+  margin: 0;
+  padding: 56px 72px 16px;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+.viewer img {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: calc(100% - 48px);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--box);
+}
+.viewer img.tall { border-radius: 18px; }
+.viewer figcaption { max-width: 640px; color: var(--soft); font-size: 13.5px; line-height: 1.45; text-align: center; }
+.viewer button {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid var(--fieldline);
+  border-radius: 50%;
+  background: var(--field);
+  color: var(--fg);
+  cursor: pointer;
+}
+.viewer button:hover { background: var(--fieldhover); }
+.viewer button[hidden] { display: none; }
+.viewer-close { top: 12px; right: 12px; }
+.viewer-step { top: 50%; transform: translateY(-50%); }
+.viewer-prev { left: 16px; }
+.viewer-next { right: 16px; }
+@media (max-width: 560px) {
+  .viewer figure { padding: 60px 12px 72px; }
+  .viewer-step { top: auto; bottom: 16px; transform: none; }
+  .viewer-prev { left: calc(50% - 52px); }
+  .viewer-next { right: calc(50% - 52px); }
+}
+
+/* Logos of the places the server runs, and of Tailscale: a tile beside a guide's title, and a mark at the start of a card.
+   The drawings are Simple Icons' (CC0); the marks belong to their owners. */
+h1.with-logo { display: flex; align-items: center; gap: 14px; }
+h1.with-logo .logo {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: var(--field);
+  border: 1px solid var(--fieldline);
+  border-radius: 10px;
+}
+h1.with-logo .logo img { display: block; }
+a.card.has-logo { padding-left: 52px; }
+.card-logo { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); }
+@media (max-width: 760px) { h1.with-logo .logo { width: 38px; height: 38px; } h1.with-logo .logo img { width: 22px; height: 22px; } }
+
+/* The Overview: a larger heading and lead, the status as a quiet line rather than a box, the picture wider than the text
+   on a wide screen, and the one choice as two large side-by-side links. */
+main.home h1 { font-size: 36px; letter-spacing: -0.022em; margin-bottom: 10px; }
+main.home .lead { font-size: 18px; line-height: 1.55; }
+main.home h2 { font-size: 20px; margin-top: 48px; letter-spacing: -0.01em; }
+.status.slim { background: none; border: 0; padding: 0 0 0 16px; position: relative; color: var(--muted); font-size: 14px; }
+.status.slim::before { content: ""; position: absolute; left: 1px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--warn); }
+@media (min-width: 1240px) { main.home figure.hero { margin-left: -64px; margin-right: -64px; } }
+.picks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 12px 0 16px; }
+.pick { display: flex; flex-direction: column; padding: 18px 20px; background: var(--box); border: 1px solid var(--line); border-radius: 12px; color: var(--fg); text-decoration: none; }
+.pick:hover { background: var(--rowhover); border-color: var(--fieldline); }
+.pick svg { color: var(--link); margin-bottom: 12px; }
+.pick h3 { margin: 0 0 4px; font-size: 16px; }
+.pick p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.5; }
+.pick .more { margin-top: auto; color: var(--link); font-size: 14px; font-weight: 500; }
+.pick .more::after { content: " \203A"; }
+@media (max-width: 760px) {
+  main.home h1 { font-size: 28px; }
+  main.home .lead { font-size: 16.5px; }
+  main.home h2 { font-size: 18px; margin-top: 40px; }
+}
+@media (max-width: 560px) { .picks { grid-template-columns: 1fr; } }

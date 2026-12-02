@@ -1,0 +1,66 @@
+#!/bin/sh
+# A push to main needs a contract harness pass for the tree it pushes (the repository guide, "Build and test"). The
+# server image is built from main and Unraid installs it over the live accounts.
+#
+# Turned on once per clone: git config core.hooksPath .githooks
+#
+# A push to main goes through when:
+# - the pushed commits change only exempt files: *.md outside src/ and tests/ (the in-app guide is checked by
+#   HelpGuideChecks), and android/ (checked by android\Build.ps1 and android\Test-Protocol.ps1); or
+# - its tree, or a tree differing from it only in exempt files, has a pass recorded under
+#   <git common dir>/harness-pass/ by tools\Write-HarnessPass.ps1. The harness writes one on its ALL <n> checks passed
+#   line, and tools\Release.ps1 -Suites after its suites pass. The near-tree case covers a release commit (the tested
+#   version bump plus its docs) and a rebase over another session's docs-only push.
+#
+# Not covered: merges on GitHub (gh pr merge, Dependabot) run no local hook, and --no-verify skips it.
+
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+marks="$common/harness-pass"
+
+# True when git diff --name-only between $1 and $2 succeeds and names only exempt paths. A failed diff is never exempt.
+exempt() {
+    paths=$(git -c core.quotePath=false diff --no-renames --name-only "$1" "$2") || return 1
+    printf '%s\n' "$paths" | while IFS= read -r path; do
+        case "$path" in
+            '') ;;
+            android/*) ;;
+            src/*|tests/*) exit 1 ;;
+            *.md) ;;
+            *) exit 1 ;;
+        esac
+    done
+}
+
+refused=0
+# Each line is <local ref> <local sha> <remote ref> <remote sha>; the local ref is as typed and may hold spaces
+# (HEAD@{1 minute ago}), so the other three are taken from the right.
+while IFS= read -r line; do
+    remote_sha=${line##* }; rest=${line% *}
+    remote_ref=${rest##* }; rest=${rest% *}
+    local_sha=${rest##* }
+    [ "$remote_ref" = "refs/heads/main" ] || continue
+    # A deletion pushes no tree; GitHub decides on it.
+    case "$local_sha" in *[!0]*) ;; *) continue ;; esac
+    tree=$(git rev-parse "$local_sha^{tree}") || exit 1
+    [ -f "$marks/$tree" ] && continue
+    case "$remote_sha" in
+        *[!0]*) git cat-file -e "$remote_sha^{commit}" 2>/dev/null && exempt "$remote_sha" "$local_sha" && continue ;;
+    esac
+    near=
+    if [ -d "$marks" ]; then
+        for mark in $(ls -t "$marks"); do
+            git cat-file -e "$mark^{tree}" 2>/dev/null || continue
+            if exempt "$mark" "$tree"; then near=$mark; break; fi
+        done
+    fi
+    [ -n "$near" ] && continue
+    short=$(echo "$tree" | cut -c1-12)
+    echo "pre-push: refused. main needs a contract harness pass for tree $short ($local_sha)." >&2
+    echo "  Build, then run the full harness with the tracked files exactly as this commit has them:" >&2
+    echo "    dotnet build MessageLink.slnx -p:Platform=x64" >&2
+    echo "    dotnet run --project tests/MessageLink.ContractTests --no-build" >&2
+    echo "  Its ALL <n> checks passed line records the pass; then push again. A change to the Windows app's look alone:" >&2
+    echo "    tools\\Release.ps1 -Suites <suites> -NoPackage" >&2
+    refused=1
+done
+exit $refused

@@ -1,0 +1,16 @@
+<Window x:Class="MessageLink.App.ConversationWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:MessageLink.App.Views" Title="Message Link">
+    <!-- The window is the conversation's own surface, edge to edge: a conversation that left the main
+         window, not the main window's card set in a gray frame. -->
+    <Grid x:Name="Root" Background="{ThemeResource HistorySurfaceBrush}">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <!-- No window title, like the main window; the conversation header names the chat. The window buttons are tall ones,
+             centered 24 px down; this drag strip ends at 42 px, where the header's content begins (the view's top padding lies
+             under the strip, ConversationWindow.PlaceView), so the name, filter and ⋯ are never under it. Measured at 100%:
+             19 px of surface above the buttons' glyphs and 20 px between them and the name. -->
+        <TitleBar x:Name="AppTitleBar" Height="42" MinHeight="42" Foreground="{ThemeResource ChromeIconBrush}"/>
+        <Grid x:Name="Host" Grid.Row="1"/>
+    </Grid>
+</Window>

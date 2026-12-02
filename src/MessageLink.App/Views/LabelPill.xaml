@@ -1,0 +1,41 @@
+<UserControl
+    x:Class="MessageLink.App.Views.LabelPill"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False" VerticalAlignment="Center">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!-- A grey that still reads as a pill on a hovered or selected row, which is itself a few percent darker or
+                 lighter than the list: ControlAltFillColorQuarternary in dark, ControlAltFillColorTertiary in light.
+                 High contrast draws it as an outline in the system colours. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <SolidColorBrush x:Key="LabelFillBrush" Color="#12FFFFFF"/>
+                    <SolidColorBrush x:Key="LabelStrokeBrush" Color="Transparent"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <SolidColorBrush x:Key="LabelFillBrush" Color="#0F000000"/>
+                    <SolidColorBrush x:Key="LabelStrokeBrush" Color="Transparent"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="LabelFillBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="LabelStrokeBrush" Color="{ThemeResource SystemColorWindowTextColor}"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <!-- The neutral colours come from styles rather than attributes, so a pill recycled from a coloured label
+                 swaps back to them as a style (see Paint). -->
+            <Style x:Key="LabelSurface" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource LabelFillBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource LabelStrokeBrush}"/>
+            </Style>
+            <Style x:Key="LabelText" TargetType="TextBlock">
+                <Setter Property="Foreground" Value="{ThemeResource BadgeTextBrush}"/>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- Padding and the one-pixel border make 6,1 around the text; the whole pill stays shorter than the name beside it,
+         so a row is the same height pinned or not. -->
+    <Border x:Name="Surface" Style="{StaticResource LabelSurface}" CornerRadius="4" BorderThickness="1" Padding="5,0,5,0" VerticalAlignment="Center">
+        <TextBlock x:Name="Label" Style="{StaticResource LabelText}" FontSize="10" MaxLines="1" MaxWidth="96" TextTrimming="CharacterEllipsis"/>
+    </Border>
+</UserControl>

@@ -1,0 +1,5 @@
+mlink has Replica/<server>/identity.protected
+mlink has Replica/<server>/state.db
+mlink has console-inputs.sealed
+mlink has console.json
+mlink carried nothing from state.db

@@ -1,0 +1,14 @@
+up-9 cold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+up-9 untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=unknown
+up-9 told: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+up-9 settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=rows | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+up-9 warm: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=rows | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+up-9 again untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=rows
+up-9 again settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=rows | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1
+down-9 cold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+down-9 untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=unknown
+down-9 told: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=yes discard=refused reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+down-9 settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=rows | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+down-9 warm: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=rows | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+down-9 again untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=rows
+down-9 again settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows fires=no discard=refused reading=rows | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1

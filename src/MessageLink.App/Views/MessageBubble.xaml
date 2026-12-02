@@ -1,0 +1,224 @@
+<UserControl x:Class="MessageLink.App.Views.MessageBubble"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:MessageLink.App.Views"
+    xmlns:converters="using:MessageLink.App.Converters">
+    <UserControl.Resources>
+        <converters:BooleanVisibilityConverter x:Key="VisibleWhenTrue" />
+        <converters:OutgoingAlignmentConverter x:Key="MessageAlignment" />
+        <converters:ReactionCountConverter x:Key="ReactionCount" />
+    </UserControl.Resources>
+    <Grid x:Name="MessageRoot" Background="Transparent" Padding="20,3" RowSpacing="0" PointerEntered="Message_PointerEntered" PointerExited="Message_PointerExited" GotFocus="Message_GotFocus" LostFocus="Message_LostFocus" BringIntoViewRequested="Message_BringIntoViewRequested" ContextRequested="Message_ContextRequested">
+        <Grid.RowDefinitions><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /><RowDefinition Height="Auto" /></Grid.RowDefinitions>
+        <StackPanel>
+        <TextBlock Text="{x:Bind Row.DividerText}" Visibility="{x:Bind Row.ShowDivider}"
+                   HorizontalAlignment="Center" Margin="0,18,0,12" FontSize="12" Foreground="{ThemeResource TimestampTextBrush}" />
+        <!-- Above the first message that was unread when the conversation was opened (ConversationViewModel.UnreadDivider). -->
+        <Grid x:Name="UnreadDivider" x:Load="False" Visibility="{x:Bind Row.ShowUnreadDivider}" Margin="0,8,0,6"
+              ColumnSpacing="10" AutomationProperties.Name="New messages">
+            <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+            <Rectangle Height="1" VerticalAlignment="Center" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.7"/>
+            <TextBlock Grid.Column="1" Text="New messages" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            <Rectangle Grid.Column="2" Height="1" VerticalAlignment="Center" Fill="{ThemeResource AccentFillColorDefaultBrush}" Opacity="0.7"/>
+        </Grid>
+        </StackPanel>
+        <Border x:Name="SystemNote" x:Load="False" Grid.Row="1" HorizontalAlignment="Center" Margin="0,6" Padding="10,4" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Visibility="Collapsed">
+            <StackPanel Spacing="2">
+            <TextBlock Text="{x:Bind Row.SystemContext}" Visibility="{x:Bind Row.HasSystemContext}" FontSize="11" TextAlignment="Center" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/>
+            <Grid HorizontalAlignment="Center">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <!-- The conversation became end-to-end encrypted here (MessageItemViewModel.IsEncryptionLine). -->
+                <FontIcon Glyph="&#xE72E;" FontSize="11" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                          Visibility="{x:Bind Row.IsEncryptionLine}" AutomationProperties.AccessibilityView="Raw"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind Row.SystemBody}" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" MaxWidth="480" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Grid>
+            <!-- A button the service's own line carries (MessageItemViewModel.SystemActionUri): Messenger's "View buyer profile". Opens the browser. -->
+            <HyperlinkButton Content="{x:Bind Row.SystemActionTitle}" NavigateUri="{x:Bind Row.SystemActionUri}" HorizontalAlignment="Center" FontSize="12" Padding="4,0"
+                             Visibility="{x:Bind Row.HasSystemAction}"/>
+            </StackPanel>
+        </Border>
+        <Grid x:Name="MessageContent" Grid.Row="1" MaxWidth="720" HorizontalAlignment="{x:Bind Row.IsOutgoing, Converter={StaticResource MessageAlignment}}">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <StackPanel x:Name="MessageBodyContent" Grid.Column="1" Spacing="2" MaxWidth="620">
+            <StackPanel x:Name="MessageHeader" Orientation="Horizontal" Spacing="6" Margin="2,0,2,2" HorizontalAlignment="{x:Bind Row.IsOutgoing, Converter={StaticResource MessageAlignment}}" Visibility="{x:Bind Row.ShowHeader}">
+                <TextBlock Text="{x:Bind Row.HeaderName}" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource NameTextBrush}" Visibility="{x:Bind Row.HasHeaderName}"/>
+                <TextBlock Text="{x:Bind Row.HeaderTime}" FontSize="12" Foreground="{ThemeResource TimestampTextBrush}" ToolTipService.ToolTip="{x:Bind Row.FullTime}" Visibility="{x:Bind Row.ShowTime}"/>
+            </StackPanel>
+            <!-- Clicking the quote goes to the message it quotes (ConversationView.JumpToMessage). -->
+            <views:QuoteSurface x:Name="QuoteHost" x:Load="False" Tapped="Quote_Tapped" Margin="0,0,20,-11" MaxWidth="320" HorizontalAlignment="Left" Visibility="{x:Bind Row.HasReply}">
+                    <Border BorderThickness="1" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="8" Padding="12,8,12,14">
+                        <StackPanel Spacing="3"><TextBlock Text="{x:Bind Row.ReplyAuthor}" FontWeight="SemiBold" FontSize="12" Foreground="{ThemeResource NameTextBrush}" TextTrimming="CharacterEllipsis"/>
+                        <TextBlock x:Name="QuoteText" Text="{x:Bind Row.Reply}" Foreground="{ThemeResource PreviewTextBrush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" FontSize="12" /></StackPanel>
+                    </Border>
+            </views:QuoteSurface>
+            <Border x:Name="Bubble" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <Grid>
+                    <TextBlock x:Name="MessageBody" Foreground="{ThemeResource MessageTextBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="14" Margin="14,10" />
+                    <!-- A Hermes reply drawn from its Markdown, in place of the words above (MessageBubble.Markdown). -->
+                    <StackPanel x:Name="MarkdownBody" x:Load="False" Margin="14,10" Visibility="Collapsed" />
+                </Grid>
+            </Border>
+            <!-- A command Hermes holds for approval (MessageItemViewModel.IsApprovalRequest), in place of the bubble: the whole command, why it was held, how
+                 the request stands, and Approve and Deny while Hermes waits. Neither button is a default: Enter never answers it. -->
+            <Border x:Name="ApprovalCard" x:Load="False" CornerRadius="8" Padding="16,12" MinWidth="320" MaxWidth="560" HorizontalAlignment="Left" BorderThickness="1"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}">
+                <StackPanel Spacing="8">
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE7BA;" FontSize="16" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorCautionBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                        <TextBlock Grid.Column="1" Text="{x:Bind Row.ApprovalTitle}" FontSize="14" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                                   AutomationProperties.HeadingLevel="Level3"/>
+                    </Grid>
+                    <Border CornerRadius="4" Padding="10,8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto" HorizontalScrollMode="Disabled">
+                            <TextBlock Text="{x:Bind Row.ApprovalCommand}" FontFamily="Cascadia Mono, Consolas" FontSize="13" TextWrapping="Wrap" IsTextSelectionEnabled="True"
+                                       Foreground="{ThemeResource TextFillColorPrimaryBrush}" AutomationProperties.Name="Command"/>
+                        </ScrollViewer>
+                    </Border>
+                    <TextBlock Text="{x:Bind Row.ApprovalReason}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Visibility="{x:Bind Row.HasApprovalReason}"/>
+                    <TextBlock Text="{x:Bind Row.ApprovalAdvisedText}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                               Visibility="{x:Bind Row.ApprovalAdvised}"/>
+                    <TextBlock Text="{x:Bind Row.ApprovalCutText}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                               Visibility="{x:Bind Row.ApprovalCut}"/>
+                    <TextBlock x:Name="ApprovalStatusText" Text="{x:Bind Row.ApprovalStatus}" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8" Visibility="{x:Bind Row.CanAnswerApproval}">
+                        <Button x:Name="ApproveButton" Content="Approve" MinWidth="96" Click="ApproveCommand_Click" AutomationProperties.HelpText="Let Hermes run this command once"
+                                Visibility="{x:Bind Row.CanApproveApproval}"/>
+                        <Button x:Name="DenyButton" Content="Deny" MinWidth="96" Click="DenyCommand_Click" AutomationProperties.HelpText="Hermes won't run this command"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ApprovalError" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="Collapsed"/>
+                </StackPanel>
+            </Border>
+            <!-- Photos, videos and files sit outside the bubble, the way Messenger and Google Messages show them. -->
+            <StackPanel x:Name="Images" Spacing="8" Margin="0,2,0,0" />
+            <!-- The reactions, on the message's bottom corner as Messages for Web places them: the far corner of a
+                 received message, the near one of a sent one, each in its own round badge as Google Messages draws them, a pill
+                 with its count when several people chose it. Placed by hand (MessageBubble.Reactions): the
+                 canvas takes no width, so the reactions never widen the message, and 16 px of height for what hangs below it. -->
+            <Canvas x:Name="ReactionHost" x:Load="False" Width="0" Height="16" Visibility="Collapsed">
+                <Border x:Name="ReactionNotch" Height="24">
+                    <ItemsControl x:Name="ReactionStrip">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="4"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate><DataTemplate>
+                            <Button Click="ReactionChip_Click" MinWidth="0" MinHeight="0" Height="24" CornerRadius="12" Padding="0" Background="Transparent" BorderThickness="0"
+                                    ToolTipService.ToolTip="{Binding People}" AutomationProperties.Name="{Binding Emoji}" AutomationProperties.HelpText="Toggle this reaction">
+                                <!-- The badge stays as it is under the pointer or pressed (nothing is drawn behind a reaction then). -->
+                                <Button.Resources>
+                                    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+                                    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
+                                </Button.Resources>
+                                <!-- Painted by MessageBubble.Reactions (ReactionBadge_Loaded) in the colour this bubble's theme gives it. A circle for
+                                     one emoji: its 20 px box already holds 3 px either side of the glyph, so 1 px of padding inside the 1 px edge
+                                     leaves 5 px all round, as above and below it; a count keeps 5 px on its side too. -->
+                                <Border Loaded="ReactionBadge_Loaded" MinWidth="24" Height="24" CornerRadius="12" Padding="1,0" BorderThickness="1" BackgroundSizing="OuterBorderEdge">
+                                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <!-- 2 px under it lifts it 1: Segoe UI Emoji draws its glyphs below the line's middle. -->
+                                        <TextBlock Text="{Binding Emoji}" FontSize="14" Margin="0,0,0,2" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"/>
+                                        <TextBlock Text="{Binding Count, Converter={StaticResource ReactionCount}}" Margin="2,0,3,0" FontSize="12" VerticalAlignment="Center" IsTextScaleFactorEnabled="False"
+                                                   Foreground="{ThemeResource MetadataTextBrush}" Visibility="{Binding Count, Converter={StaticResource ReactionCount}, ConverterParameter=Visibility}"/>
+                                    </StackPanel>
+                                </Border>
+                            </Button>
+                        </DataTemplate></ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </Border>
+            </Canvas>
+            <!-- Where the link's card would be when its page was not fetched by itself (a stranger's link, or private reading
+                 on): fetched only when clicked (ConversationViewModel.LoadLinkPreview). Styled as the footer's Undo, at the header's size. -->
+            <HyperlinkButton x:Name="LoadPreview" x:Load="False" Content="Load preview" Click="LoadPreview_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="12"
+                             Visibility="{x:Bind Row.PreviewHeld}" AutomationProperties.Name="Load link preview"
+                             ToolTipService.ToolTip="Fetch this link's picture and description. The site can tell it was opened."/>
+            <TextBlock x:Name="MediaCaption" Foreground="{ThemeResource MessageTextBrush}" TextWrapping="Wrap" IsTextSelectionEnabled="True" FontSize="14" MaxWidth="420" Margin="2,4" Visibility="Collapsed" />
+            <StackPanel x:Name="AttachmentActions" Spacing="4" Margin="0,2,0,0" />
+            <Grid x:Name="MessageFooter" MinHeight="20" Margin="0,0,0,0" ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+            <!-- 12 px in from the message's edge, with its words rather than past its rounded corner, as the phone's receipt is
+                 (flush, the receipt hangs off the corner, and the words and the ticks sit 3 px apart). -->
+            <StackPanel x:Name="MessageMetadata" SizeChanged="MessageMetadata_SizeChanged" Grid.Column="2" VerticalAlignment="Top" HorizontalAlignment="Right" Orientation="Horizontal" Spacing="6" Margin="0,3,12,0">
+            <!-- Undo send: only while the message waits on this PC (Outbox.Hold). Kept within the footer's 20 px so the row
+                 keeps its height when the wait ends and the link goes. -->
+            <HyperlinkButton x:Name="UndoSend" x:Load="False" Content="Undo" Visibility="Collapsed" Click="UndoSend_Click" Padding="2,0" MinHeight="0" MinWidth="0"
+                             FontSize="11" VerticalAlignment="Center" AutomationProperties.Name="Undo send" ToolTipService.ToolTip="Take this message back before it is sent"/>
+            <!-- Send later: only on a scheduled row (or one whose time passed unsent), in the same 20 px as Undo. -->
+            <StackPanel x:Name="ScheduledActions" x:Load="False" Orientation="Horizontal" Spacing="2" Visibility="Collapsed" VerticalAlignment="Center">
+                <HyperlinkButton Content="Send now" Click="ScheduledSendNow_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Send now" ToolTipService.ToolTip="Send this scheduled message now"/>
+                <HyperlinkButton Content="Edit" Click="ScheduledEdit_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Edit scheduled message" ToolTipService.ToolTip="Put it back in the composer; it won't be sent"/>
+                <HyperlinkButton Content="Cancel" Click="ScheduledCancel_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Cancel scheduled message" ToolTipService.ToolTip="Don't send this message"/>
+            </StackPanel>
+            <!-- A send its service refused: the only place it is reported, with what can be done about it (MessageBubble.NotSent). -->
+            <StackPanel x:Name="NotSentActions" x:Load="False" Orientation="Horizontal" Spacing="2" Visibility="Collapsed" VerticalAlignment="Center">
+                <HyperlinkButton x:Name="NotSentRetry" Content="Retry" Click="NotSentRetry_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Retry sending" ToolTipService.ToolTip="Send this message again"/>
+                <HyperlinkButton x:Name="NotSentEdit" Content="Edit" Click="NotSentEdit_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Edit unsent message" ToolTipService.ToolTip="Put the text back in the message box"/>
+                <HyperlinkButton Content="Remove" Click="NotSentRemove_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
+                                 AutomationProperties.Name="Remove unsent message" ToolTipService.ToolTip="Remove it from the conversation"/>
+                <!-- In place of the receipt's words, in the error color; the service's reason is its tooltip. -->
+                <TextBlock x:Name="NotSentWords" Text="Not sent" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+            </StackPanel>
+            <!-- The receipt's words, and the words before them fading out over them (MessageBubble.ShowReceiptWords). -->
+            <Grid x:Name="MessageReceiptHost">
+                <TextBlock x:Name="MessageReceiptLeaving" TextWrapping="Wrap" MaxWidth="360" FontSize="11" Foreground="{ThemeResource MetadataTextBrush}"
+                           HorizontalAlignment="Right" Visibility="Collapsed" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                <TextBlock x:Name="MessageReceipt" TextWrapping="Wrap" MaxWidth="360" FontSize="11" Foreground="{ThemeResource MetadataTextBrush}" HorizontalAlignment="Right"/>
+            </Grid>
+            <views:ReceiptIcon x:Name="MessageReceiptIcon" VerticalAlignment="Center" Stage="{x:Bind Row.ReceiptStage}" ToolTipService.ToolTip="{x:Bind Row.Status}" AutomationProperties.Name="{x:Bind Row.Status}"/>
+            </StackPanel>
+            <!-- End-to-end encrypted, as Messages for Web marks the newest message: shown with the hover toolbar, just left of
+                 the receipt. Moved there by a transform over empty footer space, so it takes no room and moves nothing. -->
+            <Grid x:Name="FooterLock" Grid.Column="2" HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,3,12,0" Opacity="0" IsHitTestVisible="False" SizeChanged="MessageMetadata_SizeChanged"
+                  Visibility="Collapsed" Background="Transparent" ToolTipService.ToolTip="End-to-end encrypted" AutomationProperties.AccessibilityView="Raw">
+                <Grid.RenderTransform><TranslateTransform x:Name="FooterLockOffset"/></Grid.RenderTransform>
+                <FontIcon Glyph="&#xE72E;" FontSize="11" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </Grid></Grid>
+
+</StackPanel>
+<StackPanel x:Name="HoverActions" Grid.Column="2" Orientation="Horizontal" Spacing="0" Margin="4,0,0,0" VerticalAlignment="Top" Opacity="0">
+            <StackPanel.RenderTransform><TranslateTransform x:Name="HoverOffset"/></StackPanel.RenderTransform>
+            <StackPanel.Resources><Style TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="Width" Value="30"/><Setter Property="Height" Value="32"/><Setter Property="Padding" Value="5"/>
+                <Setter Property="Background" Value="Transparent"/><Setter Property="BorderThickness" Value="0"/>
+            </Style></StackPanel.Resources>
+            <!-- The buttons are made the first time the row is hovered or focused (MessageBubble.Hover, EnsureHoverButtons): most rows
+                 never are. Until then HoverButtonsRoom holds exactly their room, 30 px a button, so the message wraps the same either way. -->
+            <Grid x:Name="HoverButtonsHost">
+            <Border x:Name="HoverButtonsRoom" Width="90" Height="32"/>
+            <StackPanel x:Name="HoverButtons" x:Load="False" Orientation="Horizontal">
+            <Button x:Name="QuickReply" Click="QuickReply_Click" IsEnabled="False" AutomationProperties.Name="Reply to message" ToolTipService.ToolTip="Reply"><FontIcon Glyph="&#xE97A;" FontSize="16"/></Button>
+            <Button x:Name="QuickReact" Click="QuickReact_Click" IsEnabled="False" AutomationProperties.Name="React to message" ToolTipService.ToolTip="React"><FontIcon Glyph="&#xE76E;" FontSize="16"/></Button>
+            <Button x:Name="QuickSave" Click="QuickSave_Click" Visibility="Collapsed" AutomationProperties.Name="Save photo" ToolTipService.ToolTip="Save photo"><FontIcon Glyph="&#xE896;" FontSize="16"/></Button>
+            <Button Click="MessageActions_Click" AutomationProperties.Name="More message actions" ToolTipService.ToolTip="More actions"><FontIcon Glyph="&#xE712;" FontSize="16"/></Button>
+            </StackPanel>
+            </Grid>
+            <!-- The time is drawn on the side away from the bubble, in room held for the widest time the clock shows (the two
+                 unseen samples), so the message beside it never changes width with the clock. Taking no width at all, it
+                 would run past the conversation's edge beside a long message. A very narrow row has no room for
+                 it (HoverTimeRowMinimum). Its tooltip carries the full date; the message itself has none, since a tooltip
+                 anywhere on the message would cover the words being read. -->
+            <StackPanel x:Name="HoverStamp" Orientation="Horizontal" Margin="6,0" Spacing="5" VerticalAlignment="Center">
+                <!-- The newest message's lock when it has no receipt row to sit beside (an incoming one). -->
+                <FontIcon x:Name="ToolbarLock" Glyph="&#xE72E;" FontSize="11" VerticalAlignment="Center" Visibility="Collapsed"
+                          Foreground="{ThemeResource TimestampTextBrush}" ToolTipService.ToolTip="End-to-end encrypted" AutomationProperties.AccessibilityView="Raw"/>
+                <Grid VerticalAlignment="Center">
+                    <TextBlock x:Name="HoverTimeMorning" FontSize="11" Opacity="0" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                    <TextBlock x:Name="HoverTimeEvening" FontSize="11" Opacity="0" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+                    <TextBlock x:Name="HoverTime" Text="{x:Bind Row.Time}" FontSize="11" Foreground="{ThemeResource TimestampTextBrush}" IsTextSelectionEnabled="False"
+                               ToolTipService.ToolTip="{x:Bind Row.FullTime}"/>
+                </Grid>
+            </StackPanel>
+        </StackPanel>
+        </Grid>
+            <!-- Who has read this far, as Messenger shows it: a small face under the newest message each person has seen. -->
+            <ItemsControl x:Name="ReadFaces" x:Load="False" Grid.Row="2" HorizontalAlignment="Right" ItemsSource="{x:Bind Row.ReadBy}" Margin="0,6,4,2" Visibility="{x:Bind Row.HasReadBy}" ToolTipService.ToolTip="{x:Bind Row.ReadByText}" AutomationProperties.Name="{x:Bind Row.ReadByText}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal" Spacing="2"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate><DataTemplate>
+                    <views:ChatAvatar Width="16" Height="16" OverrideId="{Binding AvatarOverrideId}" DisplayName="{Binding Name}" SourceUrl="{Binding AvatarUrl}" IsTabStop="False" Loaded="ReadFace_Loaded"/>
+                </DataTemplate></ItemsControl.ItemTemplate>
+            </ItemsControl>
+    </Grid>
+</UserControl>

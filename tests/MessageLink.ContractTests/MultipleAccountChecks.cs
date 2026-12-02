@@ -1,0 +1,350 @@
+using MessageLink.App;
+using System.Text.Json;
+using MessageLink.App.Services;
+using MessageLink.App.Services.GoogleMessages;
+using MessageLink.App.Services.Messenger;
+using MessageLink.App.Services.Instagram;
+using MessageLink.Core.Backend;
+using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
+using MessageLink.Server.Backup;
+using MessageLink.Server;
+using MessageLink.Presentation.Services;
+using MessageLink.Storage;
+
+internal static class MultipleAccountChecks
+{
+    public static async Task RunAsync()
+    {
+        var sample = new MessageLink.SampleServer.SampleWorld(multipleAccounts: true);
+        Check(sample.AddedAccounts.Count == 3 && sample.AddedAccounts.All(a => sample.Summaries().Any(c => c.AccountId == a.Id)));
+        var draftA = new AccountNamespace(new string('a', 32)).Qualify("messenger:same");
+        var draftB = new AccountNamespace(new string('b', 32)).Qualify("messenger:same");
+        Check(!DraftOwners.Partitioned(draftA) && DraftOwners.Partitioned("messenger:same"));
+        Check(PrivateState.KeyOf(DraftOwners.FileUnder("sample", draftA, null), "draft", draftA) != PrivateState.KeyOf(DraftOwners.FileUnder("sample", draftB, null), "draft", draftB));
+        var root = Path.Combine(Path.GetTempPath(), "messages-accounts-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var protector = new StateImportChecks.Protector();
+        var slot = new ProviderAccountSlot(null, root);
+        var tokens = new GoogleSessionProfile(protector, slot);
+        var state = new SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector);
+        var disk = new MediaDiskCache(Path.Combine(root, "media.db"), protector);
+        using var google = new GoogleMessagesBackend(new GoogleArchive(new MessageArchive(Path.Combine(root, "archive.db"), protector)), tokens, new PrivateState(state, tokens), protector, slot);
+        await using var messenger = new MessengerBackend(protector, slot);
+        var presence = new Presence();
+        await using var instagram = new InstagramBackend(protector, presence, accountSlot: slot);
+        await using var idle = new TestKit.IdleBackends();
+        await using var pool = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), messenger, instagram, root);
+        await pool.LoadAsync();
+        Check(!pool.RequiresAccountProtocol);
+        await UnknownMessengerSlotAsync(root, protector, messenger);
+        await UnknownInstagramSlotAsync(root, protector, instagram);
+        var discovery = new RefusingDiscovery();
+        await Refused(() => new MultipleAccountBackend(discovery, pool).DiscoverAsync());
+        Check(discovery.Calls == 1);
+        var unstarted = (await pool.SelectForSignInAsync("messenger", "new", default))!;
+        await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, unstarted, "messenger",
+            () => throw new BackendException(BackendFailure.Unavailable, "synthetic factory refusal"), default));
+        Check(pool.Available.Count == 0 && !pool.RequiresAccountProtocol);
+        foreach (var service in new[] { "google", "messenger", "instagram" })
+        {
+            var pending = (await pool.SelectForSignInAsync(service, "new", default))!;
+            var guard = pending.Google?.ValidateAccount ?? pending.Messenger?.ValidateAccount ?? pending.Instagram!.ValidateAccount!;
+            await guard(ProviderAccounts.Identity(service, "cancelled"), default);
+            Check(!pool.RequiresAccountProtocol && pool.Added.Count == 0);
+            using (var payload = new MemoryStream())
+            {
+                var pendingBackup = ServerBackupExport.Write(payload, new(root, root), protector, new(false, null, null), null, "not_signed_in", "test", DateTimeOffset.UtcNow, default);
+                Check(!pendingBackup.IncompleteMessenger && pendingBackup.Accounts?.Count == 0);
+            }
+            await pool.FinishSignInAsync(pending.Registration.Key);
+            Check(!pool.RequiresAccountProtocol && pool.Available.Count == 0 && !File.Exists(Path.Combine(root, "ProviderAccounts", "registry.protected")));
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(tokens.SessionFile)!);
+        await File.WriteAllBytesAsync(tokens.SessionFile, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes("{\"mobile\":{\"userID\":7},\"browser\":{\"userID\":8}}")));
+        await Refused(() => pool.SelectForSignInAsync("google", "new", default));
+        Check(pool.Available.Count == 0 && !pool.RequiresAccountProtocol);
+        File.Delete(tokens.SessionFile);
+        Console.WriteLine("PASS Unknown original Google pairing identity refuses Add before an auth handoff or new slot");
+        Console.WriteLine("PASS Cancelled new sign-ins discard uncommitted bindings for all three services and leave protocol 27/29 available");
+        foreach (var service in new[] { "google", "messenger", "instagram" })
+        {
+            var a = await pool.AddAsync(service);
+            var b = await pool.AddAsync(service);
+            await Refused(() => pool.SelectForSignInAsync(service, null, default));
+            await Refused(() => pool.SelectForSignInAsync(service, "", default));
+            await Refused(() => pool.SelectForSignInAsync(service == "google" ? "messenger" : "google", b.Registration.Key, default));
+            Check(await pool.SelectForSignInAsync(service, "legacy", default) is null && ReferenceEquals(await pool.SelectForSignInAsync(service, b.Registration.Key, default), b));
+            if (service == "google")
+            {
+                var quiet = TimeSpan.FromSeconds(15);
+                Check(!google.RecentlyActive(quiet) && !a.Google!.RecentlyActive(quiet) && !b.Google!.RecentlyActive(quiet));
+                new TypingRouter(new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram), new ComposerActivity()) { Accounts = pool }.NoteComposerActivity("messenger:synthetic");
+                Check(google.RecentlyActive(quiet) && a.Google!.RecentlyActive(quiet) && b.Google!.RecentlyActive(quiet));
+            }
+            var prefix = service == "google" ? "google-direct:" : service + ":";
+            var one = a.Slot.Ids.Qualify(prefix + "same");
+            var two = b.Slot.Ids.Qualify(prefix + "same");
+            Check(one != two && a.Slot.Root != b.Slot.Root && a.Slot.Ids.Native(one) == prefix + "same");
+            Check(new AccountNamespace().Qualify(prefix + "same") == prefix + "same");
+            await Refused(() => Task.FromResult(a.Slot.Ids.Native(two)));
+            await Refused(() => Task.FromResult(new AccountNamespace().Native(one)));
+            Func<string?, CancellationToken, Task> Guard(ProviderAccounts.Account account) => account.Google?.ValidateAccount ?? account.Messenger?.ValidateAccount ?? account.Instagram!.ValidateAccount!;
+            var identity = ProviderAccounts.Identity(service, "101");
+            await Guard(a)(identity, default);
+            await Guard(a)(identity, default);
+            await Refused(() => Guard(a)(ProviderAccounts.Identity(service, "202"), default));
+            await Refused(() => Guard(b)(identity, default));
+            await Refused(() => Guard(b)(null, default));
+            await Guard(b)(ProviderAccounts.Identity(service, "202"), default);
+            await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, b, service,
+                () => throw new BackendException(BackendFailure.Unavailable, "synthetic factory refusal"), default));
+            using (await pool.HoldSignInAsync(b.Registration.Key, service, default)) { }
+            if (service == "google") Check(ReferenceEquals(pool.Google(one), a.Google));
+            if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.Messenger));
+            if (service == "instagram") Check(ReferenceEquals(pool.Instagram(two), b.Instagram));
+            using (await pool.HoldSignInAsync(a.Registration.Key, service, default))
+                await Refused(() => pool.RemoveAsync(a.Registration.Key));
+            await pool.RemoveAsync(a.Registration.Key);
+            var composer = new ComposerActivity(() => 100);
+            new TypingRouter(new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram), composer) { Accounts = pool }.NoteComposerActivity(one);
+            Check(composer.RecentlyActive(TimeSpan.FromSeconds(15)));
+            await Refused(() => Task.FromResult(pool.ByKey(a.Registration.Key)));
+            await Refused(() => pool.SelectForSignInAsync(service, a.Registration.Key, default));
+            Check(pool.RequiresAccountProtocol);
+        }
+        Console.WriteLine("PASS Added account slots bind once, reject duplicates and cross-account IDs, and remain retired after removal");
+        using (var data = JsonDocument.Parse("{\"messages\":{\"42\":[\"same\"]},\"receipts\":{\"42\":[\"same\"]},\"deleted\":{\"42\":[\"same\"]}}"))
+        {
+            var namespaces = new[] { new AccountNamespace(new string('a', 32)), new AccountNamespace(new string('b', 32)) };
+            var events = namespaces.SelectMany(ids => MessengerModels.MessageEvents(data.RootElement, DateTimeOffset.UtcNow).Select(ids.Map)).ToArray();
+            Check(events.Length == 6 && events.All(e => e.ChatId!.Contains(":account:") && e.Ids!.All(id => AccountNamespace.KeyOf(id) == AccountNamespace.KeyOf(e.ChatId))));
+            Check(events.Select(e => e.ChatId).Distinct().Count() == 2 && events.Count(e => e.ReceiptOnly) == 2);
+        }
+        Console.WriteLine("PASS Identical native Messenger message, receipt and deletion IDs remain isolated in each account's events");
+        // An added Messenger account's events are heard with no restore run: its pump does not wait for the end of the
+        // start's restore, which would leave an account a client connected during a run whose restore was skipped or
+        // held unheard.
+        var heardAccount = pool.Added.First(account => account.Messenger is not null);
+        var heard = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
+        using (var feedStop = new CancellationTokenSource())
+        {
+            var running = pool.Over(new QuietFeed()).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
+            var buffer = (RealtimeBuffer)typeof(MessengerBackend).GetField("realtime", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(heardAccount.Messenger)!;
+            buffer.Writer.TryWrite(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
+            for (var waited = 0; !heard.Any(change => change.Scope == ProviderAccounts.Scope(heardAccount)); waited += 10)
+            {
+                if (waited >= 2000) throw new Exception("An added account's event was held until a restore that never ran.");
+                await Task.Delay(10);
+            }
+            // An added Instagram account's feed runs its inbox poll, which reads Instagram: it waits for the restore,
+            // as Google's does.
+            var instagramAccount = pool.Added.First(account => account.Instagram is not null);
+            var instagramBuffer = (RealtimeBuffer)typeof(InstagramBackend).GetField("realtime", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+                .GetValue(instagramAccount.Instagram)!;
+            instagramBuffer.Writer.TryWrite(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
+            await Task.Delay(300);
+            if (heard.Any(change => change.Scope == ProviderAccounts.Scope(instagramAccount)))
+                throw new Exception("An added Instagram account's feed, and its poll, ran before the restore.");
+            feedStop.Cancel();
+            try { await running; } catch (OperationCanceledException) { }
+        }
+        Console.WriteLine("PASS An added Messenger account's events are heard whether or not the start's restore ran; an added Instagram account's feed and poll wait for it");
+        await BackupAsync(root, protector, pool);
+        await NativeAuthenticationChecks.RunAsync();
+        await MultipleAccountProtocolChecks.RunAsync();
+        await MultipleAccountBackupChecks.RunAsync(root, protector, pool);
+        var recoveryRoot = Path.Combine(root, "pending-recovery");
+        var recoverable = new ProviderAccounts.Registration(new string('a', 32), "messenger", ProviderAccounts.Identity("messenger", "404"), Pending: true);
+        var abandoned = new ProviderAccounts.Registration(new string('b', 32), "messenger", Pending: true);
+        var registry = Path.Combine(recoveryRoot, "ProviderAccounts", "registry.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(registry)!);
+        await File.WriteAllBytesAsync(registry, await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(new[] { recoverable, abandoned })));
+        var session = Path.Combine(recoveryRoot, "ProviderAccounts", recoverable.Key, "Messenger", "session.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        var saved = await protector.ProtectAsync("{}"u8.ToArray());
+        await File.WriteAllBytesAsync(session, saved);
+        await using var recovered = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), messenger, instagram, recoveryRoot);
+        await recovered.LoadAsync();
+        Check(recovered.RequiresAccountProtocol && recovered.Added.Count == 1 && recovered.Added[0].Registration == recoverable with { Pending = false });
+        Check((await File.ReadAllBytesAsync(session)).SequenceEqual(saved));
+        var failures = new List<string>();
+        var recoveredBackend = new MultipleAccountBackend(discovery, recovered, failures.Add);
+        Check((await recoveredBackend.DiscoverAsync()).Name == "Message Link" && discovery.Calls == 2);
+        Check((await recoveredBackend.GetAccountsAsync()).Count == 1 && failures.SequenceEqual(new[] { "accounts original discovery outcome=failed", "accounts original list outcome=failed" }));
+        Console.WriteLine("PASS Discovery preserves an original host's refusal until a saved additional account is available");
+        await Refused(() => Task.FromResult(recovered.ByKey(abandoned.Key)));
+        Console.WriteLine("PASS Startup publishes an accepted pending session without rewriting it and drops an abandoned pending slot");
+
+        // Each added account is one of the shutdown's own stops, named by its key. Reached only by the final sweep, an
+        // added Instagram account's helper would be gone and its session could not be saved.
+        var stops = BackendShutdown.AddedStops(pool).ToArray();
+        var expected = pool.Added.Select(account => $"{account.Registration.Service}:{account.Registration.Key}").ToArray();
+        Check(new[] { "google:", "messenger:", "instagram:" }.All(service => expected.Any(name => name.StartsWith(service, StringComparison.Ordinal))) && stops.Select(stop => stop.Name).Order().SequenceEqual(expected.Order()), $"an added account has no stop of its own at shutdown: {expected.Length} added, {stops.Length} stops");
+        Check(BackendShutdown.AddedStops(recovered).Select(stop => stop.Name).SequenceEqual(new[] { $"messenger:{recoverable.Key}" }));
+        // With no helper running, each stop finishes at once and leaves nothing open.
+        var stopping = System.Diagnostics.Stopwatch.StartNew();
+        await Task.WhenAll(stops.Select(stop => stop.Stop())).WaitAsync(TimeSpan.FromSeconds(3));
+        Check(stopping.Elapsed < TimeSpan.FromSeconds(1) && pool.Added.All(account => account.Instagram?.IsConnected != true), "an added account's stop waited with no helper running");
+        var shutdown = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "BackendShutdown.cs"));
+        Check(shutdown.Contains(".. AddedStops(provider.GetRequiredService<ProviderAccounts>()),", StringComparison.Ordinal)
+            && shutdown.IndexOf(".. AddedStops(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal)
+            && shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.StopAllAsync(", StringComparison.Ordinal),
+            "added accounts are not stopped in the providers' bounded step, before the sweep");
+        Console.WriteLine("PASS Shutdown stops each added Google, Messenger and Instagram account in the providers' bounded step, before the sweep, named by its key");
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
+        throw new DirectoryNotFoundException("Repository root not found.");
+    }
+
+    private static async Task BackupAsync(string root, IStateProtector protector, ProviderAccounts pool)
+    {
+        var paths = new ServerBackupPaths(root, root);
+        // A session-like sentinel beside the stores must never enter the allowlisted archive.
+        foreach (var account in pool.Added)
+        {
+            Directory.CreateDirectory(account.Slot.Root);
+            await File.WriteAllTextAsync(account.Slot.PathFor("credentials-never-export"), "synthetic-session-sentinel");
+        }
+        using var payload = new MemoryStream();
+        var manifest = ServerBackupExport.Write(payload, paths, protector, new(false, null, null), null, "not_signed_in", "test", DateTimeOffset.UtcNow, default);
+        Check(manifest.Accounts?.Count == 6 && manifest.LeftOut == "not_connected");
+        payload.Position = 0;
+        using var read = ServerBackupContents.Open(payload);
+        read.Verify(default);
+        Check(read.Manifest.Accounts!.Select(a => a.Account.Key).Distinct().Count() == 6);
+        using var archive = new System.IO.Compression.ZipArchive(new MemoryStream(payload.ToArray()), System.IO.Compression.ZipArchiveMode.Read);
+        Check(archive.Entries.All(e => !e.FullName.Contains("session") && !e.FullName.Contains("credentials") && !e.FullName.Contains("e2ee")));
+        Console.WriteLine("PASS Account backup keeps immutable registry bindings, excludes session/device files and reports a missing saved Messenger export as incomplete");
+    }
+    private static void Check(bool value, string? what = null) { if (!value) throw new Exception("Multiple-account contract failed." + (what is null ? "" : " " + what)); }
+    // A saved Messenger session in the original slot that can't say whose it is (not a session, no cookies, no account
+    // cookie or one with no value) keeps the slot for that account: another account's sign-in is refused, and the same
+    // account, named by the slot's saved conversation list, still signs in. The helper's account store of an account
+    // signed out of the slot names nobody. Nothing saved takes anyone.
+    private static async Task UnknownMessengerSlotAsync(string root, IStateProtector protector, MessengerBackend messenger)
+    {
+        var same = ProviderAccounts.Identity("messenger", "101");
+        var other = ProviderAccounts.Identity("messenger", "202");
+        var list = Path.Combine(Path.GetDirectoryName(messenger.SessionFile)!, "chats.protected");
+        // An account signed out of this slot earlier keeps its store here.
+        var earlier = Path.Combine(root, "Messenger", "accounts", MessengerKeptAccount.StoreKey("202"));
+        Directory.CreateDirectory(earlier);
+        File.WriteAllBytes(Path.Combine(earlier, "messages.db"), []);
+        Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+        foreach (var unreadable in new[] { "not a session", "{\"cookies\":null}", "{\"cookies\":{\"xs\":\"synthetic\"}}", "{\"cookies\":{\"c_user\":null}}" })
+        {
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes(unreadable)));
+            await Refused(() => messenger.ValidateAccount!(other, default));
+            await Refused(() => messenger.ValidateAccount!(same, default));
+            MessengerChat[] chats = [new("1", "Someone", [new("101", "Me", true, "101"), new("303", "Someone", false, "303")], "", DateTimeOffset.UnixEpoch, false, false)];
+            await File.WriteAllBytesAsync(list, await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(chats)));
+            await messenger.ValidateAccount!(same, default);
+            await Refused(() => messenger.ValidateAccount!(other, default));
+            File.Delete(list);
+        }
+        File.Delete(messenger.SessionFile);
+        await messenger.ValidateAccount!(other, default);
+        Directory.Delete(Path.Combine(root, "Messenger", "accounts"), true);
+        Console.WriteLine("PASS A saved Messenger session that can't say whose it is refuses another account into the original slot; the account its saved list names signs in");
+    }
+
+    // A saved Instagram pointer in the original slot that can't be read (held by another program here; sealed elsewhere
+    // in life) or names no account (cut short) keeps the slot for its account: another account's sign-in is refused,
+    // and the account its folder names, the one folder still holding a session, still signs in. A folder that moved
+    // away, or a second folder with a session, names nobody. Signing out over such a pointer frees the slot.
+    private static async Task UnknownInstagramSlotAsync(string root, IStateProtector protector, InstagramBackend instagram)
+    {
+        var same = ProviderAccounts.Identity("instagram", "101");
+        var other = ProviderAccounts.Identity("instagram", "202");
+        var folder = Path.Combine(root, "Instagram");
+        var store = new InstagramSessionStore(folder, protector);
+        var pointer = Path.Combine(folder, "active.protected");
+        var otherSession = Path.Combine(folder, "accounts", other, "session.protected");
+        var moved = Path.Combine(folder, "accounts", same, InstagramSessionStore.MovedAwayFile);
+        foreach (var broken in new[] { "held", "not an account", same[..40] })
+        {
+            await store.SaveSessionAsync(JsonSerializer.SerializeToUtf8Bytes(new { accountKey = same }));
+            if (broken != "held") await File.WriteAllBytesAsync(pointer, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes(broken)));
+            using (broken == "held" ? new FileStream(pointer, FileMode.Open, FileAccess.Read, FileShare.None) : null)
+            {
+                Check(instagram.HasSavedSession && await store.ActiveAccountAsync() is null, broken);
+                await instagram.ValidateAccount!(same, default);
+                await Refused(() => instagram.ValidateAccount!(other, default));
+                File.WriteAllBytes(moved, []);
+                await Refused(() => instagram.ValidateAccount!(same, default));
+                File.Delete(moved);
+                Directory.CreateDirectory(Path.GetDirectoryName(otherSession)!);
+                File.WriteAllBytes(otherSession, []);
+                await Refused(() => instagram.ValidateAccount!(same, default));
+                await Refused(() => instagram.ValidateAccount!(other, default));
+                // Another account's folder left with no session (its chats only) still makes two.
+                File.Delete(otherSession);
+                File.WriteAllBytes(Path.Combine(Path.GetDirectoryName(otherSession)!, "chats.protected"), []);
+                await Refused(() => instagram.ValidateAccount!(same, default));
+                Directory.Delete(Path.GetDirectoryName(otherSession)!, true);
+                Directory.Delete(Path.Combine(folder, "accounts", same), true);
+                await Refused(() => instagram.ValidateAccount!(same, default));
+                await Refused(() => instagram.ValidateAccount!(other, default));
+            }
+            // Signing out, as removing the account does, over a pointer nobody can read: the pointer and the account's
+            // folder go, and the slot takes anyone.
+            await store.SaveSessionAsync(JsonSerializer.SerializeToUtf8Bytes(new { accountKey = same }));
+            if (broken != "held") await File.WriteAllBytesAsync(pointer, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes(broken)));
+            else
+            {
+                // A pointer some program holds through the sign-out can't be deleted, so its account's folder stays
+                // with it and still answers for the slot, and a stale folder of another account with a session makes
+                // two rather than taking the slot.
+                using (new FileStream(pointer, FileMode.Open, FileAccess.Read, FileShare.None))
+                {
+                    await instagram.SignOutAsync();
+                    Check(instagram.HasSavedSession && Directory.Exists(Path.Combine(folder, "accounts", same)), broken);
+                    await instagram.ValidateAccount!(same, default);
+                    Directory.CreateDirectory(Path.GetDirectoryName(otherSession)!);
+                    File.WriteAllBytes(otherSession, []);
+                    await Refused(() => instagram.ValidateAccount!(other, default));
+                    Directory.Delete(Path.GetDirectoryName(otherSession)!, true);
+                }
+            }
+            await instagram.SignOutAsync();
+            Check(!instagram.HasSavedSession && !Directory.Exists(Path.Combine(folder, "accounts", same)), broken);
+            await instagram.ValidateAccount!(other, default);
+        }
+        Console.WriteLine("PASS A saved Instagram pointer that can't say whose it is refuses another account into the original slot; the account its folder names signs in");
+    }
+
+    private static async Task Refused(Func<Task> action)
+    {
+        try { await action(); }
+        catch (Exception failure) when (failure is ArgumentException or BackendException) { return; }
+        throw new Exception("Cross-account operation was accepted.");
+    }
+    private sealed class Presence : IAppPresence { public bool Present => false; public event Action<bool>? Changed { add { } remove { } } }
+    private sealed class QuietFeed : IRealtimeFeed
+    {
+        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
+    }
+    private sealed class RefusingDiscovery : IChatBackend
+    {
+        public int Calls;
+        public Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken = default)
+        {
+            Calls++;
+            return Task.FromException<BackendInfo>(new BackendException(BackendFailure.Unsupported, "synthetic refusal"));
+        }
+        public Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, "synthetic refusal"));
+    }
+    private sealed class Browser : IGoogleBrowser
+    {
+        public Task<GoogleRefreshResult> RefreshAsync(string service, string profileId, CancellationToken cancellationToken) => throw new Exception("A contract attempted a browser read.");
+        public Task<GoogleSignInResult?> CreateProfileAsync(IReadOnlyDictionary<string, string> cookies, CancellationToken cancellationToken) => throw new Exception("A contract attempted sign-in.");
+        public bool HasProfile(string profileId, string service = GoogleSignInProfile.VoiceService) => false;
+        public Task DeleteProfileAsync(string profileId, string service = GoogleSignInProfile.VoiceService) => Task.CompletedTask;
+    }
+}

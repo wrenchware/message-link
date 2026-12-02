@@ -1,0 +1,6 @@
+read repeat-morning
+read repeat-evening
+changed after another device's repeat=True
+read repeat-morning
+read repeat-noon
+read repeat-evening

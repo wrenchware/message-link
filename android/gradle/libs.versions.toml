@@ -1,0 +1,97 @@
+[versions]
+agp = "9.5.3"
+# The Kotlin the app compiles with, above the 2.2.10 AGP 9.5 brings (its plugins on the classpath raise it): kotlinx-serialization 1.12 needs 2.4.10.
+# The Compose and serialization plugins must match it.
+kotlin = "2.4.21"
+composeBom = "2026.11.01"
+# Material 3 Expressive's components, out of experimental in 1.5; 1.5.0 stable, the version Compose BOM 2026.11.01 maps.
+material3 = "1.5.0"
+adaptive = "1.3.0"
+navigation3 = "1.2.0"
+activity = "1.13.0"
+lifecycle = "2.11.0"
+coreKtx = "1.19.1"
+serialization = "1.13.0"
+# The protocol client: the server's WebSocket over TLS, and coroutines to wait on it.
+okhttp = "5.5.1"
+coroutines = "1.11.0"
+junit = "4.13.2"
+# Notifications: Firebase Cloud Messaging, set up at run time from the server's offer (no google-services plugin or file in the build).
+firebaseMessaging = "26.0.2"
+work = "2.12.0"
+# The composer's gallery panel: Android's photo picker embedded in the app, as Google Messages' (alpha02; its picker needs
+# Android 14 with SDK extension 15 on the phone, and the system picker stands in below that).
+photopicker = "1.0.0-alpha02"
+# The gallery panel's live viewfinder and the full-screen camera, as Google Messages' panel: CameraX, the newest stable (1.7.0).
+camerax = "1.7.0"
+# App journey Baseline and Startup Profiles (baselineprofile/): Macrobenchmark and its Gradle plugin, the newest stable
+# (1.5.0), ProfileInstaller, which puts the profile in place on a sideloaded install, and UI Automator to drive the journeys.
+benchmark = "1.5.0"
+profileinstaller = "1.4.1"
+uiautomator = "2.4.1"
+androidxJunit = "1.3.0"
+androidxTestRunner = "1.7.0"
+# Message Link in Android Auto's launcher (car/CarMessaging.kt): the Android for Cars App Library, the newest stable (1.7.0), whose ConversationItem needs Car API 7.
+carApp = "1.7.0"
+# Joining by the server's QR code (ui/join/ScanScreen.kt): ZXing's decoder alone, on CameraX's frames, so no Google Play
+# services are needed.
+zxing = "3.5.4"
+# Tailscale's sign-in in a Custom Tab over the app rather than the browser's own window, and the setup guides.
+browser = "1.10.0"
+# Hermes's Markdown in its bubbles (ui/conversation/HermesMarkdown.kt): commonmark-java with GitHub's tables, strikethrough and task lists, 0.33.0. No
+# dependencies of its own, no reflection.
+commonmark = "0.33.0"
+# Reacting with any emoji (the long-press menu's smile+, ui/conversation/EveryReaction.kt): AndroidX's emoji picker, with its own
+# categories, recents and skin tones. 1.7.0, the newest stable.
+emojipicker = "1.7.0"
+
+[libraries]
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "coreKtx" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycle" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycle" }
+compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+compose-ui = { module = "androidx.compose.ui:ui" }
+compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+compose-ui-text-google-fonts = { module = "androidx.compose.ui:ui-text-google-fonts" }
+compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "material3" }
+adaptive = { module = "androidx.compose.material3.adaptive:adaptive", version.ref = "adaptive" }
+adaptive-layout = { module = "androidx.compose.material3.adaptive:adaptive-layout", version.ref = "adaptive" }
+adaptive-navigation3 = { module = "androidx.compose.material3.adaptive:adaptive-navigation3", version.ref = "adaptive" }
+navigation3-runtime = { module = "androidx.navigation3:navigation3-runtime", version.ref = "navigation3" }
+navigation3-ui = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation3" }
+kotlinx-serialization-core = { module = "org.jetbrains.kotlinx:kotlinx-serialization-core", version.ref = "serialization" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "serialization" }
+firebase-messaging = { module = "com.google.firebase:firebase-messaging", version.ref = "firebaseMessaging" }
+androidx-work = { module = "androidx.work:work-runtime-ktx", version.ref = "work" }
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "coroutines" }
+photopicker-compose = { module = "androidx.photopicker:photopicker-compose", version.ref = "photopicker" }
+camera-core = { module = "androidx.camera:camera-core", version.ref = "camerax" }
+camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "camerax" }
+camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "camerax" }
+camera-video = { module = "androidx.camera:camera-video", version.ref = "camerax" }
+camera-view = { module = "androidx.camera:camera-view", version.ref = "camerax" }
+car-app = { module = "androidx.car.app:app", version.ref = "carApp" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
+androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
+commonmark = { module = "org.commonmark:commonmark", version.ref = "commonmark" }
+commonmark-tables = { module = "org.commonmark:commonmark-ext-gfm-tables", version.ref = "commonmark" }
+commonmark-strikethrough = { module = "org.commonmark:commonmark-ext-gfm-strikethrough", version.ref = "commonmark" }
+commonmark-tasklist = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
+emoji-picker = { module = "androidx.emoji2:emoji2-emojipicker", version.ref = "emojipicker" }
+okhttp = { module = "com.squareup.okhttp3:okhttp", version.ref = "okhttp" }
+junit = { module = "junit:junit", version.ref = "junit" }
+androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
+androidx-benchmark-macro-junit4 = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "benchmark" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "uiautomator" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxJunit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "agp" }
+android-test = { id = "com.android.test", version.ref = "agp" }
+baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }

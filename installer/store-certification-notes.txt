@@ -1,0 +1,17 @@
+Message Link shows the conversations of messaging accounts the person already has (Google Messages, Messenger, Google Voice, Instagram). It needs the reviewer's own accounts to send or receive anything.
+
+To see it working without any account:
+1. Launch Message Link. With nothing set up it opens on a welcome screen with three choices.
+2. Choose "Try sample conversations". Message Link closes and opens again over made-up conversations, with a banner reading "Sample conversations - nothing here is real".
+3. Explore: the conversation list, filters, labels, conversations, New chat (Ctrl+N), Settings (Ctrl+,), the guide (F1), the tour.
+4. Nothing is sent in sample mode: the message box, reactions and New chat say so instead of sending, and sign-ins are refused. The sample uses its own temporary data, removed when it ends.
+5. "Leave sample" in the banner returns to the welcome screen.
+
+Without an account, every control says what to do next:
+- Tray menu: "Open Message Link" shows the welcome screen, "Settings" opens Settings, and "New chat" explains on screen that an account is needed first, with a button to connect one.
+- The taskbar jump list's New chat and Search, Ctrl+N and Ctrl+E do the same.
+- "Sign in on this PC" opens Settings > Connections, where each service signs in in its own window.
+- "Connect to a Message Link Server" needs the reviewer's own server; it can be skipped.
+- Closing the window keeps Message Link in the tray; "Quit Message Link" there closes the app.
+
+Message Link runs a small background program, Message Link Server, as the signed-in user. It keeps the accounts connected and lets the person's own phone reach them. It listens only on this PC until the person chooses to join a phone, and "Stop Message Link Server" in the tray menu ends it and the app.

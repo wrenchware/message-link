@@ -1,0 +1,7 @@
+window made ChatPreferences-v1/C086A64EDBE286924B75F516DC3F362834FF1BC3C569D92DBF8CAD9A78C3BD02.Pinned.json
+window made ContactNames-v1/C086A64EDBE286924B75F516DC3F362834FF1BC3C569D92DBF8CAD9A78C3BD02.name
+window changed LastKnownHost-v1/identity.protected
+window made Replica/5e12a0/state.db
+window made Replica/local/state.db
+window carried from state.db
+window read LastKnownHost-v1/identity.protected

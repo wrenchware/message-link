@@ -1,0 +1,307 @@
+{
+  "about": "The window's SendPlan cases the phone's SendPlan (OutgoingFiles.kt) plans alike, written by the harness's SendPlanChecks and read by the phone's OutgoingFilesTest. files: kinds (photo, gif, video, document, recording); words: repeated repeat times; caption: the service's answer, null where not asked or not answered; album: the service's answer; pieces: album:<files>, one:<file> with +caption when it carries the words, words.",
+  "cases": [
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0+caption"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": false,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": " ",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0"
+    },
+    {
+      "files": [
+        "document"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0+caption"
+    },
+    {
+      "files": [
+        "video"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0+caption"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "",
+      "repeat": 1,
+      "caption": null,
+      "album": true,
+      "pieces": "one:0"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "héllo",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": 6
+      },
+      "album": false,
+      "pieces": "one:0+caption"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "héllo",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": 5
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "a",
+      "repeat": 65537,
+      "caption": {
+        "supported": true,
+        "maxLength": 2147483647
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "a",
+      "repeat": 65537,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "a",
+      "repeat": 65536,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0+caption"
+    },
+    {
+      "files": [
+        "recording"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "recording"
+      ],
+      "words": "héllo",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": 1
+      },
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo",
+        "photo",
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": null,
+      "album": true,
+      "pieces": "album:0,1,2 words"
+    },
+    {
+      "files": [
+        "photo",
+        "photo",
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "one:0 one:1 one:2 words"
+    },
+    {
+      "files": [
+        "photo",
+        "photo"
+      ],
+      "words": "",
+      "repeat": 1,
+      "caption": null,
+      "album": true,
+      "pieces": "album:0,1"
+    },
+    {
+      "files": [
+        "photo",
+        "photo"
+      ],
+      "words": "",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "one:0 one:1"
+    },
+    {
+      "files": [
+        "photo",
+        "photo",
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": true,
+      "pieces": "album:0,1,2 words"
+    },
+    {
+      "files": [
+        "photo",
+        "document"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": {
+        "supported": true,
+        "maxLength": null
+      },
+      "album": false,
+      "pieces": "one:0 one:1 words"
+    },
+    {
+      "files": [
+        "photo",
+        "gif"
+      ],
+      "words": "",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "one:0 one:1"
+    },
+    {
+      "files": [
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "one:0 words"
+    },
+    {
+      "files": [
+        "photo",
+        "photo"
+      ],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "one:0 one:1 words"
+    },
+    {
+      "files": [],
+      "words": "Synthetic words",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": "words"
+    },
+    {
+      "files": [],
+      "words": "",
+      "repeat": 1,
+      "caption": null,
+      "album": false,
+      "pieces": ""
+    }
+  ]
+}

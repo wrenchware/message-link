@@ -1,0 +1,328 @@
+using System.ComponentModel;
+using MessageLink.Core.Services;
+using MessageLink.App.Services;
+using MessageLink.App.Services.Instagram;
+using MessageLink.App.Services.Messenger;
+using MessageLink.GoogleMessages.Spike;
+using MessageLink.Instagram.Spike;
+
+// Sign-in and connection wording for someone who has never seen the app, and Messenger's encrypted conversations
+// turning on by themselves after a new sign-in (never after a restored one).
+internal static class NewcomerSignInChecks
+{
+    // Words a person should never be handed: how the app is built, or what its parts are called inside.
+    private static readonly string[] DeveloperWords = ["helper", "Build.ps1", "ebuild", "library", "session", "browser-trust", "socket"];
+
+    public static Task RunAsync()
+    {
+        EncryptedTurnsOnOnlyAfterANewSignIn();
+        HelperStartFailuresAreSaidPlainly();
+        MessengerWordingPointsTheRightWay();
+        InstagramWordingPointsTheRightWay();
+        GoogleWordingPointsTheRightWay();
+        return Task.CompletedTask;
+    }
+
+    private static void EncryptedTurnsOnOnlyAfterANewSignIn()
+    {
+        // The rule: a new sign-in starts it unless it is on already; a saved session never does.
+        Check(MessengerEncryptedAuto.Skip(newSignIn: true, alreadyOn: false) is null);
+        Check(MessengerEncryptedAuto.Skip(newSignIn: true, alreadyOn: true) == "already_on");
+        Check(MessengerEncryptedAuto.Skip(newSignIn: false, alreadyOn: false) == "saved_session");
+        Check(MessengerEncryptedAuto.Skip(newSignIn: false, alreadyOn: true) == "saved_session");
+        // A device Facebook removed, or one whose keys are gone, is replaced only by the person's new sign-in on the
+        // server's page; a restore never registers one.
+        Check(MessengerEncryptedAuto.Skip(newSignIn: true, alreadyOn: true, deviceLost: true) is null && MessengerEncryptedAuto.Skip(newSignIn: false, alreadyOn: true, deviceLost: true) == "saved_session");
+        Check(MessengerEncryptedAuto.DeviceLost(MessengerEncryption.DeviceGone) && MessengerEncryptedAuto.DeviceLost(MessengerEncryption.DeviceMissing)
+            && !MessengerEncryptedAuto.DeviceLost(MessengerEncryption.Down) && !MessengerEncryptedAuto.DeviceLost(MessengerEncryption.Ready));
+        Check(Source("src/MessageLink.Protocol/RemoteSignInFinish.cs").Contains("messenger.State is { EncryptedEnabled: true, Encrypted: not (MessageLink.Core.Services.MessengerEncryption.DeviceGone or MessageLink.Core.Services.MessengerEncryption.DeviceMissing) }", StringComparison.Ordinal)
+            && Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs").Contains("MessengerEncryptedAuto.Skip(newSignIn: true, EncryptionEnabled, MessengerEncryptedAuto.DeviceLost(EncryptedState))", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger turns encrypted conversations on only after a new sign-in that has not turned them on");
+
+        // The launch restore, a recovery after a helper stopped and a restart from Connection health never reach it.
+        var window = Source("src/MessageLink.App/MainWindow.Messenger.cs");
+        var backend = Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs");
+        foreach (var forbidden in new[] { "EnableEncrypted", "TurnOnEncrypted", "MessengerEncryptedAuto" })
+        {
+            // The window turns nothing on: a new sign-in on the server's page does.
+            Check(!window.Contains(forbidden, StringComparison.Ordinal));
+            Check(!Body(backend, "internal async Task RecoverAsync(").Contains(forbidden, StringComparison.Ordinal));
+            Check(!Body(backend, "private async Task<int> ConnectCoreAsync(").Contains(forbidden, StringComparison.Ordinal));
+            Check(!Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs").Contains(forbidden, StringComparison.Ordinal));
+            Check(!Source("src/MessageLink.Backends/Services/Messenger/MessengerRestore.cs").Contains(forbidden, StringComparison.Ordinal));
+        }
+        // Connecting only reconnects what was turned on before; it registers nothing new by itself.
+        Check(Body(backend, "private async Task RestoreEncryptedAsync(").Contains("if (!EncryptionEnabled) return;", StringComparison.Ordinal));
+        // One caller, the server's finish of a new sign-in on its page.
+        Check(Source("src/MessageLink.Protocol/RemoteSignInFinish.cs").Contains("await messenger.EnableEncryptedAfterSignInAsync()", StringComparison.Ordinal));
+        var app = new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }.SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories))
+            .Where(path => !path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)
+                && !path.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            .Select(File.ReadAllText).ToArray();
+        // Its definition, the account port's forwarding definition and call (MessengerAccount), and the sample's
+        // refusal (SampleConversations.Ports.cs); nothing in the window.
+        Check(app.Sum(text => Count(text, "EnableEncryptedAfterSignInAsync(")) == 4);
+        Check(app.Sum(text => Count(text, "TurnOnEncryptedAfterSignInAsync(")) == 0);
+        // Once: the auto path holds no loop and no second call, and says each outcome in the log.
+        var auto = Body(backend, "public async Task<string?> EnableEncryptedAfterSignInAsync()");
+        Check(Count(auto, "TurnOnEncryptedAsync(") == 1 && !auto.Contains("for (", StringComparison.Ordinal) && !auto.Contains("while", StringComparison.Ordinal));
+        foreach (var outcome in new[] { "outcome=started", "outcome=registered", "outcome=failed reason=", "outcome=skipped reason=" })
+            Check(auto.Contains(outcome, StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger's launch restore, recovery and restart never turn encrypted conversations on; one new-sign-in call does, once");
+
+        // What the card says while they're off: the one way to turn them on, a new sign-in on the server's page.
+        Check(MessengerEncryptedAuto.NotTurnedOn.Contains("Sign in to Messenger again on your Message Link Server's page", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Presentation/Services/ConnectionRows.cs").Contains("enabled ? line : MessengerEncryptedOff", StringComparison.Ordinal));
+        // And the window puts the module's line under the switch.
+        var settingsCard = Source("src/MessageLink.App/MainWindow.Settings.cs");
+        Check(settingsCard.Contains("var encrypted = ConnectionRows.MessengerEncrypted(messenger, MessengerEncryptedStatus.Card);", StringComparison.Ordinal)
+            && settingsCard.Contains("MessengerEncryptedDescription.Text = encrypted.Description;", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Presentation/Services/ConnectionRows.cs").Contains("MessengerEncryptedOff = \"Encrypted conversations aren't on. Sign in to Messenger again on the server's page.\";", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger's card says whether encrypted conversations are on, and how to turn them on");
+
+        // No answer is not called a refusal: the helper's two minutes running out, a cancelled call or a helper
+        // gone mid-call say it may not have turned on; Facebook's refusal and this PC's storage keep their own words.
+        foreach (var unanswered in new[] { "e2ee_register_timeout", "request_cancelled", MessengerFailure.Code(new IOException("Helper disconnected.")),
+            MessengerFailure.Code(new OperationCanceledException()), MessengerFailure.Code(new TaskCanceledException()), MessengerFailure.Code(new TimeoutException()) })
+            Check(MessengerEncryptedAuto.Unanswered(unanswered));
+        foreach (var refused in new[] { "e2ee_register_failed", "e2ee_store_failed", "no_storage", "unknown_account", "e2ee_failed", "not_connected" })
+            Check(!MessengerEncryptedAuto.Unanswered(refused));
+        Check(Plain(MessengerEncryptedAuto.NoAnswer) && Plain(MessengerEncryptedAuto.StillWaiting) && Plain(MessengerEncryptedAuto.NotTurnedOn));
+        Check(MessengerEncryptedAuto.NoAnswer.Contains("may not have turned on", StringComparison.Ordinal)
+            && MessengerEncryptedAuto.NoAnswer.Contains("Sign in to Messenger again", StringComparison.Ordinal));
+        // Facebook's slow answer is told apart in the helper by the call's own deadline, before the refusal it would
+        // otherwise be.
+        var helper = Source("helpers/Messenger/helper/e2ee.go");
+        var timedOut = helper.IndexOf("return \"e2ee_register_timeout\"", StringComparison.Ordinal);
+        Check(timedOut > 0 && helper.LastIndexOf("if ctx.Err() != nil {", timedOut, StringComparison.Ordinal) > helper.LastIndexOf("RegisterE2EE(ctx, self)", timedOut, StringComparison.Ordinal)
+            && timedOut < helper.IndexOf("return \"e2ee_register_failed\"", StringComparison.Ordinal));
+        Check(Body(backend, "private async Task<(string? Failure, string Code)> TurnOnEncryptedAsync(").Contains("_ when MessengerEncryptedAuto.Unanswered(code) => MessengerEncryptedAuto.NoAnswer,", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger's encrypted wording calls no answer a maybe, not a refusal");
+    }
+
+    private static void HelperStartFailuresAreSaidPlainly()
+    {
+        foreach (var blocked in new[] { 5, 225, 1260, 4551 })
+        {
+            var failure = new Win32Exception(blocked, "C:\\Users\\synthetic-person\\private path");
+            Check(HelperStartFailure.Code(failure) == HelperStartFailure.Blocked);
+            Check(HelperStartFailure.Sentence(failure) == HelperStartFailure.BlockedSentence);
+            Check(HelperStartFailure.Fields(failure) == $"reason=helper_blocked win32={blocked}");
+        }
+        Check(HelperStartFailure.Code(new Win32Exception(2)) == HelperStartFailure.Missing);
+        Check(HelperStartFailure.Code(new Win32Exception(3)) == HelperStartFailure.Missing);
+        Check(HelperStartFailure.Code(new Win32Exception(193)) == HelperStartFailure.Failed);
+        Check(HelperStartFailure.Code(new IOException("Helper could not start.")) is null);
+        Check(HelperStartFailure.Code(new InvalidOperationException("helper_blocked")) is null);
+        Check(HelperStartFailure.Fields(new IOException("synthetic")) == "reason=none win32=none");
+        Check(HelperStartFailure.Sentence("unsupported_protocol") == HelperStartFailure.OutOfDateSentence);
+        Check(HelperStartFailure.Sentence("login_failed") is null);
+        foreach (var sentence in new[] { HelperStartFailure.MissingSentence, HelperStartFailure.BlockedSentence,
+            HelperStartFailure.FailedSentence, HelperStartFailure.OutOfDateSentence })
+            Check(Plain(sentence) && sentence.Contains("Message Link", StringComparison.Ordinal));
+        // What starting a helper that is not there really throws, through the same constructor every backend uses: the
+        // number decides, and the message (which names the path) is never what is logged.
+        var missing = Path.Combine(HarnessIsolation.DataRoot, "absent-" + Guid.NewGuid().ToString("N"), "absent-helper.exe");
+        try { _ = new HelperConnection(missing); throw new Exception("A helper that does not exist started"); }
+        catch (Win32Exception refused)
+        {
+            Check(HelperStartFailure.Code(refused) == HelperStartFailure.Missing);
+            Check(!HelperStartFailure.Fields(refused).Contains("absent", StringComparison.Ordinal));
+            Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(refused) == "win32_2");
+        }
+        Console.WriteLine("PASS A helper Windows will not start is said as blocked, missing or failed, logged by its Win32 number only");
+
+        // Each backend turns a refused start into its own fixed code or the plain sentence, and logs the number.
+        var messenger = Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs");
+        Check(messenger.Contains("catch (Exception failure) when (MessageLink.App.Services.HelperStartFailure.Code(failure) is { } code)", StringComparison.Ordinal)
+            && messenger.Contains("helper start failed {MessageLink.App.Services.HelperStartFailure.Fields(failure)}", StringComparison.Ordinal));
+        var voice = Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.cs");
+        Check(voice.Contains("catch (Exception failure) when (HelperStartFailure.Code(failure) is { } code)", StringComparison.Ordinal)
+            && voice.Contains("helper start failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal));
+        var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
+        Check(instagram.Contains("instagram connect start_failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal)
+            && instagram.Contains("HelperStartFailure.MissingSentence", StringComparison.Ordinal));
+        var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
+        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? \"Google Messages couldn't connect.", StringComparison.Ordinal)
+            && Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs").Contains("HelperStartFailure.OutOfDateSentence", StringComparison.Ordinal));
+        // Definite: the launch restore does not try a blocked helper three times.
+        foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
+            Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
+        Check(InstagramConnectionFailure.Definitive(new MessageLink.Core.Backend.BackendException(
+            MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.BlockedSentence)));
+        // No build instruction is left in any string the app can show.
+        foreach (var path in new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }.SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories)))
+        {
+            if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
+            foreach (System.Text.RegularExpressions.Match literal in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), "\"[^\"\\n]*\""))
+                Check(!literal.Value.Contains("Build.ps1", StringComparison.Ordinal) && !literal.Value.Contains("Rebuild the", StringComparison.Ordinal)
+                    && !literal.Value.Contains("helpers\\\\", StringComparison.Ordinal) && !literal.Value.Contains("helpers/", StringComparison.Ordinal));
+        }
+        Console.WriteLine("PASS Every backend says a blocked or missing helper plainly, retries none of them, and no build instruction remains");
+    }
+
+    private static void MessengerWordingPointsTheRightWay()
+    {
+        var codes = new[] { "checkpoint_required", "challenge_required", "consent_required", "session_expired", "missing_cookies", "session_gone", "session_unusable", "login_failed",
+            "connect_failed", "helper_missing", "helper_blocked", "helper_start_failed", "unsupported_protocol", "unknown_code" };
+        foreach (var code in codes)
+            foreach (var saved in new[] { false, true })
+                Check(Plain(MessengerFailure.ExplainConnect(code, saved)));
+        // login_failed is also what no network looks like, so it says nothing about Facebook refusing anything.
+        Check(MessengerFailure.ExplainConnect("login_failed", false) == "Couldn't sign in to Facebook. Check your internet connection and try again.");
+        Check(MessengerFailure.ExplainConnect("helper_missing", false) == HelperStartFailure.MissingSentence);
+        Check(MessengerFailure.ExplainConnect("helper_blocked", true) == HelperStartFailure.BlockedSentence);
+        Check(MessengerFailure.ExplainConnect("unsupported_protocol", false) == HelperStartFailure.OutOfDateSentence);
+        // With a saved sign-in, a connect only uses it again: the way back is a new sign-in on the server's page.
+        Check(MessengerFailure.ExplainConnect("session_expired", true).Contains("Sign in again on your Message Link Server's page", StringComparison.Ordinal));
+        Check(!MessengerFailure.ExplainConnect("missing_cookies", false).Contains("Sign in again", StringComparison.Ordinal));
+        // A saved session gone from this disk reads as the helper's missing_cookies does, saved or not.
+        Check(MessengerFailure.ExplainConnect(MessengerFailure.SessionGone, true) == MessengerFailure.ExplainConnect("missing_cookies", true)
+            && MessengerFailure.ExplainConnect(MessengerFailure.SessionGone, false) == MessengerFailure.ExplainConnect("missing_cookies", false));
+        Check(!Source("src/MessageLink.App/MessengerSignInWindow.cs").Contains("closes by itself", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger's connection failures say what to do next, and the sign-in window says to choose Done");
+
+        // A helper that stopped is written down in fixed words only, never its standard error verbatim.
+        Check(MessengerFailure.StoppedLine(TimeSpan.FromSeconds(95), "exit 2: panic: synthetic-private-value | [goroutine 7]")
+            == "helper stopped after 95s how=exited said=panic");
+        Check(MessengerFailure.StoppedLine(TimeSpan.Zero, null) == "helper stopped after 0s how=unknown said=none");
+        Check(!MessengerFailure.StoppedLine(TimeSpan.FromSeconds(1), "the helper closed its output: synthetic-private-value").Contains("synthetic", StringComparison.Ordinal));
+        Check(!Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs").Contains("LastError ??", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger logs a stopped helper by how it ended, never by what it printed");
+    }
+
+    private static void InstagramWordingPointsTheRightWay()
+    {
+        foreach (var facebook in new[] { "https://www.facebook.com/login.php?skip_api_login=1", "https://m.facebook.com/dialog/oauth?client_id=1",
+            "https://facebook.com/", "https://web.facebook.com/x", "https://www.fb.com/" })
+        {
+            Check(InstagramSignInRules.IsFacebook(facebook));
+            // The note only explains a refusal; it loosens nothing in the allowlist.
+            Check(!InstagramSignInRules.IsLoginNavigation(facebook) && !InstagramSignInRules.IsInstagramHttps(facebook));
+        }
+        foreach (var other in new[] { "https://www.instagram.com/accounts/login/", "https://facebook.com.synthetic.example/", "https://notfacebook.com/",
+            "about:blank", "", null })
+            Check(!InstagramSignInRules.IsFacebook(other));
+        var window = Source("src/MessageLink.App/Services/Instagram/InstagramSignInWindow.cs");
+        Check(window.Contains("Use your Instagram username and password. Facebook login isn't supported here.", StringComparison.Ordinal));
+        Check(!window.Contains("browser-trust", StringComparison.Ordinal));
+        Console.WriteLine("PASS Instagram's sign-in window says why Log in with Facebook does nothing, and keeps its allowlist");
+
+        // A first sign-in whose cookies Instagram refused did not finish; nothing saved had expired.
+        var first = InstagramConnectionFailure.Sentence("missing_cookies", firstSignIn: true);
+        var saved = InstagramConnectionFailure.Sentence("missing_cookies");
+        Check(first != saved && first.Contains("didn't finish", StringComparison.Ordinal) && Plain(first) && Plain(saved));
+        Check(saved.Contains("Sign in again on your Message Link Server's page", StringComparison.Ordinal));
+        Check(InstagramConnectionFailure.Sentence("session_expired", firstSignIn: true) == first);
+        Check(InstagramConnectionFailure.Sentence("request_timeout", firstSignIn: true) == InstagramConnectionFailure.Sentence("request_timeout"));
+        Console.WriteLine("PASS Instagram tells a first sign-in that did not finish apart from a saved one that ended");
+    }
+
+    private static void GoogleWordingPointsTheRightWay()
+    {
+        foreach (var rejected in new[] { "https://accounts.google.com/v3/signin/rejected?rrk=46&hl=en",
+            "https://accounts.google.com/signin/v2/deniedsigninrejected?flowName=GlifWebSignIn&flowEntry=ServiceLogin",
+            "https://ACCOUNTS.google.com/v3/signin/rejected/" })
+            Check(GoogleSignInNotices.IsRejectedPage(rejected));
+        foreach (var other in new[] { "https://accounts.google.com/v3/signin/identifier?continue=x", "https://accounts.google.com/AccountChooser",
+            "http://accounts.google.com/v3/signin/rejected", "https://accounts.google.com.synthetic.example/v3/signin/rejected",
+            "https://messages.google.com/v3/signin/rejected", "https://accounts.google.com:444/v3/signin/rejected", null })
+            Check(!GoogleSignInNotices.IsRejectedPage(other));
+        foreach (var file in new[] { "src/MessageLink.App/GoogleSignInWindow.cs", "src/MessageLink.App/GoogleVoiceSignInWindow.cs" })
+        {
+            var window = Source(file);
+            Check(window.Contains("core.SourceChanged += (sender, _) => NoteRejection(sender.Source);", StringComparison.Ordinal)
+                && window.Contains("catch (OperationCanceledException) when (window.rejected && !token.IsCancellationRequested)", StringComparison.Ordinal));
+        }
+        Console.WriteLine("PASS Google's and Voice's sign-in windows recognise Google's Couldn't-sign-you-in page and say so");
+
+        // The sign-in window runs in a process of its own for the server page (ServerAuthenticationApp), which knows
+        // nothing of a pairing, so it never says one was kept.
+        Check(!Source("src/MessageLink.App/GoogleSignInWindow.cs").Contains("Your saved connection has been kept", StringComparison.Ordinal));
+        Check(Plain(GoogleSignInNotices.Rejected) && Plain(GoogleSignInNotices.RejectedInWindow));
+        Console.WriteLine("PASS Google sign-in mentions a kept connection only when one exists, and never asks to close a closed window");
+
+        // Google Voice: an account with no Voice number is told so, and nothing asks to close a window already closed.
+        var voice = Source("src/MessageLink.App/MainWindow.GoogleVoice.cs");
+        // The window adds no account itself (the server's page does), so it has nothing of its own to say about one.
+        Check(!voice.Contains("no_voice_number", StringComparison.Ordinal));
+        Check(!voice.Contains("Close the sign-in window", StringComparison.Ordinal) && !voice.Contains("({failures[0]})", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.cs").Contains("throw new InvalidOperationException(\"no_voice_number\");", StringComparison.Ordinal));
+        Check(MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Reason(new InvalidOperationException("no_voice_number")) == "no_voice_number");
+        Console.WriteLine("PASS Google Voice's backend says when an account has no Voice number, and the window adds no account itself");
+
+        // The window manages Voice through IGoogleVoiceAccounts: it names neither GoogleVoiceAccounts nor
+        // GoogleVoiceAccount except the static saved-session check that runs before any account exists, and does not
+        // reach the concrete manager at all (Restart goes through IHelperRestarter).
+        var windowFiles = Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "MessageLink.App"), "*.cs")
+            .Where(path => Path.GetFileName(path).StartsWith("MainWindow", StringComparison.Ordinal) || Path.GetFileName(path).StartsWith("ConversationView", StringComparison.Ordinal))
+            .ToArray();
+        Check(windowFiles.Length > 20);
+        foreach (var path in windowFiles)
+        {
+            // Code only: a comment may still name the manager.
+            var text = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"//[^\n]*", "")
+                .Replace("GoogleVoiceAccounts.HasSavedSessions", "", StringComparison.Ordinal);
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(text, @"\bGoogleVoiceAccounts?\b"));
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(app|Current\))\.GoogleVoice\b"));
+        }
+        var voiceWindow = Source("src/MessageLink.App/MainWindow.GoogleVoice.cs");
+        Check(voiceWindow.Contains("VoiceService.Accounts", StringComparison.Ordinal) && !voiceWindow.Contains("VoiceService.SignOutAsync(", StringComparison.Ordinal) && !voiceWindow.Contains("VoiceService.AddAsync(", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/BackendServices.cs").Contains("AddSingleton<IGoogleVoiceAccounts, GoogleVoiceAccountsPort>()", StringComparison.Ordinal));
+        Console.WriteLine("PASS The window manages Google Voice accounts through IGoogleVoiceAccounts");
+
+        // The same for Google Messages: the window names neither GoogleMessagesBackend nor GoogleMediaBackend, and does
+        // not reach the concrete backend at all (Restart goes through IHelperRestarter). Its sign-in, pairing, SIM,
+        // default SMS app, renumbering and reset paths go through IGoogleMessagesAccount.
+        foreach (var path in windowFiles)
+        {
+            var text = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(path), @"//[^\n]*", "");
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(text, @"\b(GoogleMessagesBackend|GoogleMediaBackend)\b"));
+            Check(!System.Text.RegularExpressions.Regex.IsMatch(text, @"\bGoogleBackend\b"));
+        }
+        Check(!File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "App.xaml.cs")).Contains("GoogleMedia =>", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.App/MainWindow.GoogleReset.cs").Contains("await google.ResetLocalAsync(profile);", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/BackendServices.cs").Contains("AddSingleton<IGoogleMessagesAccount, GoogleMessagesAccountPort>()", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Renumbering.cs").Contains("RenumberedNotice = IGoogleMessagesAccount.RenumberedNotice;", StringComparison.Ordinal));
+        Console.WriteLine("PASS The window manages the Google Messages account through IGoogleMessagesAccount");
+    }
+
+    // A sentence for a person: no word for how the app is built, and something to do or an outcome, ending a sentence.
+    private static bool Plain(string sentence) =>
+        sentence.Length > 0 && sentence.TrimEnd().EndsWith('.') &&
+        !DeveloperWords.Any(word => sentence.Contains(word, StringComparison.OrdinalIgnoreCase));
+
+    private static int Count(string text, string part)
+    {
+        var count = 0;
+        for (var at = text.IndexOf(part, StringComparison.Ordinal); at >= 0; at = text.IndexOf(part, at + part.Length, StringComparison.Ordinal)) count++;
+        return count;
+    }
+
+    // The body of the member that starts with this signature, by matching braces from its first one.
+    private static string Body(string source, string signature)
+    {
+        var start = source.IndexOf(signature, StringComparison.Ordinal);
+        if (start < 0) throw new Exception($"Newcomer sign-in check could not find {signature}");
+        var open = source.IndexOf('{', start);
+        var depth = 0;
+        for (var at = open; at < source.Length; at++)
+        {
+            if (source[at] == '{') depth++;
+            else if (source[at] == '}' && --depth == 0) return source[open..(at + 1)];
+        }
+        throw new Exception($"Newcomer sign-in check could not end {signature}");
+    }
+
+    private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
+
+    private static string RepositoryRoot()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
+        throw new DirectoryNotFoundException("Repository root not found.");
+    }
+
+    private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    { if (!condition) throw new Exception($"Newcomer sign-in assertion failed at line {line}"); }
+}

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Message Link in the car: its conversation notifications (Notifications.kt), with Reply and Mark as read, and its conversations in the car's launcher
+     (car/CarMessaging.kt), which a templated messaging app must have both of. -->
+<automotiveApp>
+    <uses name="notification" />
+    <uses name="template" />
+</automotiveApp>

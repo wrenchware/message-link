@@ -1,0 +1,64 @@
+Message Link {SHORT} for Windows 11
+===================================
+
+Message Link brings Google Messages, Messenger, Google Voice, Instagram and Hermes together in one native Windows app.
+
+This is a test copy, not one from the Microsoft Store, so Windows has to trust its certificate once before it installs.
+The certificate can't be used to install anything else, and every later version uses the same one.
+
+
+In this folder
+--------------
+
+  MessageLink-StoreSigned-{VERSION}.msix   The app
+  MessageLink-StoreSigned-{VERSION}.cer    Its certificate
+  Install Message Link.txt                 These instructions
+
+Download the folder. Google Drive gives you a .zip: open it and choose Extract all.
+
+
+Install (no commands)
+---------------------
+
+1. Trust the certificate
+   - Right-click MessageLink-StoreSigned-{VERSION}.cer and choose Install Certificate.
+   - Choose Local Machine, then Next, and Yes when Windows asks.
+   - Choose "Place all certificates in the following store", then Browse, then Trusted People, then OK.
+   - Choose Next, then Finish.
+
+2. Install the app
+   - Double-click MessageLink-StoreSigned-{VERSION}.msix and choose Install.
+
+3. Open Message Link from Start. It shows you how to sign in to each service.
+
+
+Install (with commands)
+-----------------------
+
+Put both files directly in your Downloads folder first.
+
+1. Open Start, type PowerShell, right-click Windows PowerShell and choose Run as administrator. Then paste:
+
+   Import-Certificate -FilePath "$env:USERPROFILE\Downloads\MessageLink-StoreSigned-{VERSION}.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+
+2. Close that window. Open PowerShell again the usual way (not as administrator) and paste:
+
+   Add-AppxPackage -Path "$env:USERPROFILE\Downloads\MessageLink-StoreSigned-{VERSION}.msix"
+
+3. Open Message Link from Start.
+
+
+Good to know
+------------
+
+- This copy doesn't update itself. A newer version will show up in this folder; install its .msix (step 2) and it
+  replaces this one. Its certificate is the same, so you trust it only once. Quit Message Link first: right-click
+  its icon by the clock and choose Quit Message Link and server. Windows can't replace it while it runs.
+- Earlier versions each came with a certificate of their own. To remove those, open PowerShell as administrator and
+  paste:
+
+   Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object { $_.Subject -eq 'CN=2FF27026-D288-4721-AF75-758FA73DF3A2' -and $_.Thumbprint -ne '{THUMBPRINT}' } | Remove-Item
+
+- To install Message Link from the Microsoft Store later, uninstall this copy first: Settings, Apps, Installed apps,
+  Message Link, Uninstall.
+- Message Link needs Windows 11.

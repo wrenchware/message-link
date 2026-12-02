@@ -1,0 +1,23 @@
+<Solution>
+  <Configurations><Platform Name="x64" /></Configurations>
+  <Folder Name="/src/">
+    <Project Path="src/MessageLink.Presentation/MessageLink.Presentation.csproj" />
+    <Project Path="src/MessageLink.Protocol/MessageLink.Protocol.csproj" />
+    <Project Path="src/MessageLink.App/MessageLink.App.csproj" />
+    <Project Path="src/MessageLink.Backends/MessageLink.Backends.csproj" />
+    <Project Path="src/MessageLink.Client/MessageLink.Client.csproj" />
+    <Project Path="src/MessageLink.Server/MessageLink.Server.csproj" />
+    <Project Path="src/MessageLink.Server.Network/MessageLink.Server.Network.csproj" />
+    <Project Path="src/MessageLink.Windows/MessageLink.Windows.csproj" />
+    <Project Path="src/MessageLink.Server.Windows/MessageLink.Server.Windows.csproj" />
+    <Project Path="src/MessageLink.Server.Linux/MessageLink.Server.Linux.csproj" />
+    <Project Path="src/MessageLink.Core/MessageLink.Core.csproj" />
+    <Project Path="src/MessageLink.Storage/MessageLink.Storage.csproj" />
+    <Project Path="src/MessageLink.Terminal/MessageLink.Terminal.csproj" />
+  </Folder>
+  <Folder Name="/tests/"><Project Path="tests/MessageLink.ContractTests/MessageLink.ContractTests.csproj" /></Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/MessageLink.SampleServer/MessageLink.SampleServer.csproj" />
+    <Project Path="tools/MessageLink.WindowsChecks/MessageLink.WindowsChecks.csproj" />
+  </Folder>
+</Solution>

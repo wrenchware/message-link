@@ -1,0 +1,50 @@
+# Pull requests when something pinned here has a newer release, so a security fix in a base image, a Go module, a NuGet
+# package or a workflow action shows up as a pull request instead of waiting for an audit, by which time a runtime can be
+# several security releases behind. Nothing merges itself: every pull request is reviewed and goes through the
+# harness like any other change.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /docker/messages-server
+    schedule: { interval: weekly }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+  - package-ecosystem: nuget
+    directory: /
+    schedule: { interval: weekly }
+    # These stay on the .NET runtime's release line (10.0.x while the app targets net10.0); a new major moves with the
+    # target framework, by hand. Their 10.0.x security releases still arrive.
+    ignore:
+      - dependency-name: "Microsoft.Extensions.*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Data.Sqlite"
+        update-types: ["version-update:semver-major"]
+    # SkiaSharp's managed library refuses a native library of another milestone at first use, so its packages move as
+    # one pull request: the managed package alone would leave the server image's Linux native behind.
+    groups:
+      skiasharp:
+        patterns: ["SkiaSharp", "SkiaSharp.*"]
+  # The Messenger helper is left out on purpose: Dependabot tidies go.mod, and tidying that module moves or bumps a
+  # dozen modules at once (its file is deliberately untidy; dependencies are added there by hand). Its shared ones move
+  # with the Instagram helper's, which uses the same third_party copy; govulncheck covers it in an audit.
+  - package-ecosystem: gomod
+    directory: /helpers/GoogleMessages/helper
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /helpers/GoogleVoice/helper
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /helpers/Instagram/helper
+    schedule: { interval: weekly }
+  # The server's tailnet door: Tailscale's security releases arrive as pull requests too.
+  # The phone: its Gradle dependencies, and its own copy of Tailscale (Build-Tailnet.ps1 rebuilds it when go.mod changes).
+  - package-ecosystem: gradle
+    directory: /android
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /android/tailnet
+    schedule: { interval: weekly }
+  - package-ecosystem: gomod
+    directory: /helpers/Tailnet/door
+    schedule: { interval: weekly }

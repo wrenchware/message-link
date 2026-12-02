@@ -1,0 +1,2032 @@
+{
+    "merges": [
+        {
+            "Id": "merged:00112233445566778899aabbccddeeff",
+            "Title": "Dad",
+            "Members": [
+                {
+                    "Id": "google-direct:dad",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad",
+                            "DisplayName": "Dad",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                },
+                {
+                    "Id": "google-direct:dad2",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad (work)",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad2",
+                            "DisplayName": "Dad (work)",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                }
+            ],
+            "Archived": true,
+            "Pinned": false,
+            "Muted": false,
+            "MarkedUnread": false,
+            "SnoozedUntil": null,
+            "SendingRoute": null,
+            "MutedUntil": null,
+            "PinnedRoute": null,
+            "PinEnded": null
+        }
+    ],
+    "labels": {
+        "Labels": [
+            {
+                "Id": "0123456789abcdef0123456789abcdef",
+                "Name": "Errands",
+                "Color": "teal"
+            }
+        ],
+        "Assignments": {
+            "merged:00112233445566778899aabbccddeeff": [
+                "0123456789abcdef0123456789abcdef"
+            ]
+        }
+    },
+    "pinned": {
+        "Version": 1,
+        "Value": true
+    },
+    "unpinned": {
+        "Version": 1,
+        "Value": false
+    },
+    "mutedUntil": {
+        "Version": 1,
+        "Value": true,
+        "Until": 1792170000000
+    },
+    "serviceMuteSetAside": {
+        "Version": 1,
+        "Value": false,
+        "Until": -1
+    },
+    "archivedHere": {
+        "Version": 1,
+        "Value": true,
+        "At": 1792166400000
+    },
+    "pinnedOrder": [
+        "google-direct:dad"
+    ],
+    "snooze": {
+        "Version": 1,
+        "Profile": "0A1B2C",
+        "ChatId": "google-direct:dad",
+        "Until": "2026-10-16T16:30:00Z"
+    },
+    "draft": {
+        "Text": "Pick up milk",
+        "ReplyId": null,
+        "ReplyPreview": null
+    },
+    "readHere": {
+        "google-direct:dad": "2026-10-16T16:00:00Z"
+    },
+    "pinnedRoute": [
+        {
+            "Id": "merged:00112233445566778899aabbccddeeff",
+            "Title": "Dad",
+            "Members": [
+                {
+                    "Id": "google-direct:dad",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad",
+                            "DisplayName": "Dad",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                },
+                {
+                    "Id": "google-direct:dad2",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad (work)",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad2",
+                            "DisplayName": "Dad (work)",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                }
+            ],
+            "Archived": true,
+            "Pinned": false,
+            "Muted": false,
+            "MarkedUnread": false,
+            "SnoozedUntil": null,
+            "SendingRoute": {
+                "ChatId": "google-direct:dad",
+                "ChosenAt": "2026-10-16T16:00:00Z"
+            },
+            "MutedUntil": null,
+            "PinnedRoute": {
+                "ChatId": "google-direct:dad",
+                "PinnedAt": "2026-10-16T16:00:00Z"
+            },
+            "PinEnded": null
+        }
+    ],
+    "unpinnedRoute": [
+        {
+            "Id": "merged:00112233445566778899aabbccddeeff",
+            "Title": "Dad",
+            "Members": [
+                {
+                    "Id": "google-direct:dad",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad",
+                            "DisplayName": "Dad",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                },
+                {
+                    "Id": "google-direct:dad2",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad (work)",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad2",
+                            "DisplayName": "Dad (work)",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                }
+            ],
+            "Archived": true,
+            "Pinned": false,
+            "Muted": false,
+            "MarkedUnread": false,
+            "SnoozedUntil": null,
+            "SendingRoute": {
+                "ChatId": "google-direct:dad",
+                "ChosenAt": "2026-10-16T16:01:00Z"
+            },
+            "MutedUntil": null,
+            "PinnedRoute": null,
+            "PinEnded": null
+        }
+    ],
+    "chosenRoute": [
+        {
+            "Id": "merged:00112233445566778899aabbccddeeff",
+            "Title": "Dad",
+            "Members": [
+                {
+                    "Id": "google-direct:dad",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad",
+                            "DisplayName": "Dad",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                },
+                {
+                    "Id": "google-direct:dad2",
+                    "AccountId": "google-direct:paired",
+                    "Title": "Dad (work)",
+                    "Network": "Google Messages",
+                    "Type": "single",
+                    "LastActivity": "2026-10-16T16:00Z",
+                    "UnreadCount": 2,
+                    "IsMuted": false,
+                    "IsPinned": false,
+                    "IsArchived": false,
+                    "IsReadOnly": false,
+                    "AvatarUrl": null,
+                    "Preview": null,
+                    "MemberChatIds": [],
+                    "DefaultMemberChatId": null,
+                    "MergedIntoChatId": null,
+                    "Capabilities": {
+                        "Reply": 1,
+                        "Edit": null,
+                        "Delete": null,
+                        "Reaction": 1,
+                        "ReadReceipts": null,
+                        "TypingNotifications": null,
+                        "MaxTextLength": null
+                    },
+                    "Participants": [
+                        {
+                            "Id": "p:google-direct:dad2",
+                            "DisplayName": "Dad (work)",
+                            "AvatarUrl": null,
+                            "IsSelf": false,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        },
+                        {
+                            "Id": "me",
+                            "DisplayName": "Me",
+                            "AvatarUrl": null,
+                            "IsSelf": true,
+                            "Phone": null,
+                            "Username": null,
+                            "IsContact": null
+                        }
+                    ],
+                    "ParticipantCount": 2,
+                    "ExpectedTransport": "RCS",
+                    "AvatarColor": null,
+                    "IsEncrypted": null,
+                    "IsMarkedUnread": false,
+                    "IsSpam": false,
+                    "SnoozedUntil": null,
+                    "IsCallHistory": false,
+                    "MutedUntil": null,
+                    "ReadUpTo": null,
+                    "ServiceMute": null
+                }
+            ],
+            "Archived": true,
+            "Pinned": false,
+            "Muted": false,
+            "MarkedUnread": false,
+            "SnoozedUntil": null,
+            "SendingRoute": {
+                "ChatId": "google-direct:dad2",
+                "ChosenAt": "2026-10-16T16:00:00Z"
+            },
+            "MutedUntil": null,
+            "PinnedRoute": null,
+            "PinEnded": null
+        }
+    ],
+    "labelEdited": {
+        "Labels": [
+            {
+                "Id": "0123456789abcdef0123456789abcdef",
+                "Name": "Chores",
+                "Color": "pink"
+            }
+        ],
+        "Assignments": {
+            "merged:00112233445566778899aabbccddeeff": [
+                "0123456789abcdef0123456789abcdef"
+            ]
+        }
+    },
+    "labelDeleted": {
+        "Labels": [],
+        "Assignments": {}
+    },
+    "readHereSettled": {},
+    "draftReply": {
+        "Text": "On my way",
+        "ReplyId": "dad-m1",
+        "ReplyPreview": "Running late? See you at 6"
+    },
+    "draftReplyOnly": {
+        "Text": "",
+        "ReplyId": "dad-m2",
+        "ReplyPreview": "Photo"
+    },
+    "replyPreviews": [
+        {
+            "message": {
+                "id": "w1",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "w1",
+                "text": "Running late?\r\nSee you at 6\n",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Running late?  See you at 6"
+        },
+        {
+            "message": {
+                "id": "w2",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "w2",
+                "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx…"
+        },
+        {
+            "message": {
+                "id": "w3",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "w3",
+                "text": "Look at this",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "img",
+                        "mimeType": "image/jpeg",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "id": "p1",
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Look at this"
+        },
+        {
+            "message": {
+                "id": "w4",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "w4",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": true,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Message deleted"
+        },
+        {
+            "message": {
+                "id": "a1",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a1",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "img",
+                        "mimeType": "image/jpeg",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "id": "p1",
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Photo"
+        },
+        {
+            "message": {
+                "id": "a2",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a2",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "img",
+                        "mimeType": "image/gif",
+                        "isVoiceNote": false,
+                        "isGif": true,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "GIF"
+        },
+        {
+            "message": {
+                "id": "a3",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a3",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "img",
+                        "mimeType": "image/webp",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": true,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Sticker"
+        },
+        {
+            "message": {
+                "id": "a4",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a4",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "audio",
+                        "mimeType": "audio/ogg",
+                        "isVoiceNote": true,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Voice message"
+        },
+        {
+            "message": {
+                "id": "a5",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a5",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "video",
+                        "mimeType": "video/mp4",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Video"
+        },
+        {
+            "message": {
+                "id": "a6",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "a6",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "name": "Lease.pdf",
+                        "type": "file",
+                        "mimeType": "application/pdf",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "File"
+        },
+        {
+            "message": {
+                "id": "r1",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "r1",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "name": "Voice message",
+                        "type": "audio",
+                        "mimeType": "audio/mp4",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Voice message"
+        },
+        {
+            "message": {
+                "id": "r2",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "r2",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "name": "Audio",
+                        "type": "audio",
+                        "mimeType": "audio/ogg",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Audio"
+        },
+        {
+            "message": {
+                "id": "r3",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "r3",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "name": "Band practice.m4a",
+                        "type": "audio",
+                        "mimeType": "audio/mp4",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Audio"
+        },
+        {
+            "message": {
+                "id": "r4",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "r4",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "name": "0f8fad5b-d9cb-469f-a165-70867728950e",
+                        "type": "audio",
+                        "mimeType": "audio/amr",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Audio"
+        },
+        {
+            "message": {
+                "id": "r5",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "r5",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [
+                    {
+                        "type": "audio",
+                        "isVoiceNote": false,
+                        "isGif": false,
+                        "isSticker": false,
+                        "play": false
+                    }
+                ],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Audio"
+        },
+        {
+            "message": {
+                "id": "h1",
+                "chatId": "hermes:default",
+                "senderId": "hermes:default",
+                "senderName": "Hermes",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "h1",
+                "text": "## Saturday at the lake trail\n\nBring **water** and *sunscreen*:\n\n- Leave at `8:00`\n- Park at the [north lot](https://example.com/lot)\n\n> Rain after 4\n\n---\n\n```\nloop 6.2 mi\n```",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Saturday at the lake trail Bring water and sunscreen: • Leave at 8:00 • Park at the north lot Rain after 4 loop 6.2 mi"
+        },
+        {
+            "message": {
+                "id": "h2",
+                "chatId": "hermes:default",
+                "senderId": "me",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "h2",
+                "text": "## not a heading, **as typed**",
+                "type": "text",
+                "isOutgoing": true,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "## not a heading, **as typed**"
+        },
+        {
+            "message": {
+                "id": "s1",
+                "chatId": "google-direct:dad",
+                "senderId": "p:google-direct:dad",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "s1",
+                "type": "system",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "system"
+        },
+        {
+            "message": {
+                "id": "m1",
+                "chatId": "messenger:meta",
+                "senderId": "fb:156025504001094",
+                "senderName": "Dad",
+                "timestamp": "2026-10-16T16:00Z",
+                "sortKey": "m1",
+                "type": "text",
+                "isOutgoing": false,
+                "isDeleted": false,
+                "isHidden": false,
+                "attachments": [],
+                "reactions": [],
+                "delivery": {
+                    "seenBy": {}
+                }
+            },
+            "preview": "Meta AI reply — open in Messenger"
+        }
+    ],
+    "savedRows": [
+        {
+            "key": "saved:F7FD10202BC6FE8A31A699E2F68A9CFEB673B6FAADE6F11FE9B0CE4856F0FB97:AC59C62FE973892934E36FCFE6263C9CF8C36C5353C99F2C88674BF69C3D06A2",
+            "row": {
+                "Version": 1,
+                "Value": {
+                    "Scope": "google:0A1B2C",
+                    "Chat": {
+                        "Id": "google-direct:dad",
+                        "AccountId": "google-direct:paired",
+                        "Title": "Dad",
+                        "Network": "Google Messages",
+                        "Type": "single",
+                        "LastActivity": "2026-10-16T16:00Z",
+                        "UnreadCount": 2,
+                        "IsMuted": false,
+                        "IsPinned": false,
+                        "IsArchived": false,
+                        "IsReadOnly": false,
+                        "AvatarUrl": null,
+                        "Preview": null,
+                        "MemberChatIds": [],
+                        "DefaultMemberChatId": null,
+                        "MergedIntoChatId": null,
+                        "Capabilities": {
+                            "Reply": 1,
+                            "Edit": null,
+                            "Delete": null,
+                            "Reaction": 1,
+                            "ReadReceipts": null,
+                            "TypingNotifications": null,
+                            "MaxTextLength": null
+                        },
+                        "Participants": [],
+                        "ParticipantCount": 2,
+                        "ExpectedTransport": "RCS",
+                        "AvatarColor": null,
+                        "IsEncrypted": null,
+                        "IsMarkedUnread": false,
+                        "IsSpam": false,
+                        "SnoozedUntil": null,
+                        "IsCallHistory": false,
+                        "MutedUntil": null,
+                        "ReadUpTo": null,
+                        "ServiceMute": null
+                    },
+                    "Message": {
+                        "Id": "dad-m3",
+                        "ChatId": "google-direct:dad",
+                        "SenderId": "p:google-direct:dad",
+                        "SenderName": "Dad",
+                        "Timestamp": "2026-10-16T16:00Z",
+                        "SortKey": "dad-m3",
+                        "Text": "Look at this",
+                        "Type": "text",
+                        "IsOutgoing": false,
+                        "IsDeleted": false,
+                        "IsHidden": false,
+                        "EditedAt": null,
+                        "ReplyToId": null,
+                        "Attachments": [
+                            {
+                                "Name": null,
+                                "Type": "img",
+                                "MimeType": "image/jpeg",
+                                "Size": null,
+                                "IsVoiceNote": false,
+                                "IsGif": false,
+                                "IsSticker": false,
+                                "Id": "p1",
+                                "SourceUrl": null,
+                                "Width": null,
+                                "Height": null,
+                                "Availability": null,
+                                "Link": null,
+                                "Play": false,
+                                "Description": null,
+                                "Caption": null,
+                                "DurationSeconds": null,
+                                "ActionTitle": null
+                            }
+                        ],
+                        "Reactions": [],
+                        "Delivery": {
+                            "SendState": null,
+                            "DeliveredParticipantCount": null,
+                            "Seen": null,
+                            "SeenAt": null,
+                            "SeenBy": {},
+                            "ReadMark": null
+                        },
+                        "Transport": null,
+                        "EncryptionSwitch": null,
+                        "CallKind": null,
+                        "IsEncrypted": null,
+                        "PendingId": null,
+                        "Action": null,
+                        "Approval": null
+                    },
+                    "SavedAt": "2026-10-16T16:00:00Z",
+                    "RemindAt": null,
+                    "RemindedAt": null
+                }
+            }
+        },
+        {
+            "key": "saved:33AE5AA3A01918EFEAF31790E83190C21EE380411C784CACBD2C52DB297E8081:5C8D6EE7825F654FF2EB4AB5D1D0709800867F2926545322301194945AB2F96A",
+            "row": {
+                "Version": 1,
+                "Value": {
+                    "Scope": "gvoice:5a4d91e0c3b2f817",
+                    "Chat": {
+                        "Id": "gvoice:5a4d91e0c3b2f817:t.+15550100",
+                        "AccountId": "gvoice:5a4d91e0c3b2f817",
+                        "Title": "Grandma",
+                        "Network": "Google Voice",
+                        "Type": "single",
+                        "LastActivity": "2026-10-16T16:00Z",
+                        "UnreadCount": 0,
+                        "IsMuted": false,
+                        "IsPinned": false,
+                        "IsArchived": false,
+                        "IsReadOnly": false,
+                        "AvatarUrl": null,
+                        "Preview": null,
+                        "MemberChatIds": [],
+                        "DefaultMemberChatId": null,
+                        "MergedIntoChatId": null,
+                        "Capabilities": {
+                            "Reply": null,
+                            "Edit": null,
+                            "Delete": null,
+                            "Reaction": null,
+                            "ReadReceipts": null,
+                            "TypingNotifications": null,
+                            "MaxTextLength": null
+                        },
+                        "Participants": [],
+                        "ParticipantCount": 2,
+                        "ExpectedTransport": null,
+                        "AvatarColor": null,
+                        "IsEncrypted": null,
+                        "IsMarkedUnread": false,
+                        "IsSpam": false,
+                        "SnoozedUntil": null,
+                        "IsCallHistory": false,
+                        "MutedUntil": null,
+                        "ReadUpTo": null,
+                        "ServiceMute": null
+                    },
+                    "Message": {
+                        "Id": "vm \"1\" <b>&'`\\/ é😀\n",
+                        "ChatId": "gvoice:5a4d91e0c3b2f817:t.+15550100",
+                        "SenderId": "p:+15550100",
+                        "SenderName": "Grandma",
+                        "Timestamp": "2026-10-16T16:00Z",
+                        "SortKey": "0001",
+                        "Text": "Call me back",
+                        "Type": "text",
+                        "IsOutgoing": false,
+                        "IsDeleted": false,
+                        "IsHidden": false,
+                        "EditedAt": null,
+                        "ReplyToId": null,
+                        "Attachments": [
+                            {
+                                "Name": null,
+                                "Type": "audio",
+                                "MimeType": "audio/mpeg",
+                                "Size": null,
+                                "IsVoiceNote": false,
+                                "IsGif": false,
+                                "IsSticker": false,
+                                "Id": "gvoice-media:vm1",
+                                "SourceUrl": null,
+                                "Width": null,
+                                "Height": null,
+                                "Availability": null,
+                                "Link": null,
+                                "Play": false,
+                                "Description": null,
+                                "Caption": null,
+                                "DurationSeconds": 12.5,
+                                "ActionTitle": null
+                            }
+                        ],
+                        "Reactions": [],
+                        "Delivery": {
+                            "SendState": null,
+                            "DeliveredParticipantCount": null,
+                            "Seen": null,
+                            "SeenAt": null,
+                            "SeenBy": {},
+                            "ReadMark": null
+                        },
+                        "Transport": null,
+                        "EncryptionSwitch": null,
+                        "CallKind": "voicemail",
+                        "IsEncrypted": null,
+                        "PendingId": null,
+                        "Action": null,
+                        "Approval": null
+                    },
+                    "SavedAt": "2026-10-16T16:01:00Z",
+                    "RemindAt": null,
+                    "RemindedAt": null
+                }
+            }
+        }
+    ],
+    "avatarIds": [
+        {
+            "chat": {
+                "id": "google-direct:dad",
+                "accountId": "google-direct:paired",
+                "title": "Dad",
+                "network": "Google Messages",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 2,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {
+                    "reply": 1,
+                    "reaction": 1
+                },
+                "participants": [
+                    {
+                        "id": "p:google-direct:dad",
+                        "displayName": "Dad",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "expectedTransport": "RCS",
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "contact:google messages:p:google-direct:dad",
+            "key": "avatar-v2:33582C5579F3A53522B9BEFF5D459A317F44BE305359DE173C2952DBB147D343"
+        },
+        {
+            "chat": {
+                "id": "messenger:42",
+                "accountId": "messenger",
+                "title": "Ann",
+                "network": "Messenger",
+                "type": "single",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "fb:42",
+                        "displayName": "Ann"
+                    }
+                ],
+                "participantCount": 0,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "contact:messenger:fb:42",
+            "key": "avatar-v2:89C3031C740B81F18D89BF6DEB8FBC3EF4A06DA3A8CD0BF444BB86C0858B582A"
+        },
+        {
+            "chat": {
+                "id": "google-direct:team",
+                "accountId": "google-direct:paired",
+                "title": "Team",
+                "network": "Google Messages",
+                "type": "group",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 2,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {
+                    "reply": 1,
+                    "reaction": 1
+                },
+                "participants": [
+                    {
+                        "id": "p:1",
+                        "displayName": "One"
+                    },
+                    {
+                        "id": "p:2",
+                        "displayName": "Two"
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "expectedTransport": "RCS",
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "chat:google-direct:team",
+            "key": "avatar-v2:FE3207749BBA7449E078A6CC5FDE911D9AA261F1C2BA8E575FCF8E50E770E234"
+        },
+        {
+            "chat": {
+                "id": "google-direct:twice",
+                "accountId": "google-direct:paired",
+                "title": "Twice",
+                "network": "Google Messages",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 2,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {
+                    "reply": 1,
+                    "reaction": 1
+                },
+                "participants": [
+                    {
+                        "id": "p:a",
+                        "displayName": "A"
+                    },
+                    {
+                        "id": "p:b",
+                        "displayName": "A"
+                    }
+                ],
+                "participantCount": 2,
+                "expectedTransport": "RCS",
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "chat:google-direct:twice",
+            "key": "avatar-v2:E65345F66343DA80E33690F5DB0685CF7C2F2E9CB67A8AACCED07F3AF6579EA0"
+        },
+        {
+            "chat": {
+                "id": "google-direct:noid",
+                "accountId": "google-direct:paired",
+                "title": "No id",
+                "network": "Google Messages",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 2,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {
+                    "reply": 1,
+                    "reaction": 1
+                },
+                "participants": [
+                    {
+                        "id": " ",
+                        "displayName": "Nobody"
+                    },
+                    {
+                        "id": "p:x",
+                        "displayName": "X"
+                    }
+                ],
+                "participantCount": 2,
+                "expectedTransport": "RCS",
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "contact:google messages:p:x",
+            "key": "avatar-v2:BF0EDEA1903A081FE76008F66F6784C8F224F203B6538B3F778B62A35FF8EF25"
+        },
+        {
+            "chat": {
+                "id": "merged:00112233445566778899aabbccddeeff",
+                "accountId": "google-direct:paired",
+                "title": "Dad",
+                "network": "Google Messages",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 2,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [
+                    "google-direct:dad",
+                    "google-direct:dad2"
+                ],
+                "capabilities": {
+                    "reply": 1,
+                    "reaction": 1
+                },
+                "participants": [
+                    {
+                        "id": "p:merged:00112233445566778899aabbccddeeff",
+                        "displayName": "Dad",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "expectedTransport": "RCS",
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "id": "chat:merged:00112233445566778899aabbccddeeff",
+            "key": "avatar-v2:9D22FB5B1090E4D9FB516DA0DC18AFAD41FD254511B2B6394B4E4275B7ECF42D"
+        }
+    ],
+    "avatarPhoto": {
+        "Bytes": "iVBORw0KGgo="
+    },
+    "avatarService": {
+        "Bytes": null
+    },
+    "nameKey": "name:8D9A075B985DD04748B67CE2F3A047B27E83E3A8794303CFCBEEA3D0AC50562A",
+    "nameRow": "Dad's cell",
+    "voicePeople": [
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:me:calls",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": true
+        },
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:work:calls",
+                "accountId": "gvoice:work",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": false
+        },
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:me:other",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550111",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": false
+        },
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:me:group",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "group",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": false
+        },
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "google-direct:grandma",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Messages",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": false
+        },
+        {
+            "member": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:me:spam",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": true,
+                "isCallHistory": false
+            },
+            "same": false
+        },
+        {
+            "member": {
+                "id": "gvoice:me:spam",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": true,
+                "isCallHistory": false
+            },
+            "candidate": {
+                "id": "gvoice:me:texts",
+                "accountId": "gvoice:me",
+                "title": "Grandma",
+                "network": "Google Voice",
+                "type": "single",
+                "lastActivity": "2026-10-16T16:00Z",
+                "unreadCount": 0,
+                "isMuted": false,
+                "isPinned": false,
+                "isArchived": false,
+                "isReadOnly": false,
+                "memberChatIds": [],
+                "capabilities": {},
+                "participants": [
+                    {
+                        "id": "p:+15550100",
+                        "displayName": "Grandma",
+                        "isSelf": false
+                    },
+                    {
+                        "id": "me",
+                        "displayName": "Me",
+                        "isSelf": true
+                    }
+                ],
+                "participantCount": 2,
+                "isMarkedUnread": false,
+                "isSpam": false,
+                "isCallHistory": false
+            },
+            "same": true
+        }
+    ]
+}

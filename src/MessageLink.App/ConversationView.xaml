@@ -1,0 +1,297 @@
+<UserControl x:Class="MessageLink.App.ConversationView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:MessageLink.App.Views">
+    <UserControl.Resources>
+        <!-- A photo waiting in the composer (ConversationView.StagedPhotos.cs): the picture opens it in the photo viewer
+             and can be dragged along the strip, and the cross removes it. The cross is left out of Tab, which reaches the
+             pictures; Delete on a picture removes it. -->
+        <DataTemplate x:Key="StagedPhotoTile">
+            <Grid Width="64" Height="64" CornerRadius="6" Background="{ThemeResource ControlFillColorDefaultBrush}">
+                <ToolTipService.ToolTip><ToolTip><StackPanel><TextBlock/><TextBlock FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel></ToolTip></ToolTipService.ToolTip>
+                <Button Style="{StaticResource RailButton}" Width="64" Height="64" Padding="0" CornerRadius="6" FocusVisualMargin="0">
+                    <Image Width="64" Height="64" Stretch="UniformToFill" AutomationProperties.AccessibilityView="Raw"/>
+                </Button>
+                <Button Style="{StaticResource RailButton}" Width="24" Height="24" Padding="0" Margin="1" CornerRadius="12" HorizontalAlignment="Right" VerticalAlignment="Top" IsTabStop="False" AutomationProperties.Name="Remove attachment" ToolTipService.ToolTip="Remove attachment">
+                    <Border Width="18" Height="18" CornerRadius="9" Background="{ThemeResource SmokeFillColorDefaultBrush}"><FontIcon Glyph="&#xE711;" FontSize="8" Foreground="White"/></Border>
+                </Button>
+            </Grid>
+        </DataTemplate>
+    </UserControl.Resources>
+    <!-- Hosts place this view so that its right and bottom edges sit 12 px outside the rounded conversation surface. -->
+    <Grid x:Name="ConversationPane" SizeChanged="ConversationPane_SizeChanged">
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+        <Border x:Name="ConversationHeader" Padding="20,16,23,12">
+            <Grid ColumnSpacing="0"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <Button x:Name="BackButton" Margin="0,0,12,0" Click="Back_Click" Visibility="Collapsed" VerticalAlignment="Center" AutomationProperties.Name="Back to conversations"><FontIcon Glyph="&#xE72B;"/></Button>
+                <StackPanel x:Name="ConversationTitle" Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                    <TextBlock Text="{x:Bind History.Title, Mode=OneWay}" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource NameTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    <!-- The number, and for a merged conversation a link badge counting what it links, which opens Details
+                         (ConversationView.MergeBadge.cs). 16 px tall, the subtitle's own line, so the header never changes height. -->
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <TextBlock x:Name="ConversationSubtitle" Text="{x:Bind History.Subtitle, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource MetadataTextBrush}" TextTrimming="CharacterEllipsis"/>
+                        <Button x:Name="MergeBadge" Click="MergeBadge_Click" Style="{StaticResource RailButton}" Height="16" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="3" VerticalAlignment="Center" Visibility="Collapsed">
+                            <!-- The number's grey at rest, the title's ink under the pointer. Two copies, so each
+                                 keeps its theme brush; the link mark is the one the avatars and the Merge menu items wear. Its ink sits 1 px above
+                                 the digits' at 13 px, so it is moved down to share their line. -->
+                            <Grid Margin="3,0,4,0" VerticalAlignment="Center">
+                                <StackPanel x:Name="MergeBadgeRest" Orientation="Horizontal" Spacing="3">
+                                    <FontIcon Glyph="&#xE71B;" FontSize="13" Foreground="{ThemeResource MetadataTextBrush}" VerticalAlignment="Center">
+                                        <FontIcon.RenderTransform><TranslateTransform Y="1"/></FontIcon.RenderTransform></FontIcon>
+                                    <TextBlock x:Name="MergeCount" FontSize="12" Foreground="{ThemeResource MetadataTextBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                                <StackPanel x:Name="MergeBadgeHover" Orientation="Horizontal" Spacing="3" Opacity="0" AutomationProperties.AccessibilityView="Raw">
+                                    <FontIcon Glyph="&#xE71B;" FontSize="13" Foreground="{ThemeResource NameTextBrush}" VerticalAlignment="Center">
+                                        <FontIcon.RenderTransform><TranslateTransform Y="1"/></FontIcon.RenderTransform></FontIcon>
+                                    <TextBlock x:Name="MergeCountHover" FontSize="12" Foreground="{ThemeResource NameTextBrush}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                    <StackPanel x:Name="PhoneConnectionStatus" Orientation="Horizontal" Spacing="6" Visibility="Collapsed">
+                        <Border Width="6" Height="6" CornerRadius="3" Background="{ThemeResource SystemFillColorCautionBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="PhoneConnectionText" FontSize="11" Foreground="{ThemeResource MetadataTextBrush}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                </StackPanel>
+                <!-- A merged conversation's "Show": all services, or one on its own (ConversationView.SourceFilter.cs). As tall as
+                     the options button beside it, so the header never changes height when it comes or goes. -->
+                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                    <Button x:Name="SourceFilterButton" Click="SourceFilter_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Show messages from: All services" ToolTipService.ToolTip="Show one service"><Grid><FontIcon x:Name="SourceFilterGlyph" Glyph="&#xE71C;" FontSize="16"/><FontIcon x:Name="SourceFilterActiveGlyph" Glyph="&#xE71C;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Opacity="0"/></Grid></Button>
+                    <Button Click="ConversationMore_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" AutomationProperties.Name="Conversation options" ToolTipService.ToolTip="Conversation options" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}}"><FontIcon Glyph="&#xE712;" FontSize="16"/></Button>
+                </StackPanel>
+            </Grid>
+        </Border>
+        <Grid x:Name="DropOverlay" Grid.RowSpan="4" Canvas.ZIndex="30" Margin="0,0,12,12" CornerRadius="8" Visibility="Collapsed" AllowDrop="True" DragOver="DropOverlay_DragOver" DragLeave="DropOverlay_DragLeave" Drop="DropOverlay_Drop">
+            <Grid.Background><SolidColorBrush Color="{ThemeResource SolidBackgroundFillColorBase}" Opacity="0.9"/></Grid.Background>
+            <Rectangle Margin="12" RadiusX="8" RadiusY="8" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" StrokeDashArray="4,3" IsHitTestVisible="False"/>
+            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="320" IsHitTestVisible="False">
+                <FontIcon Glyph="&#xE723;" FontSize="32" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+                <TextBlock x:Name="DropOverlayTitle" Text="Drop to attach" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                <TextBlock x:Name="DropOverlayDetail" FontSize="12" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </Grid>
+        <ListView x:Name="MessageList" Grid.Row="2" Margin="0,0,12,0" ItemsSource="{x:Bind History.Messages}" SelectionMode="None" AutomationProperties.Name="Message history" ScrollViewer.HorizontalScrollBarVisibility="Disabled" Loaded="MessageList_Loaded" Padding="0,8,0,12">
+            <ListView.Header><Grid Margin="0,8" MinHeight="24" Visibility="{Binding History.HasMore, Converter={StaticResource VisibleWhenTrue}}">
+                <ProgressRing IsActive="{x:Bind History.IsLoadingOlder, Mode=OneWay}" Width="16" Height="16" HorizontalAlignment="Center" Visibility="{Binding History.IsLoadingOlder, Converter={StaticResource VisibleWhenTrue}}" AutomationProperties.Name="Loading earlier messages"/>
+                <HyperlinkButton Content="Couldn't load earlier messages · Try again" Command="{x:Bind History.LoadOlderCommand}" HorizontalAlignment="Center" Visibility="{Binding History.OlderLoadFailed, Converter={StaticResource VisibleWhenTrue}}"/>
+                <!-- One service shown on its own can be too short to scroll, and scrolling is what loads earlier messages.
+                     Kept within the header's 24 px so that showing it moves nothing. -->
+                <HyperlinkButton x:Name="FilteredLoadMore" Content="Load earlier messages" Command="{x:Bind History.LoadOlderCommand}" HorizontalAlignment="Center" FontSize="12" Padding="8,2" MinHeight="0" Visibility="{Binding History.ShowFilteredLoadMore, Converter={StaticResource VisibleWhenTrue}}"/>
+            </Grid></ListView.Header>
+            <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions>
+            <ListView.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="UseSystemFocusVisuals" Value="False"/><Setter Property="MinHeight" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="Margin" Value="0"/>
+                <!-- History rows are not selectable. Avoid the default presenter's selection/focus chrome. -->
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewItem">
+                    <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" ContentTransitions="{TemplateBinding ContentTransitions}" HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Padding="{TemplateBinding Padding}"/>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style></ListView.ItemContainerStyle>
+            <ListView.ItemTemplate><DataTemplate><views:MessageBubble/></DataTemplate></ListView.ItemTemplate>
+            <!-- The default panel, with CacheLength 1.0 rather than 4.0, which builds about two more screens of bubbles while an
+                 opening history is still hidden. Invented 80-message histories open in a median 176 ms at 1.0 against 222 ms at
+                 4.0, the first open 393 ms against 645. The bottom anchor sets ItemsUpdatingScrollMode in code (HistoryBottomAnchor).
+                 Bottom-aligned: a history shorter than the pane sits by the composer with the space above it, as in other
+                 messaging apps. Not a spacer row, which the read, scroll and probe code would all skip. -->
+            <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel CacheLength="1.0" VerticalAlignment="Bottom"/></ItemsPanelTemplate></ListView.ItemsPanel>
+        </ListView>
+        <ProgressRing x:Name="InitialLoadingIndicator" Grid.Row="2" Canvas.ZIndex="2" IsActive="False" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Loading conversation"/>
+        <Image x:Name="ConversationSnapshot" Grid.Row="2" Canvas.ZIndex="3" Margin="0,0,12,0" HorizontalAlignment="Left" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+        <Image x:Name="EmptyConversationArt" Grid.Row="2" Canvas.ZIndex="1" Source="ms-appx:///Assets/EmptyConversation.png" MaxWidth="420" MaxHeight="420" Margin="64,32,76,64" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}, ConverterParameter=Invert}" AutomationProperties.Name="No conversation selected"/>
+        <!-- The same surface as the floating pills below. A plain button's fill is nearly clear over the history, so the
+             pill would be hard to see over the messages behind it; its hover and pressed states keep the surface too. -->
+        <Button x:Name="JumpToLatest" Grid.Row="2" Canvas.ZIndex="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,12" Padding="12,8" CornerRadius="16" Visibility="Collapsed" Click="JumpToLatest_Click" ToolTipService.ToolTip="Jump to latest">
+            <Button.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <StaticResource x:Key="ButtonBackground" ResourceKey="AcrylicInAppFillColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="AcrylicInAppFillColorBaseBrush"/>
+                    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="AcrylicInAppFillColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrush" ResourceKey="CardStrokeColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="CardStrokeColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="CardStrokeColorDefaultBrush"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <StaticResource x:Key="ButtonBackground" ResourceKey="AcrylicInAppFillColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBackgroundPointerOver" ResourceKey="AcrylicInAppFillColorBaseBrush"/>
+                    <StaticResource x:Key="ButtonBackgroundPressed" ResourceKey="AcrylicInAppFillColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrush" ResourceKey="CardStrokeColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="CardStrokeColorDefaultBrush"/>
+                    <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="CardStrokeColorDefaultBrush"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries></ResourceDictionary></Button.Resources>
+            <StackPanel Orientation="Horizontal" Spacing="7"><FontIcon Glyph="&#xE74B;" FontSize="14"/><TextBlock x:Name="JumpLabel" Text="Latest" FontSize="12"/></StackPanel>
+        </Button>
+        <!-- Floats over the bottom of the history, centred on the composer below it, instead of joining the composer's stack:
+             showing or hiding it never resizes the conversation, and it fades rather than popping. Even sizes (36 px pill,
+             16 px ring, 16 px text line) keep the ring and the text on whole pixels; the text is raised 1 px because a
+             mostly lowercase line centred by its full line box, descenders included, reads low. The composer's own status
+             already reports this progress to assistive technology, so the faded-out copy stays out of the tree. -->
+        <Border x:Name="RecoveryIndicator" Grid.Row="2" Canvas.ZIndex="4" Margin="0,0,12,8" Height="36" Padding="16,0" CornerRadius="18"
+                HorizontalAlignment="Center" VerticalAlignment="Bottom" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Opacity="{Binding History.ShowRecoveryLoading, Converter={StaticResource OpacityWhenTrue}}">
+            <Border.OpacityTransition><ScalarTransition Duration="0:0:0.15"/></Border.OpacityTransition>
+            <StackPanel Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ProgressRing IsActive="{x:Bind History.ShowRecoveryLoading, Mode=OneWay}" Width="16" Height="16" VerticalAlignment="Center"/>
+                <TextBlock Text="Updating conversation…" FontSize="12" LineHeight="16" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center" Margin="0,-1,0,1"
+                           Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+            </StackPanel>
+        </Border>
+        <!-- The day being read, floating over the top of the history while the reader scrolls back through it (DatePill.cs).
+             An overlay like the one above: it never moves a row, never takes a click, and the day dividers in the history
+             already give the date to assistive technology. Centred on the list, whose right margin it repeats. -->
+        <Border x:Name="DatePill" Grid.Row="2" Canvas.ZIndex="4" Margin="0,8,12,0" Height="28" Padding="12,0" CornerRadius="14"
+                HorizontalAlignment="Center" VerticalAlignment="Top" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"
+                Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1"
+                Opacity="0">
+            <Border.OpacityTransition><ScalarTransition Duration="0:0:0.15"/></Border.OpacityTransition>
+            <TextBlock x:Name="DatePillText" FontSize="12" LineHeight="16" LineStackingStrategy="BlockLineHeight" VerticalAlignment="Center"
+                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+        </Border>
+        <Border x:Name="ComposerArea" Grid.Row="3" Padding="20,4,32,32" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}}">
+            <StackPanel Spacing="0">
+                <InfoBar x:Name="ComposerNotice" IsOpen="False" IsClosable="True" Severity="Informational"/>
+                <!-- A refused send is reported on its own row, with Retry, Edit and Remove (MessageBubble.NotSent), not here. -->
+                <!-- A send this conversation still had open when the app last closed. Explained, never resent. -->
+                <Border Margin="0,0,0,6" Padding="10,8" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                        Visibility="{Binding Composer.HasInterruptedSend, Converter={StaticResource VisibleWhenTrue}}">
+                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2"><TextBlock Text="{Binding Composer.InterruptedSendTitle}" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{Binding Composer.InterruptedSendText}" TextWrapping="Wrap" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource RailButton}" Width="28" Height="28" VerticalAlignment="Center" Command="{x:Bind Composer.DismissInterruptedSendCommand}" AutomationProperties.Name="Dismiss" ToolTipService.ToolTip="Dismiss"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
+                    </Grid>
+                </Border>
+                <!-- A Hermes thread's repeats, on a server that keeps them (ConversationView.Repeats.cs). -->
+                <StackPanel x:Name="RepeatStrip" Spacing="4" Margin="0,0,0,6" Visibility="Collapsed"/>
+                <!-- Send's change-of-service card in a merged conversation (ConversationView.RouteAsk.cs), in the reply bar's place: a reply never asks.
+                     A plain Windows card; the services' names in their colours are the only colour on it besides Send. -->
+                <Border x:Name="RouteAskCard" Margin="0,0,0,6" Padding="12,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                        BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="Collapsed">
+                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="2" VerticalAlignment="Center">
+                            <TextBlock x:Name="RouteAskTitle" FontWeight="SemiBold" FontSize="14" TextWrapping="Wrap"/>
+                            <TextBlock x:Name="RouteAskLine" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <CheckBox x:Name="RouteAskKeep" Margin="0,4,0,0" MinHeight="24" Padding="8,0,0,0" VerticalContentAlignment="Center">
+                                <TextBlock x:Name="RouteAskKeepText" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"/>
+                            </CheckBox>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                            <Button x:Name="RouteAskSend" Content="Send" Style="{StaticResource AccentButtonStyle}" MinWidth="72" Click="RouteAskSend_Click" ToolTipService.ToolTip="Send (Enter)"/>
+                            <Button x:Name="RouteAskCancel" Content="Cancel" MinWidth="72" Click="RouteAskCancel_Click" ToolTipService.ToolTip="Cancel (Esc)"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+                <Border x:Name="ReplyPreview" Margin="0,0,0,6" Padding="10,7" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="3,0,0,0" Visibility="{Binding Composer.HasReply, Converter={StaticResource VisibleWhenTrue}}">
+                    <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3"><TextBlock Text="Replying to message" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="{x:Bind Composer.ReplyPreview, Mode=OneWay}" TextTrimming="CharacterEllipsis" MaxLines="2" TextWrapping="Wrap" FontSize="12"/></StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource RailButton}" Width="28" Height="28" Command="{x:Bind Composer.CancelReplyCommand}" AutomationProperties.Name="Cancel reply" ToolTipService.ToolTip="Cancel reply (Esc)"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
+                    </Grid>
+                </Border>
+                <!-- A sent message being edited in the composer below (ConversationView.InlineEdit.cs), drawn as the reply bar is. -->
+                <Border x:Name="EditingBar" Margin="0,0,0,6" Padding="10,7" CornerRadius="6" Background="{ThemeResource SubtleFillColorSecondaryBrush}" BorderBrush="{ThemeResource SystemControlHighlightAccentBrush}" BorderThickness="3,0,0,0" Visibility="{Binding Composer.IsEditing, Converter={StaticResource VisibleWhenTrue}}">
+                    <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <StackPanel Spacing="3"><TextBlock Text="Editing message" FontWeight="SemiBold" FontSize="12"/><TextBlock Text="Enter to save · Esc to cancel" TextTrimming="CharacterEllipsis" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></StackPanel>
+                        <Button x:Name="EditingCancel" Grid.Column="1" Style="{StaticResource RailButton}" Width="28" Height="28" Click="EditingCancel_Click" AutomationProperties.Name="Cancel editing" ToolTipService.ToolTip="Cancel editing (Esc)"><FontIcon Glyph="&#xE711;" FontSize="12"/></Button>
+                    </Grid>
+                </Border>
+                <Grid x:Name="ComposerHost" Margin="0,18,0,0">
+                <Border x:Name="ComposeSurface" CornerRadius="8" BorderThickness="1" BorderBrush="{ThemeResource ComposerStrokeBrush}" Background="{ThemeResource ControlFillColorDefaultBrush}" Padding="4">
+                    <StackPanel>
+                    <!-- Photos to send sit inside the composer, above the line that captions them: adding one grows the composer
+                         once, rather than putting a name line, an 88-pixel strip and a gap above it that push the conversation up.
+                         The thumbnails start where the text does (the add button, the column gap, the text box's own padding). -->
+                    <ScrollViewer x:Name="AttachmentPreview" Margin="40,2,4,4" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                                  HorizontalScrollMode="Enabled" VerticalScrollMode="Disabled"
+                                  Visibility="{x:Bind Transfers.ShowPhotoPreview, Mode=OneWay}" Opacity="{x:Bind Transfers.PhotoPreviewOpacity, Mode=OneWay}"
+                                  AutomationProperties.Name="{x:Bind Transfers.PhotoName, Mode=OneWay}">
+                        <!-- One tile per staged photo, kept by ConversationView.StagedPhotos.cs rather than an ItemsControl, so
+                             reordering moves pictures between tiles that stay where they are instead of rebuilding them. -->
+                        <StackPanel x:Name="StagedPhotoStrip" Orientation="Horizontal" Spacing="6" TabFocusNavigation="Once"/>
+                    </ScrollViewer>
+                    <!-- A recorded voice message waiting to be sent, in the player a received recording uses, so it can be heard
+                         before Send (ConversationView.VoiceNotes.cs). Starts where the photos and the text do. -->
+                    <Grid x:Name="StagedRecordingHost" Margin="40,2,4,4" ColumnSpacing="4" Visibility="Collapsed" HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <ContentPresenter x:Name="StagedRecordingPlayer"/>
+                        <Button x:Name="StagedRecordingRemove" Grid.Column="1" Click="StagedRecordingRemove_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" AutomationProperties.Name="Delete voice message" ToolTipService.ToolTip="Delete voice message"><FontIcon Glyph="&#xE74D;" FontSize="16"/></Button>
+                    </Grid>
+                    <Grid>
+                    <Grid x:Name="ComposeRow" ColumnSpacing="2"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="ComposeAddButton" Click="ComposeAdd_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Bottom" IsEnabled="{x:Bind History.HasConversation, Mode=OneWay}" AutomationProperties.Name="Attach a photo or file" ToolTipService.ToolTip="Attach a photo or file · or drag one onto the conversation"><FontIcon Glyph="&#xE723;" FontSize="16"/></Button>
+                        <TextBox x:Name="ComposeBox" Grid.Column="1" Text="{Binding Composer.Text, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AcceptsReturn="True" TextWrapping="Wrap" MinHeight="32" MaxHeight="160" MaxLength="65536" BorderThickness="0" Background="Transparent" Padding="6,6,6,4" PlaceholderText="Message" PlaceholderForeground="{ThemeResource PlaceholderTextBrush}" AutomationProperties.Name="Message" IsEnabled="{x:Bind History.HasConversation, Mode=OneWay}" IsReadOnly="{x:Bind Composer.IsReadOnly, Mode=OneWay}" PreviewKeyDown="Composer_PreviewKeyDown" Paste="Composer_Paste" AutomationProperties.HelpText="Enter to send · Shift+Enter for a new line · Ctrl+Shift+Enter to send later">
+                            <TextBox.Resources>
+                                <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="Transparent"/>
+                                <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="Transparent"/>
+                                <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent"/>
+                                <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent"/>
+                                <Thickness x:Key="TextControlBorderThemeThicknessFocused">0</Thickness>
+                            </TextBox.Resources>
+                        </TextBox>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="ComposeTransportLabel" FontSize="10" FontWeight="SemiBold" Margin="4,0" VerticalAlignment="Center" Foreground="{ThemeResource MetadataTextBrush}" IsTextSelectionEnabled="False" Visibility="Collapsed"/>
+                        <!-- Which SIM a dual-SIM phone sends this Google conversation from (ConversationView.SimChip.cs). Display only. -->
+                        <Border x:Name="SimChip" Margin="2,0,4,0" Padding="6,1,7,2" CornerRadius="8" VerticalAlignment="Center" BorderThickness="1" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Ellipse x:Name="SimChipDot" Width="6" Height="6" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
+                                <TextBlock x:Name="SimChipText" FontSize="10" MaxWidth="120" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Foreground="{ThemeResource MetadataTextBrush}" IsTextSelectionEnabled="False"/>
+                            </StackPanel>
+                        </Border>
+                        </StackPanel>
+                        <views:SendingServicePicker x:Name="ServicePicker" Grid.Column="3" VerticalAlignment="Bottom" RouteSelected="ServicePicker_RouteSelected" Visibility="{Binding History.HasMembers, Mode=OneWay, Converter={StaticResource VisibleWhenTrue}}"/>
+                        <Button x:Name="EmojiButton" Grid.Column="4" Click="Emoji_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Bottom" IsEnabled="{x:Bind History.HasConversation, Mode=OneWay}" AutomationProperties.Name="Emoji" ToolTipService.ToolTip="Emoji"><FontIcon Glyph="&#xE76E;" FontSize="16"/></Button>
+                        <Button x:Name="ComposerSend" Grid.Column="5" Click="SendComposer_Click" Style="{StaticResource SendButton}" Margin="2,0,0,0" VerticalAlignment="Bottom" Visibility="Collapsed" AutomationProperties.Name="Send" ToolTipService.ToolTip="Send message"><FontIcon Glyph="&#xE724;" FontSize="14"/></Button>
+                        <!-- Where Send appears, while there is nothing to send, and only for a service that sends an audio file. -->
+                        <Button x:Name="ComposerMic" Grid.Column="5" Click="ComposerMic_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" Margin="2,0,0,0" VerticalAlignment="Bottom" Visibility="Collapsed" AutomationProperties.Name="Record a voice message" ToolTipService.ToolTip="Record a voice message (Ctrl+Shift+R)"><FontIcon Glyph="&#xE720;" FontSize="16"/></Button>
+                    </Grid>
+                    <!-- Takes the text row's place while recording, at the height that row had, so the composer does not move.
+                         Cancel keeps nothing; Stop keeps the recording in the composer for review, and nothing is sent until Send. -->
+                    <Grid x:Name="RecordingBar" Visibility="Collapsed" ColumnSpacing="8" VerticalAlignment="Stretch" PreviewKeyDown="RecordingBar_PreviewKeyDown" AutomationProperties.Name="Recording a voice message">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="RecordingCancel" Click="RecordingCancel_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Bottom" AutomationProperties.Name="Cancel recording" ToolTipService.ToolTip="Cancel recording (Esc)"><FontIcon Glyph="&#xE74D;" FontSize="16"/></Button>
+                        <Ellipse x:Name="RecordingDot" Grid.Column="1" Width="8" Height="8" Margin="4,0,0,12" VerticalAlignment="Bottom" Fill="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                        <TextBlock x:Name="RecordingTime" Grid.Column="2" Text="0:00" MinWidth="64" FontSize="14" LineHeight="20" LineStackingStrategy="BlockLineHeight" Margin="0,0,0,6" VerticalAlignment="Bottom"/>
+                        <StackPanel x:Name="RecordingMeter" Grid.Column="3" Orientation="Horizontal" Spacing="2" Height="24" Margin="0,0,0,4" VerticalAlignment="Bottom" HorizontalAlignment="Left" AutomationProperties.AccessibilityView="Raw"/>
+                        <Button x:Name="RecordingStop" Grid.Column="4" Click="RecordingStop_Click" Style="{StaticResource SendButton}" Margin="2,0,0,0" VerticalAlignment="Bottom" Background="{ThemeResource SystemFillColorCriticalBrush}" Foreground="White" AutomationProperties.Name="Stop recording" ToolTipService.ToolTip="Stop recording (Enter)"><FontIcon Glyph="&#xE71A;" FontSize="12"/></Button>
+                    </Grid>
+                    </Grid>
+                    </StackPanel>
+                </Border>
+                <!-- In the composer's place, at its size and with its border and fill, while this conversation is written in a
+                     window of its own (ConversationView.WrittenElsewhere.cs): one button, which switches to that window. The
+                     glyph sits where the paperclip does and the words where the box's text starts. -->
+                <Button x:Name="ComposeElsewhereButton" Click="ComposeElsewhere_Click" Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                        MinHeight="42" Padding="4,0" CornerRadius="8" BorderThickness="1" AutomationProperties.Name="This conversation is open in another window">
+                    <Button.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>
+                        <ResourceDictionary x:Key="Default">
+                            <StaticResource x:Key="ButtonBorderBrush" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonForeground" ResourceKey="TextFillColorSecondaryBrush"/>
+                            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush"/>
+                            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorSecondaryBrush"/>
+                        </ResourceDictionary>
+                        <ResourceDictionary x:Key="Light">
+                            <StaticResource x:Key="ButtonBorderBrush" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonBorderBrushPointerOver" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonBorderBrushPressed" ResourceKey="ControlStrokeColorDefaultBrush"/>
+                            <StaticResource x:Key="ButtonForeground" ResourceKey="TextFillColorSecondaryBrush"/>
+                            <StaticResource x:Key="ButtonForegroundPointerOver" ResourceKey="TextFillColorPrimaryBrush"/>
+                            <StaticResource x:Key="ButtonForegroundPressed" ResourceKey="TextFillColorSecondaryBrush"/>
+                        </ResourceDictionary>
+                    </ResourceDictionary.ThemeDictionaries></ResourceDictionary></Button.Resources>
+                    <Grid ColumnSpacing="2"><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8A7;" FontSize="16"/>
+                        <TextBlock Grid.Column="1" Text="This conversation is open in another window" Margin="6,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                    </Grid>
+                </Button>
+                <!-- Teams-style: the avatar peeks out from behind the composer. This strip ends at the composer's top
+                     edge and clips the rest of the avatar, which rises into view from below that edge. -->
+                <Grid x:Name="TypingPeek" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="24,-22,0,0" Width="400" Height="22" IsHitTestVisible="False">
+                    <Grid.Clip><RectangleGeometry Rect="0,0,400,22"/></Grid.Clip>
+                    <views:TypingIndicator x:Name="DirectTypingIndicator" HorizontalAlignment="Left" VerticalAlignment="Top" Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"/>
+                </Grid>
+                </Grid>
+            </StackPanel>
+        </Border>
+        <!-- Google gives every call and voicemail its own thread, so this conversation has exactly one thing in it.
+             The card takes the history's place rather than sitting under it: there is nothing to scroll past. -->
+        <views:CallEventCard x:Name="CallHistoryCard" Grid.Row="2" Canvas.ZIndex="5" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>

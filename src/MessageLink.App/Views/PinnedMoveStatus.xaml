@@ -1,0 +1,8 @@
+<UserControl
+    x:Class="MessageLink.App.Views.PinnedMoveStatus"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsHitTestVisible="False" IsTabStop="False" VerticalAlignment="Top" HorizontalAlignment="Left" Width="1" Height="1">
+    <!-- Says where a dragged pin would land, for screen readers; the cards sliding aside show it on screen. -->
+    <TextBlock x:Name="DropStatus" Opacity="0" Height="1" Width="1" AutomationProperties.LiveSetting="Polite"/>
+</UserControl>

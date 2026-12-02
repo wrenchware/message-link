@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The Microsoft Store package's manifest. installer\Build-StorePackage.ps1 fills the $...$ tokens and packs it with the
+     same files the installer ships (artifacts\publish). Identity, Publisher and PublisherDisplayName are the Partner Center
+     reservation's (Product identity page), given by the script.
+     A packaged copy keeps its data in the package's LocalState and takes its own lock (AppPaths), so it runs beside the
+     unpackaged install without reading it. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:desktop2="http://schemas.microsoft.com/appx/manifest/desktop/windows10/2"
+  xmlns:desktop4="http://schemas.microsoft.com/appx/manifest/desktop/windows10/4"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap uap3 uap5 desktop desktop2 desktop4 com rescap">
+  <Identity Name="$IdentityName$" Publisher="$Publisher$" Version="$Version$" ProcessorArchitecture="x64" />
+  <Properties>
+    <!-- The Store title; it must be a name reserved for this app in Partner Center. -->
+    <DisplayName>$DisplayName$</DisplayName>
+    <PublisherDisplayName>$PublisherDisplayName$</PublisherDisplayName>
+    <Logo>Assets\Store\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22000.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Applications>
+    <Application Id="App" Executable="MessageLink.exe" EntryPoint="Windows.FullTrustApplication">
+      <!-- The name in Start, the taskbar and Windows' notification settings. Partner Center checks this one against the
+           reserved names too, so it is the second name reserved for the app (Build-StorePackage.ps1 -TileName). -->
+      <uap:VisualElements DisplayName="$TileName$" Description="All your messages, linked."
+        BackgroundColor="transparent" Square150x150Logo="Assets\Store\Square150x150Logo.png" Square44x44Logo="Assets\Store\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Store\Wide310x150Logo.png" Square71x71Logo="Assets\Store\Square71x71Logo.png" Square310x310Logo="Assets\Store\Square310x310Logo.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- "Start with Windows" (PackagedStartup): off until the user turns it on in Settings, and started with activation
+             kind StartupTask, which App treats as a start in the background. -->
+        <desktop:Extension Category="windows.startupTask">
+          <desktop:StartupTask TaskId="MessagesStartup" Enabled="false" DisplayName="$TileName$" />
+        </desktop:Extension>
+        <!-- Clicking a notification while Messages is closed starts it through this COM class (Windows App SDK app
+             notifications). Its own id, not the unpackaged install's, which Windows generated per exe path. -->
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="9105d32d-d3cb-41be-a50b-0eaea7c80ca6" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="MessageLink.exe" Arguments="----AppNotificationActivated:" DisplayName="$TileName$">
+              <com:Class Id="9105d32d-d3cb-41be-a50b-0eaea7c80ca6" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <!-- A program inside the package folder cannot be started with the package's identity by its path, so tools
+             (tools\Stop-MessageLink.ps1's quit requests: the app's, and the server's, which the app passes on with the identity) and Win+R
+             reach it by this name. -->
+        <uap3:Extension Category="windows.appExecutionAlias" Executable="MessageLink.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap3:AppExecutionAlias>
+            <desktop:ExecutionAlias Alias="$Alias$" />
+          </uap3:AppExecutionAlias>
+        </uap3:Extension>
+        <!-- Message Link in Windows Terminal: Terminal reads a packaged app's profile fragments from Public\Fragments, which Build-StorePackage.ps1
+             fills with the fragment mlink prints for a package (its terminal-profile command); the profile runs mlink through its alias below. -->
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.terminal.settings" Id="MessageLinkTerminal" PublicFolder="Public" DisplayName="$TileName$" />
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+    <!-- mlink, Message Link in a terminal: a console program, reached by its alias ("mlink" in any terminal) and from
+         Windows Terminal's profile, with no entry in Start. A packaged console program declares the console subsystem, on the application and on
+         its alias, and must declare itself multi-instanced. It is an application of its own because one application takes one alias extension
+         (MakeAppx refuses a second). The certification kit's optional "Application count" test fails a second application, but the Store takes
+         them in desktop packages: a Store-signed desktop app from a large publisher declares two helper applications this way (AppListEntry none, an alias each). -->
+    <Application Id="Mlink" Executable="mlink.exe" EntryPoint="Windows.FullTrustApplication" desktop4:Subsystem="console" desktop4:SupportsMultipleInstances="true">
+      <uap:VisualElements DisplayName="$TileName$" Description="Message Link in a terminal." AppListEntry="none"
+        BackgroundColor="transparent" Square150x150Logo="Assets\Store\Square150x150Logo.png" Square44x44Logo="Assets\Store\Square44x44Logo.png" />
+      <Extensions>
+        <uap5:Extension Category="windows.appExecutionAlias" Executable="mlink.exe" EntryPoint="Windows.FullTrustApplication">
+          <uap5:AppExecutionAlias desktop4:Subsystem="console">
+            <uap5:ExecutionAlias Alias="mlink.exe" />
+          </uap5:AppExecutionAlias>
+        </uap5:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <!-- A desktop app with helper processes, a tray icon and WebView2 sign-in: Partner Center asks why at submission. -->
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+  <!-- The two Tailscale nodes, the server's door (messages-tailnet.exe) and the app's (tailnet-helper.exe), each open a UDP port on every interface,
+       chosen at random; nothing else in the package listens off loopback. Declared here, the package's install puts up one inbound rule each for the
+       version's own path, moves it with every update and removes it with the package, so Windows Firewall never asks and no rule is left for an old
+       version's folder (measured on a test package: every network type). -->
+  <Extensions>
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="messages-tailnet.exe">
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+    <desktop2:Extension Category="windows.firewallRules">
+      <desktop2:FirewallRules Executable="tailnet-helper.exe">
+        <desktop2:Rule Direction="in" IPProtocol="UDP" Profile="all" />
+      </desktop2:FirewallRules>
+    </desktop2:Extension>
+  </Extensions>
+</Package>

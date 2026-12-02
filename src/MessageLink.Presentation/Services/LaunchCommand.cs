@@ -1,0 +1,69 @@
+namespace MessageLink.Presentation.Services;
+
+// Settings and Unread are never parsed from a command line: the shell uses them to bring Message Link forward on a screen
+// (the tray menu, the console). Appended, so the parsed three keep their values.
+public enum LaunchAction { NewChat, Search, OpenChat, Settings, Unread, SignIn }
+
+// Command-line actions used by the taskbar jump list. A running app receives them through activation redirection. SignIn is the PC's own server asking
+// for an account's native sign-in window (Connect on its page on this PC); Service names the account by the server's own word.
+public sealed record LaunchCommand(LaunchAction Action, string? ChatId = null, string? Service = null)
+{
+    private const string SignInPrefix = "--sign-in=";
+
+    /// <summary>The services a sign-in can be asked for, by the server's words (ServerAccountProviders).</summary>
+    public static readonly IReadOnlyList<string> SignInServices = ["google-messages", "messenger", "instagram", "google-voice"];
+
+    public static string SignInArgument(string service)
+        => SignInServices.Contains(service) ? SignInPrefix + service : throw new ArgumentException("Unsupported service.", nameof(service));
+
+    public const string NewChatArgument = "--new-chat";
+    public const string SearchArgument = "--search";
+    private const string OpenChatPrefix = "--open-chat=";
+    // Started at sign-in: Message Link connects and notifies but shows no window until the user asks for it. It is not a
+    // command, so Parse returns null for it.
+    public const string BackgroundArgument = "--background";
+
+    // Asked by tools (tools\Stop-MessageLink.ps1) before a build or an install: the running Message Link quits as the tray's Quit
+    // does, so the next launch does not take it for a crash. Not a command either; only Program.Main and App act on it.
+    public const string QuitArgument = "--quit";
+    // A person asking, from the taskbar's jump list: the tray's Quit, which shows what is keeping it open or asks about unsaved messages. --quit refuses those cases in the log
+    // alone, for a tool to go on from, and for a person it would be a menu item that did nothing.
+    public const string QuitFromMenuArgument = "--quit-from-menu";
+    // Asked by tools (tools\Stop-MessageLink.ps1) through a Store package's execution alias: the server beside this program is asked to quit, and its answer is the exit
+    // code. A packaged MessageLinkServer.exe started by its path runs without the package's identity, so its --quit looks for another data root's server; this
+    // program started by the alias has the identity, and the server's --quit it starts inherits it. Not a command either; only Program.Main acts on it.
+    public const string QuitServerArgument = "--quit-server";
+
+    // Started again by Windows after a Microsoft Store update replaced the running app (WindowsStoreUpdates.RegisterRestart),
+    // whose window was open: a background launch that then shows the window as it was: an update keeps
+    // the last state. Restored shows it without activating it, so nothing is read until the person turns to it: the
+    // Store's own updates come whenever it likes. RestoredFront is for the person's own Restart to update, made from the
+    // open window: it comes forward as opening it from the tray does. Not commands either.
+    public const string RestoredArgument = "--restored";
+    public const string RestoredFrontArgument = "--restored-front";
+
+    // Asked by this PC's own server, from Manage server in its icon's menu while no window is open: Message Link starts in the tray, as at
+    // sign-in, and opens only the server's page window. Not a command either.
+    public const string ManageServerArgument = "--manage-server";
+
+    public static string OpenChatArgument(string chatId)
+        => IsChatId(chatId) ? OpenChatPrefix + chatId : throw new ArgumentException("Unsupported chat id.", nameof(chatId));
+
+    public static LaunchCommand? Parse(IEnumerable<string> arguments)
+    {
+        foreach (var raw in arguments)
+        {
+            var argument = raw.Trim('"');
+            if (argument == NewChatArgument) return new(LaunchAction.NewChat);
+            if (argument == SearchArgument) return new(LaunchAction.Search);
+            if (argument.StartsWith(OpenChatPrefix, StringComparison.Ordinal) && argument[OpenChatPrefix.Length..] is var id && IsChatId(id))
+                return new(LaunchAction.OpenChat, id);
+            if (argument.StartsWith(SignInPrefix, StringComparison.Ordinal) && argument[SignInPrefix.Length..] is var service && SignInServices.Contains(service))
+                return new(LaunchAction.SignIn, Service: service);
+        }
+        return null;
+    }
+
+    public static bool IsChatId(string? id)
+        => id is { Length: > 0 and <= 512 } && !id.Any(c => char.IsWhiteSpace(c) || char.IsControl(c) || c == '"');
+}

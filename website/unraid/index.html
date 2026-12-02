@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unraid · Message Link</title>
+<meta name="description" content="Run Message Link Server as a container on Unraid: the folders, the template's fields, the setup code, updates and backups.">
+<link rel="icon" href="../assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon-192.png">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<aside class="side">
+  <a class="brand" href="../"><img src="../assets/icon-64.png" alt="" width="40" height="40">Message Link</a>
+  <nav aria-label="Site">
+    <a href="../"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z"/></svg><span>Overview</span></a>
+    <a href="../setup/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.2 8.8-2 4.4-4.4 2 2-4.4z"/></svg><span>Get started</span></a>
+    <p class="grp">Apps</p>
+    <a href="../windows/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1"/></svg><span>Windows</span></a>
+    <a href="../android/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Android</span></a>
+    <p class="grp">Always-on server</p>
+    <a href="../unraid/" class="here" aria-current="page"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><span>Unraid</span></a>
+    <a href="../proxmox/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 20.5 8 12 12.5 3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></svg><span>Proxmox</span></a>
+    <a href="../docker/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span>Docker</span></a>
+    <a href="../linux/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/></svg><span>Linux</span></a>
+    <p class="grp">Server</p>
+    <a href="../tailscale/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5S9.7 5.9 12 3.5z"/></svg><span>Tailscale</span></a>
+    <a href="../firebase/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span>Notifications</span></a>
+    <a class="end" href="../security/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><span>Security</span></a>
+    <a href="../privacy/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 19.5 6v5.5c0 4.5-3.2 7.7-7.5 9-4.3-1.3-7.5-4.5-7.5-9V6z"/></svg><span>Privacy policy</span></a>
+  </nav>
+</aside>
+
+<div class="pane">
+<header class="top"><p><span class="here">Unraid</span></p></header>
+
+<main>
+  <h1 class="with-logo"><span class="logo"><img src="../assets/logos/unraid.svg" alt="" width="26" height="26"></span>Message Link Server on Unraid</h1>
+  <p class="lead">A container on your Unraid server, installed from Community Applications.</p>
+
+  <div class="note warn">
+    <p><strong>Not listed yet.</strong> Message Link Server isn't in Community Applications yet, so it won't appear in Apps. The steps below are how the install goes once it is.</p>
+  </div>
+
+  <h2>Before you start</h2>
+  <ul class="box checks">
+    <li>Unraid with Docker turned on.</li>
+    <li>A network share for the server's daily backups, chosen later on its page. A share on this Unraid server works.</li>
+    <li>About 4 GB of memory for the container. The server's Chrome browser handles new sign-ins for all four services.</li>
+  </ul>
+
+  <h2>Install</h2>
+  <ol class="steps">
+    <li><p><strong>Set Docker's stop timeout.</strong> In <strong>Settings › Docker</strong>, set <strong>Docker Stop Timeout</strong> to at least 60 seconds, then <strong>Apply</strong>. Messages that are being sent can then finish when the container stops.</p></li>
+    <li><p><strong>Find it in Apps.</strong> Search for <strong>Message Link Server</strong> and choose <strong>Install</strong>.</p></li>
+    <li>
+      <p><strong>Check the fields.</strong> The defaults suit most servers:</p>
+      <dl class="fields">
+        <div><dt>Port</dt><dd>8787. The Message Link apps and the server's page both use it.</dd></div>
+        <div><dt>Reach from your tailnet</dt><dd>1, so your phone reaches the server from anywhere through Tailscale. The server's page signs it in.</dd></div>
+      </dl>
+      <p>Under <strong>Show more settings</strong> there are a few you can leave alone: a <strong>Tailscale auth key</strong> for signing in without a browser (see <a href="../tailscale/#auth-key">Tailscale</a>), the <strong>Server page password</strong> if you'd rather set it here than on the page, and <strong>Google Messages and Voice</strong>, which is on.</p>
+    </li>
+    <li><p><strong>Apply.</strong></p></li>
+    <li>
+      <p><strong>Get the setup code.</strong> On the Docker tab, click the container's icon and choose <strong>Logs</strong>, or in the terminal:</p>
+<pre><code>docker logs messages-server 2>&amp;1 | grep -i "setup code"</code></pre>
+    </li>
+    <li><p><strong>Open the page.</strong> The container's icon, <strong>WebUI</strong>, or <code>https://&lt;your server&gt;:8787/</code>. Then follow the <a href="#first-run">first run</a>.</p></li>
+  </ol>
+
+  <h2 id="first-run">On the server's page</h2>
+  <ol class="steps">
+    <li>Accept the certificate warning once: the server made its own certificate.</li>
+    <li>Enter the setup code, then choose the page's password.</li>
+    <li>If you have a backup, choose <strong>Restore from a backup</strong> on the first setup screen, before connecting accounts. Stop the old server first.</li>
+    <li>Connect your accounts: <strong>Connect…</strong> beside each service.</li>
+    <li>Sign the server in to <a href="../tailscale/">Tailscale</a>, and disable its key expiry.</li>
+    <li>Set up <a href="../firebase/">notifications</a>. A phone needs them before it can join.</li>
+    <li>Add your phone: scan the code from your own server's page, check the server shown, then choose <strong>Join</strong>. Send a test notification once the phone is joined.</li>
+    <li>Add a PC, then choose where backups go and their password.</li>
+  </ol>
+  <p>Anyone with the page's password can manage the server. Joined phones and PCs read and send messages. To pick setup up later, choose <strong>Continue setup</strong> on the Overview. <a href="../setup/#first-run">More about the first run</a>.</p>
+
+  <h2>Updates</h2>
+  <p>In <strong>Auto Update Applications</strong>, turn on <code>messages-server</code> in the nightly schedule and set its <strong>Docker stop timeout/delay</strong> to at least 60 seconds as well. The plugin uses its own shorter timeout otherwise. An update restarts the server with the same sign-ins and devices.</p>
+
+  <h2>Where things live</h2>
+  <dl class="fields">
+    <div><dt>Keys</dt><dd>A Docker volume, <code>messages-server-keys</code>, inside Docker's own storage and outside every share. It holds the keys the data is sealed with and the server's Tailscale identity.</dd></div>
+    <div><dt>Data</dt><dd>A Docker volume, <code>messages-server-data</code>, beside the keys in Docker's own storage: sign-ins, history and devices. Everything secret in it is sealed, so a copy of it alone is useless. Leave room in Docker's storage for your history.</dd></div>
+    <div><dt>Backups</dt><dd>The network share you choose on the server's page. A backup holds your history and the server's identity, never a service sign-in. After restoring one you sign in to each account again, and your devices stay joined.</dd></div>
+  </dl>
+  <div class="note warn">
+    <p>Recreating Docker's image file (<code>docker.img</code>) deletes both volumes: the data and the keys it is sealed with. The server's own backups are how you come back from that: restore one on the page of a fresh server.</p>
+  </div>
+
+  <h2>Good to know</h2>
+  <ul class="box">
+    <li>Keep the port on your home network. To reach the server away from home, use its Tailscale door rather than publishing the port on Unraid's own Tailscale.</li>
+    <li>The server's Google Chrome runs every page in Chrome's sandbox. For that, the container runs without Docker's default system call filter (<code>seccomp=unconfined</code>). It still runs as its own user, with every capability dropped.</li>
+    <li>Stop it from the Docker tab, or with <code>docker stop -t 60 messages-server</code>, so pending sends finish.</li>
+  </ul>
+</main>
+
+<footer>
+  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+</footer>
+</div>
+</body>
+</html>

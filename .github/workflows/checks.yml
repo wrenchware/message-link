@@ -1,0 +1,25 @@
+name: Checks
+
+# What runs with no secrets on every push to main and every pull request: the word check (.github/scripts/word-check.py),
+# which refuses code and comments that name the tools a change was written or reviewed with. The contract harness needs
+# Windows and runs before each push to main.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  words:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Word check
+        run: |
+          python3 .github/scripts/word-check.py --self-test
+          python3 .github/scripts/word-check.py

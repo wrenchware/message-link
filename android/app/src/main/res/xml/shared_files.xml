@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Only these folders are ever handed to another app: the media folder (MediaFiles.kt) to open or share a photo, the camera folder
+     (MediaPanel.kt) for the system camera to put a new photo or clip in, and the diagnostics folder (PhoneDiary.kt) for the filtered diary that
+     Settings shares. Never the kept list, faces or anything else in the cache. -->
+<paths>
+    <cache-path name="media" path="media/" />
+    <cache-path name="camera" path="camera/" />
+    <cache-path name="diagnostics" path="diagnostics/" />
+</paths>

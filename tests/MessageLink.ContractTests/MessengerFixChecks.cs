@@ -1,0 +1,208 @@
+using MessageLink.App.Services.Messenger;
+using MessageLink.GoogleMessages.Spike;
+
+internal static class MessengerFixChecks
+{
+    public static async Task RunAsync()
+    {
+        // A conversation delete whose request errored may have happened, so it must never read as a known outcome;
+        // a refusal, an unloaded conversation or a helper not connected is definite.
+        Check(MessengerFailure.IsDeleteUnknown("delete_failed"));
+        Check(MessengerFailure.IsDeleteUnknown("delete_unconfirmed"));
+        Check(MessengerFailure.IsDeleteUnknown(HelperErrorCodes.Sanitize("upstream prose")));
+        foreach (var code in new[] { "delete_rejected", "chat_unavailable", "not_connected", "login_required", "invalid_input" })
+            Check(HelperErrorCodes.Sanitize(code) == code && !MessengerFailure.IsDeleteUnknown(code));
+        // The words the person reads for a refusal and for an unknown outcome.
+        Check(MessengerFailure.ExplainDelete("delete_rejected") == "Facebook refused to delete this conversation.");
+        Check(MessengerFailure.ExplainDelete("delete_failed") == "The delete outcome is unknown. Check Messenger before trying again.");
+        Console.WriteLine("PASS Messenger marks an errored conversation delete as uncertain and a refusal as definite");
+
+        // Archiving and bringing back: Messenger can acknowledge an unarchive and leave the conversation archived
+        // while every Message Link client shows it in the inbox. A move Messenger did not state reaches the app as
+        // update_unconfirmed, intact, and reads as uncertain like an errored request: it may yet happen, so it is never
+        // repeated by itself. A refusal, an unloaded conversation and a helper not connected are definite.
+        Check(HelperErrorCodes.Sanitize("update_unconfirmed") == "update_unconfirmed");
+        Check(MessengerFailure.IsUpdateUnknown("update_unconfirmed") && MessengerFailure.IsUpdateUnknown("update_failed"));
+        Check(MessengerFailure.IsUpdateUnknown(HelperErrorCodes.Sanitize("upstream prose")) && MessengerFailure.IsUpdateUnknown(nameof(IOException)));
+        foreach (var code in new[] { "update_rejected", "chat_unavailable", "not_connected", "login_required", "invalid_input" })
+            Check(HelperErrorCodes.Sanitize(code) == code && !MessengerFailure.IsUpdateUnknown(code));
+        Check(MessengerFailure.ExplainUpdate("update_unconfirmed")
+            == "Messenger didn't confirm the move, so the conversation stays where it was here. Check Messenger before trying again.");
+        Check(MessengerFailure.ExplainUpdate("update_rejected") == "Messenger would not change that conversation.");
+        Check(MessengerFailure.ExplainUpdate("update_failed") == "The archive result is unknown. Refresh chats before trying again.");
+        Check(MessengerFailure.ExplainUpdate("not_connected") == "Messenger is not connected. Reconnect it in Settings.");
+        foreach (var code in new[] { "update_unconfirmed", "update_rejected", "update_failed", "chat_unavailable", "not_connected", "invalid_input", "" })
+            Check(!MessengerFailure.ExplainUpdate(code).Contains('_'));
+        // The backend answers with the helper's verdict and moves nothing itself; the helper moves its own copy on
+        // Messenger's bare acknowledgement, as Messenger states neither move to the device that asked, through the
+        // same rows as Messenger's own move, and never sends remove type 2.
+        var settings = Source(@"src\MessageLink.Backends\Services\Messenger\MessengerBackend.Settings.cs");
+        Check(settings.Contains("new SendException(MessengerFailure.IsUpdateUnknown(failure.Message), MessengerFailure.ExplainUpdate(failure.Message))", StringComparison.Ordinal));
+        var update = Source(@"helpers\Messenger\helper\updatechat.go");
+        Check(update.Contains("return nil, \"update_unconfirmed\"", StringComparison.Ordinal) && !update.Contains("RemoveType: 2", StringComparison.Ordinal)
+            && update.Contains("LSMoveThreadToInboxAndUpdateParent{{ThreadKey: key}}", StringComparison.Ordinal) && update.Contains("outcome=acknowledged", StringComparison.Ordinal)
+            && !Source(@"helpers\Messenger\helper\store.go").Contains("func (s *store) setArchived", StringComparison.Ordinal));
+        // Kept history reads a conversation as archived under every name the helper may have saved for it.
+        foreach (var folder in new[] { "archive", "archived", "e2ee_cutover_archived", "Archived" })
+            Check(MessengerKeptHistory.ArchivedFolder(folder));
+        foreach (var folder in new[] { "inbox", "e2ee_cutover", "pending", "spam", "other", "" })
+            Check(!MessengerKeptHistory.ArchivedFolder(folder));
+        Console.WriteLine("PASS Messenger reports an archive move it did not see confirmed as uncertain, a refusal as definite, and reads every archived folder name");
+
+        // Startup restore stops at Facebook's own refusal of the session, and keeps retrying what a moment may fix:
+        // login_failed is also how a network that is not up yet at boot reads, so it must stay retryable.
+        foreach (var code in new[] { "checkpoint_required", "challenge_required", "consent_required", "session_expired", "missing_cookies" })
+            Check(HelperErrorCodes.Sanitize(code) == code && MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
+        Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException("helper_missing")));
+        Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException("unsupported_protocol")));
+        foreach (var code in new[] { "login_failed", "connect_failed", "not_connected", "Helper request failed." })
+            Check(!MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
+        Check(!MessengerFailure.IsDefiniteConnectFailure(new IOException("session_expired")));
+        Check(!MessengerFailure.IsDefiniteConnectFailure(new MessageLink.Core.Backend.BackendException(
+            MessageLink.Core.Backend.BackendFailure.Unavailable, "session_expired")));
+        Console.WriteLine("PASS Messenger's startup restore gives up on a refused session and retries a failed login");
+
+        // What a failed recovery may log: a fixed code as it is, anything else only by its type.
+        Check(MessengerFailure.Code(new InvalidOperationException("session_expired")) == "session_expired");
+        Check(MessengerFailure.Code(new InvalidOperationException("The requested operation requires an element of type 'Number'."))
+            == nameof(InvalidOperationException));
+        Check(MessengerFailure.Code(new InvalidOperationException("")) == nameof(InvalidOperationException));
+        Check(MessengerFailure.Code(new IOException("session_expired")) == nameof(IOException));
+        Console.WriteLine("PASS Messenger logs a failed recovery by its fixed code or its type, never by free text");
+
+        // Recovery's three attempts come back only after a helper that finished connecting stayed up two minutes.
+        // Measured from the last connect (year 1 on a process's first), a helper dying during every connect would reset
+        // the budget each time, and recovery would sign in to Facebook afresh every few seconds without end.
+        var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
+        Check(!MessengerFailure.EarnsRecoveryBack(0, now));
+        Check(!MessengerFailure.EarnsRecoveryBack(now.AddSeconds(-30).UtcTicks, now));
+        Check(!MessengerFailure.EarnsRecoveryBack(now.AddMinutes(-2).UtcTicks, now));
+        Check(MessengerFailure.EarnsRecoveryBack(now.AddMinutes(-3).UtcTicks, now));
+        Check(MessengerFailure.StoppedLine(now - DateTimeOffset.MinValue, null).StartsWith("helper stopped after 6", StringComparison.Ordinal));
+        Check(MessengerFailure.StoppedLine(TimeSpan.FromSeconds(-5), null).StartsWith("helper stopped after 0s", StringComparison.Ordinal));
+        var backend = Source(@"src\MessageLink.Backends\Services\Messenger\MessengerBackend.cs");
+        Check(!backend.Contains("connectedAt", StringComparison.Ordinal)
+            && backend.Contains("MessengerFailure.EarnsRecoveryBack(Interlocked.Read(ref readyAtTicks), now)", StringComparison.Ordinal)
+            && backend.IndexOf("Interlocked.Exchange(ref readyAtTicks, 0);", StringComparison.Ordinal) is var cleared and >= 0
+            && cleared < backend.IndexOf("helper = started;", StringComparison.Ordinal)
+            && backend.Contains("if (ready) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);", StringComparison.Ordinal)
+            && backend.Contains("StoppedLine(now - stopped.StartedAt", StringComparison.Ordinal));
+        Console.WriteLine("PASS Messenger's recovery gets its attempts back only from a helper that was ready for two minutes, never from one that died connecting");
+
+        await RecoveryAfterReconnectAsync();
+        await StopRacingReplacementAsync();
+        await TypingWaitsForReadyAsync();
+    }
+
+    // Typing is not available as soon as a helper is put in place, before its login: like Instagram's, it waits for
+    // the connection. The helper is a copy of findstr that never answers.
+    private static async Task TypingWaitsForReadyAsync()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("PASS Messenger's typing is available only once its helper is connected (Windows only: skipped)");
+            return;
+        }
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-typing-" + Guid.NewGuid().ToString("N"));
+        HelperConnection? adopted = null;
+        try
+        {
+            using var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+            adopted = new HelperConnection(Path.Combine(Environment.SystemDirectory, "findstr.exe"), "x");
+            messenger.Adopt(adopted);
+            Check(!messenger.CanSend && !messenger.CanReceive);
+            typeof(MessengerBackend).GetField("ready", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(messenger, true);
+            Check(messenger.CanSend && messenger.CanReceive);
+        }
+        finally
+        {
+            if (adopted is not null) await adopted.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Messenger's typing is available only once its helper is connected, not when it is put in place");
+    }
+
+    // A helper's stop and a replacement put in place at the same moment. Taken as the current helper's once the
+    // replacement arrives, the stop would clear the replacement and recover under its generation, and the recovery
+    // would go on to close the healthy helper. The helpers are copies of findstr that never answer; StopTaken puts
+    // the replacement in place inside the real stop.
+    private static async Task StopRacingReplacementAsync()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Console.WriteLine("PASS Messenger's late stop leaves a helper put in place meanwhile alone (Windows only: skipped)");
+            return;
+        }
+        var stand = Path.Combine(Environment.SystemDirectory, "findstr.exe");
+        var field = typeof(MessengerBackend).GetField("helper", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-stop-" + Guid.NewGuid().ToString("N"));
+        HelperConnection? stopped = null, replacement = null;
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
+            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero };
+            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+            var reached = 0;
+            messenger.ValidateAccount = (_, _) => { Interlocked.Increment(ref reached); throw new InvalidOperationException("stop_here"); };
+            stopped = new HelperConnection(stand, "x");
+            messenger.Adopt(stopped);
+            replacement = new HelperConnection(stand, "x");
+            messenger.StopTaken = () => { messenger.StopTaken = null; messenger.Adopt(replacement); };
+            // Ending its input ends the stand-in, and its pump announces the stop before the close returns.
+            await stopped.DisposeAsync();
+            await messenger.Recovery.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(messenger.StopTaken is null);
+            Check(ReferenceEquals(field.GetValue(messenger), replacement));
+            Check(Volatile.Read(ref reached) == 0);
+        }
+        finally
+        {
+            if (replacement is not null) await replacement.DisposeAsync();
+            if (stopped is not null) await stopped.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Messenger's late stop leaves a helper put in place meanwhile alone and recovers no further than the gate");
+    }
+
+    // A recovery waits a few seconds before reconnecting. A Connect that succeeds in that time would be closed again by
+    // the recovery's own connect, and a send in flight on it would lose its answer: the recovery goes no further than
+    // the gate when any helper was put in place after the one it recovers. ValidateAccount is the first step past that
+    // gate.
+    private static async Task RecoveryAfterReconnectAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-recovery-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
+            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero };
+            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+            var reached = 0;
+            messenger.ValidateAccount = (_, _) => { Interlocked.Increment(ref reached); throw new InvalidOperationException("stop_here"); };
+            var current = messenger.HelperGeneration;
+            await messenger.RecoverAsync(current - 1);
+            Check(Volatile.Read(ref reached) == 0);
+            await messenger.RecoverAsync(current);
+            Check(Volatile.Read(ref reached) == 1);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS Messenger's recovery never replaces a helper connected after the one that stopped");
+    }
+
+    private static string RepositoryRoot()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
+        throw new DirectoryNotFoundException("Repository root not found.");
+    }
+
+    private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));
+
+    private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!value) throw new Exception($"Messenger fix assertion failed at line {line}");
+    }
+}

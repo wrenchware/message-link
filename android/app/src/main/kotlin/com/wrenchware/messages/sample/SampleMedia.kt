@@ -1,0 +1,100 @@
+package com.wrenchware.messages.sample
+
+import java.io.ByteArrayOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.zip.CRC32
+import java.util.zip.DeflaterOutputStream
+
+/**
+ * The demo's photographs and recordings, made here rather than carried (as the PC's sample server makes them, SamplePictures.cs and SampleAudio.cs): soft
+ * two-color gradients as PNGs, so a picture has real bytes without a photo of anyone, and a two-note chime a second as a WAV, so a voicemail plays
+ * something real without a recording of anybody.
+ */
+object SampleMedia {
+    /** A picture's attachment id: `sample-media:<art>:<width>x<height>`. */
+    const val PICTURE = "sample-media:"
+    /** A recording's: `sample-audio:<seconds>`. */
+    const val AUDIO = "sample-audio:"
+    /** Where a face is read from (a participant's avatar). */
+    const val FACE = "sample-face:"
+
+    // The phone's sample art, a few warm and cool pairs (ui/conversation/Bubbles.kt's PhotoArt).
+    private val art = longArrayOf(0xFF8EC5FC, 0xFFE0C3FC, 0xFF9BE15D, 0xFF00C9A7, 0xFFFAD961, 0xFFF76B1C, 0xFF4FACFE, 0xFF00F2FE, 0xFFF093FB, 0xFFF5576C, 0xFF43E97B, 0xFF38F9D7)
+
+    fun pictureId(art: Int, width: Int, height: Int) = "$PICTURE$art:${width}x$height"
+
+    /** The bytes an attachment id names, drawn [inline] (the longer side 480, as a provider's preview) or whole; null for an id that is none of these. */
+    fun bytesOf(id: String?, source: String?, inline: Boolean): ByteArray? {
+        if (source != null && source.startsWith(FACE)) return png(source.length + source.last().code, 96, 96)
+        if (id == null) return null
+        if (id.startsWith(AUDIO)) return id.removePrefix(AUDIO).toIntOrNull()?.takeIf { it in 1..600 }?.let(::wav)
+        if (!id.startsWith(PICTURE)) return null
+        val parts = id.removePrefix(PICTURE).split(':', 'x')
+        val (n, width, height) = parts.takeIf { it.size == 3 }?.map { it.toIntOrNull() ?: return null } ?: return null
+        if (width !in 1..2048 || height !in 1..2048) return null
+        if (!inline) return png(n, width, height)
+        val scale = minOf(1.0, 480.0 / maxOf(width, height))
+        return png(n, maxOf(1, Math.round(width * scale).toInt()), maxOf(1, Math.round(height * scale).toInt()))
+    }
+
+    /** A PNG of [width] by [height] in art [n]'s colors, top left to bottom right. */
+    fun png(n: Int, width: Int, height: Int): ByteArray {
+        val pair = Math.floorMod(n, art.size / 2)
+        val from = art[pair * 2]
+        val to = art[pair * 2 + 1]
+        val raw = ByteArray((width * 3 + 1) * height)
+        val span = maxOf(1, width + height - 2).toDouble()
+        for (y in 0 until height) {
+            val row = y * (width * 3 + 1)
+            for (x in 0 until width) {
+                val t = (x + y) / span
+                raw[row + 1 + x * 3] = mix(from shr 16, to shr 16, t)
+                raw[row + 2 + x * 3] = mix(from shr 8, to shr 8, t)
+                raw[row + 3 + x * 3] = mix(from, to, t)
+            }
+        }
+        val out = ByteArrayOutputStream()
+        out.write(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A))
+        chunk(out, "IHDR", ByteBuffer.allocate(13).putInt(width).putInt(height).put(8).put(2).put(0).put(0).put(0).array())
+        val packed = ByteArrayOutputStream()
+        DeflaterOutputStream(packed).use { it.write(raw) }
+        chunk(out, "IDAT", packed.toByteArray())
+        chunk(out, "IEND", ByteArray(0))
+        return out.toByteArray()
+    }
+
+    private fun mix(from: Long, to: Long, t: Double): Byte {
+        val a = (from and 0xFF).toInt()
+        val b = (to and 0xFF).toInt()
+        return Math.round(a + (b - a) * t).toInt().toByte()
+    }
+
+    private fun chunk(out: ByteArrayOutputStream, type: String, data: ByteArray) {
+        out.write(ByteBuffer.allocate(4).putInt(data.size).array())
+        val typed = type.toByteArray(Charsets.US_ASCII) + data
+        out.write(typed)
+        out.write(ByteBuffer.allocate(4).putInt(CRC32().apply { update(typed) }.value.toInt()).array())
+    }
+
+    private const val RATE = 8000
+
+    /** [seconds] of a soft two-note chime, each second a note for its first half, the fifth above for the next quarter, then quiet. */
+    fun wav(seconds: Int): ByteArray {
+        val samples = seconds * RATE
+        val wav = ByteBuffer.allocate(44 + samples * 2).order(ByteOrder.LITTLE_ENDIAN)
+        wav.put("RIFF".toByteArray()).putInt(36 + samples * 2).put("WAVEfmt ".toByteArray()).putInt(16).putShort(1).putShort(1).putInt(RATE).putInt(RATE * 2)
+            .putShort(2).putShort(16).put("data".toByteArray()).putInt(samples * 2)
+        for (i in 0 until samples) {
+            val within = i % RATE / RATE.toDouble()
+            val (pitch, start, length) = when {
+                within < 0.5 -> Triple(523.25, 0.0, 0.5)
+                within < 0.75 -> Triple(783.99, 0.5, 0.25)
+                else -> Triple(0.0, 0.75, 0.25)
+            }
+            val fade = if (pitch == 0.0) 0.0 else Math.exp(-6 * (within - start) / length)
+            wav.putShort((Math.sin(2 * Math.PI * pitch * i / RATE) * fade * 0.25 * Short.MAX_VALUE).toInt().toShort())
+        }
+        return wav.array()
+    }
+}

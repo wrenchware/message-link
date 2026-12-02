@@ -1,0 +1,42 @@
+name: Upstream watch
+
+# Opens or updates one issue per pinned helper library when upstream commits touch the code the helper uses. The logic and
+# how it notifies are in .github/scripts/upstream-watch.js.
+on:
+  schedule:
+    - cron: '37 12 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    # The public repository's issues only: its forks and the private archive watch nothing.
+    if: github.repository == 'wrenchware/message-link'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts
+            helpers/GoogleMessages/helper/go.mod
+            helpers/Messenger/helper/go.mod
+            helpers/Instagram/helper/go.mod
+            helpers/GoogleVoice/helper/go.mod
+          sparse-checkout-cone-mode: false
+      # Offline: a stand-in for GitHub, so a script that would miss or close what it should report fails before it runs.
+      - name: Offline watch checks
+        run: node .github/scripts/upstream-watch.test.js
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const watch = require(require('path').resolve('.github/scripts/upstream-watch.js'));
+            await watch({ github, context, core });

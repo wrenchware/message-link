@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailscale · Message Link</title>
+<meta name="description" content="How Message Link uses Tailscale so your phone reaches your Message Link Server away from home, and the steps the server's page walks you through.">
+<link rel="icon" href="../assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon-192.png">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<aside class="side">
+  <a class="brand" href="../"><img src="../assets/icon-64.png" alt="" width="40" height="40">Message Link</a>
+  <nav aria-label="Site">
+    <a href="../"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z"/></svg><span>Overview</span></a>
+    <a href="../setup/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.2 8.8-2 4.4-4.4 2 2-4.4z"/></svg><span>Get started</span></a>
+    <p class="grp">Apps</p>
+    <a href="../windows/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1"/></svg><span>Windows</span></a>
+    <a href="../android/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Android</span></a>
+    <p class="grp">Always-on server</p>
+    <a href="../unraid/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><span>Unraid</span></a>
+    <a href="../proxmox/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 20.5 8 12 12.5 3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></svg><span>Proxmox</span></a>
+    <a href="../docker/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span>Docker</span></a>
+    <a href="../linux/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/></svg><span>Linux</span></a>
+    <p class="grp">Server</p>
+    <a href="../tailscale/" class="here" aria-current="page"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5S9.7 5.9 12 3.5z"/></svg><span>Tailscale</span></a>
+    <a href="../firebase/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span>Notifications</span></a>
+    <a class="end" href="../security/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><span>Security</span></a>
+    <a href="../privacy/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 19.5 6v5.5c0 4.5-3.2 7.7-7.5 9-4.3-1.3-7.5-4.5-7.5-9V6z"/></svg><span>Privacy policy</span></a>
+  </nav>
+</aside>
+
+<div class="pane">
+<header class="top"><p><span class="here">Tailscale</span></p></header>
+
+<main>
+  <h1 class="with-logo"><span class="logo"><img src="../assets/logos/tailscale.svg" alt="" width="26" height="26"></span>Reaching your server from anywhere</h1>
+  <p class="lead">Your phone reaches your Message Link Server through Tailscale, at home or away, without opening anything on your router to the internet.</p>
+
+  <h2>What Tailscale is for</h2>
+  <p>Tailscale makes a private network of your own devices, wherever they are. Message Link Server joins it as a machine of its own, called <code>messages-server</code>, and Message Link on your phone joins it too. Only devices signed in to your Tailscale account get through, and the server still asks each one to prove it was added.</p>
+  <ul class="box">
+    <li>A free personal Tailscale account is enough.</li>
+    <li>Message Link runs Tailscale itself on the phone. You don't need the Tailscale app there.</li>
+    <li>Nothing on the computer the server runs on changes. If it already has Tailscale, that stays as it is.</li>
+    <li>Tailscale's own logging is turned off in the server and the phone: nothing about your network is uploaded.</li>
+  </ul>
+
+  <h2>On the server's page</h2>
+  <p>Step 3 of the server's setup, and its <strong>Remote access</strong> page afterwards, walk you through this. Each line has a link straight to the right page of Tailscale's admin console, and a tick appears by itself once the server sees it done.</p>
+  <ol class="steps">
+    <li><p><strong>Sign in to Tailscale.</strong> Choose <strong>Sign in to Tailscale</strong> and sign in with the same Tailscale account you'll use on your phone. If you don't have one, signing in makes a free one. The same link is shown as a code too, if signing in on your phone is handier. The page moves on by itself once you're signed in.</p></li>
+    <li><p><strong>Approve it</strong>, if your Tailscale network asks for new devices to be approved. The page links to the machine.</p></li>
+    <li><p><strong>Keep the server signed in.</strong> Otherwise Tailscale signs it out after 180 days. <strong>Open in Tailscale</strong> opens the server's machine in Tailscale's admin console: choose <strong>Machine settings</strong>, then <strong>Disable key expiry</strong>. Until it's done, the Overview keeps it on its list, and names the day from 30 days before. <strong>Remote access</strong> lists each Message Link phone too, so you can do the same for them.</p></li>
+    <li><p><strong>Only your devices can reach the server.</strong> If you're the only person on your Tailscale network, this is already done, and the page says why. If others share it, the page shows the rule that keeps them out.</p></li>
+    <li><p><strong>Tailnet Lock</strong>, only if your network uses it: the server has to be signed from one of your signing devices. <strong>Show the command</strong> gives you the line to run there.</p></li>
+  </ol>
+
+  <h2 id="fix-it">Fix it for me</h2>
+  <p>Rather not click through Tailscale's console? <strong>Fix it for me</strong> lets the server do the steps above itself. It's on the <strong>Remote access</strong> page, and under a phone's code as <strong>Let the server keep your devices signed in</strong>.</p>
+  <ol class="steps">
+    <li>In Tailscale's admin console, make an OAuth client under Settings. The page links to it and says which scopes to give it.</li>
+    <li>Paste the client's ID and secret into the page, once.</li>
+    <li>The server turns off key expiry for itself and each Message Link phone, approves them if your network needs approval, and adds the access rule. It tells you what it changed.</li>
+  </ol>
+  <p>It never touches Tailnet Lock: signing stays on your own trusted device. You can remove the OAuth client on the page at any time, and it's never put in a backup.</p>
+
+  <h2>On your phone</h2>
+  <ul class="box">
+    <li>Joining a server signs the phone in to Tailscale first. The sign-in opens in a browser tab and comes back to Message Link by itself.</li>
+    <li>Sign in with the same Tailscale account as the server. If the phone is signed in as someone else, Message Link says so by name before it asks to join.</li>
+    <li>In Message Link's Settings, the Tailscale section shows the account, the phone's name on your network, whether it reaches the server directly or through Tailscale's relays, and its key expiry. Tap <strong>Stay signed in</strong> to open the phone in Tailscale's admin console, then choose <strong>Machine settings</strong> and <strong>Disable key expiry</strong>. <strong>Sign out</strong> and <strong>Use another account</strong> are there too.</li>
+  </ul>
+
+  <h2 id="pc">On a PC</h2>
+  <ul class="box">
+    <li>Message Link for Windows runs Tailscale itself, so you don't need the Tailscale app.</li>
+    <li>After a PC joins a server, the setup pages ask you to <strong>Sign in to Tailscale</strong> with the same account as the server, then to keep the PC signed in: <strong>Open this PC in Tailscale</strong>, then choose <strong>Machine settings</strong> and <strong>Disable key expiry</strong>. The step notices by itself once it's done.</li>
+    <li>Later, the same is in Settings, <strong>Connections</strong>, <strong>Message Link Server</strong>, under Tailscale.</li>
+  </ul>
+
+  <h2>When something changes</h2>
+  <dl class="fields">
+    <div><dt>"Session expired" when signing in</dt><dd>Your browser is signed in to another Tailscale account. Open <strong>Sign in to Tailscale</strong> in a private window instead.</dd></div>
+    <div><dt>Tailscale signed the server out</dt><dd>The page says so with a <strong>Sign in again</strong> button. No restart needed.</dd></div>
+    <div><dt>A different Tailscale account</dt><dd><strong>Change…</strong> beside the Tailscale account, then <strong>Sign out of Tailscale</strong>, signs the server out and forgets its Tailscale identity, so it can join another network.</dd></div>
+    <div><dt>A PC that already has the Tailscale app</dt><dd>It can use the server's Tailscale name, <code>messages-server</code>, as its address instead, and Message Link then leaves Tailscale to the app.</dd></div>
+    <div><dt>New hardware</dt><dd>Remove the old machine in Tailscale's console before the new server signs in, or the new one is named <code>messages-server-1</code> and your phone won't find it by name.</dd></div>
+  </dl>
+
+  <h2 id="auth-key">Without a browser at hand</h2>
+  <p>For a server you set up from a script and won't open a page for, give it a Tailscale auth key instead of the sign-in link. Make one in Tailscale's admin console under Settings, Keys, <strong>Generate auth key</strong>, and put it in the server's settings (<code>MESSAGES_TAILNET_AUTHKEY</code>, or the auth key field or question in your host's guide). The server uses it only to sign in the first time; clear it afterwards.</p>
+  <div class="note warn">
+    <p>Use a key without tags. A tagged key makes a tagged machine, and the server then can't tell which person owns it. Instead of letting in only your devices, it lets in every device your access rules allow.</p>
+  </div>
+</main>
+
+<footer>
+  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+</footer>
+</div>
+</body>
+</html>

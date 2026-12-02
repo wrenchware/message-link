@@ -874,6 +874,8 @@ if a[0] == 'api':
     elif target.startswith(repo + '/git/ref/tags/'):
         name = target.rsplit('/', 1)[1]
         if name not in state['tags']:
+            # gh writes GitHub's error body to stdout even with --jq, as the first promote on the new repository showed.
+            print('{"message":"Not Found","status":"404"}')
             fail('Not Found (HTTP 404)')
         print(state.get('tag_commits', {}).get(name, os.environ['COMMIT']))
     elif target == repo + '/git/refs' and method == 'POST':

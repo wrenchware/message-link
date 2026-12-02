@@ -46,8 +46,10 @@ check() {
 }
 
 # The tag's commit, or nothing when there is no such tag; any other answer stops the run.
+# gh prints GitHub's error body on stdout too, so the answer is kept only when the call succeeds.
 tagged() {
-    if gh api "repos/$repo/git/ref/tags/$1" --jq .object.sha 2>"$work/error"; then return; fi
+    local sha
+    if sha=$(gh api "repos/$repo/git/ref/tags/$1" --jq .object.sha 2>"$work/error"); then echo "$sha"; return; fi
     grep -q 'HTTP 404' "$work/error" || fail "could not read the tag $1 ($(tail -n 1 "$work/error"))."
 }
 

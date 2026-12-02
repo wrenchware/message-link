@@ -209,7 +209,7 @@ class InstallerChecks(unittest.TestCase):
                 self.assertEqual('MESSAGES_CHROMIUM_NO_SANDBOX' in configs, '--no-chrome-sandbox' in options)
 
     def test_tailnet_auth_key_goes_by_name_and_is_never_saved(self):
-        key = 'tskey-auth-kSynthetic0CNTRL-secret'
+        key = 'tskey-auth-sample-not-a-real-key'
         result, calls, template = self.run_install('--ghcr', extra={'MESSAGES_TAILNET': '1', 'MESSAGES_TAILNET_AUTHKEY': key})
         self.assertEqual(result.returncode, 0, result.stderr)
         run = next(call for call in calls if call[:2] == ['run', '-d'])

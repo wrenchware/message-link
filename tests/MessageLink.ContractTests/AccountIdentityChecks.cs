@@ -22,16 +22,16 @@ internal static class AccountIdentityChecks
             Person("+15551230000", "Sam Rivers", phone: "+15551230000"),
             Person("+12025550147", "Participant", self: true)]));
         model.PromoteChat(Chat("msgr-1", "Messenger", [
-            Person("messenger:user:9", "Dave E", self: true)]));
+            Person("messenger:user:9", "Jordan Rivera", self: true)]));
 
         // The right account, from the right service. A network's answer never comes from another network's chat.
-        Check(model.SelfOn("Messenger")?.DisplayName == "Dave E");
+        Check(model.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
         Check(model.SelfOn("Google Messages")?.Id == "+12025550147");
         Console.WriteLine("PASS Account identity: each service answers with its own account's participant");
 
         // Case is the provider's business, not the caller's: the network string reaching this comes from four
         // different backends and two of them spell their own name in more than one place.
-        Check(model.SelfOn("messenger")?.DisplayName == "Dave E");
+        Check(model.SelfOn("messenger")?.DisplayName == "Jordan Rivera");
         Check(model.SelfOn("GOOGLE MESSAGES")?.Id == "+12025550147");
         Console.WriteLine("PASS Account identity: the network is matched without regard to case");
 
@@ -40,8 +40,8 @@ internal static class AccountIdentityChecks
         using var later = new ChatListViewModel(new NoChats());
         later.PromoteChat(Chat("msgr-quiet", "Messenger", [Person("messenger:user:2", "Sam Rivers")]));
         Check(later.SelfOn("Messenger") is null);
-        later.PromoteChat(Chat("msgr-loud", "Messenger", [Person("messenger:user:9", "Dave E", self: true)]));
-        Check(later.SelfOn("Messenger")?.DisplayName == "Dave E");
+        later.PromoteChat(Chat("msgr-loud", "Messenger", [Person("messenger:user:9", "Jordan Rivera", self: true)]));
+        Check(later.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
         Console.WriteLine("PASS Account identity: a conversation without the account keeps the search going");
 
         Instagram();

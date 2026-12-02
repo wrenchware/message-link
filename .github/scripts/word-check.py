@@ -5,8 +5,6 @@ The words are kept here only as SHA-256 digests, so this file never names them i
 are looked up. A note like "(found in <tool> review)" says who found something instead of why the code is so: say why.
 A binary file is refused when it carries an image generator's embedded provenance (C2PA), which is stripped with a
 PNG's other metadata chunks before the image is added.
-A binary file is refused when it carries an image generator's embedded provenance (C2PA), which is stripped with a
-PNG's other metadata chunks before the image is added.
 
     python3 .github/scripts/word-check.py              every tracked file and every new one git does not ignore
     python3 .github/scripts/word-check.py --self-test  the reader itself, on planted lines
@@ -49,7 +47,8 @@ EXEMPT_LINES = [
 QUOTED_FOLDER = re.compile(r"""(['"])\.([a-z0-9_]+)\1""")
 
 WORD = re.compile(r'[a-z0-9_]+(?:[.-][a-z0-9_]+)*')
-PROVENANCE = re.compile(rb'(?i)c2pa|trainedAlgorithmicMedia')
+# Where a name joins words by case or digits (a test method's name), each word is read too.
+HUMP = re.compile(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])')
 PROVENANCE = re.compile(rb'(?i)c2pa|trainedAlgorithmicMedia')
 
 
@@ -71,9 +70,13 @@ def refused_token(token, words=WORDS):
     return any(digest(candidate) in words for candidate in candidates)
 
 
+def tokens_of(text):
+    return set(WORD.findall(text.lower())) | set(WORD.findall(HUMP.sub(' ', text).lower()))
+
+
 def named(line, words=WORDS):
     """True when the line holds one of the words."""
-    return any(refused_token(token, words) for token in WORD.findall(line.lower()))
+    return any(refused_token(token, words) for token in tokens_of(line))
 
 
 def listed(root, pathspecs):
@@ -100,7 +103,7 @@ def hits(root, files, words=WORDS):
             continue
         text = data.decode('utf-8', 'replace')
         # Each distinct word is looked up once, and only a file holding a refused one is read line by line.
-        tokens = set(WORD.findall(text.lower())) - clean
+        tokens = tokens_of(text) - clean
         if not any(refused_token(token, words) for token in tokens):
             clean.update(tokens)
             continue
@@ -153,6 +156,9 @@ def self_test():
         ('planted_value = 1', False),
         ('an implanted voice note', False),
         ('the guide says so; md files', False),
+        ('await Planted3StandInAsync();', True),
+        ('var plantedReviewCount = 0;', True),
+        ('class ImplantedVoiceNote', False),
     ]
     wrong = [line for line, expected in cases if named(line, planted) != expected]
     assert not wrong, 'the reader reads these wrong: ' + repr(wrong)

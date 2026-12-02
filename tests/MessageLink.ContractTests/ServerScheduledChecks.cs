@@ -81,21 +81,21 @@ internal static partial class ServerScheduledChecks
         await ReviewDoneIsNotRefusedAsync();
         await ReviewStartRetriesAsync();
         await ReviewUnrecordedStaysSendingAsync();
-        await Codex3StandInIsKeptOnTheDeviceAsync();
-        await Codex3ComposerSaysTheEditIsUnresolvedAsync();
-        await Codex3RetiredIdIsNeverMadeAgainAsync();
-        await Codex3NoScopeNoMessageAsync();
-        await Codex3PruneKeepsFreshWarningsAsync();
+        await StandInIsKeptOnTheDeviceAsync();
+        await ComposerSaysTheEditIsUnresolvedAsync();
+        await RetiredIdIsNeverMadeAgainAsync();
+        await NoScopeNoMessageAsync();
+        await PruneKeepsFreshWarningsAsync();
         await UnsettledOneOwnerAsync();
-        await Codex4ReplayDuringLoadCannotResurrectAsync();
-        await Codex4CancelBetweenCheckAndCreateAsync();
-        await Codex4RetiredIdsAreNeverForgottenAsync();
+        await ReplayDuringLoadCannotResurrectAsync();
+        await CancelBetweenCheckAndCreateAsync();
+        await RetiredIdsAreNeverForgottenAsync();
         await ReviewResetKeepsRetiredIdsAsync();
-        await Codex4CancelOfStandInNeverMakesAMessageAsync();
-        await Codex4EditOfStandInAfterALostAnswerKeepsTheWordsAsync();
-        await Codex4OlderHostNeverGetsADiscardAsync();
-        await Codex4DiscardWithNoKeyChangesNothingAsync();
-        await Codex4DoneIsNotRefusedAfterTheSaveAsync();
+        await CancelOfStandInNeverMakesAMessageAsync();
+        await EditOfStandInAfterALostAnswerKeepsTheWordsAsync();
+        await OlderHostNeverGetsADiscardAsync();
+        await DiscardWithNoKeyChangesNothingAsync();
+        await DoneIsNotRefusedAfterTheSaveAsync();
         await SendNowDoneIsNotRefusedAfterItWentAsync();
         await StopWhileTheStartIsWrittenAsync();
         await UnwrittenStartNeverSendsAsync();
@@ -1571,7 +1571,7 @@ internal static partial class ServerScheduledChecks
 
     // ---- A create whose answer is lost ----
 
-    private static async Task Codex3ComposerSaysTheEditIsUnresolvedAsync()
+    private static async Task ComposerSaysTheEditIsUnresolvedAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1590,7 +1590,7 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: the composer takes the words of an unresolved edit as a copy and says the original may still send");
     }
 
-    private static async Task Codex3StandInIsKeptOnTheDeviceAsync()
+    private static async Task StandInIsKeptOnTheDeviceAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1607,7 +1607,7 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: a stand-in is a row of the device's own replica, never sent to the server");
     }
 
-    private static async Task Codex3RetiredIdIsNeverMadeAgainAsync()
+    private static async Task RetiredIdIsNeverMadeAgainAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1635,7 +1635,7 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: an id whose message has gone is retired for good, beyond the journal's window and across a restart, and a create for it is refused");
     }
 
-    private static async Task Codex3NoScopeNoMessageAsync()
+    private static async Task NoScopeNoMessageAsync()
     {
         using var host = new Host();
         // The account of a Messenger conversation cannot be told (not listed): nothing is kept that could later go from
@@ -1648,7 +1648,7 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: a message for a Messenger conversation whose account cannot be told is refused, never kept without one");
     }
 
-    private static async Task Codex3PruneKeepsFreshWarningsAsync()
+    private static async Task PruneKeepsFreshWarningsAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1706,7 +1706,7 @@ internal static partial class ServerScheduledChecks
     // A replay of a create (its journal entry long gone) arrives while the server's start is still loading a row it
     // left sending: the load retires that row, and nothing after the replay's own look at the retired ids may make the
     // message again (attempt zero, a time still ahead: it would be sent a second time).
-    private static async Task Codex4ReplayDuringLoadCannotResurrectAsync()
+    private static async Task ReplayDuringLoadCannotResurrectAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1733,7 +1733,7 @@ internal static partial class ServerScheduledChecks
 
     // A cancel that completes while a replayed create is between its look at the retired ids and the making of the
     // message must not be undone by it.
-    private static async Task Codex4CancelBetweenCheckAndCreateAsync()
+    private static async Task CancelBetweenCheckAndCreateAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1756,7 +1756,7 @@ internal static partial class ServerScheduledChecks
 
     // An id retired by a message that went is retired for good, not forgotten after 400 days: a client can hold a
     // stand-in for longer than that.
-    private static async Task Codex4RetiredIdsAreNeverForgottenAsync()
+    private static async Task RetiredIdsAreNeverForgottenAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1836,7 +1836,7 @@ internal static partial class ServerScheduledChecks
 
     // Cancelling or editing a stand-in for a create that never reached the server must not make the message: made again
     // just before its time and removed just after, it would be sent by the person's own cancel.
-    private static async Task Codex4CancelOfStandInNeverMakesAMessageAsync()
+    private static async Task CancelOfStandInNeverMakesAMessageAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1865,7 +1865,7 @@ internal static partial class ServerScheduledChecks
     // An edit of a stand-in reaches the server, whose answer is lost and cannot be looked up. The words must still come
     // back: the press is the same command when it is made again, so the server's answer to the first is the answer to
     // the second, and the stand-in is not dropped before the words are in the person's hands.
-    private static async Task Codex4EditOfStandInAfterALostAnswerKeepsTheWordsAsync()
+    private static async Task EditOfStandInAfterALostAnswerKeepsTheWordsAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1892,7 +1892,7 @@ internal static partial class ServerScheduledChecks
 
     // A server below 10 reads a rev of 0 as no row and answers conflict: a client does not send it a discard, keeps the
     // stand-in and says why.
-    private static async Task Codex4OlderHostNeverGetsADiscardAsync()
+    private static async Task OlderHostNeverGetsADiscardAsync()
     {
         using var host = new Host { Highest = ProtocolVersion.ScheduledDiscard - 1 };
         await host.Scheduled!.StartAsync();
@@ -1911,7 +1911,7 @@ internal static partial class ServerScheduledChecks
     // A server that cannot tell whose messages these are (signed out) loads nothing, so it cannot say "no such
     // message": a discard there is refused, closes nothing, and the message the row still holds is as it was, to be
     // cancelled or sent when the profile is back.
-    private static async Task Codex4DiscardWithNoKeyChangesNothingAsync()
+    private static async Task DiscardWithNoKeyChangesNothingAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
@@ -1928,7 +1928,7 @@ internal static partial class ServerScheduledChecks
 
     // A create whose message was kept answers done whatever fails after it: a refusal would have the person schedule it
     // again, and both would send.
-    private static async Task Codex4DoneIsNotRefusedAfterTheSaveAsync()
+    private static async Task DoneIsNotRefusedAfterTheSaveAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();

@@ -15,7 +15,7 @@ is in `docs/PROVIDERS.md`.
 | Item destination | `DefaultActionUrl` at 30; explicit CTA IDs at 25, 35, 40 and 45 |
 | XMA belongs to a message | `WrapMessages` looks up `messageMap[xma.MessageId]` in [wrappedmessage.go](https://github.com/mautrix/meta/blob/v0.2608.1/pkg/messagix/table/wrappedmessage.go#L122) |
 | CTA belongs to XMA | Upstream creates `ctaMap[cta.AttachmentFbid]` and looks up `ctaMap[xma.AttachmentFbid]` in the same function, lines 119–126 |
-| Browser destination from CTA | Upstream `urlPreviewToBeeper` uses `att.CTA.ActionUrl` in [from-meta.go](https://github.com/mautrix/meta/blob/v0.2608.1/pkg/msgconv/from-meta.go#L481) |
+| Browser destination from CTA | Upstream's link preview converter uses `att.CTA.ActionUrl` in [from-meta.go](https://github.com/mautrix/meta/blob/v0.2608.1/pkg/msgconv/from-meta.go#L481) |
 
 The pinned upstream does not consume `LSInsertAttachmentItem` in its wrapper/converter, so it does **not** establish a join from item to container FBID. Synthesized media IDs are application identities, never protocol foreign keys. Rows can arrive container first or item first, or with no container at all.
 

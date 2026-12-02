@@ -48,14 +48,13 @@ checks with an account read for the same number before using them in place
 
 ## How other clients handle it
 
-- **Beeper and upstream mautrix-gmessages** (same maintainers): nothing automatic. A cookie refusal deletes the cookies,
+- **Upstream mautrix-gmessages and its maintainers' hosted app**: nothing automatic. A cookie refusal deletes the cookies,
   keeps the pairing and reports bad credentials; the user sees "Unpaired from Google Messages, please re-link the
   connection", the same text as for a pairing the phone removed, and signs in again (same-account re-login keeps the
   pairing since bridge v0.6.0). Upstream's docs require a private window and a browser without Device Bound Session
-  Credentials, and never call RotateCookies. None of Beeper's 541 changelog entries mentions renewing a Google sign-in.
+  Credentials, and never call RotateCookies. None of the hosted app's 541 changelog entries mentions renewing a Google sign-in.
   [authentication docs](https://docs.mau.fi/bridges/go/gmessages/authentication.html),
-  [handlegmessages.go](https://github.com/mautrix/gmessages/blob/main/pkg/connector/handlegmessages.go),
-  [Beeper help](https://help.beeper.com/en_US/chat-networks/how-to-fix-google-messages-disconnections-in-beeper).
+  [handlegmessages.go](https://github.com/mautrix/gmessages/blob/main/pkg/connector/handlegmessages.go).
 - **Clients that recover silently** (OpenMessage, gmessages-omarchy-plugin) re-read the user's own Chrome cookies after a
   refusal; on Windows Chrome's app-bound encryption blocks that (om-tui). They report 0–2 expiries a day, each cleared
   in minutes. [openmessage#74](https://github.com/MaxGhenis/openmessage/pull/74),

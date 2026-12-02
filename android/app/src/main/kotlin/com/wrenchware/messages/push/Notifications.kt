@@ -303,7 +303,7 @@ object Notifications {
 
 /**
  * Which conversation a notification and its Reply, Mark as read and open belong to. Not the id's 32-bit hash, which two
- * ids can share ("messenger:557830308925223" and "messenger:818946207816499" do): the second conversation's push would
+ * ids can share ("messenger:sample-Aa" and "messenger:sample-BB" do): the second conversation's push would
  * replace the first's notification and its Reply, so a reply could reach the wrong person. One-way, as Android writes tags
  * and intent identifiers into its own logs and bug reports.
  */

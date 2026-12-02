@@ -7,8 +7,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class NotificationIdentityTest {
-    private val first = "messenger:557830308925223"
-    private val second = "messenger:818946207816499"
+    private val first = "messenger:sample-Aa"
+    private val second = "messenger:sample-BB"
 
     @Test
     fun `two conversations whose ids share a hash keep their own notifications`() {
@@ -50,7 +50,7 @@ class NotificationIdentityTest {
     @Test
     fun `the tag does not carry the conversation's id`() {
         val tag = NotificationIdentity.tag(null, first)
-        assertFalse(tag.contains("557830308925223"))
+        assertFalse(tag.contains("sample-Aa"))
         assertTrue(tag.startsWith("message:"))
     }
 }

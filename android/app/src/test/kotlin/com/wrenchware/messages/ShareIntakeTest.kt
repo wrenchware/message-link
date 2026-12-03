@@ -82,8 +82,22 @@ class ShareIntakeTest {
     @Test fun asksTheSenderOnlyWhenItDecides() {
         var asked = 0
         ShareIntake.keeps(SharedAddress("file", null, "data"), own, 35) { asked++; true }
-        ShareIntake.keeps(SharedAddress("content", own, "media"), own, 35) { asked++; true }
+        ShareIntake.keeps(SharedAddress("content", own, "diagnostics"), own, 35) { asked++; true }
+        ShareIntake.keeps(SharedAddress("content", own, "media"), own, 34) { asked++; true }
         ShareIntake.keeps(card, own, 34) { asked++; true }
+        ShareIntake.keeps(gallery, own, 37) { asked++; true }
         assertEquals(0, asked)
+    }
+
+    // A share none of whose files is asked about is sorted at once, with no call into Android (MainActivity.shared).
+    @Test fun saysWhichFilesAreAskedAbout() {
+        assertTrue(ShareIntake.asks(card, own, 35))
+        assertTrue(ShareIntake.asks(SharedAddress("content", "0@contacts", "contacts"), own, 37))
+        assertFalse(ShareIntake.asks(card, own, 34))
+        assertFalse(ShareIntake.asks(gallery, own, 37))
+        assertFalse(ShareIntake.asks(photo, own, 37))
+        assertFalse(ShareIntake.asks(SharedAddress("content", own, "diagnostics"), own, 35))
+        assertFalse(ShareIntake.asks(SharedAddress("file", "com.android.contacts", "contacts"), own, 35))
+        assertFalse(ShareIntake.asksAbout(listOf(Bundle(), "content://com.android.contacts/contacts/1", null), own, 35))
     }
 }

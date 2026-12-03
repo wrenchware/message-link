@@ -17,6 +17,7 @@ import androidx.annotation.RequiresApi
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.viewModelScope
 import com.wrenchware.messages.push.Notifications
 import kotlinx.coroutines.launch
 
@@ -36,14 +37,19 @@ class MainActivity : ComponentActivity() {
         store.appVersion
         setContent { MessageLinkApp() }
         holdSplash()
-        if (savedInstanceState == null) shared(intent) { initialCaller.reads(it) }
+        if (savedInstanceState == null) {
+            val caller = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) initialCaller else null
+            shared(intent) { caller?.reads(it) ?: false }
+        }
     }
 
     // A share from another app while Message Link is open comes here (singleTask).
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        // The app that sent this intent, not the one that first started the activity: Android answers for it only while onNewIntent runs.
-        shared(intent) { currentCaller.reads(it) }
+        // The app that sent this intent, not the one that first started the activity. Android hands it out only while onNewIntent runs; taken now, it
+        // still answers after onNewIntent returns, when ShareIntake asks on another thread.
+        val caller = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) currentCaller else null
+        shared(intent) { caller?.reads(it) ?: false }
     }
 
     // Whether the app that shared [uri] could read it itself, as Android worked out when the share arrived (ShareIntake asks from Android 15 only, and
@@ -53,7 +59,7 @@ class MainActivity : ComponentActivity() {
         runCatching { checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
 
     // What another app shared: its words and its files, read now while this activity holds the right to read them. [senderReads] says whether the app
-    // that sent it could read a contacts file it shared, from Android 15 (ShareIntake).
+    // that sent it could read a file it shared that ShareIntake asks about, from Android 15; it is asked off the main thread.
     private fun shared(intent: Intent?, senderReads: (Uri) -> Boolean) {
         intent ?: return
         // Reopened from Recents, Android hands back the intent that first started the task: a share or a notification already acted on.
@@ -95,17 +101,30 @@ class MainActivity : ComponentActivity() {
         // untyped until ShareIntake.kept sorts out the Uris.
         val offered: List<*> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-        val uris = ShareIntake.kept(offered, "$packageName.files", Build.VERSION.SDK_INT, senderReads)
-        // Counts only, for logcat: fewer kept than offered means ShareIntake refused some.
-        if (offered.isNotEmpty()) android.util.Log.i("MessageLink", "share files offered=${offered.size} kept=${uris.size}")
         // One of this app's conversations picked in the share sheet (Notifications.publishShareTargets). Only an id among the app's own shortcuts: another
         // app naming a conversation would open it, and so mark it read.
         val to = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.takeIf { id ->
             runCatching { ShortcutManagerCompat.getShortcuts(this, ShortcutManagerCompat.FLAG_MATCH_DYNAMIC or ShortcutManagerCompat.FLAG_MATCH_CACHED).any { it.id == id } }
                 .getOrDefault(false)
         }
-        store.receiveShare(text, uris, to)
+        val own = "$packageName.files"
+        val sdk = Build.VERSION.SDK_INT
+        // Shares are handed on in the order they came, each after the one before. A share whose files ShareIntake asks Android about is sorted on
+        // another thread, as each asking is a call into Android and hundreds of them held the first frame for a second (#8); any other is sorted at
+        // once (the store's scope runs on the main thread immediately). The store's scope, so a share still being sorted outlives the activity.
+        val before = intake
+        intake = store.viewModelScope.launch {
+            before?.join()
+            val uris = if (!ShareIntake.asksAbout(offered, own, sdk)) ShareIntake.kept(offered, own, sdk, senderReads)
+                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ShareIntake.kept(offered, own, sdk, senderReads) }
+            // Counts only, for logcat: fewer kept than offered means ShareIntake refused some.
+            if (offered.isNotEmpty()) android.util.Log.i("MessageLink", "share files offered=${offered.size} kept=${uris.size}")
+            store.receiveShare(text, uris, to)
+        }
     }
+
+    /** The share being sorted, if any: the next one waits for it (shared). */
+    private var intake: kotlinx.coroutines.Job? = null
 
     /**
      * Keeps Android's own splash up until the list this phone kept has been read, so the app opens on its conversations rather than on "Getting your

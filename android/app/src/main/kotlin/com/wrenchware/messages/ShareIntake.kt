@@ -25,33 +25,46 @@ internal object ShareIntake {
 
     /**
      * The files of a share that are taken in, by [keeps]. [offered] is EXTRA_STREAM's list as the sender built it: below Android 14 IntentCompat hands it
-     * back without checking its items, so anything in it that isn't a Uri is dropped here, as a refused file is.
+     * back without checking its items, so anything in it that isn't a Uri is dropped here, as a refused file is. [senderReads] may be a call into
+     * Android for each file [asks] about, so a share where [asksAbout] is true is sorted off the main thread.
      */
     fun kept(offered: List<*>, ownAuthority: String, sdk: Int, senderReads: (Uri) -> Boolean): List<Uri> =
         offered.filterIsInstance<Uri>().filter { uri -> keeps(SharedAddress.of(uri), ownAuthority, sdk) { senderReads(uri) } }
 
+    /** Whether any file of a share is asked about ([asks]): one that isn't can be sorted at once, with no call into Android. */
+    fun asksAbout(offered: List<*>, ownAuthority: String, sdk: Int): Boolean =
+        offered.filterIsInstance<Uri>().any { asks(SharedAddress.of(it), ownAuthority, sdk) }
+
     /**
      * Whether a shared file is taken in. Only content: a file path would be read with this app's own rights. This app's own share (a photo shared from
      * the viewer, back into another conversation) comes through its own FileProvider, which reaches only the media and camera folders; refused whole, a
-     * photo shared from Message Link to Message Link would arrive as nothing. A contacts file is taken only if the sender could read it ([senderReads]).
-     * Any other app's file this app reads only through the share's grant, which Android gives only when the sender could read the file.
+     * photo shared from Message Link to Message Link would arrive as nothing. A file [asks] names is taken only if the sender could read it
+     * ([senderReads]). Any other app's file this app reads only through the share's grant, which Android gives only when the sender could read the file.
+     */
+    fun keeps(address: SharedAddress, ownAuthority: String, sdk: Int, senderReads: () -> Boolean): Boolean {
+        val provider = providerOf(address) ?: return false
+        if (provider == ownAuthority && address.folder !in OWN_SHARED) return false
+        return !asks(address, ownAuthority, sdk) || senderReads()
+    }
+
+    /**
+     * Whether Android is asked if the sender could read a file: a contacts file.
      *
-     * Only contacts files are asked about, because Android's answer (ComponentCaller.checkContentUriPermission) counts a provider's declared read
-     * permission and the sender's own uri grants, not a permission a provider checks inside itself. MediaStore checks READ_MEDIA_* inside, so a gallery
-     * or file app sharing the photos it reads is answered no; on the Android 17 emulator every MediaStore file such an app shared was refused.
+     * Only contacts files, because Android's answer (ComponentCaller.checkContentUriPermission) counts a provider's declared read permission and the sender's own
+     * uri grants, not a permission a provider checks inside itself. MediaStore checks READ_MEDIA_* inside, so a gallery or file app sharing the photos it
+     * reads is answered no; on the Android 17 emulator every MediaStore file such an app shared was refused.
      *
      * Asked from Android 15 only, where that call arrived. Android 14's Activity.getLaunchedFromUid names the sender only when it opted in
      * (ActivityOptions.setShareIdentityEnabled) and only for the activity's first launch, so asking with it would refuse most contact cards shared from
      * other apps. Before 15 a contacts file is taken as before.
      */
-    fun keeps(address: SharedAddress, ownAuthority: String, sdk: Int, senderReads: () -> Boolean): Boolean {
-        if (address.scheme != ContentResolver.SCHEME_CONTENT) return false
-        // The provider Android opens for this address: a user in front ("0@com.android.contacts") names the same one (ContentProvider.getAuthorityWithoutUserId).
-        val provider = address.authority?.substringAfterLast('@') ?: return false
-        return when {
-            provider == ownAuthority -> address.folder in OWN_SHARED
-            provider in CONTACTS && sdk >= Build.VERSION_CODES.VANILLA_ICE_CREAM -> senderReads()
-            else -> true
-        }
+    fun asks(address: SharedAddress, ownAuthority: String, sdk: Int): Boolean {
+        if (sdk < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
+        val provider = providerOf(address) ?: return false
+        return provider in CONTACTS
     }
+
+    /** The provider Android opens for a content address. A user in front ("0@com.android.contacts") names the same one (ContentProvider.getAuthorityWithoutUserId). */
+    private fun providerOf(address: SharedAddress): String? =
+        if (address.scheme != ContentResolver.SCHEME_CONTENT) null else address.authority?.substringAfterLast('@')
 }

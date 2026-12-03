@@ -6,6 +6,8 @@ the services, so every device sees the same conversations, drafts and read state
 
 Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenchware.github.io/message-link/downloads/)
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/wrenchware/message-link/badge)](https://scorecard.dev/viewer/?uri=github.com/wrenchware/message-link)
+
 <p>
   <img src="website/assets/badges/microsoft-store.svg" alt="Microsoft Store (coming soon)" height="44" align="middle">
   &nbsp;

@@ -129,8 +129,8 @@ internal static class ServerWorkflowChecks
             "the promote workflow does not test, check, check the release token, build the Linux package, re-tag by digest, verify and publish, in that order");
         Check(!promote.Contains("build-push-action", StringComparison.Ordinal) && !promote.Contains("--annotation", StringComparison.Ordinal), "a promotion rebuilds or changes the image");
 
-        // The repository's Actions settings allow GitHub's own actions and the three Docker ones below, each pinned to
-        // a commit; any other action (sigstore/cosign-installer among them) makes the whole run a startup failure.
+        // The repository's Actions settings allow GitHub's own actions, the three Docker ones below and the Scorecard
+        // action, each pinned to a commit; any other action (sigstore/cosign-installer among them) makes the whole run a startup failure.
         // Widening that list is the repository owner's decision, made in its settings, not in a workflow.
         foreach (var file in Directory.GetFiles(Path.Combine(root, ".github", "workflows"), "*.yml"))
             foreach (Match used in Regex.Matches(File.ReadAllText(file), @"^\s*(?:- )?uses:\s*(\S+)", RegexOptions.Multiline))
@@ -138,7 +138,7 @@ internal static class ServerWorkflowChecks
                 var action = used.Groups[1].Value;
                 Check(action.StartsWith("./", StringComparison.Ordinal)
                     || (Regex.IsMatch(action, @"^(actions|github)/[\w.-]+(/[\w./-]+)?@[0-9a-f]{40}$")
-                        || Regex.IsMatch(action, @"^docker/(build-push-action|login-action|setup-buildx-action)@[0-9a-f]{40}$")),
+                        || Regex.IsMatch(action, @"^(docker/(build-push-action|login-action|setup-buildx-action)|ossf/scorecard-action)@[0-9a-f]{40}$")),
                     Path.GetFileName(file) + " uses " + action + ", which the repository's Actions settings don't allow, or not pinned to a commit");
             }
 

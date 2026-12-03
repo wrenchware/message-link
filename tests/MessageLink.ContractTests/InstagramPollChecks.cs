@@ -178,26 +178,28 @@ internal static class InstagramPollChecks
         var taken = new InstagramReadsTaken();
         var row = Chat("a", Said("a1", 1000)) with { At = 1000, Unread = true };
         var before = taken.BeginList();
-        taken.Took("a", 1000);
-        Check(taken.Kept("a") is null && taken.Kept("b") is null);
+        taken.Took("a", "m", 1000);
+        Check(taken.Kept("a", "m") is null && taken.Kept("b", "m") is null);
         taken.Listed(before, [row]);
-        Check(taken.Kept("a") is null);
+        Check(taken.Kept("a", "m") is null);
         // Begun after: still unread at the item read is reverted; read is kept.
         var after = taken.BeginList();
         taken.Listed(after, [row]);
-        Check(taken.Kept("a") == false);
+        Check(taken.Kept("a", "m") == false);
+        // Another read taken meanwhile (another device's, at another message): this one is not judged by it.
+        Check(taken.Kept("a", "other") is null);
         var later = taken.BeginList();
         taken.Listed(later, [row with { Unread = false }]);
-        Check(taken.Kept("a") == true);
+        Check(taken.Kept("a", "m") == true);
         // A list read begun earlier that answers last does not replace a later one.
         taken.Listed(after, [row]);
-        Check(taken.Kept("a") == true);
+        Check(taken.Kept("a", "m") == true);
         // Unread with the list naming an item newer than the read reached: rightly unread, so kept.
-        taken.Took("a", 1000);
+        taken.Took("a", "m", 1000);
         taken.Listed(taken.BeginList(), [Chat("a", Said("a2", 2000)) with { Unread = true }]);
-        Check(taken.Kept("a") == true);
+        Check(taken.Kept("a", "m") == true);
         taken.Clear();
-        Check(taken.Kept("a") is null);
+        Check(taken.Kept("a", "m") is null);
         Console.WriteLine("PASS An Instagram read is judged only from a list read begun after it, and unread for a newer item is kept");
     }
 

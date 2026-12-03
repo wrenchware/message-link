@@ -20,12 +20,13 @@ namespace MessageLink.App.Services;
 /// <para><b>Grace.</b> A service's own unread can trail a read it took (Voice lists again at most every 10 s), so
 /// unread seen within <see cref="Grace"/> of the read waits for the grace to end: the conversation is then asked again
 /// where asking is a memory read. Instagram is never asked (that is a request to Instagram): its backend judges the
-/// read from its own poll's list reads begun after the read landed, and a read not judged yet waits for a later look.</para>
+/// read from its own poll's sweeps begun after the read landed, and a read not judged yet is asked again of memory until
+/// <see cref="InstagramPatience"/> runs out.</para>
 /// <para><b>Logs.</b> Counts, the service's word and a one-way tag of the conversation; never a name, a message or an
 /// id.</para>
 /// </remarks>
 internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<bool>> resend, Func<string, CancellationToken, Task<ChatSummary>>? reread,
-    Func<string, bool?> instagramKept, Action<string> log, TimeProvider? clock = null)
+    Func<string, string, bool?> instagramKept, Action<string> log, TimeProvider? clock = null)
 {
     public static TimeSpan Grace { get; set; } = TimeSpan.FromSeconds(30);
     private const int Remembered = 20_000;
@@ -68,25 +69,32 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
         mark.Last = chat;
         if (chat.UnreadCount <= 0 || chat.IsSpam) return;
         var age = Now() - mark.AcceptedAt;
-        if (age < Grace && !mark.GraceOver)
-        {
-            if (Interlocked.Exchange(ref mark.Verifying, 1) == 0) _ = VerifyLaterAsync(chat.Id, mark, Grace - age);
-            return;
-        }
-        if (!Instagram(chat.Id)) { _ = RevertedAsync(chat.Id, mark); return; }
-        _ = JudgeInstagramAsync(chat.Id, mark);
+        var graceOver = age >= Grace || mark.GraceOver;
+        if (graceOver && !Instagram(chat.Id)) { _ = RevertedAsync(chat.Id, mark); return; }
+        if (Interlocked.Exchange(ref mark.Verifying, 1) == 0) _ = VerifyLaterAsync(chat.Id, mark, graceOver ? TimeSpan.Zero : Grace - age);
     }
+
+    /// <summary>How long an Instagram read waits for its backend's word after the grace: past the poll's ten-minute
+    /// sweep, the only list read it judges by.</summary>
+    public static TimeSpan InstagramPatience { get; set; } = TimeSpan.FromMinutes(15);
 
     // Instagram's own word on the read (InstagramReadsTaken.Kept), never the copy passing through here: that copy can
     // come from a list read begun before the read landed, and a thread unread for an item newer than the read reached is
-    // rightly unread. Not known yet waits for a later look.
+    // rightly unread. Asked of memory once a grace until it answers or the patience runs out; asking Instagram itself
+    // would be a request.
     private async Task JudgeInstagramAsync(string chatId, Mark mark)
     {
-        bool? kept;
-        try { kept = instagramKept(chatId); }
-        catch (Exception) { return; /* Not knowing is not drift. */ }
-        if (kept == false) await RevertedAsync(chatId, mark).ConfigureAwait(false);
-        else if (kept == true) marks.TryRemove(new(chatId, mark));
+        var until = Now() + InstagramPatience;
+        while (marks.TryGetValue(chatId, out var current) && ReferenceEquals(current, mark))
+        {
+            switch (instagramKept(chatId, mark.MessageId))
+            {
+                case false: await RevertedAsync(chatId, mark).ConfigureAwait(false); return;
+                case true: marks.TryRemove(new(chatId, mark)); return;
+            }
+            if (Now() >= until) return;
+            await Task.Delay(Grace).ConfigureAwait(false);
+        }
     }
 
     // Something after the read: a newer activity, or (with no activity known at the read) a different newest message.
@@ -103,9 +111,9 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
             mark.GraceOver = true;
             // Asked again where that is a memory read: its answer passes through Observe like any other, now past the
             // grace.
-            if (reread is not null && !Instagram(chatId)) { await reread(chatId, CancellationToken.None).ConfigureAwait(false); return; }
-            if (mark.Last is { UnreadCount: > 0, IsSpam: false } last && !Newer(last, mark))
-                await (Instagram(chatId) ? JudgeInstagramAsync(chatId, mark) : RevertedAsync(chatId, mark)).ConfigureAwait(false);
+            if (Instagram(chatId)) { await JudgeInstagramAsync(chatId, mark).ConfigureAwait(false); return; }
+            if (reread is not null) { await reread(chatId, CancellationToken.None).ConfigureAwait(false); return; }
+            if (mark.Last is { UnreadCount: > 0, IsSpam: false } last && !Newer(last, mark)) await RevertedAsync(chatId, mark).ConfigureAwait(false);
         }
         catch (Exception) { /* Not knowing is not drift. */ }
         finally { Interlocked.Exchange(ref mark.Verifying, 0); }

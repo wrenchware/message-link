@@ -654,7 +654,7 @@ internal sealed class InstagramReadFailures
 /// </summary>
 internal sealed class InstagramReadsTaken
 {
-    private readonly record struct Taken(long Stamp, long ReachedAt, InstagramChat? After, long AfterStamp);
+    private readonly record struct Taken(long Stamp, string MessageId, long ReachedAt, InstagramChat? After, long AfterStamp);
     private readonly object gate = new();
     // By Instagram's conversation id; one entry per conversation read, so bounded by the list.
     private readonly Dictionary<string, Taken> taken = new(StringComparer.Ordinal);
@@ -667,14 +667,15 @@ internal sealed class InstagramReadsTaken
         lock (gate) return ++stamps;
     }
 
-    /// <summary>Instagram took a read of the conversation through the item at <paramref name="reachedAt"/> (Unix
+    /// <summary>Instagram took a read of the conversation asked at <paramref name="messageId"/> (the app's id, as asked),
+    /// through the item at <paramref name="reachedAt"/> (Unix
     /// ms).</summary>
-    public void Took(string native, long reachedAt)
+    public void Took(string native, string messageId, long reachedAt)
     {
-        lock (gate) taken[native] = new(++stamps, reachedAt, null, 0);
+        lock (gate) taken[native] = new(++stamps, messageId, reachedAt, null, 0);
     }
 
-    /// <summary>What a list read begun at <paramref name="began"/> said of its conversations.</summary>
+    /// <summary>What a list read begun at <paramref name="began"/> said of its conversations, each fresh from Instagram.</summary>
     public void Listed(long began, IEnumerable<InstagramChat> chats)
     {
         lock (gate)
@@ -684,14 +685,15 @@ internal sealed class InstagramReadsTaken
     }
 
     /// <summary>
-    /// Null until a list read begun after the read has answered. Then whether the read held: the conversation read, or
+    /// Null until a list read begun after the read has answered, or when the last read taken was asked at another message
+    /// (another device's, taken meanwhile). Then whether the read held: the conversation read, or
     /// unread with the list naming an item newer than the read reached, which keeps it unread rightly.
     /// </summary>
-    public bool? Kept(string native)
+    public bool? Kept(string native, string messageId)
     {
         lock (gate)
         {
-            if (!taken.TryGetValue(native, out var read) || read.After is not { } after) return null;
+            if (!taken.TryGetValue(native, out var read) || read.MessageId != messageId || read.After is not { } after) return null;
             return !after.Unread || after.Last is { } newest && newest.At > read.ReachedAt;
         }
     }

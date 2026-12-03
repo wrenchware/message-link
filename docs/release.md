@@ -52,7 +52,7 @@ thumbprint, which is filled in when the package is copied out.
 ## Installing the test package
 
 Build it with `installer\Build-StorePackage.ps1 -StoreIdentityTest` (or `-SkipPublish` over a publish already made).
-Stop Message Link first (`tools\Stop-MessageLink.ps1`, or quit from the tray), then, once its certificate is trusted,
+Stop Message Link first (`tools\Stop-MessageLink.ps1 -Installed`, or quit from the tray), then, once its certificate is trusted,
 `Add-AppxPackage -Path artifacts\store\MessageLink-StoreSigned-<version>.0.msix`, which needs no elevation. It upgrades
 an earlier test package in place. Its data is in the package's LocalState, and nothing updates it. Remove the test
 package before a real Store install (`installer\Build-StorePackage.ps1`, header).

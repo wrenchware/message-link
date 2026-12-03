@@ -58,7 +58,7 @@ names Beeper or the project's earlier code name.
 Windows 11 x64, the .NET SDK in `global.json`, Go. Helpers and worktrees: `docs/development.md`.
 
 ```powershell
-powershell -NoProfile -File tools\Stop-MessageLink.ps1         # not Stop-Process: helpers keep files locked
+powershell -NoProfile -File tools\Stop-MessageLink.ps1         # not Stop-Process; development copies only (-Installed: before an install)
 powershell -NoProfile -File helpers\<Name>\Build.ps1             # each helper whose source changed
 dotnet build MessageLink.slnx -p:Platform=x64
 dotnet run --project tests/MessageLink.ContractTests --no-build                  # full, ~5 min

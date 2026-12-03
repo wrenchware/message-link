@@ -515,6 +515,10 @@ internal static class ServerHostChecks
         // name-only match.
         Check(Regex.IsMatch(stop, @"\$servers = 'MessageLinkServer', 'MessagesServer'") && Regex.IsMatch(stop, @"function Running \{[^\r\n]*\$_\.ProcessName -notin \$servers[^\r\n]*\$_\.Company -eq 'wrenchware'"), "Stop-MessageLink.ps1 counts a MessageLinkServer without the Company check");
         Check(stop.Contains("$quit.ExitCode -eq 1", StringComparison.Ordinal), "Stop-MessageLink.ps1 does not read the server's exit code");
+        // A build stops only development copies: the owner's installed copy closed at every agent's build. Only an
+        // install asks for it (-Installed), and the release's own stop builds, so it never does.
+        Check(Regex.IsMatch(stop, @"function Running \{[^\r\n]*\$Installed -or -not \(IsInstalledCopy \$_\)") && stop.Contains(@"-like '*\WindowsApps\*') { return $true }", StringComparison.Ordinal) &&
+            !Source("tools", "Release.ps1").Contains("-Installed", StringComparison.Ordinal), "Stop-MessageLink.ps1 stops the installed copy without -Installed");
         // The probes' -Protocol: set for the launched exe only and restored; the server is asked to quit, then stopped
         // only as the probe's child.
         var shared = Source("tools", "ProbeProtocol.ps1");

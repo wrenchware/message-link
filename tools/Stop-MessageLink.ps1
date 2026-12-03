@@ -9,8 +9,13 @@
 # flight, so it is asked again every 3 s, as the app is). Only then is whatever is left stopped, and the script fails
 # (exit 1) when anything is still running after that, so nothing builds or installs over files still in use.
 #
+# Only development copies are stopped unless -Installed is given: a build, the harness and a release's own build never
+# touch an installed copy's files, and stopping the owner's installed Message Link before every build closed it many
+# times a day. -Installed adds the installed copies (a Store package's, the per-user installer's) for an install over them.
+#
 #   powershell -NoProfile -File tools\Stop-MessageLink.ps1
-param([int]$WaitSeconds = 30)
+#   powershell -NoProfile -File tools\Stop-MessageLink.ps1 -Installed    # before Add-AppxPackage
+param([int]$WaitSeconds = 30, [switch]$Installed)
 # Before the Message Link name the programs were Messages.exe and MessagesServer.exe, which take the same --quit, so an
 # installed copy from before the rename is asked as one after it.
 $apps = 'MessageLink', 'Messages'
@@ -20,7 +25,17 @@ $servers = 'MessageLinkServer', 'MessagesServer'
 $terminals = @('mlink')
 $names = $apps + $servers + $terminals + @('gmessages-helper', 'messenger-helper', 'gvoice-helper', 'instagram-helper', 'messages-tailnet', 'tailnet-helper')
 # The app's, server's and terminal's names are common enough process names that only this app's own (its file says wrenchware) counts.
-function Running { @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -notin $apps -and $_.ProcessName -notin $servers -and $_.ProcessName -notin $terminals) -or $_.Company -eq 'wrenchware' }) }
+function Running { @(Get-Process -Name $names -ErrorAction SilentlyContinue | Where-Object { ($_.ProcessName -notin $apps -and $_.ProcessName -notin $servers -and $_.ProcessName -notin $terminals) -or $_.Company -eq 'wrenchware' } | Where-Object { $Installed -or -not (IsInstalledCopy $_) }) }
+# An installed copy runs from a Store package's folder or the per-user installer's; one whose path can't be read is
+# counted as installed, since a development copy runs as the same user and its path can always be read.
+$installRoots = @('Message Link', 'Messages') | ForEach-Object { Join-Path $env:LOCALAPPDATA "Programs\$_\" }
+function IsInstalledCopy($process) {
+    $path = $process.Path
+    if (-not $path) { return $true }
+    if ($path -like '*\WindowsApps\*') { return $true }
+    foreach ($root in $installRoots) { if ($path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { return $true } }
+    $false
+}
 
 # A Store package's copy (installer\Build-StorePackage.ps1) runs from its package folder, and a program there started by its path runs without the package's
 # identity, so its --quit would ask the unpackaged copy's app or server instead. It is reached through the package's execution alias, which starts the app
@@ -43,25 +58,29 @@ function Get-PackageAlias([string]$folder) {
 }
 
 $running = Running
-if (-not $running) { Write-Host 'Nothing running.'; exit 0 }
+if (-not $running) {
+    $kept = if (-not $Installed) { @(Get-Process -Name ($apps + $servers) -ErrorAction SilentlyContinue | Where-Object { $_.Company -eq 'wrenchware' -and (IsInstalledCopy $_) }) }
+    Write-Host $(if ($kept) { 'Nothing running but the installed copy, which is left running (-Installed stops it).' } else { 'Nothing running.' })
+    exit 0
+}
 # The installed copy's key is the one a plain launch reaches; a development copy with its own data folder has its own key
 # and is simply stopped below.
 # A build shell can carry a scratch data root. Remove it only for the installed --quit request, then restore it so the
 # build and every subsequent development launch remain isolated.
 # A new install's folder is Programs\Message Link; one upgraded from before the name keeps Programs\Messages.
-$installed = @('Message Link\MessageLink.exe', 'Messages\MessageLink.exe', 'Messages\Messages.exe') | ForEach-Object { Join-Path $env:LOCALAPPDATA "Programs\$_" } |
+$installerCopy = @('Message Link\MessageLink.exe', 'Messages\MessageLink.exe', 'Messages\Messages.exe') | ForEach-Object { Join-Path $env:LOCALAPPDATA "Programs\$_" } |
     Where-Object { $path = $_; (Test-Path -LiteralPath $path) -and ($running | Where-Object { $_.ProcessName -in $apps -and $_.Path -eq $path }) } | Select-Object -First 1
 $asked = $false
-if ($installed) {
+if ($installerCopy) {
     $asked = $true
     $deadline = (Get-Date).AddSeconds($WaitSeconds)
     $next = Get-Date
-    while ((Running | Where-Object { $_.Path -eq $installed }) -and (Get-Date) -lt $deadline) {
+    while ((Running | Where-Object { $_.Path -eq $installerCopy }) -and (Get-Date) -lt $deadline) {
         if ((Get-Date) -ge $next) {
             $buildDataRoot = $env:MESSAGELINK_DATA_ROOT
             try {
                 $env:MESSAGELINK_DATA_ROOT = $null
-                Start-Process -FilePath $installed -ArgumentList '--quit' -Wait -WindowStyle Hidden
+                Start-Process -FilePath $installerCopy -ArgumentList '--quit' -Wait -WindowStyle Hidden
             } finally {
                 $env:MESSAGELINK_DATA_ROOT = $buildDataRoot
             }

@@ -1,8 +1,8 @@
 # Message Link
 
 Message Link brings Google Messages, Messenger, Google Voice, Instagram and Hermes Agent into one native Windows 11
-app, with an Android app and a terminal client (`mlink`). Your own server, on your PC or a Linux machine, holds the
-connections to the services, so every device sees the same conversations, drafts and read state.
+app, with an Android app and a terminal client (`mlink`). A server you run on your PC or a Linux machine connects to
+the services, so every device sees the same conversations, drafts and read state.
 
 Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenchware.github.io/message-link/downloads/)
 

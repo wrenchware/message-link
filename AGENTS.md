@@ -101,11 +101,11 @@ Message Link talks to real accounts with real people on the other end.
 
 ## Privacy
 
-- The repository is public: anyone reads its files, history, issues, pull requests and comments, and a pushed secret
-  stays exposed after deletion (forks, caches). A maintainer's own setup (names, email, machines, hostnames, addresses,
-  paths, accounts, test-thread names, other people's installs) goes only in `AGENTS.local.md` or a gitignored folder.
-  The words of a gitignored `private/blocked-words.txt` are refused in commits (`.githooks/private-words`) and, for
-  Claude Code, in `gh` commands and issue tools (`tools/hooks/guard-command.js`).
+- The repository is public. Anyone can read its files, history, issues, pull requests and comments, and forks and
+  caches keep a pushed secret after it is deleted. A maintainer's own names, email, machines, hostnames, addresses,
+  paths, accounts, test-thread names and other people's installs go only in `AGENTS.local.md` or a gitignored folder.
+  Commits refuse any word listed in the gitignored `private/blocked-words.txt` (`.githooks/private-words`), and so do
+  Claude Code's `gh` commands and issue tools (`tools/hooks/guard-command.js`).
 - Never read, print or log credentials, cookies, session files, message bodies, contact details or phone numbers.
   Diagnostics carry counts, states, one-way tags and allowlisted names.
 - `%LOCALAPPDATA%\Message Link` is never committed. Messenger's device databases and `<data root>\Tailnet` are
@@ -157,7 +157,5 @@ finding is a GitHub issue, built or closed as not planned with its reason. No `d
 
 ## Agent skills
 
-- Features and refactors: `.claude/skills/ship-feature/SKILL.md`, then `.claude/skills/build-issue/SKILL.md`. Where
-  two installed skills share a name, use mattpocock's (`tdd`, `prototype`); pstack's `blast-radius`, `interrogate` and
-  `thermo-nuclear-review` by name.
+- Features and refactors: `.claude/skills/ship-feature/SKILL.md`, then `.claude/skills/build-issue/SKILL.md`.
 - Issues: `docs/agents/issue-tracker.md`. Domain docs: `docs/agents/domain.md`.

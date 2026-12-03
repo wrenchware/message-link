@@ -1,6 +1,6 @@
 #!/bin/sh
-# Refuses a commit holding a word from the maintainer's private list (AGENTS.md, Privacy): the repository is public, and
-# a pushed word stays exposed after deletion. Called by pre-commit (`staged`: each staged file's name and content) and
+# Refuses a commit holding a word from the maintainer's private list. The repository is public, and a pushed word stays
+# exposed after deletion. Called by pre-commit (`staged`: each staged file's name and content) and
 # commit-msg (`message <file>`).
 #
 # The list is <main checkout>/private/blocked-words.txt, gitignored: one word or phrase per line, matched without case
@@ -49,7 +49,6 @@ EOF
 esac
 
 if [ "$found" = 1 ]; then
-    echo "Refused: the repository is public (AGENTS.md, Privacy). Move the maintainer's own setup to AGENTS.local.md or" >&2
-    echo "private/, or reword it." >&2
+    echo "Refused: the repository is public. Move the maintainer's own setup to a gitignored file, or reword it." >&2
 fi
 exit $found

@@ -4,7 +4,22 @@ Message Link brings Google Messages, Messenger, Google Voice, Instagram and Herm
 app, with an Android app and a terminal client (`mlink`). Your own server, on your PC or a Linux machine, holds the
 connections to the services, so every device sees the same conversations, drafts and read state.
 
-Website: https://wrenchware.github.io/message-link/
+Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenchware.github.io/message-link/downloads/)
+
+<p>
+  <img src="website/assets/badges/microsoft-store.svg" alt="Microsoft Store (coming soon)" height="44">
+  &nbsp;
+  <img src="website/assets/badges/google-play.png" alt="Google Play (invite-only testing)" height="64" valign="middle">
+</p>
+
+*Microsoft Store: coming soon · Google Play: invite-only testing · Message Link Server: available now for Docker, Linux and Proxmox.*
+
+<p>
+  <img src="website/assets/windows.png" alt="Message Link on Windows: the conversation list beside a merged conversation from three services." width="620">
+  <img src="website/assets/phone-inbox.png" alt="Message Link on Android: conversations from Google Messages, Messenger, Google Voice, Instagram and Hermes in one list." width="195">
+</p>
+
+*Screenshots are from the built-in demo. More screenshots are on the [Windows](https://wrenchware.github.io/message-link/windows/) and [Android](https://wrenchware.github.io/message-link/android/) pages.*
 
 ## Install
 
@@ -32,6 +47,8 @@ Never start the Debug `MessageLink.exe` directly: without `MESSAGELINK_DATA_ROOT
 data. [`AGENTS.md`](AGENTS.md) holds the project's rules (build, test, live-account safety, wording);
 [`docs/development.md`](docs/development.md) the development setup; [`docs/PROVIDERS.md`](docs/PROVIDERS.md) what each
 service allows.
+
+This public repository starts from a single snapshot of the private development history.
 
 ## License
 

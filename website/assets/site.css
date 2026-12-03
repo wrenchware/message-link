@@ -294,6 +294,16 @@ ul.box.checks > li::before { left: 16px; top: 16px; width: 5px; height: 10px; bo
 }
 .button:hover { background: var(--acchover); border-color: var(--acchover); }
 
+/* Official store badges (dimmed and unlinked with a status tag until the listings are live) */
+
+.badges { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 14px 0 18px; }
+.badge { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 8px; text-decoration: none; }
+.badge img { display: block; height: 44px; width: auto; }
+/* Google's official PNG includes built-in transparent clear space; compensate so both badges align at 44px. */
+.badge img.play { height: 64px; margin: -10px -10px; }
+.badge.soon img { opacity: .68; }
+a.badge:hover img { opacity: 1; }
+
 /* Pictures */
 
 figure.shot { margin: 12px 0 16px; }

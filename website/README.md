@@ -12,7 +12,8 @@ reads the code from the address's `#` fragment on the visitor's own device and s
 
 The Unraid, Proxmox, Docker, Linux and Tailscale logos in `assets/logos` are Simple Icons' drawings (CC0, simple-icons 16.38.0),
 colored with each brand's color (white where that is near black). The marks belong to their owners and only name the
-platform a guide is for.
+platform a guide is for. The Microsoft Store and Google Play badges in `assets/badges` are the official store badges,
+hosted locally so the site loads nothing from other domains.
 
 ## Published
 
@@ -41,8 +42,8 @@ node tools/check-security.mjs  # each Security section's Learn more leads to its
 
 ## Still to fill in
 
-- The Microsoft Store link (https://apps.microsoft.com/detail/9MZ2X0ZWHD9H) once the listing is live: `index.html`
-  and `windows/index.html` say "coming soon".
-- The Android download once the app leaves invite-only testing: `index.html` and `join/index.html`.
+- The Microsoft Store link (https://apps.microsoft.com/detail/9MZ2X0ZWHD9H) once the listing is live: `index.html`,
+  `downloads/index.html` and `windows/index.html` say "coming soon".
+- The Android download once the app leaves invite-only testing: `index.html`, `downloads/index.html`, `android/index.html` and `join/index.html`.
 - The server image, the Linux package and the Proxmox script's address once they're public: the notes at the top of
   `unraid/`, `proxmox/`, `docker/` and `linux/`.

@@ -71,10 +71,11 @@ dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Instag
 
 - While working, run the suites the change touches (`--only`). A change only under `android/` runs
   `android\Build.ps1` and `android\Test-Protocol.ps1`. A docs-only change runs nothing.
-- The full harness passes before a push to `main` that changes anything outside `android/`, and before a Windows
-  release. A change to the Windows app's look alone needs only its own suites. Push from a script that checks for the
-  run's `ALL <n> checks passed` line first. A failed run never pushes: rerun it once, then report the failure.
-  `.githooks/pre-push` refuses a push to `main` with no recorded pass, unless the push changes only docs or `android/`.
+- The full harness passes before a push to `main` that changes anything besides docs, `android/` and `.claude/`, and
+  before a Windows release. A change to the Windows app's look alone needs only its own suites. Push from a script that
+  checks for the run's `ALL <n> checks passed` line first. A failed run never pushes: rerun it once, then report the
+  failure. `.githooks/pre-push` refuses a push to `main` with no recorded pass, unless the push changes only docs,
+  `android/` or `.claude/`.
 - Harness runs on one PC take turns, and `WAIT` means a run is queued. A check that takes over 5 s fails with `SLOW`:
   shorten the timer property in the check instead of waiting it out.
 - Native probes (`docs/probes.md`) open windows. Pick them by the area a change touches and run them once per batch,

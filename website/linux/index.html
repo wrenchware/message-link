@@ -47,12 +47,13 @@
   <h2>Install</h2>
   <ol class="steps">
     <li>
-      <p><strong>Download the newest release, check it, unpack it and run its installer:</strong></p>
+      <p><strong>Download the newest release, check its signature, unpack it and run its installer:</strong></p>
 <pre><code>curl -fLO https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz
-curl -fLO https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz.sha256
-sha256sum -c messages-server-linux-x64.tar.gz.sha256
-tar -xzf messages-server-linux-x64.tar.gz
-sudo ./messages-server-*-linux-x64/install.sh --google</code></pre>
+curl -fLO https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz.sig
+echo 'message-link-release ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICfG0/0uNDU1x5BHlik1LrWyFLf7QfSvHtsigUM9dXdu' &gt; allowed-signers
+ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-package -s messages-server-linux-x64.tar.gz.sig &lt; messages-server-linux-x64.tar.gz \
+  &amp;&amp; tar -xzf messages-server-linux-x64.tar.gz \
+  &amp;&amp; sudo ./messages-server-*-linux-x64/install.sh --google</code></pre>
       <p>Use <code>--google</code> to connect new accounts. It installs official Google Chrome and a virtual display; Messenger and Instagram sign-in need the browser too. On a plain Linux host, approve sign-in only if you trust its other users and programs. For an unattended install on a trusted host, use <code>--google --allow-host-sign-in</code>. Updates preserve the existing permission.</p>
       <p>It makes an account called <code>messages-server</code>, puts the program in <code>/opt/messages-server</code> and starts <code>messages-server.service</code>.</p>
     </li>
@@ -70,15 +71,15 @@ MESSAGES_TAILNET=1</code></pre>
       </dl>
     </li>
     <li>
-      <p><strong>Get the setup code</strong> from its log:</p>
-<pre><code>sudo journalctl -u messages-server --no-pager | grep -i "setup code"</code></pre>
+      <p><strong>Get the setup code and the page's fingerprint</strong> from its log:</p>
+<pre><code>sudo journalctl -u messages-server --no-pager | grep -iE "setup code|page certificate"</code></pre>
     </li>
     <li><p><strong>Open the page</strong>, <code>https://&lt;this computer&gt;:8787/</code>, from a browser at home, and follow the <a href="#first-run">first run</a>.</p></li>
   </ol>
 
   <h2 id="first-run">On the server's page</h2>
   <ol class="steps">
-    <li>Accept the certificate warning once: the server made its own certificate.</li>
+    <li>Before you accept the certificate warning, check that the certificate's SHA-256 fingerprint in the browser matches the <code>page certificate</code> line in the server's log. The server made its own certificate, so only that line can show the page is yours.</li>
     <li>Enter the setup code, then choose the page's password.</li>
     <li>If you have a backup, choose <strong>Restore from a backup</strong> on the first setup screen, before connecting accounts. Stop the old server first.</li>
     <li>Connect your accounts: <strong>Connect…</strong> beside each service.</li>

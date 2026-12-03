@@ -73,14 +73,14 @@ ssh-keygen -Y verify -f allowed-signers -I message-link-release -n message-link-
     </li>
     <li>
       <p><strong>Note what it prints at the end</strong>: the page's address and the setup code. The page's address is also in the container's notes, on its <strong>Summary</strong>. If you lose the code, it's in the server's log (put your container's number in place of <code>&lt;id&gt;</code>):</p>
-<pre><code>pct exec &lt;id&gt; -- journalctl -u messages-server --no-pager | grep -i "setup code"</code></pre>
+<pre><code>pct exec &lt;id&gt; -- journalctl -u messages-server --no-pager | grep -iE "setup code|page certificate"</code></pre>
     </li>
     <li><p><strong>Open the page</strong> it printed, <code>https://&lt;address&gt;:8787/</code>, from a browser at home, and follow the <a href="#first-run">first run</a>.</p></li>
   </ol>
 
   <h2 id="first-run">On the server's page</h2>
   <ol class="steps">
-    <li>Accept the certificate warning once: the server made its own certificate.</li>
+    <li>Before you accept the certificate warning, check that the certificate's SHA-256 fingerprint in the browser matches the <code>page certificate</code> line in the server's log. The server made its own certificate, so only that line can show the page is yours.</li>
     <li>Enter the setup code, then choose the page's password.</li>
     <li>If you have a backup, choose <strong>Restore from a backup</strong> on the first setup screen, before connecting accounts. Stop the old server first.</li>
     <li>Connect your accounts: <strong>Connect…</strong> beside each service.</li>

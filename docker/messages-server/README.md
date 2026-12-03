@@ -366,7 +366,7 @@ Both are printed in the container log when the server starts (the code only whil
 tab, the container's icon, **Logs**, or
 
 ```sh
-docker logs messages-server 2>&1 | grep -E "pairing code=|tls fingerprint"
+docker logs messages-server 2>&1 | grep -E "pairing code=|page certificate"
 ```
 
 The code works once, for 10 minutes; with no device paired, a new one is printed when it runs out. A wrong code does

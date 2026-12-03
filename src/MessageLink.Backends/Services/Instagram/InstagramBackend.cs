@@ -1153,7 +1153,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // the error from the person, and the conversation stays unread here, which is what Instagram says.
         if (identity is not { } known || helper is not { } started || !IsConnected) throw NotConnected("read");
         var native = known.NativeChat(chatId);
-        var message = known.NativeMessage(messageId);
         var chat = chats.FirstOrDefault(item => item.Id == native);
         // A conversation can become a request after CanMarkReadAsync offered it. The read is still not made, and said
         // so: answered as done, the view would show the conversation read here while Instagram keeps it unread.
@@ -1163,8 +1162,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             throw Refused("Instagram doesn't mark message requests as read.");
         }
         // Instagram wants the message's own time alongside its id, as upstream sends it.
-        var (at, source) = InstagramMarkRead.Time(knowledge.Find(messageId), chat);
-        if (at <= 0) throw Refused("Instagram can't mark this as read yet.");
+        var point = InstagramMarkRead.Point(knowledge, started, known, chatId, messageId, chat);
+        if (point.At <= 0) throw Refused("Instagram can't mark this as read yet.");
         // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure
         // for one conversation: a refusing or throttled Instagram is never asked faster than that.
         if (readFailures.HoldsBack(native, DateTimeOffset.UtcNow))
@@ -1173,7 +1172,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             throw Refused("Instagram refused this read a moment ago.");
         }
         JsonElement result;
-        try { result = await started.CallAsync("ui.markRead", new { chatId = native, messageId = message, at }, cancellationToken); }
+        try { result = await started.CallAsync("ui.markRead", new { chatId = native, messageId = point.MessageId, at = point.At }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
         // Read state is not worth an error in front of the user, and never worth an automatic retry.
         catch (Exception failure)
@@ -1190,10 +1189,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         chatsReadAt = DateTimeOffset.MinValue;
         // Whether Instagram accepted the id and time it was given, and which time that was: the measurement that says
         // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short
-        // is how far the watermark Instagram recorded falls short of the conversation's activity time (measured before
-        // any change of the unread rule to Instagram's).
+        // is how far the watermark Instagram recorded falls short of the conversation's activity time; lifted, how far
+        // past the message asked for the read went.
         long? shortMs = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("watermarkShortMs", out var gap) && gap.TryGetInt64(out var ms) ? ms : null;
-        InstagramLog.Write(InstagramLog.MarkRead(native, Flag(result, "validated"), Flag(result, "answered"), source, shortMs));
+        InstagramLog.Write(InstagramLog.MarkRead(native, Flag(result, "validated"), Flag(result, "answered"), point.Source, shortMs, point.LiftedMs));
     }
 
     private readonly InstagramReadFailures readFailures = new();

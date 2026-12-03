@@ -128,6 +128,7 @@ internal static class InstagramLogChecks
             InstagramLog.MarkRead(Thread, true, true, "message", 640),
             InstagramLog.MarkReadFailed(Thread, "rate_limited"),
             InstagramLog.MarkReadFailed(chat, "Some exception text: " + Thread),
+            InstagramLog.MarkRead(Thread, true, true, "message", 0, 456154),
         };
         Check(lines[0] == $"instagram history returned=20 older=True positions=3 withReaders=2 chat={tag}");
         Check(lines[1] == $"instagram markread validated=True answered=False at=message chat={tag}");
@@ -141,6 +142,8 @@ internal static class InstagramLogChecks
         Check(lines[6] == $"instagram markread validated=True answered=True at=message short_ms=640 chat={tag}");
         Check(lines[7] == $"instagram markread failed reason=rate_limited chat={tag}");
         Check(lines[8] == $"instagram markread failed reason=other chat={tag}");
+        // A read carried past the hidden notices after its message says how far.
+        Check(lines[9] == $"instagram markread validated=True answered=True at=message short_ms=0 lifted_ms=456154 chat={tag}");
         foreach (var line in lines)
             Check(!line.Contains(Thread, StringComparison.Ordinal) && !line.Contains(Account[..12], StringComparison.Ordinal)
                 && !line.Contains("instagram:", StringComparison.Ordinal) && !line.Contains(chat.Split(':')[^1], StringComparison.Ordinal));

@@ -147,10 +147,10 @@ func (a *readOnlyAdapter) uiMarkRead(ctx context.Context, raw json.RawMessage) (
 	// reply said about the id and time it was given — a call that succeeds can still say no, and reporting the call's
 	// success as the answer hid exactly the mismatch this is here to show.
 	result := map[string]any{"validated": err == nil && validation != nil && validation.Validated, "answered": err == nil && validation != nil}
-	// How far short of the thread's own activity time the watermark Instagram recorded falls. Instagram counts a thread
-	// unread against that activity time (upstream igconnector/backfill.go), and Messenger left one unread for being
-	// 0.5 s short of it; this measures whether Instagram does the same before anything is changed for it.
-	// Read from the answer already received: nothing more is asked.
+	// How far short of the thread's own activity time the watermark Instagram recorded falls. A read short of the
+	// thread's newest item leaves it unread (threadUnread); the app carries a read past the hidden items after its
+	// message (InstagramMarkRead), and this says whether that reached. Read from the answer already received: nothing
+	// more is asked.
 	if short, ok := watermarkShort(marked, chat.At); ok {
 		result["watermarkShortMs"] = short
 	}

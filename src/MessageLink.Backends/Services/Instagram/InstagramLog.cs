@@ -126,8 +126,9 @@ internal static class InstagramLog
     // it.
     public static string MarkReadSkipped(string chatId, string? folder) => $"instagram markread skipped folder={Folder(folder)} chat={Tag(chatId)}";
 
-    public static string MarkRead(string chatId, bool validated, bool answered, string source, long? shortMs = null) =>
-        $"instagram markread validated={validated} answered={answered} at={Word(source)}" + (shortMs is { } ms ? $" short_ms={ms}" : "") + $" chat={Tag(chatId)}";
+    public static string MarkRead(string chatId, bool validated, bool answered, string source, long? shortMs = null, long liftedMs = 0) =>
+        $"instagram markread validated={validated} answered={answered} at={Word(source)}" + (shortMs is { } ms ? $" short_ms={ms}" : "")
+        + (liftedMs > 0 ? $" lifted_ms={liftedMs}" : "") + $" chat={Tag(chatId)}";
 
     // A read Instagram did not take, or one held back because the last for the conversation failed moments ago.
     public static string MarkReadFailed(string chatId, string reason) => $"instagram markread failed reason={Word(reason)} chat={Tag(chatId)}";

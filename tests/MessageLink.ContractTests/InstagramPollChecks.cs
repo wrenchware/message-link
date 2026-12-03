@@ -108,14 +108,58 @@ internal static class InstagramPollChecks
         var inbox = Chat("a", Said("a1", 1000)) with { At = 9000 };
         Check(InstagramMarkRead.Allowed(inbox) && InstagramMarkRead.Allowed(null));
         Check(!InstagramMarkRead.Allowed(inbox with { Folder = "spam" }) && !InstagramMarkRead.Allowed(inbox with { Folder = "pending" }));
-        // The read message's own time, as upstream sends it; the conversation's latest activity only when the message
-        // is not remembered.
+        // The read message's own id and time, as upstream sends them; the conversation's latest activity only when the
+        // message is not remembered.
         var identity = new InstagramIdentity(Account);
-        var message = identity.Map(Said("a1", 1000) with { ChatId = "a" });
-        Check(InstagramMarkRead.Time(message, inbox) == (1000, "message"));
-        Check(InstagramMarkRead.Time(null, inbox) == (9000, "list"));
-        Check(InstagramMarkRead.Time(null, null).At == 0);
+        var chat = identity.Chat("a");
+        var connection = new object();
+        var knowledge = new InstagramSessionKnowledge();
+        knowledge.Answered(connection, chat, knowledge.BeginRead(), [identity.Map(Said("a1", 1000) with { ChatId = "a" })], hasMore: true, hold: false);
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("a1"), inbox) == new InstagramReadPoint("a1", 1000, "message", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("gone"), inbox) == new InstagramReadPoint("gone", 9000, "list", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("gone"), null).At == 0);
         Console.WriteLine("PASS Instagram marks only the inbox read, with the message's own time");
+        ReadThroughNotices();
+    }
+
+    // A reaction to an older message moved the thread 456 s past the newest message shown (0.1.513). Instagram counts
+    // the thread unread while this account's watermark is short of its newest item, and that item was the reaction's
+    // notice, which the app hides: each read at the shown message left it unread and was sent again on every refresh.
+    private static void ReadThroughNotices()
+    {
+        var identity = new InstagramIdentity(Account);
+        var chat = identity.Chat("r");
+        ChatMessage At(string id, long ms) => identity.Map(Said(id, ms) with { ChatId = "r" });
+        ChatMessage Notice(string id, long ms) => identity.Map(Said(id, ms) with { ChatId = "r", Kind = "admin", Text = "Synthetic reacted", ReactionLog = true });
+        var notice = Said("n1", 457_154) with { Kind = "admin", ReactionLog = true };
+        var listed = Chat("r", notice) with { At = 457_154 };
+        var connection = new object();
+        InstagramReadPoint Read(ChatMessage[] page, InstagramChat row, bool hasMore = false, object? on = null)
+        {
+            var knowledge = new InstagramSessionKnowledge();
+            // The message read is remembered whatever page is held: the rule under test is the page's alone.
+            knowledge.Answered(connection, chat, knowledge.BeginRead(), [At("m1", 1000)], hasMore: true, hold: false);
+            knowledge.Answered(connection, chat, knowledge.BeginRead(), page, hasMore, hold: true);
+            return InstagramMarkRead.Point(knowledge, on ?? connection, identity, chat, identity.Message("m1"), row);
+        }
+        Check(Notice("x", 1).IsHidden);
+        // The read goes through the notices after the message: one read clears the thread.
+        Check(Read([At("m0", 500), At("m1", 1000), Notice("n0", 2000), Notice("n1", 457_154)], listed) == new InstagramReadPoint("n1", 457_154, "message", 456_154));
+        // Never past a message the person can see: one after the read message keeps the read where it was asked for.
+        Check(Read([At("m1", 1000), At("m2", 2000), Notice("n1", 457_154)], listed) == new InstagramReadPoint("m1", 1000, "message", 0));
+        // Even one at the same millisecond as the message read.
+        Check(Read([At("m0", 500), At("m1", 1000), At("m2", 1000), Notice("n1", 457_154)], listed).MessageId == "m1");
+        // A page reaching the list's time without holding the item the list names newest: that item may be shown.
+        Check(Read([At("m1", 1000), Notice("n1", 457_154)], Chat("r", Said("b2", 457_154)) with { At = 457_154 }).MessageId == "m1");
+        // Never past what the page doesn't hold: the list newer than the page, a page that doesn't reach back to the
+        // message, or one another connection read.
+        Check(Read([At("m1", 1000), Notice("n0", 2000)], listed).MessageId == "m1");
+        Check(Read([Notice("n1", 457_154)], listed, hasMore: true) == new InstagramReadPoint("m1", 1000, "message", 0));
+        Check(Read([At("m1", 1000), Notice("n1", 457_154)], listed, on: new object()).MessageId == "m1");
+        // The list names the page's newest by Instagram's own id, while the page holds it under the app's: a notice a
+        // moment before the thread's activity is still the newest item.
+        Check(Read([At("m1", 1000), Notice("n1", 457_000)], listed).MessageId == "n1");
+        Console.WriteLine("PASS An Instagram read goes on through the hidden notices after its message, never past a shown message or the page");
     }
 
     private static void Glimpses()

@@ -566,14 +566,45 @@ internal static class InstagramMarkRead
     /// </summary>
     public static bool Allowed(InstagramChat? chat) => chat is null || chat.Folder == "inbox";
 
+    // More hidden items than this after the message read leave the read where it was asked for.
+    private const int NoticesPassed = 20;
+
     /// <summary>
-    /// The read message's own time, as upstream sends it, and the conversation's latest activity only where the message
-    /// is not remembered. The two differ whenever something other than that message moved the conversation.
+    /// Where a read of <paramref name="messageId"/> is sent: Instagram's id for a message and that message's own time,
+    /// as upstream sends them. Where the message is not remembered, its id with the conversation's latest activity.
     /// </summary>
-    public static (long At, string Source) Time(ChatMessage? message, InstagramChat? chat) =>
-        message is not null && message.Timestamp.ToUnixTimeMilliseconds() is > 0 and var at ? (at, "message")
-        : (chat?.At ?? 0, "list");
+    /// <remarks>
+    /// Instagram counts a conversation unread while this account's watermark is short of its newest item, and a
+    /// reaction's notice is one: the app hides it, since the reaction shows on its message, so a read at the newest
+    /// message shown left the conversation unread (seen on 0.1.513: 456 s short, 34 reads in a day). The read goes on
+    /// to the item the list names newest when everything after the message is hidden, and only when
+    /// <paramref name="connection"/>'s held page holds all of it, that item included. A message the person could see,
+    /// even one at the same millisecond, or one the page doesn't hold, keeps the read where it was asked for.
+    /// </remarks>
+    public static InstagramReadPoint Point(InstagramSessionKnowledge knowledge, object connection, InstagramIdentity identity,
+        string chatId, string messageId, InstagramChat? chat)
+    {
+        if (knowledge.Find(messageId) is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
+            return new(identity.NativeMessage(messageId), chat?.At ?? 0, "list", 0);
+        var through = message;
+        // From a millisecond before the message, so another item at the same time as it counts as after it. The read goes
+        // only as far as the item the list names newest: a page that merely reaches that time may not hold it.
+        if (chat?.Last is { } last
+            && knowledge.HeldHistory(connection, chatId, chat.At, identity.Message(last.Id), message.Timestamp.AddMilliseconds(-1), NoticesPassed)
+                is { Complete: true, Messages: [.., var newest] } after
+            && newest.Id == identity.Message(last.Id)
+            && after.Messages.All(item => item.Id == message.Id || item.IsHidden))
+            through = newest;
+        var reached = through.Timestamp.ToUnixTimeMilliseconds();
+        return new(identity.NativeMessage(through.Id), reached, "message", reached - message.Timestamp.ToUnixTimeMilliseconds());
+    }
 }
+
+/// <summary>
+/// The message a read is sent at, by Instagram's id, and its time; Source says whether that time is the message's own or
+/// the list's activity, and LiftedMs how far past the message asked for the read was carried.
+/// </summary>
+internal readonly record struct InstagramReadPoint(string MessageId, long At, string Source, long LiftedMs);
 
 /// <summary>
 /// The conversations whose last read Instagram did not take, and when. The next one for the same conversation waits

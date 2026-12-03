@@ -428,6 +428,17 @@ messagix, which has no Instagram endpoint map.
   source of new messages, and deltas are counted, never applied. Nothing that arrived while the app was closed is
   announced, because a connection treats everything it sees as seen. The list carries no pictures.
 - Each thread carries everyone's read watermark (`slide_read_receipts`), with no delivery data and no read time.
+- The watermark Instagram records for our own read can fall short of the thread's activity time, and while it does the
+  thread stays unread. Instagram's answer to the read carries the watermark it recorded
+  (`xig_direct_item_seen_mutation_with_slide_messaging_response`), logged as `instagram markread ... short_ms=N`. On
+  0.1.513 a read at the newest message shown was recorded 456 s short (`short_ms=456154`), most likely because of the
+  other person's reaction to an older message. Its notice is a message node, the newest one the list compares the
+  watermark with (`threadUnread`), and the app hides it. The thread stayed unread through 34 reads in a day, until the
+  phone app read it with `short_ms=0`.
+- So a read goes on to the item the list names newest when everything after its message is hidden and the
+  conversation's held page holds all of it (`lifted_ms=N`). A shown message after it, even at the same millisecond,
+  or one the page doesn't hold, keeps the read where it was asked for, so no unloaded newer message is marked read. It
+  is still one read request per read.
 - Typing goes over websockets only. Incoming typing names the conversation by the long `thread_id` and the sender by
   Instagram user id, while `SetTyping` takes `ThreadInfo.ID` (`docs/research/INSTAGRAM_PROTOCOL_BOUNDARY.md`).
 
@@ -467,10 +478,6 @@ messagix, which has no Instagram endpoint map.
   message will answer it, with either a refused send or a thread with the right person. instagram.log records
   `instagram first message outcome=` with sent, sent_unshown, unconfirmed, or refused and the helper's code. Whether
   the message reached the right person has to be checked by hand.
-- Whether the watermark Instagram records for a read falls short of the thread's activity time, as Messenger's did.
-  Instagram's answer to the read carries the watermark it recorded
-  (`xig_direct_item_seen_mutation_with_slide_messaging_response`, read from the answer already received). The helper
-  logs it as `instagram markread ... short_ms=N`; no case has been seen yet.
 - Whether the list carries other people's watermarks. The log lines are
   `instagram history ... positions=N withReaders=N` and `instagram receipts moved=N`.
 - The realtime delta shape. Compare its counts in `instagram requests ...` with `arrivals=`.

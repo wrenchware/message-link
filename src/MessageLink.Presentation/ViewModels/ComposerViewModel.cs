@@ -373,7 +373,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         var waited = ForgetWaiting(message);
         if (otherAccount) return;
         if (message.ReplyToId is not null && !replies.ContainsKey(message.ChatId))
-        { replies[message.ChatId] = (message.ReplyToId, "Reply to an earlier message"); NotifyReply(); }
+        { replies[message.ChatId] = (message.ReplyToId, ReplyStandIn.Text); NotifyReply(); }
         // This composer's window has closed since: the words go where the conversation's draft is now (another box, or the one
         // held). Drafts of its own alone keep them in the saved row, where the next composer reads them.
         if (holdsEnded) { if (!alone) book.Restore(this, message.ChatId, message.Text); return; }
@@ -394,7 +394,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         // Not in this box: the drafts put them where the conversation's words are (another box, or the draft held).
         if (!Holds(id)) return await book.ReturnHeldAsync(this, message);
         if (message.ReplyToId is not null && !replies.ContainsKey(id))
-        { replies[id] = (message.ReplyToId, "Reply to an earlier message"); NotifyReply(); }
+        { replies[id] = (message.ReplyToId, ReplyStandIn.Text); NotifyReply(); }
         if (editing is { } session) session.SavedDraft = ComposerDrafts.Follow(session.SavedDraft, message.Text);
         else Text = ComposerDrafts.Follow(Text, message.Text);
         return await FlushDraftAsync(id);
@@ -482,7 +482,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (restored is not null)
         {
             Text = Text.Length == 0 ? restored.Text : Text + Environment.NewLine + restored.Text;
-            if (restored.ReplyToId is not null) replies[chatId] = (restored.ReplyToId, "Reply to an earlier message");
+            if (restored.ReplyToId is not null) replies[chatId] = (restored.ReplyToId, ReplyStandIn.Text);
             NotifyReply();
         }
     }
@@ -496,7 +496,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (IsSavingEdit || outbox.TakeRejectedText(localId) is not { } restored) return false;
         if (restored.ChatId == chatId) EndEdit();
         if (restored.ReplyToId is not null && !replies.ContainsKey(restored.ChatId))
-        { replies[restored.ChatId] = (restored.ReplyToId, "Reply to an earlier message"); NotifyReply(); }
+        { replies[restored.ChatId] = (restored.ReplyToId, ReplyStandIn.Text); NotifyReply(); }
         RestoreSubmittedText(restored.ChatId, restored.Text);
         if (restored.ChatId == chatId) ScheduleDraftSave();
         return restored.ChatId == chatId;

@@ -76,7 +76,7 @@ public sealed partial class ComposerViewModel
         // Its words are what was asked to come back to the box, so an edit of a sent message there ends first.
         if (Holds(item.ChatId) && !IsSavingEdit) EndEdit();
         if (item.ReplyToId is not null && !replies.ContainsKey(item.ChatId))
-        { replies[item.ChatId] = (item.ReplyToId, item.ReplyPreview ?? "Reply to an earlier message"); NotifyReply(); }
+        { replies[item.ChatId] = (item.ReplyToId, ReplyStandIn.Of(item.ReplyPreview)); NotifyReply(); }
         RestoreSubmittedText(item.ChatId, item.Text);
         if (Holds(item.ChatId)) ScheduleDraftSave();
         // Said where the words went: this box, or the one holding the conversation now if this one let it go meanwhile (its window closed).

@@ -28,7 +28,31 @@ internal static class ComposerExtrasChecks
         await RenewingPermissionAsync();
         await SendLengthInBytesAsync();
         await UnloadedReleaseAsync();
+        await RestoredReplyStandInAsync();
         await UndoWaitLeavesADraftAsync();
+    }
+
+    // A restored reply whose words weren't kept shows a stand-in after the strip's "Reply": "Earlier message", never
+    // "Reply · Reply to an earlier message", including for a draft saved with that earlier wording (the Android client
+    // still writes it). A preview that was kept stays as it is.
+    private static async Task RestoredReplyStandInAsync()
+    {
+        var store = new Store();
+        var state = new PrivateState(store, new ProfileTokens());
+        var profile = (await state.ProfileAsync())!;
+        await state.WriteAsync(profile, "draft", "messenger:none", new { Text = "", ReplyId = "m1", ReplyPreview = (string?)null });
+        await state.WriteAsync(profile, "draft", "messenger:old", new { Text = "", ReplyId = "m2", ReplyPreview = "Reply to an earlier message" });
+        await state.WriteAsync(profile, "draft", "messenger:kept", new { Text = "", ReplyId = "m3", ReplyPreview = "What was said" });
+        var sender = new CountingSender();
+        using var outbox = new Outbox(sender, []);
+        using var composer = new ComposerViewModel(sender, outbox, null, state) { IsLive = true };
+        await composer.SelectAsync("messenger:none");
+        Check(composer.HasReply && composer.ReplyPreview == "Earlier message");
+        await composer.SelectAsync("messenger:old");
+        Check(composer.HasReply && composer.ReplyPreview == "Earlier message");
+        await composer.SelectAsync("messenger:kept");
+        Check(composer.HasReply && composer.ReplyPreview == "What was said");
+        Console.WriteLine("PASS A restored reply with no kept words says Earlier message, the earlier stand-in included, and kept words stay");
     }
 
     // Send with Undo send on, then a crash or a power cut in the wait: the words stay in the saved draft until the send

@@ -1,7 +1,7 @@
 // node tools/hooks/guard-command.test.js — the commands the guard must refuse, and everyday ones it must let through.
 'use strict';
 const assert = require('node:assert');
-const { refusals } = require('./guard-command.js');
+const { refusals, privateWordRefusals, publishedText } = require('./guard-command.js');
 
 const exe = String.raw`src\MessageLink.App\bin\Debug\net10.0-windows10.0.22621.0\win-x64\MessageLink.exe`;
 const mlink = String.raw`src\MessageLink.Terminal\bin\Debug\net10.0\mlink.exe`;
@@ -67,5 +67,35 @@ for (const command of allowed) {
   const found = refusals(command);
   if (found.length) { failures++; console.log('WRONGLY BLOCKED: ' + command + '\n  ' + found.join(' ')); }
 }
+// Private words: the text a call would publish, checked against a made-up list.
+const words = ['Hostname-Kestrel', 'Jane Example'];
+const os = require('node:os');
+const fsTest = require('node:fs');
+const pathTest = require('node:path');
+const scratch = fsTest.mkdtempSync(pathTest.join(os.tmpdir(), 'guard-'));
+fsTest.writeFileSync(pathTest.join(scratch, 'body.md'), 'Seen on HOSTNAME-KESTREL at night.');
+const bash = command => ({ tool_name: 'Bash', cwd: scratch, tool_input: { command } });
+const publishing = [
+  bash('gh issue create --title "Sync stalls" --body "Seen on hostname-kestrel"'),
+  bash('gh issue comment 12 --body-file body.md'),
+  bash('"C:/Program Files/GitHub CLI/gh.exe" pr create --body \'from jane example\''),
+  bash('cd x && gh api repos/o/r/issues -f body="Jane Example said"'),
+  { tool_name: 'mcp__t3-code__create_issue', tool_input: { title: 't', body: 'jane example' } },
+];
+const quiet = [
+  bash('gh issue create --title "Sync stalls" --body "Seen on the server"'),
+  bash('grep -n "Jane Example" private/notes.md'), // not a gh call: nothing published
+  bash('gh issue view 12'),
+  { tool_name: 'mcp__t3-code__create_issue', tool_input: { title: 't', body: 'counts only' } },
+];
+for (const event of publishing) {
+  if (privateWordRefusals(publishedText(event), words).length === 0) { failures++; console.log('NOT BLOCKED: ' + JSON.stringify(event.tool_input)); }
+}
+for (const event of quiet) {
+  if (privateWordRefusals(publishedText(event), words).length) { failures++; console.log('WRONGLY BLOCKED: ' + JSON.stringify(event.tool_input)); }
+}
+assert.ok(!privateWordRefusals('jane example', words).join('').toLowerCase().includes('jane'), 'a refusal repeats the word');
+fsTest.rmSync(scratch, { recursive: true });
+
 assert.strictEqual(failures, 0, failures + ' guard case(s) wrong');
-console.log(`guard: ${blocked.length} blocked, ${allowed.length} allowed, all as expected`);
+console.log(`guard: ${blocked.length + publishing.length} blocked, ${allowed.length + quiet.length} allowed, all as expected`);

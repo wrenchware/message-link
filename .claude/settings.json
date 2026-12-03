@@ -22,7 +22,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "Bash|PowerShell",
+        "matcher": "Bash|PowerShell|mcp__t3-code__(create_issue|comment_on_issue|set_issue_state|pull_request_create|pull_request_update|pull_request_respond|pull_request_review)",
         "hooks": [
           {
             "type": "command",

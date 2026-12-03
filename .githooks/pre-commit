@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses staged files holding a word from the private list; see private-words.
+exec sh "$(dirname "$0")/private-words" staged

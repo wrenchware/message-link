@@ -101,6 +101,11 @@ Message Link talks to real accounts with real people on the other end.
 
 ## Privacy
 
+- The repository is public: anyone reads its files, history, issues, pull requests and comments, and a pushed secret
+  stays exposed after deletion (forks, caches). A maintainer's own setup (names, email, machines, hostnames, addresses,
+  paths, accounts, test-thread names, other people's installs) goes only in `AGENTS.local.md` or a gitignored folder.
+  The words of a gitignored `private/blocked-words.txt` are refused in commits (`.githooks/private-words`) and, for
+  Claude Code, in `gh` commands and issue tools (`tools/hooks/guard-command.js`).
 - Never read, print or log credentials, cookies, session files, message bodies, contact details or phone numbers.
   Diagnostics carry counts, states, one-way tags and allowlisted names.
 - `%LOCALAPPDATA%\Message Link` is never committed. Messenger's device databases and `<data root>\Tailnet` are

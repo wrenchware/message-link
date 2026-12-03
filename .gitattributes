@@ -1,4 +1,4 @@
-# The pre-push hook runs under Git for Windows' sh, which needs LF.
+# The hooks run under Git for Windows' sh, which needs LF.
 .githooks/* text eol=lf
 
 # The website: LF text, as GitHub Pages serves it.

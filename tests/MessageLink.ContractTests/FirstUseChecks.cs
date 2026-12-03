@@ -431,7 +431,7 @@ internal static class FirstUseChecks
         Check(Regex.IsMatch(hides, @"if \(!welcomeDue\) return;\s*SetTitleBarControls\(false\);") && hides.Contains("SetTitleBarControls(true);", StringComparison.Ordinal));
         Check(shortcuts.Contains("Add(VirtualKey.E, VirtualKeyModifiers.Control, FocusHeaderSearch);", StringComparison.Ordinal));
         Check(xaml.Contains("x:Name=\"WelcomeNotice\"", StringComparison.Ordinal) && xaml.Contains("Click=\"WelcomeServer_Click\"", StringComparison.Ordinal) &&
-            xaml.Contains("Sample conversations — nothing here is real", StringComparison.Ordinal) && xaml.Contains("Content=\"Leave sample\"", StringComparison.Ordinal));
+            xaml.Contains("Sample conversations. Nothing here is real", StringComparison.Ordinal) && xaml.Contains("Content=\"Leave sample\"", StringComparison.Ordinal));
         var welcome = Source("src/MessageLink.App/MainWindow.Welcome.cs");
         foreach (var line in new[] { "welcome shown reason={reason}", "welcome done reason={reason}", "welcome choice=accounts", "welcome choice=server", "welcome choice=sample" })
             Check(welcome.Contains(line, StringComparison.Ordinal));

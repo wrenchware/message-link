@@ -167,7 +167,7 @@ internal static class ScheduledSendChecks
         for (var pass = 0; pass < 3; pass++) await next.MoveAsync(TimeSpan.FromMinutes(1));
         Check(next.Sender.Sends == 1);
         var row = ScheduledSendRows.Row(next.Scheduled.Find(missed.Id)!);
-        Check(ScheduledSendRows.Describe(row.Delivery.SendState, row.Timestamp, next.Clock.GetUtcNow()).StartsWith("Not sent — Message Link was closed at ", StringComparison.Ordinal));
+        Check(ScheduledSendRows.Describe(row.Delivery.SendState, row.Timestamp, next.Clock.GetUtcNow()).StartsWith("Not sent. Your Message Link Server wasn't running at ", StringComparison.Ordinal));
         Check(next.Logged("overdue_held", "reason=closed") == 1);
         // Held across another restart until the user decides; Send now sends it once.
         using var third = await Rig.CreateAsync(first.Store, first.Clock);
@@ -335,7 +335,7 @@ internal static class ScheduledSendChecks
             }
         }
         var held = new MessageItemViewModel(ScheduledSendRows.Row(waiting with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Offline }), sent, chat, lookup);
-        Check(held.IsScheduled && held.ReceiptStage == "failed" && held.AttentionText.StartsWith("Not sent — the service wasn't connected at ", StringComparison.Ordinal));
+        Check(held.IsScheduled && held.ReceiptStage == "failed" && held.AttentionText.StartsWith("Not sent. The service wasn't connected at ", StringComparison.Ordinal));
         // With files (protocol 37): drawn with what is still to go, its photos and files read from the server by id,
         // and the words unless they went.
         var withFiles = waiting with

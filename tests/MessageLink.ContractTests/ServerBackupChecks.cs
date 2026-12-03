@@ -309,7 +309,7 @@ internal static partial class ServerBackupChecks
         ScheduledSend Read(string key) => JsonSerializer.Deserialize<ScheduledSend>(rows[key])!;
         Check(Read(made.LaterKey) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.None } && Read(made.DueKey) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed }
             && Read(made.SendingKey) is { State: ScheduledSendState.NotSent, SendingAt: null } && outcome!.Held == 3, "the scheduled sends were not held");
-        Check(ScheduledSendRows.Describe(ScheduledSendRows.SendState(Read(made.LaterKey)), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow).StartsWith("Not sent — held after a restore", StringComparison.Ordinal), "a message held before its time wasn't said to be");
+        Check(ScheduledSendRows.Describe(ScheduledSendRows.SendState(Read(made.LaterKey)), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow).StartsWith("Not sent. Held after a restore", StringComparison.Ordinal), "a message held before its time wasn't said to be");
         Check(await shared.IsRetiredAsync("gone-id"), "a retired id came back");
         // The whole history: every message, under a new epoch, so a revision from before the restore names an epoch the
         // server no longer has.

@@ -41,7 +41,7 @@ public static class ScheduledSendRows
             true, false, false, null, item.ReplyToId, files, [], new(SendState(item), null, null, null, new Dictionary<string, bool?>()), bubbleFamily);
     }
 
-    /// <summary>The words beside the row's clock or alert: "Scheduled for 8:00 PM" or "Not sent — Message Link was closed at 8:00 PM".</summary>
+    /// <summary>The words beside the row's clock or alert: "Scheduled for 8:00 PM" or "Not sent. Your Message Link Server wasn't running at 8:00 PM".</summary>
     public static string Describe(string? sendState, DateTimeOffset due, DateTimeOffset now)
     {
         var at = When(due, now);
@@ -50,15 +50,15 @@ public static class ScheduledSendRows
         if (!IsNotSent(sendState)) return "";
         return sendState![NotSentPrefix.Length..] switch
         {
-            "CLOSED" => "Not sent — Message Link was closed at " + at,
-            "OFFLINE" => "Not sent — the service wasn't connected at " + at,
-            "REFUSED" => "Not sent — the service couldn't take it at " + at,
-            "LATE" => "Not sent — Message Link couldn't send it at " + at,
-            "ACCOUNT" => "Not sent — a different account is signed in now",
-            "MOVED" => "Not sent — scheduled for " + at + " on this PC, before Message Link moved to its server",
-            "UNCONFIRMED" => "Not sent — the server never confirmed it was scheduled for " + at,
+            "CLOSED" => "Not sent. Your Message Link Server wasn't running at " + at,
+            "OFFLINE" => "Not sent. The service wasn't connected at " + at,
+            "REFUSED" => "Not sent. The service couldn't take it at " + at,
+            "LATE" => "Not sent. Message Link couldn't send it at " + at,
+            "ACCOUNT" => "Not sent. A different account is signed in now",
+            "MOVED" => "Not sent. Scheduled for " + at + " on this PC, before Message Link moved to its server",
+            "UNCONFIRMED" => "Not sent. The server never confirmed it was scheduled for " + at,
             // ScheduledSendReason.None: held by a restore before its time (ServerScheduledSends.HeldByRestore). The only way to not sent without a reason.
-            "NONE" => "Not sent — held after a restore. It was scheduled for " + at,
+            "NONE" => "Not sent. Held after a restore. It was scheduled for " + at,
             _ => "",
         };
     }

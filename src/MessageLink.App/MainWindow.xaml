@@ -106,7 +106,7 @@
         </TitleBar>
         <!-- Only in the welcome's sample conversations (MainWindow.Sample): what this is, and the way back to the welcome. -->
         <InfoBar x:Name="SampleBanner" Grid.Row="1" Margin="12,0,12,10" IsOpen="False" IsClosable="False" Severity="Informational"
-                 Message="Sample conversations — nothing here is real, and nothing you write or do here is sent." AutomationProperties.Name="Sample conversations">
+                 Message="Sample conversations. Nothing here is real, and nothing you write or do here is sent." AutomationProperties.Name="Sample conversations">
             <InfoBar.ActionButton><Button Content="Leave sample" Click="LeaveSample_Click" HorizontalAlignment="Right" AutomationProperties.Name="Leave sample conversations"/></InfoBar.ActionButton>
         </InfoBar>
         <ContentControl x:Name="MessengerHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False">

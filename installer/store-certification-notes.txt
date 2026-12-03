@@ -2,7 +2,7 @@ Message Link shows the conversations of messaging accounts the person already ha
 
 To see it working without any account:
 1. Launch Message Link. With nothing set up it opens on a welcome screen with three choices.
-2. Choose "Try sample conversations". Message Link closes and opens again over made-up conversations, with a banner reading "Sample conversations - nothing here is real".
+2. Choose "Try sample conversations". Message Link closes and opens again over made-up conversations, with a banner reading "Sample conversations. Nothing here is real".
 3. Explore: the conversation list, filters, labels, conversations, New chat (Ctrl+N), Settings (Ctrl+,), the guide (F1), the tour.
 4. Nothing is sent in sample mode: the message box, reactions and New chat say so instead of sending, and sign-ins are refused. The sample uses its own temporary data, removed when it ends.
 5. "Leave sample" in the banner returns to the welcome screen.

@@ -7,9 +7,9 @@ connections to the services, so every device sees the same conversations, drafts
 Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenchware.github.io/message-link/downloads/)
 
 <p>
-  <img src="website/assets/badges/microsoft-store.svg" alt="Microsoft Store (coming soon)" height="44">
+  <img src="website/assets/badges/microsoft-store.svg" alt="Microsoft Store (coming soon)" height="44" align="middle">
   &nbsp;
-  <img src="website/assets/badges/google-play.png" alt="Google Play (invite-only testing)" height="64" valign="middle">
+  <img src="website/assets/badges/google-play.png" alt="Google Play (invite-only testing)" height="64" align="middle">
 </p>
 
 *Microsoft Store: coming soon · Google Play: invite-only testing · Message Link Server: available now for Docker, Linux and Proxmox.*

@@ -133,7 +133,11 @@ internal static class MultipleAccountChecks
             using (await pool.HoldSignInAsync(b.Registration.Key, service, default)) { }
             if (service == "google") Check(ReferenceEquals(pool.Google(one), a.Google));
             if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.Messenger));
-            if (service == "instagram") Check(ReferenceEquals(pool.Instagram(two), b.Instagram));
+            if (service == "instagram")
+            {
+                Check(ReferenceEquals(pool.Instagram(two), b.Instagram));
+                await ReadKeptByAccountAsync(pool, google, messenger, idle.Voice, instagram, b);
+            }
             // A restart finds the account its scope names, the first included, a sign-in still open on it too.
             Check(pool.Of(b.Scope)?.Registration.Key == b.Registration.Key && ReferenceEquals(pool.Of(b.Scope)!.Messenger ?? (object?)pool.Of(b.Scope)!.Instagram ?? pool.Of(b.Scope)!.Google, b.Messenger ?? (object?)b.Instagram ?? b.Google) && ReferenceEquals(pool.Of(ConnectionScope.Parse(prefix)!), pool.Live.First(account => account.Registration.Service == service))
                 && pool.Live.Count(account => account.Registration.Service == service) == 1 + pool.Added.Count(account => account.Registration.Service == service));
@@ -294,6 +298,42 @@ internal static class MultipleAccountChecks
     // in life) or names no account (cut short) keeps the slot for its account: another account's sign-in is refused,
     // and the account its folder names, the one folder still holding a session, still signs in. A folder that moved
     // away, or a second folder with a session, names nobody. Signing out over such a pointer frees the slot.
+    // Read drift asks an Instagram conversation's own account whether a read held, from that account's memory, and asks
+    // any other service's conversation of the router again. The added account's identity is set as its connection
+    // would set it; nothing here reaches a helper.
+    private static async Task ReadKeptByAccountAsync(ProviderAccounts pool, GoogleMessagesBackend google, MessengerBackend messenger,
+        MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend voice, InstagramBackend first, ProviderAccounts.Account added)
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var field = typeof(InstagramBackend).GetField("identity", Private)!;
+        var backend = added.Instagram!;
+        var identity = new InstagramIdentity(new string('d', 64), added.Slot.Ids);
+        var firstIdentity = new InstagramIdentity(new string('d', 64));
+        var (was, firstWas) = (field.GetValue(backend), field.GetValue(first));
+        field.SetValue(backend, identity);
+        field.SetValue(first, firstIdentity);
+        try
+        {
+            var router = new MessagingRouter(new ConversationOwners(google, null!, messenger, voice, first)) { Accounts = pool };
+            var row = new InstagramChat("t1", "Synthetic", [], null, 1000, true, false, false, false, "inbox");
+            var asked = identity.Message("m1");
+            backend.ReadMarks.Took(new InstagramReadPlan.Send(asked, "t1", "m1", 1000, "message", 0));
+            backend.ReadMarks.Listed(backend.ReadMarks.BeginList(InstagramPollRead.Sweep), [row]);
+            var chat = identity.Chat("t1");
+            Check(chat.StartsWith("instagram:account:", StringComparison.Ordinal) && router.ReadKeptOf(chat) is InstagramReadKept { CopiesTell: false });
+            Check(await router.ReadKeptOf(chat).AskAsync(chat, asked, default) == false, "an added Instagram account's read is not judged by that account");
+            // The first account's same thread has no read taken: its own answer, not the added account's.
+            Check(await router.ReadKeptOf(firstIdentity.Chat("t1")).AskAsync(firstIdentity.Chat("t1"), firstIdentity.Message("m1"), default) is null);
+            Check(router.ReadKeptOf("messenger:1") is ReadAskedAgain { CopiesTell: true } && router.ReadKeptOf("google-direct:1") is ReadAskedAgain);
+        }
+        finally
+        {
+            backend.ReadMarks.SignedOut();
+            field.SetValue(backend, was);
+            field.SetValue(first, firstWas);
+        }
+    }
+
     private static async Task UnknownInstagramSlotAsync(string root, IStateProtector protector, InstagramBackend instagram)
     {
         var same = ProviderAccounts.Identity("instagram", "101");

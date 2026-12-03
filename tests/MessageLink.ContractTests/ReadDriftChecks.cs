@@ -21,6 +21,7 @@ internal static class ReadDriftChecks
             await RevertedReadIsToldOnceAsync();
             await NewerActivityIsNotDriftAsync();
             await UnreadWithinGraceIsAskedAgainAsync();
+            await AskedAgainOnceWhateverTheClockAsync();
             await InstagramIsJudgedOnWhatItSaidAsync();
             await WithheldAndFailedAreCountedAsync();
             // On one thread, as the window's list is: two graces ending together on two pool threads would touch its
@@ -108,6 +109,30 @@ internal static class ReadDriftChecks
         await Until(() => lines.Count == 1);
         Check(asked == 2 && sent == 1 && lines[0].Contains("service=gvoice ", StringComparison.Ordinal) && !lines[0].Contains(new string('b', 16), StringComparison.Ordinal));
         Console.WriteLine("PASS Unread within the grace of a read is asked again once the grace is over before it counts as drift");
+    }
+
+    // A service asked again is asked once, even with a clock that steps back: a second ask whose answer passed through
+    // still unread would be a second chance to resend.
+    private static async Task AskedAgainOnceWhateverTheClockAsync()
+    {
+        var asked = 0;
+        var chat = Chat("messenger:9", 0, 0);
+        var drift = new ReadDrift((_, _, _) => Task.FromResult(true), AskedAgain(_ => { Interlocked.Increment(ref asked); return chat; }), _ => { },
+            new Backward(Base));
+        drift.Observe(chat);
+        drift.Accepted(chat.Id, chat.Preview!.Id);
+        drift.Observe(chat with { UnreadCount = 1 });
+        await Until(() => Volatile.Read(ref asked) == 1);
+        await Task.Delay(ReadDrift.Grace * 3);
+        Check(Volatile.Read(ref asked) == 1);
+        Console.WriteLine("PASS A conversation asked again after a read's grace is asked once, even when the clock steps back");
+    }
+
+    // Each reading a millisecond earlier than the last.
+    private sealed class Backward(DateTimeOffset start) : TimeProvider
+    {
+        private long reads;
+        public override DateTimeOffset GetUtcNow() => start.AddMilliseconds(-Interlocked.Increment(ref reads));
     }
 
     private static async Task InstagramIsJudgedOnWhatItSaidAsync()

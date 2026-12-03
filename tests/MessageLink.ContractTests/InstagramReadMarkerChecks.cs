@@ -48,7 +48,7 @@ internal static class InstagramReadMarkerChecks
         var account = new Account { Listed = [Row("a", Said("a1", 1000)) with { At = 9000 }] };
         account.Read("a", [Said("a1", 1000)], hasMore: true, hold: false);
         // The read message's own id and time, as upstream sends them, with the ids the app asked by.
-        Check(account.Plan("a", account.Message("a1")) == new InstagramReadPlan.Send(account.Chat("a"), account.Message("a1"), "a", "a1", 1000, "message", 0));
+        Check(account.Plan("a", account.Message("a1")) == new InstagramReadPlan.Send(account.Message("a1"), "a", "a1", 1000, "message", 0));
         // The conversation's latest activity only when the message is not remembered, and nothing to read at when the
         // conversation isn't listed either.
         Check(Sent(account.Plan("a", account.Message("gone"))) == ("gone", 9000, "list", 0));
@@ -111,7 +111,7 @@ internal static class InstagramReadMarkerChecks
         var preview = account.Identity.Map(row).Preview!.Id;
         Check(account.Identity.IsPreview(preview) && !account.Identity.IsPreview(account.Message("a1")) && !account.Identity.IsPreview(account.Chat("a")));
         // Read at the message the list names newest, remembered under the preview it was asked by.
-        Check(account.Plan("a", preview) == new InstagramReadPlan.Send(account.Chat("a"), preview, "a", "a1", 1000, "message", 0));
+        Check(account.Plan("a", preview) == new InstagramReadPlan.Send(preview, "a", "a1", 1000, "message", 0));
         account.Listed = [row with { Last = Said("b9", 8000) }];
         Check(Sent(account.Plan("a", preview)) == ("b9", 9000, "list", 0));
         // With no newest message named there is nothing to read at, and the read is refused rather than failing.
@@ -137,34 +137,36 @@ internal static class InstagramReadMarkerChecks
         var marks = account.Marks;
         var before = marks.BeginList(InstagramPollRead.Sweep);
         marks.Took(account.Send("a", asked));
-        Check(marks.Kept(chat, asked) is null && marks.Kept(account.Chat("b"), asked) is null);
-        marks.Listed(before, account.Identity, [row]);
-        Check(marks.Kept(chat, asked) is null);
+        Check(marks.Kept(account.Identity, chat, asked) is null && marks.Kept(account.Identity, account.Chat("b"), asked) is null);
+        marks.Listed(before, [row]);
+        Check(marks.Kept(account.Identity, chat, asked) is null);
         // A first-page read gives the rest of the list from the helper's copy: never Instagram's word on the read.
-        marks.Listed(marks.BeginList(InstagramPollRead.FirstPage), account.Identity, [row]);
-        Check(marks.Kept(chat, asked) is null);
+        marks.Listed(marks.BeginList(InstagramPollRead.FirstPage), [row]);
+        Check(marks.Kept(account.Identity, chat, asked) is null);
         // A sweep begun after: still unread at the item read is reverted.
         var after = marks.BeginList(InstagramPollRead.Sweep);
-        marks.Listed(after, account.Identity, [row]);
-        Check(marks.Kept(chat, asked) == false);
+        marks.Listed(after, [row]);
+        Check(marks.Kept(account.Identity, chat, asked) == false);
         // Another read taken meanwhile (another device's, at another message): this one is not judged by it.
-        Check(marks.Kept(chat, account.Message("other")) is null);
-        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), account.Identity, [row with { Unread = false }]);
-        Check(marks.Kept(chat, asked) == true);
+        Check(marks.Kept(account.Identity, chat, account.Message("other")) is null);
+        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), [row with { Unread = false }]);
+        Check(marks.Kept(account.Identity, chat, asked) == true);
         // A sweep begun earlier that answers last does not replace a later one.
-        marks.Listed(after, account.Identity, [row]);
-        Check(marks.Kept(chat, asked) == true);
+        marks.Listed(after, [row]);
+        Check(marks.Kept(account.Identity, chat, asked) == true);
         // Unread with the list naming an item newer than the read reached: rightly unread, so kept.
         marks.Took(account.Send("a", asked));
-        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), account.Identity, [Row("a", Said("a2", 2000)) with { Unread = true }]);
-        Check(marks.Kept(chat, asked) == true);
+        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), [Row("a", Said("a2", 2000)) with { Unread = true }]);
+        Check(marks.Kept(account.Identity, chat, asked) == true);
         // A read through the preview is judged under the preview it was asked by.
         var preview = account.Identity.Map(row with { Preview = "Synthetic" }).Preview!.Id;
         marks.Took(account.Send("a", preview));
-        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), account.Identity, [row]);
-        Check(marks.Kept(chat, preview) == false && marks.Kept(chat, asked) is null);
+        marks.Listed(marks.BeginList(InstagramPollRead.Sweep), [row]);
+        Check(marks.Kept(account.Identity, chat, preview) == false && marks.Kept(account.Identity, chat, asked) is null);
+        // Asked by another account's id, nothing: the thread is this account's.
+        Check(marks.Kept(new InstagramIdentity("f" + Key[1..]), chat, preview) is null);
         marks.SignedOut();
-        Check(marks.Kept(chat, preview) is null);
+        Check(marks.Kept(account.Identity, chat, preview) is null);
         Console.WriteLine("PASS An Instagram read is judged only from a sweep begun after it, and unread for a newer item is kept");
     }
 
@@ -192,6 +194,16 @@ internal static class InstagramReadMarkerChecks
         account.Marks.Failed(failed, Now);
         account.Marks.Took(failed);
         Check(account.Plan("a", account.Message("a1"), Now.AddSeconds(1)) is InstagramReadPlan.Send);
+        // One thread is one timer whatever the app called it: in an account slot, and after a sign-out and a sign-in
+        // under another identity.
+        account.Marks.Failed(failed, Now);
+        var slotted = new InstagramIdentity(Key, new AccountNamespace(new string('c', 32)));
+        Check(account.Marks.Plan(account.Connection, slotted, account.Listed, slotted.Chat("a"), slotted.Message("a1"), Now.AddMinutes(1))
+            is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.HeldBack });
+        account.Marks.SignedOut();
+        var other = new InstagramIdentity("f" + Key[1..]);
+        Check(account.Marks.Plan(account.Connection, other, account.Listed, other.Chat("a"), other.Message("a1"), Now.AddMinutes(1))
+            is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.HeldBack });
         Console.WriteLine("PASS A failed Instagram read holds the conversation's next one back for two minutes");
     }
 

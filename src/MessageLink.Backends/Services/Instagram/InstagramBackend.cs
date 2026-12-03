@@ -670,7 +670,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 var fresh = await ReadChatsAsync(started, true, read == InstagramPollRead.Sweep ? "all" : "first", cancellationToken);
                 // Only the poll's own list reads judge a read Instagram took: any other may be the helper's copy from
                 // before the read landed.
-                ReadMarks.Listed(began, known, fresh);
+                ReadMarks.Listed(began, fresh);
                 if (read == InstagramPollRead.Sweep) schedule.Swept();
                 if (failures > 0) InstagramLog.Write($"instagram poll recovered after={failures}");
                 failures = 0;
@@ -1189,6 +1189,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     /// <summary>When this account's reads are sent, at which item, and whether Instagram kept them.</summary>
     internal InstagramReadMarker ReadMarks { get; }
+
+    /// <summary>Whether Instagram kept the read it took of the conversation at the message
+    /// (<see cref="InstagramReadMarker.Kept"/>), as this account's identity names it; null with none.</summary>
+    internal bool? ReadKept(string chatId, string messageId) => identity is { } known ? ReadMarks.Kept(known, chatId, messageId) : null;
 
     private static bool Flag(JsonElement result, string name) =>
         result.ValueKind == JsonValueKind.Object && result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;

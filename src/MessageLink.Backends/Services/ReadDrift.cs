@@ -84,7 +84,9 @@ internal sealed class ReadDrift(Func<string, string, CancellationToken, Task<boo
                 case false: await RevertedAsync(chatId, mark).ConfigureAwait(false); return;
                 case true: marks.TryRemove(new(chatId, mark)); return;
             }
-            if (Now() >= until) return;
+            // A service with no patience is asked once by rule, not by the clock: a clock set back would otherwise ask it
+            // again, and an answer passing through then could resend.
+            if (service.Patience <= TimeSpan.Zero || Now() >= until) return;
             await Task.Delay(Grace).ConfigureAwait(false);
         }
     }

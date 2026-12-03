@@ -62,7 +62,7 @@ internal sealed class ConversationOwners
             SendsTyping = true,
             HoldsPartialCopies = true,
             // Asking a conversation again is a request to Instagram: the account judges its own reads from memory.
-            ReadKept = new InstagramReadKept((chatId, messageId) => InstagramAccount(chatId).ReadMarks.Kept(chatId, messageId)),
+            ReadKept = new InstagramReadKept((chatId, messageId) => InstagramAccount(chatId).ReadKept(chatId, messageId)),
             // Kept by the picture's and the clip's own ids, which name the same one in every helper session
             // (Instagram's urls expire): each one read again is a request of the real account. Never warmed ahead, for
             // the same reason.

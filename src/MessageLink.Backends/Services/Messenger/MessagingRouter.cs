@@ -197,11 +197,10 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // Reads a service took and then did not keep (ReadDrift): seen in the conversations passing back through here, told
     // once more. Whether one held is the conversation's service's to say, and asking here again is the usual way.
     private ReadDrift? drift;
-    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () =>
-    {
-        var askedAgain = new ReadAskedAgain(GetChatAsync);
-        return new ReadDrift(TellReadAsync, chatId => owners.ServiceOf(chatId).ReadKept ?? askedAgain, AppLog.Write);
-    });
+    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () => new ReadDrift(TellReadAsync, ReadKeptOf, AppLog.Write));
+    private ReadAskedAgain? askedAgain;
+    internal IReadKept ReadKeptOf(string chatId) =>
+        owners.ServiceOf(chatId).ReadKept ?? LazyInitializer.EnsureInitialized(ref askedAgain, () => new ReadAskedAgain(GetChatAsync));
 
     private ChatSummary Observed(ChatSummary chat) { Drift.Observe(chat); return chat; }
 

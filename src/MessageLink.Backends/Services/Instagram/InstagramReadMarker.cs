@@ -24,8 +24,9 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     private const int NoticesPassed = 20;
 
     private readonly object gate = new();
-    // By the app's conversation id: when the last read there failed, and the last read Instagram took. One entry per
-    // conversation, so bounded by the list.
+    // By Instagram's thread id, as the helper names it: when the last read there failed, and the last read Instagram
+    // took. Not the app's id, which carries the account and slot it was made under: one thread is one timer however the
+    // app named it, across a sign-out and a sign-in too. One entry per conversation, so bounded by the list.
     private readonly Dictionary<string, DateTimeOffset> failedAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Taken> taken = new(StringComparer.Ordinal);
     // The order reads were taken and list reads began in.
@@ -50,8 +51,8 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
         if (!Inbox(row)) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.Request, row!.Folder);
         var (item, at, source, lifted) = Point(connection, identity, row, messageId);
         if (at <= 0) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.NothingToReadAt);
-        if (HoldsBack(chatId, now)) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.HeldBack);
-        return new InstagramReadPlan.Send(chatId, messageId, thread, item, at, source, lifted);
+        if (HoldsBack(thread, now)) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.HeldBack);
+        return new InstagramReadPlan.Send(messageId, thread, item, at, source, lifted);
     }
 
     /// <summary>Instagram took the read: the conversation is no longer held back, and the read is judged by the sweeps
@@ -60,8 +61,8 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     {
         lock (gate)
         {
-            failedAt.Remove(read.ChatId);
-            taken[read.ChatId] = new(++stamps, read.MessageId, read.At, null, 0);
+            failedAt.Remove(read.Thread);
+            taken[read.Thread] = new(++stamps, read.MessageId, read.At, null, 0);
         }
     }
 
@@ -71,7 +72,7 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
         lock (gate)
         {
             if (failedAt.Count > 500) failedAt.Clear();
-            failedAt[read.ChatId] = now;
+            failedAt[read.Thread] = now;
         }
     }
 
@@ -85,33 +86,30 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     /// What a list read said of its conversations. Only a sweep is Instagram's own answer for every conversation from
     /// after it began: a first-page read gives the rest from the helper's copy, which may be from before a read landed.
     /// </summary>
-    public void Listed(InstagramListRead read, InstagramIdentity identity, IEnumerable<InstagramChat> rows)
+    public void Listed(InstagramListRead read, IEnumerable<InstagramChat> rows)
     {
         if (!read.Sweep) return;
         lock (gate)
-        {
-            if (taken.Count == 0) return;
             foreach (var row in rows)
-            {
-                var chatId = identity.Chat(row.Id);
-                if (taken.TryGetValue(chatId, out var last) && last.Stamp < read.Began && last.AfterStamp <= read.Began)
-                    taken[chatId] = last with { After = row, AfterStamp = read.Began };
-            }
-        }
+                if (taken.TryGetValue(row.Id, out var last) && last.Stamp < read.Began && last.AfterStamp <= read.Began)
+                    taken[row.Id] = last with { After = row, AfterStamp = read.Began };
     }
 
     /// <summary>
     /// Whether the read Instagram took of the conversation at the message held, for ReadDrift (InstagramReadKept): one
     /// already under way when the read landed can say unread for a read that worked, and sending it again is one more
-    /// change on the account. Null until a sweep begun after the read has answered, or when the last read taken was
-    /// asked at another message (another device's, taken meanwhile). Then whether it held: the conversation read, or
-    /// unread with the list naming an item newer than the read reached, which keeps it unread rightly.
+    /// change on the account. Null for a conversation not <paramref name="identity"/>'s, until a sweep begun after the
+    /// read has answered, or when the last read taken was asked at another message (another device's, taken
+    /// meanwhile). Then whether it held: the conversation read, or unread with the list naming an item newer than the
+    /// read reached, which keeps it unread rightly.
     /// </summary>
-    public bool? Kept(string chatId, string messageId)
+    public bool? Kept(InstagramIdentity identity, string chatId, string messageId)
     {
+        if (!identity.Owns(chatId)) return null;
+        var thread = identity.NativeChat(chatId);
         lock (gate)
         {
-            if (!taken.TryGetValue(chatId, out var read) || read.MessageId != messageId || read.After is not { } after) return null;
+            if (!taken.TryGetValue(thread, out var read) || read.MessageId != messageId || read.After is not { } after) return null;
             return !after.Unread || after.Last is { } newest && newest.At > read.ReachedAt;
         }
     }
@@ -122,9 +120,9 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
         lock (gate) taken.Clear();
     }
 
-    private bool HoldsBack(string chatId, DateTimeOffset now)
+    private bool HoldsBack(string thread, DateTimeOffset now)
     {
-        lock (gate) return failedAt.TryGetValue(chatId, out var at) && now - at < RetryAfterFailure;
+        lock (gate) return failedAt.TryGetValue(thread, out var at) && now - at < RetryAfterFailure;
     }
 
     private static InstagramChat? Row(IReadOnlyList<InstagramChat> listed, string thread) => listed.FirstOrDefault(row => row.Id == thread);
@@ -185,12 +183,12 @@ internal abstract record InstagramReadPlan
     private InstagramReadPlan() { }
 
     /// <summary>
-    /// Send it. <paramref name="ChatId"/> and <paramref name="MessageId"/> are the app's, as asked;
+    /// Send it. <paramref name="MessageId"/> is the app's, as asked, a preview included;
     /// <paramref name="Thread"/> and <paramref name="Item"/> Instagram's, as sent. <paramref name="Source"/> says
     /// whether <paramref name="At"/> is the item's own time ("message") or the list's activity ("list"), and
     /// <paramref name="LiftedMs"/> how far past the message asked for the read was carried.
     /// </summary>
-    public sealed record Send(string ChatId, string MessageId, string Thread, string Item, long At, string Source, long LiftedMs) : InstagramReadPlan;
+    public sealed record Send(string MessageId, string Thread, string Item, long At, string Source, long LiftedMs) : InstagramReadPlan;
 
     /// <summary>Not sent, and why, in the words the person is told and the line the Instagram log gets.</summary>
     public sealed record Refusal(string Thread, InstagramReadRefusal Reason, string? Folder = null) : InstagramReadPlan

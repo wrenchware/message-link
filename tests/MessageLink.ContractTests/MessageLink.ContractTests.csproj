@@ -8,8 +8,8 @@
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
     <!-- The Linux host's photo re-encoder runs here on Windows (PhotoReencoderChecks), on the same Skia as there. The macOS native is left out,
          and the Windows natives' symbols (about 290 MB) are dropped below. -->
-    <PackageReference Include="SkiaSharp" Version="4.158.0" />
-    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.158.0" ExcludeAssets="all" />
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.159.0" ExcludeAssets="all" />
     <!-- A QR reader (Apache-2.0), here only: the server's own codes (QrCode) are read back as a phone would. Nothing ships with it. -->
     <PackageReference Include="ZXing.Net" Version="0.16.11" />
     <ProjectReference Include="../../src/MessageLink.Backends/MessageLink.Backends.csproj" />

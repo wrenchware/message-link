@@ -13,7 +13,8 @@ internal sealed partial class InstagramBackend : ITypingService
     private static readonly TimeSpan TypingLasts = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan TypingIdle = TimeSpan.FromSeconds(5);
 
-    /// <summary>Others' typing and this account's, reset whenever the helper changes.</summary>
+    /// <summary>Others' typing and this account's, forgotten with the helper that reported it or that a stop was owed
+    /// on.</summary>
     internal TypingChannel Typing { get; }
 
     public bool CanReceive => IsConnected;
@@ -22,7 +23,9 @@ internal sealed partial class InstagramBackend : ITypingService
     private void ReceiveTyping(JsonElement data)
     {
         if (identity is not { } known || InstagramTypingEvent.Read(data, known) is not { } report) return;
-        Typing.Heard(report.ChatId, report.PersonId, report.Active, TypingLasts);
+        // The time is read before the channel takes its lock, where Instagram always read it.
+        var now = Typing.Clock.GetUtcNow();
+        Typing.Heard(report.ChatId, report.PersonId, report.Active, now + TypingLasts, now);
     }
 
     private string? TypistName(string chatId, string person)

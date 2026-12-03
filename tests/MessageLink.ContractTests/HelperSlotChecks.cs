@@ -42,7 +42,7 @@ internal static class HelperSlotChecks
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var slot = Messenger(helpers);
         var changed = 0;
-        slot.Changed += () => changed++;
+        slot.Changed += _ => changed++;
         var started = await slot.StartAsync("messenger:", null, default, None);
         await using (started)
         {
@@ -112,7 +112,7 @@ internal static class HelperSlotChecks
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var slot = Messenger(helpers);
         var changed = 0;
-        slot.Changed += () => changed++;
+        slot.Changed += _ => changed++;
         var started = await slot.StartAsync("messenger:", null, default, None);
         var other = await helpers.StartAsync("messenger-helper", null, null, None);
         Check(!slot.MarkReady(other) && slot.State == HelperState.Down);

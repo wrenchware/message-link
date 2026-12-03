@@ -84,10 +84,12 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public bool IsCurrent(HelperConnection helper) => ReferenceEquals(current, helper);
 
     /// <summary>
-    /// Raised after the current helper changed: one put in place, or the one there let go (closed, stopped, replaced).
-    /// Raised on the thread that made the change, outside the slot's lock.
+    /// Raised after the current helper changed: one put in place, or the one there let go (closed, stopped, replaced),
+    /// with the helper that stopped being current, or null when there was none. Raised on the thread that made the
+    /// change, outside the slot's lock, so it can arrive after a later change: a listener compares helpers rather than
+    /// taking it as news of now.
     /// </summary>
-    public event Action? Changed;
+    public event Action<HelperConnection?>? Changed;
 
     /// <summary>The backend's part of Connection health's Restart: why it may not run now, and the restart itself.
     /// Given once, as the backend is built.</summary>
@@ -133,8 +135,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         // Typing has its own event, so the frequent counts frames are not cloned for it.
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(data); };
         if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
-        lock (sync) { current = started; moves++; }
-        Changed?.Invoke();
+        HelperConnection? replaced;
+        lock (sync) { replaced = current; current = started; moves++; }
+        Changed?.Invoke(replaced);
     }
 
     /// <summary>
@@ -194,7 +197,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
             moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
         }
-        Changed?.Invoke();
+        Changed?.Invoke(released);
         return released;
     }
 
@@ -209,7 +212,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
             moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
         }
-        Changed?.Invoke();
+        Changed?.Invoke(expected);
         return true;
     }
 

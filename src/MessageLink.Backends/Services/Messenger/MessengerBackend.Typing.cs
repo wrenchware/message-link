@@ -14,10 +14,11 @@ internal sealed partial class MessengerBackend : ITypingService
     private TypingChannel? typingChannel;
     private object? typingChannelLock;
 
-    /// <summary>Others' typing and this account's, reset whenever the helper changes. Heard only while there is a
-    /// helper.</summary>
+    /// <summary>Others' typing and this account's. Others' typing is heard while there is a helper and dropped by a
+    /// watcher's tick that finds none; a stop is owed on the helper its start went to.</summary>
     internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock,
-        () => new(() => helper is not null, TypistName, sends: new(Helper, TypingIdle, SendTypingAsync)));
+        () => new(() => helper is not null, TypistName, sends: new(Helper, TypingIdle, SendTypingAsync, NewHelperResets: true),
+            heardEnds: TypingHeardEnds.AtTickWithoutHelper));
 
     // Connected, not merely a helper: Adopt puts one in place before its login, which typing has nothing to go out on.
     public bool CanReceive => IsConnected;

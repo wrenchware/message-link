@@ -84,6 +84,68 @@ internal static class TypingChannelChecks
             return [(0, () => pc.KeyAsync(s.Chat("A"))), (1_000, s.CloseAsync), (1_500, s.ConnectAsync),
                 (2_000, () => phone.KeyAsync(s.Chat("A"))), (3_500, () => phone.KeyAsync(s.Chat("A")))];
         }, 15_000);
+        // Two clients typing in the same conversation on the same helper, each spacing its own starts.
+        yield return ("two clients", s =>
+        {
+            var pc = Pc(s);
+            var phone = Pc(s);
+            return [.. Keys(s, pc, "A", 0, 3_000), .. Keys(s, phone, "A", 1_000, 2_000)];
+        }, 15_000);
+        // A start and then a stop whose caller had already given up when it asked.
+        yield return ("cancelled", s =>
+        [
+            (0, () => Settled(s.Typing.SetTypingAsync(s.Chat("A"), true, new CancellationToken(true)))),
+            (2_000, () => Settled(s.Typing.SetTypingAsync(s.Chat("A"), false, new CancellationToken(true)))),
+        ], 15_000);
+        // The helper is replaced between a start reading which helper it goes to and its noting the stop it owes; the
+        // next start goes on the new helper.
+        yield return ("replaced inside a start", s =>
+        [
+            (0, () =>
+            {
+                s.Clock.OnNextRead = () =>
+                {
+                    _ = s.CloseAsync();
+                    s.ConnectAsync().GetAwaiter().GetResult();
+                };
+                return s.Typing.SetTypingAsync(s.Chat("A"), true);
+            }),
+            .. Keys(s, Pc(s), "A", 5_000, 5_000),
+        ], 20_000);
+        if (kind == "google") yield break;
+        // The helper refuses each typing call; the pipe breaks under the first typing write; the pipe is busy with
+        // another call when the start comes, and until after the stop is due.
+        yield return ("typing call refused", s => [(0, () => Calls(s, TypingCalls.Refused)), .. Keys(s, Pc(s), "A", 0, 3_000)], 15_000);
+        yield return ("typing write fails", s => [(0, () => Calls(s, TypingCalls.WriteFails)), .. Keys(s, Pc(s), "A", 0, 8_000)], 20_000);
+        yield return ("pipe busy", s => [(0, s.HoldPipeAsync), .. Keys(s, Pc(s), "A", 0, 3_000), (9_000, s.FreePipeAsync)], 20_000);
+        if (kind != "messenger") yield break;
+        // The helper is replaced, and a start on the new one comes before the typing channel hears the old one went.
+        yield return ("start before the change is told", s =>
+        {
+            var pc = Pc(s);
+            var phone = Pc(s);
+            return [(0, () => pc.KeyAsync(s.Chat("A"))), (2_000, () =>
+            {
+                ((MessengerService)s).BeforeReset = () =>
+                {
+                    s.ConnectAsync().GetAwaiter().GetResult();
+                    phone.KeyAsync(s.Chat("A")).GetAwaiter().GetResult();
+                };
+                return s.CloseAsync();
+            })];
+        }, 15_000);
+    }
+
+    private static Task Calls(Service service, TypingCalls calls)
+    {
+        service.Calls = calls;
+        return Task.CompletedTask;
+    }
+
+    private static async Task Settled(Task call)
+    {
+        try { await call; }
+        catch (OperationCanceledException) { }
     }
 
     private static IEnumerable<(string Name, Watched Build, int End)> Incoming(string kind)
@@ -124,6 +186,25 @@ internal static class TypingChannelChecks
             (0, Watch(s, "w1", seen, stop)),
             (0, Report(s, "A", s.Known, true)), (1_000, s.DownAsync), (2_000, s.UpAsync),
         ], 8_000);
+        // Replaced between two ticks of the only window watching, so no tick finds the service without a helper; and
+        // replaced while no window watches at all.
+        yield return ("replaced between ticks", (s, seen, stop) =>
+        [
+            (0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", s.Known, true)), (1_900, s.CloseAsync), (2_000, s.ConnectAsync),
+        ], 8_000);
+        yield return ("replaced with nobody watching", (s, seen, stop) =>
+        [
+            (0, Report(s, "A", s.Known, true)), (1_000, s.CloseAsync), (1_500, s.ConnectAsync), (2_000, Watch(s, "w1", seen, stop)),
+        ], 8_000);
+        // Google reads the time for each conversation a tick looks at: one whose report ends between two of those reads
+        // ends on that tick.
+        if (kind == "google")
+            yield return ("read per conversation", (s, seen, stop) =>
+            [
+                (0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", s.Known, true)),
+                (0, () => { ((GoogleService)s).Report(s.Chat("B"), s.Stranger, true, s.Clock.Start.AddMilliseconds(601)); return Task.CompletedTask; }),
+                (500, () => { s.Clock.StepNextReads(2, TimeSpan.FromMilliseconds(1)); return Task.CompletedTask; }),
+            ], 2_000);
         if (kind == "google")
             yield return ("self", (s, seen, stop) => [(0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", "me", true))], 4_000);
     }
@@ -223,21 +304,62 @@ internal static class TypingChannelChecks
             catch (OperationCanceledException) { }
         }
 
+        /// <summary>How the helpers take a typing call: answered, answered with a refusal, or a write the pipe fails.
+        /// </summary>
+        public TypingCalls Calls { get; set; }
+        // Held while a call of the check's own fills the pipe, so a start finds it busy.
+        private readonly ManualResetEventSlim pipeFree = new(true);
+        private readonly ManualResetEventSlim pipeHeld = new(false);
+
+        /// <summary>Fills the current helper's pipe with a write that does not finish until <see cref="FreePipeAsync"/>.</summary>
+        public Task HoldPipeAsync()
+        {
+            pipeFree.Reset();
+            var holder = Helper.Current!;
+            _ = Task.Run(() => holder.CallAsync("ui.hold", null, CancellationToken.None));
+            Check(pipeHeld.Wait(TimeSpan.FromSeconds(2)));
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Lets the held write finish, and waits for a typing call queued behind it to be written.</summary>
+        public Task FreePipeAsync()
+        {
+            int before;
+            lock (Sent) before = Sent.Count;
+            pipeFree.Set();
+            for (var waited = 0; waited < 100; waited++)
+            {
+                lock (Sent) if (Sent.Count > before) break;
+                Thread.Sleep(10);
+            }
+            return Task.CompletedTask;
+        }
+
         protected HelperConnection NewHelper()
         {
             var index = helpers.Count + 1;
-            var process = new FakeHelperProcess((method, _, _) => Task.FromResult<object?>(method switch
-            {
-                "ui.sendText" => new { id = "m" + index },
-                _ => new { },
-            }));
+            var process = new FakeHelperProcess((method, _, _) => method == "ui.typing" && Calls == TypingCalls.Refused
+                ? throw new InvalidOperationException("refused")
+                : Task.FromResult<object?>(method switch
+                {
+                    "ui.sendText" => new { id = "m" + index },
+                    _ => new { },
+                }));
             process.Heard += (method, parameters) =>
             {
+                if (method == "ui.hold")
+                {
+                    pipeHeld.Set();
+                    pipeFree.Wait();
+                    return;
+                }
                 if (method != "ui.typing") return;
                 var chat = parameters.GetProperty("chatId").GetString();
                 var what = parameters.TryGetProperty("typing", out var typing) ? (typing.GetBoolean() ? "start" : "stop")
                     : $"start until={(parameters.GetProperty("expiresAt").GetDateTimeOffset() - Clock.Start).TotalSeconds:0.000}";
                 lock (Sent) Sent.Add($"{Clock.Seconds:0.000} h{index} {chat} {what}");
+                // The frame is said, and then the pipe breaks under it: the connection closes and calls nothing more.
+                if (Calls == TypingCalls.WriteFails) throw new IOException("synthetic");
             };
             var connection = HelperConnection.Over(process, "typing-helper");
             helpers.Add(connection);
@@ -246,6 +368,7 @@ internal static class TypingChannelChecks
 
         public virtual async ValueTask DisposeAsync()
         {
+            pipeFree.Set();
             foreach (var helper in helpers) await helper.DisposeAsync();
             try { Directory.Delete(Root, true); } catch (IOException) { }
         }
@@ -289,9 +412,9 @@ internal static class TypingChannelChecks
             return Task.CompletedTask;
         }
 
-        // As a connect, a sign-out and a quit let the helper go.
         protected override HelperSlot Helper => backend.Helper;
 
+        // As a connect, a sign-out and a quit let the helper go.
         public override Task CloseAsync() => (Task)typeof(InstagramBackend).GetMethod("CloseCoreAsync", Private)!.Invoke(backend, null)!;
 
         public override async ValueTask DisposeAsync()
@@ -304,10 +427,17 @@ internal static class TypingChannelChecks
     private sealed class MessengerService : Service
     {
         private readonly MessengerBackend backend;
+        private Action? beforeReset;
+
+        /// <summary>Runs once, when the helper next changes, before the typing channel hears of it.</summary>
+        public Action? BeforeReset { set => beforeReset = value; }
 
         public MessengerService()
         {
-            backend = new(Protector, new ProviderAccountSlot(null, Root));
+            // Nothing reconnects by itself here: a helper whose pipe broke stays gone.
+            backend = new(Protector, new ProviderAccountSlot(null, Root)) { MayConnect = () => false };
+            // Ahead of the typing channel's own, so it runs before the channel hears the change.
+            backend.Helper.Changed += _ => Interlocked.Exchange(ref beforeReset, null)?.Invoke();
             backend.Typing.Clock = Clock;
             var at = Clock.Start;
             typeof(MessengerBackend).GetField("chats", Private)!.SetValue(backend, new[]
@@ -338,9 +468,9 @@ internal static class TypingChannelChecks
             return Task.CompletedTask;
         }
 
-        // As a connect and a sign-out let the helper go.
         protected override HelperSlot Helper => backend.Helper;
 
+        // As a connect and a sign-out let the helper go.
         public override Task CloseAsync() => (Task)typeof(MessengerBackend).GetMethod("CloseAsync", Private)!.Invoke(backend, null)!;
 
         public override async ValueTask DisposeAsync()
@@ -371,9 +501,11 @@ internal static class TypingChannelChecks
         public override Task SendAsync(string chat) => throw new NotSupportedException();
 
         // Google's reports carry their own end, which the phone sets; ten seconds here, under the fifteen it is held to.
-        public override void Report(string chat, string person, bool typing)
+        public override void Report(string chat, string person, bool typing) => Report(chat, person, typing, Clock.GetUtcNow().AddSeconds(10));
+
+        public void Report(string chat, string person, bool typing, DateTimeOffset until)
         {
-            using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = chat["google-direct:".Length..], userId = person, active = typing, expiresAt = Clock.GetUtcNow().AddSeconds(10) }));
+            using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = chat["google-direct:".Length..], userId = person, active = typing, expiresAt = until }));
             typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, ["typing", report.RootElement]);
         }
 
@@ -385,9 +517,9 @@ internal static class TypingChannelChecks
             return Task.CompletedTask;
         }
 
-        // As its connect lets the last helper go before starting the next.
         protected override HelperSlot Helper => backend.Helper;
 
+        // As its connect lets the last helper go before starting the next.
         public override Task CloseAsync()
         {
             backend.Helper.Release();
@@ -400,6 +532,8 @@ internal static class TypingChannelChecks
             await base.DisposeAsync();
         }
     }
+
+    private enum TypingCalls { Answered, Refused, WriteFails }
 
     private sealed class Present : IAppPresence
     {
@@ -417,8 +551,34 @@ internal static class TypingChannelChecks
         private long made;
 
         public DateTimeOffset Start { get; } = start;
-        public double Seconds => (GetUtcNow() - Start).TotalSeconds;
-        public override DateTimeOffset GetUtcNow() { lock (gate) return now; }
+        private Action? onNextRead;
+        public double Seconds => (Read() - Start).TotalSeconds;
+
+        /// <summary>Runs once, inside the next read of the time by the code under check, before it gets its answer.</summary>
+        public Action? OnNextRead { set => onNextRead = value; }
+
+        private int steppedReads;
+        private TimeSpan readStep;
+
+        /// <summary>The next <paramref name="count"/> reads each move the time on by <paramref name="step"/> once read, as
+        /// a real clock does between two reads, without firing any timer.</summary>
+        public void StepNextReads(int count, TimeSpan step)
+        {
+            lock (gate) (steppedReads, readStep) = (count, step);
+        }
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Interlocked.Exchange(ref onNextRead, null)?.Invoke();
+            lock (gate)
+            {
+                var read = now;
+                if (steppedReads > 0) { steppedReads--; now += readStep; }
+                return read;
+            }
+        }
+
+        private DateTimeOffset Read() { lock (gate) return now; }
         public override long GetTimestamp() => GetUtcNow().UtcTicks;
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override TimeZoneInfo LocalTimeZone => TimeZoneInfo.Utc;
@@ -477,6 +637,121 @@ internal static class TypingChannelChecks
     // What each scenario gave before the typing loops moved into one channel.
     private static readonly Dictionary<(string Kind, string Scenario), string[]> Expected = new()
     {
+        // Recorded from the backends before the channel too, after it had first shipped: odd as some are (a stop with
+        // no start before it when the pipe was busy; Instagram losing the stop after a start made as its helper was
+        // replaced), they are what each service did.
+        [("instagram", "out two clients")] =
+        [
+            "0.000 h1 t1 start",
+            "1.000 h1 t1 start",
+            "8.000 h1 t1 stop",
+        ],
+        [("instagram", "out cancelled")] =
+        [
+            "0.000 h1 t1 start",
+            "2.000 h1 t1 stop",
+        ],
+        [("instagram", "out replaced inside a start")] =
+        [
+            "5.000 h2 t1 start",
+        ],
+        [("instagram", "out typing call refused")] =
+        [
+            "0.000 h1 t1 start",
+            "8.000 h1 t1 stop",
+        ],
+        [("instagram", "out typing write fails")] =
+        [
+            "0.000 h1 t1 start",
+        ],
+        [("instagram", "out pipe busy")] =
+        [
+            "9.000 h1 t1 stop",
+        ],
+        [("instagram", "in replaced between ticks")] =
+        [
+            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+            "2.100 w1 instagram:acct:chat:dDE []",
+        ],
+        [("instagram", "in replaced with nobody watching")] =
+        [
+            "2.300 w1 instagram:acct:chat:dDE []",
+        ],
+        [("messenger", "out two clients")] =
+        [
+            "0.000 h1 100 start",
+            "1.000 h1 100 start",
+            "8.000 h1 100 stop",
+        ],
+        [("messenger", "out cancelled")] =
+        [
+            "0.000 h1 100 start",
+            "2.000 h1 100 stop",
+        ],
+        [("messenger", "out replaced inside a start")] =
+        [
+            "5.000 h2 100 start",
+            "10.000 h2 100 stop",
+        ],
+        [("messenger", "out typing call refused")] =
+        [
+            "0.000 h1 100 start",
+            "8.000 h1 100 stop",
+        ],
+        [("messenger", "out typing write fails")] =
+        [
+            "0.000 h1 100 start",
+        ],
+        [("messenger", "out pipe busy")] =
+        [
+            "9.000 h1 100 stop",
+        ],
+        [("messenger", "out start before the change is told")] =
+        [
+            "0.000 h1 100 start",
+            "2.000 h2 100 start",
+            "7.000 h2 100 stop",
+        ],
+        [("messenger", "in replaced between ticks")] =
+        [
+            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+            "6.000 w1 messenger:100 []",
+        ],
+        [("messenger", "in replaced with nobody watching")] =
+        [
+            "2.300 w1 messenger:100 [fb:456:Ann@6.000]",
+            "6.200 w1 messenger:100 []",
+        ],
+        [("google", "out two clients")] =
+        [
+            "0.000 h1 42 start until=3.000",
+            "1.000 h1 42 start until=4.000",
+        ],
+        [("google", "out cancelled")] =
+        [
+        ],
+        [("google", "out replaced inside a start")] =
+        [
+            "0.000 h1 42 start until=3.000",
+            "5.000 h2 42 start until=8.000",
+        ],
+        [("google", "in replaced between ticks")] =
+        [
+            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+        ],
+        [("google", "in replaced with nobody watching")] =
+        [
+            "2.300 w1 google-direct:42 [p1:Ann@10.000]",
+        ],
+        [("google", "out cancelled")] = [],
+        // Recorded with Google's read of the time put back in each conversation, as it was before the clock could be
+        // replaced.
+        [("google", "in read per conversation")] =
+        [
+            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+            "0.300 w1 google-direct:43 [p9:Someone@0.601]",
+            "0.602 w1 google-direct:43 []",
+        ],
         [("instagram", "out one key")] =
         [
             "0.000 h1 t1 start",

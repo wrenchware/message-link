@@ -28,7 +28,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     // connect replaces it.
     internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock, () => new(() => connected,
         (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) ? detail.Participants.FirstOrDefault(p => p.Id == person)?.Name : null,
-        (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) && detail.Participants.Any(p => p.Id == person && p.Self)));
+        (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) && detail.Participants.Any(p => p.Id == person && p.Self),
+        clockPerConversation: true));
     // The helper calls go to now, and whether it is connected: the slot holds both.
     private HelperConnection? helper => Helper.Current;
     private bool connected => Helper.IsReady;

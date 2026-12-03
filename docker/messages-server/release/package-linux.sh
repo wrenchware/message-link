@@ -85,7 +85,9 @@ mkdir -p "$stage"
 
 # ---- The image's /app, from linux/amd64 of the index, without starting it: BuildKit copies it out as files. ----
 builder="messages-package-$$"
-docker buildx create --name "$builder" --driver docker-container >/dev/null || fail "could not start a BuildKit container."
+# BuildKit by digest, the same release as the workflows' builders: buildx's default tag moves.
+docker buildx create --name "$builder" --driver docker-container \
+    --driver-opt image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c >/dev/null || fail "could not start a BuildKit container."
 config=$(docker buildx imagetools inspect --builder "$builder" "$image" --format '{{ json .Image }}') || fail "could not read $image."
 # An index answers one image per platform; a single image answers itself.
 revision=$(python3 -I -c '

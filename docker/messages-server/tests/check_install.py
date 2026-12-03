@@ -787,12 +787,13 @@ LONG_MODULE = 'github.com/example-organization/a-rather-long-module-name-for-the
 
 # The package script's Docker: pull, create, the revision label, cp of /app from a stand-in tree, rm.
 PACKAGE_DOCKER = r'''#!/usr/bin/env python3
-import json, os, shutil, sys
+import json, os, re, shutil, sys
 a = sys.argv[1:]
 with open(os.environ['CALLS'], 'a') as log:
     log.write(json.dumps(a) + '\n')
 if a[:2] == ['buildx', 'create']:
     assert '--driver' in a and a[a.index('--driver') + 1] == 'docker-container', a
+    assert '--driver-opt' in a and re.fullmatch(r'image=moby/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}', a[a.index('--driver-opt') + 1]), a
 elif a[:3] == ['buildx', 'imagetools', 'inspect']:
     revision = os.environ.get('IMAGE_REVISION', '')
     labels = {'org.opencontainers.image.revision': revision} if revision else {}

@@ -9,6 +9,46 @@ internal static class ServerWorkflowChecks
         ImageFilterCoversEveryInput();
         UpstreamWatchSeesDependencies();
         StableMovesOnlyByPromotion();
+        BuildKitIsPinned();
+    }
+
+    // Every BuildKit builder, the workflows' setup-buildx steps and package-linux.sh's own, runs one BuildKit release
+    // named by tag and digest: buildx's default, moby/buildkit:buildx-stable-1, moves with every release.
+    private static void BuildKitIsPinned()
+    {
+        var root = RepositoryRoot();
+        const string Pinned = @"moby/buildkit:v\d+\.\d+\.\d+@sha256:[0-9a-f]{64}";
+        var images = new List<string>();
+        var builders = 0;
+        foreach (var file in Directory.GetFiles(Path.Combine(root, ".github", "workflows"), "*.yml"))
+        {
+            var lines = File.ReadAllText(file).ReplaceLineEndings("\n").Split('\n');
+            for (var at = 0; at < lines.Length; at++)
+            {
+                if (!lines[at].Contains("docker/setup-buildx-action@", StringComparison.Ordinal)) continue;
+                builders++;
+                // The step starts at its "- " and runs while lines are indented past it.
+                var start = at;
+                while (start > 0 && !lines[start].TrimStart().StartsWith("- ", StringComparison.Ordinal)) start--;
+                var indent = lines[start].IndexOf("- ", StringComparison.Ordinal);
+                var end = at + 1;
+                while (end < lines.Length && (lines[end].Trim().Length == 0 || lines[end].Length - lines[end].TrimStart().Length > indent)) end++;
+                var image = Regex.Match(string.Join('\n', lines[start..end]), @"^\s*driver-opts:\s*image=(" + Pinned + @")\s*$", RegexOptions.Multiline);
+                Check(image.Success, Path.GetFileName(file) + ":" + (at + 1) + " sets up buildx without a BuildKit image pinned by tag and digest");
+                images.Add(image.Groups[1].Value);
+            }
+        }
+        var package = File.ReadAllText(Path.Combine(root, "docker", "messages-server", "release", "package-linux.sh")).ReplaceLineEndings("\n")
+            .Replace("\\\n", " ", StringComparison.Ordinal);
+        foreach (var line in package.Split('\n').Where(line => Regex.IsMatch(line, @"\bdocker buildx create\b")))
+        {
+            builders++;
+            var image = Regex.Match(line, @"--driver-opt image=(" + Pinned + @")(\s|$)");
+            Check(image.Success, "package-linux.sh creates a builder without a BuildKit image pinned by tag and digest");
+            images.Add(image.Groups[1].Value);
+        }
+        Check(builders >= 3 && images.Distinct(StringComparer.Ordinal).Count() == 1, "the builders don't all run the same pinned BuildKit");
+        Console.WriteLine("PASS Every BuildKit builder, in the workflows and package-linux.sh, runs the same BuildKit release pinned by tag and digest");
     }
 
     // One channel: a build pushes nightly and its exact tag, and its stable job then calls the promote workflow on that

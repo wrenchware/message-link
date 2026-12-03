@@ -1,12 +1,14 @@
 package com.wrenchware.messages
 
 import android.app.ComponentCaller
+import android.content.ContentResolver
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.activity.ComponentActivity
@@ -52,14 +54,27 @@ class MainActivity : ComponentActivity() {
         shared(intent) { caller?.reads(it) ?: false }
     }
 
-    // Whether the app that shared [uri] could read it itself, as Android worked out when the share arrived (ShareIntake asks from Android 15 only, and
-    // only for contacts files and this app's own). A uri the intent never carried is a no. One binder call each.
+    // Whether the app that shared [uri] could read it itself, as Android worked out when the share arrived (SharedFileFacts.senderReads). A uri the
+    // intent never carried is a no. One binder call each.
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private fun ComponentCaller.reads(uri: Uri): Boolean =
         runCatching { checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
 
+    // Whether [uri] is a MediaStore row this app made (SharedFileFacts.savedHere). Pending and trashed rows count, as their owner still opens them. A
+    // row this app can't see is another app's that it could open only through a grant; a lookup that fails counts as this app's, so the file is taken
+    // only if the sender could read it. One query each.
+    private fun savedHere(resolver: ContentResolver, uri: Uri): Boolean = runCatching {
+        val all = Bundle().apply {
+            putInt(MediaStore.QUERY_ARG_MATCH_PENDING, MediaStore.MATCH_INCLUDE)
+            putInt(MediaStore.QUERY_ARG_MATCH_TRASHED, MediaStore.MATCH_INCLUDE)
+        }
+        resolver.query(uri, arrayOf(MediaStore.MediaColumns.OWNER_PACKAGE_NAME), all, null)?.use { row ->
+            row.moveToFirst() && row.getString(0) == packageName
+        } ?: true
+    }.getOrDefault(true)
+
     // What another app shared: its words and its files, read now while this activity holds the right to read them. [senderReads] says whether the app
-    // that sent it could read a file it shared that ShareIntake asks about, from Android 15; it is asked off the main thread.
+    // that sent it could read a file it shared that ShareIntake asks about, from Android 15; it and the MediaStore lookup run off the main thread.
     private fun shared(intent: Intent?, senderReads: (Uri) -> Boolean) {
         intent ?: return
         // Reopened from Recents, Android hands back the intent that first started the task: a share or a notification already acted on.
@@ -109,15 +124,24 @@ class MainActivity : ComponentActivity() {
         }
         val own = "$packageName.files"
         val sdk = Build.VERSION.SDK_INT
+        // A composer takes the first MAX_PICKED files, and one more tells it there were more (readPicked): files past those aren't looked at.
+        val enough = com.wrenchware.messages.ui.conversation.MAX_PICKED + 1
+        val resolver = contentResolver
+        val facts = { uri: Uri ->
+            object : SharedFileFacts {
+                override fun senderReads() = senderReads(uri)
+                override fun savedHere() = savedHere(resolver, uri)
+            }
+        }
         // Shares are handed on in the order they came, each after the one before. A share whose files ShareIntake asks Android about is sorted on
         // another thread, as each asking is a call into Android and hundreds of them held the first frame for a second (#8); any other is sorted at
         // once (the store's scope runs on the main thread immediately). The store's scope, so a share still being sorted outlives the activity.
         val before = intake
         intake = store.viewModelScope.launch {
             before?.join()
-            val uris = if (!ShareIntake.asksAbout(offered, own, sdk)) ShareIntake.kept(offered, own, sdk, senderReads)
-                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { ShareIntake.kept(offered, own, sdk, senderReads) }
-            // Counts only, for logcat: fewer kept than offered means ShareIntake refused some.
+            val uris = if (!ShareIntake.asksAbout(offered, own, sdk)) ShareIntake.kept(offered, own, sdk, enough, facts)
+                else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ShareIntake.kept(offered, own, sdk, enough, facts) }
+            // Counts only, for logcat: fewer kept than offered means ShareIntake refused some, or stopped at enough.
             if (offered.isNotEmpty()) android.util.Log.i("MessageLink", "share files offered=${offered.size} kept=${uris.size}")
             store.receiveShare(text, uris, to)
         }

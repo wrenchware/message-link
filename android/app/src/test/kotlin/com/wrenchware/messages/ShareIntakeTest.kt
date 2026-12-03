@@ -13,10 +13,18 @@ class ShareIntakeTest {
     private val gallery = SharedAddress("content", "media", "external")
     private val photo = SharedAddress("content", "com.google.android.apps.photos.contentprovider", "0")
 
-    private fun keeps(address: SharedAddress, sdk: Int, senderReads: Boolean): Boolean {
-        var asked = 0
-        val kept = ShareIntake.keeps(address, own, sdk) { asked++; senderReads }
-        assertTrue("asked the sender at most once", asked <= 1)
+    /** Android's answers about one file, counting how often each was asked. */
+    private class Facts(private val reads: Boolean = false, private val saved: Boolean = false) : SharedFileFacts {
+        var readsAsked = 0
+        var savedAsked = 0
+        override fun senderReads(): Boolean { readsAsked++; return reads }
+        override fun savedHere(): Boolean { savedAsked++; return saved }
+    }
+
+    private fun keeps(address: SharedAddress, sdk: Int, senderReads: Boolean, savedHere: Boolean = false): Boolean {
+        val facts = Facts(senderReads, savedHere)
+        val kept = ShareIntake.keeps(address, own, sdk, facts)
+        assertTrue("asked each at most once", facts.readsAsked <= 1 && facts.savedAsked <= 1)
         return kept
     }
 
@@ -34,13 +42,26 @@ class ShareIntakeTest {
         }
     }
 
-    // A gallery or file app shares MediaStore files it reads through READ_MEDIA_*, which Android's check doesn't count; Message Link reads them only
-    // through the grant the share carries.
-    @Test fun keepsOtherAppsFilesWithoutAsking() {
-        for (address in listOf(gallery, photo)) for (sdk in listOf(31, 35, 37)) {
-            var asked = 0
-            assertTrue(ShareIntake.keeps(address, own, sdk) { asked++; false })
-            assertEquals(0, asked)
+    // A photo Message Link saved itself (the viewer's Save) is its own MediaStore row, which it reads as the owner without a grant: another app that
+    // guesses the row's address gets no further than with a contact's card. A gallery sharing that photo back is refused too, as Android's check
+    // doesn't count READ_MEDIA_*. Before Android 15 the photo is taken as before.
+    @Test fun refusesAPhotoThisAppSavedFromASenderThatCannotReadItFromAndroid15() {
+        assertFalse(keeps(gallery, sdk = 35, senderReads = false, savedHere = true))
+        assertFalse(keeps(SharedAddress("content", "0@media", "external"), sdk = 37, senderReads = false, savedHere = true))
+        assertTrue(keeps(gallery, sdk = 35, senderReads = true, savedHere = true))
+        assertTrue(keeps(gallery, sdk = 34, senderReads = false, savedHere = true))
+    }
+
+    // A gallery or file app shares MediaStore files it reads through READ_MEDIA_*, which Android's check doesn't count; Message Link reads another
+    // app's row only through the grant the share carries.
+    @Test fun keepsOtherAppsFilesWithoutAskingTheSender() {
+        for (sdk in listOf(31, 35, 37)) {
+            val media = Facts(reads = false, saved = false)
+            assertTrue(ShareIntake.keeps(gallery, own, sdk, media))
+            assertEquals(0, media.readsAsked)
+            val other = Facts(reads = false, saved = true)
+            assertTrue(ShareIntake.keeps(photo, own, sdk, other))
+            assertEquals(0, other.readsAsked + other.savedAsked)
         }
     }
 
@@ -85,18 +106,23 @@ class ShareIntakeTest {
     // here: android.net.Uri has no body on the PC's JVM.)
     @Test fun dropsWhatIsNotAUri() {
         for (sdk in listOf(31, 32, 33, 35)) {
-            assertEquals(emptyList<Uri>(), ShareIntake.kept(listOf(Bundle(), "content://com.android.contacts/contacts/1", null), own, sdk) { true })
+            assertEquals(emptyList<Uri>(), ShareIntake.kept(listOf(Bundle(), "content://com.android.contacts/contacts/1", null), own, sdk, enough = 11) { Facts(true) })
         }
     }
 
-    @Test fun asksTheSenderOnlyWhenItDecides() {
-        var asked = 0
-        ShareIntake.keeps(SharedAddress("file", null, "data"), own, 35) { asked++; true }
-        ShareIntake.keeps(SharedAddress("content", own, "diagnostics"), own, 35) { asked++; true }
-        ShareIntake.keeps(SharedAddress("content", own, "media"), own, 34) { asked++; true }
-        ShareIntake.keeps(card, own, 34) { asked++; true }
-        ShareIntake.keeps(gallery, own, 37) { asked++; true }
-        assertEquals(0, asked)
+    @Test fun asksAndroidOnlyWhenItDecides() {
+        val facts = Facts(reads = true, saved = true)
+        ShareIntake.keeps(SharedAddress("file", null, "data"), own, 35, facts)
+        ShareIntake.keeps(SharedAddress("content", own, "diagnostics"), own, 35, facts)
+        ShareIntake.keeps(SharedAddress("content", own, "media"), own, 34, facts)
+        ShareIntake.keeps(card, own, 34, facts)
+        ShareIntake.keeps(gallery, own, 34, facts)
+        ShareIntake.keeps(photo, own, 37, facts)
+        assertEquals(0, facts.readsAsked + facts.savedAsked)
+        // Only a MediaStore file is looked up as one this app saved.
+        ShareIntake.keeps(card, own, 35, facts)
+        ShareIntake.keeps(SharedAddress("content", own, "media"), own, 35, facts)
+        assertEquals(0, facts.savedAsked)
     }
 
     // A share none of whose files is asked about is sorted at once, with no call into Android (MainActivity.shared).
@@ -104,8 +130,10 @@ class ShareIntakeTest {
         assertTrue(ShareIntake.asks(card, own, 35))
         assertTrue(ShareIntake.asks(SharedAddress("content", "0@contacts", "contacts"), own, 37))
         assertTrue(ShareIntake.asks(SharedAddress("content", own, "media"), own, 35))
+        assertTrue(ShareIntake.asks(gallery, own, 35))
+        assertTrue(ShareIntake.asks(SharedAddress("content", "0@media", "external"), own, 37))
         assertFalse(ShareIntake.asks(card, own, 34))
-        assertFalse(ShareIntake.asks(gallery, own, 37))
+        assertFalse(ShareIntake.asks(gallery, own, 34))
         assertFalse(ShareIntake.asks(photo, own, 37))
         assertFalse(ShareIntake.asks(SharedAddress("content", own, "diagnostics"), own, 35))
         assertFalse(ShareIntake.asks(SharedAddress("file", "com.android.contacts", "contacts"), own, 35))

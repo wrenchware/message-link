@@ -18,6 +18,7 @@ internal sealed partial class InstagramBackend : ITypingService
     private readonly DirectTypingState typingNow = new();
     private readonly HashSet<string> typingChats = new(StringComparer.Ordinal);
     private readonly OutgoingTyping typingStops = new(TypingIdle);
+    internal TimeProvider TypingClock { get; set; } = TimeProvider.System;
 
     public bool CanReceive => IsConnected;
     public bool CanSend => IsConnected;
@@ -25,7 +26,7 @@ internal sealed partial class InstagramBackend : ITypingService
     private void ReceiveTyping(JsonElement data)
     {
         if (identity is not { } known || InstagramTypingEvent.Read(data, known) is not { } report) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = TypingClock.GetUtcNow();
         lock (typingLock)
         {
             typingChats.Add(report.ChatId);
@@ -48,13 +49,13 @@ internal sealed partial class InstagramBackend : ITypingService
     public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var watch = new TypingWatch();
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300), TypingClock);
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
             List<TypingUpdate> updates;
             lock (typingLock)
             {
-                var now = DateTimeOffset.UtcNow;
+                var now = TypingClock.GetUtcNow();
                 var known = identity;
                 var list = chats;
                 List<TypingUpdate> current = [];
@@ -83,7 +84,7 @@ internal sealed partial class InstagramBackend : ITypingService
         var timer = false;
         lock (typingLock)
         {
-            if (isTyping) timer = typingStops.Started(chatId, DateTimeOffset.UtcNow);
+            if (isTyping) timer = typingStops.Started(chatId, TypingClock.GetUtcNow());
             else typingStops.Take(chatId);
         }
         await SendTypingAsync(started, native, isTyping);
@@ -95,7 +96,7 @@ internal sealed partial class InstagramBackend : ITypingService
     public void NoteComposerActivity(string? chatId)
     {
         if (chatId is null || !InstagramIdentity.OwnsAny(chatId) || MessageLink.Core.Messaging.AccountNamespace.KeyOf(chatId) != Slot.Ids.Key) return;
-        lock (typingLock) typingStops.Activity(chatId, DateTimeOffset.UtcNow);
+        lock (typingLock) typingStops.Activity(chatId, TypingClock.GetUtcNow());
     }
 
     // A message that went ends the typing that led to it, so the other person is not left watching dots under it.
@@ -116,12 +117,12 @@ internal sealed partial class InstagramBackend : ITypingService
                 // After a recovery the pending stop belongs to the new helper's own start and timer; taking it here
                 // would drop it, since this helper cannot send it any more.
                 if (!ReferenceEquals(helper, started)) return;
-                var now = DateTimeOffset.UtcNow;
+                var now = TypingClock.GetUtcNow();
                 if (typingStops.TakeDue(chatId, now)) break;
                 wait = typingStops.Remaining(chatId, now);
             }
             if (wait is not { } delay) return;
-            await Task.Delay(delay);
+            await Task.Delay(delay, TypingClock);
         }
         await SendTypingAsync(started, native, false);
     }

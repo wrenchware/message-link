@@ -54,6 +54,9 @@ internal sealed class FakeHelperProcess : IHelperProcess
     public int ExitCode => 0;
     /// <summary>Every method asked of this helper, in order.</summary>
     public IReadOnlyList<string> Asked { get { lock (asked) return [.. asked]; } }
+    /// <summary>Each call as its frame is written, with its parameters, on the caller's thread: a check that keeps its
+    /// own clock reads it at the moment the call went.</summary>
+    public event Action<string, JsonElement>? Heard;
 
     public void Kill() => End();
     public Task WaitForExitAsync(CancellationToken cancellationToken) => ended.Task.WaitAsync(cancellationToken);
@@ -82,6 +85,7 @@ internal sealed class FakeHelperProcess : IHelperProcess
         var name = method.GetString() ?? "";
         var parameters = root.TryGetProperty("params", out var given) ? given.Clone() : default;
         lock (asked) asked.Add(name);
+        Heard?.Invoke(name, parameters);
         _ = Task.Run(async () =>
         {
             string reply;

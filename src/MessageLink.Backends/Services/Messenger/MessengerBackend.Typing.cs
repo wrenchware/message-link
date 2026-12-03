@@ -14,6 +14,7 @@ internal sealed partial class MessengerBackend : ITypingService
     private readonly object typingLock = new();
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> typingNow = [];
     private readonly OutgoingTyping typingStops = new(TypingIdle);
+    internal TimeProvider TypingClock { get; set; } = TimeProvider.System;
     private MessageLink.App.Services.Helpers.HelperConnection? typingHelper; // whose starts typingStops holds
 
     // Connected, not merely a helper: Adopt puts one in place before its login, which typing has nothing to go out on.
@@ -31,7 +32,7 @@ internal sealed partial class MessengerBackend : ITypingService
         lock (typingLock)
         {
             if (!typingNow.TryGetValue(chatId, out var people)) typingNow[chatId] = people = [];
-            if (typing) people[MessengerModels.Person(sender)] = DateTimeOffset.UtcNow + TypingLasts;
+            if (typing) people[MessengerModels.Person(sender)] = TypingClock.GetUtcNow() + TypingLasts;
             else people.Remove(MessengerModels.Person(sender));
         }
     }
@@ -40,13 +41,13 @@ internal sealed partial class MessengerBackend : ITypingService
     public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
         var watch = new TypingWatch();
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300));
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300), TypingClock);
         while (await timer.WaitForNextTickAsync(cancellationToken))
         {
             List<TypingUpdate> updates;
             lock (typingLock)
             {
-                var now = DateTimeOffset.UtcNow;
+                var now = TypingClock.GetUtcNow();
                 List<TypingUpdate> current = [];
                 foreach (var (chatId, people) in typingNow.ToArray())
                 {
@@ -77,7 +78,7 @@ internal sealed partial class MessengerBackend : ITypingService
             // it) cannot be sent; left in place they would keep this start from getting a timer of its own.
             if (!ReferenceEquals(typingHelper, started)) { typingStops.Clear(); typingHelper = started; }
             // A start keeps any stop pending and puts it off; a stop sent now is the pending one.
-            if (isTyping) timer = typingStops.Started(chatId, DateTimeOffset.UtcNow);
+            if (isTyping) timer = typingStops.Started(chatId, TypingClock.GetUtcNow());
             else typingStops.Take(chatId);
         }
         await SendTypingAsync(started, chatId, isTyping);
@@ -88,7 +89,7 @@ internal sealed partial class MessengerBackend : ITypingService
     public void NoteComposerActivity(string? chatId)
     {
         if (chatId is null || !Models.Owns(chatId)) return;
-        lock (typingLock) typingStops.Activity(chatId, DateTimeOffset.UtcNow);
+        lock (typingLock) typingStops.Activity(chatId, TypingClock.GetUtcNow());
     }
 
     // Not tied to the conversation window: one closed mid-sentence still tells the other end the typing stopped.
@@ -102,12 +103,12 @@ internal sealed partial class MessengerBackend : ITypingService
                 // A pending stop belongs to the helper now running, whose own start timed it; this one has nothing to
                 // send.
                 if (!ReferenceEquals(helper, started)) return;
-                var now = DateTimeOffset.UtcNow;
+                var now = TypingClock.GetUtcNow();
                 if (typingStops.TakeDue(chatId, now)) break;
                 wait = typingStops.Remaining(chatId, now);
             }
             if (wait is not { } delay) return;
-            await Task.Delay(delay);
+            await Task.Delay(delay, TypingClock);
         }
         await SendTypingAsync(started, chatId, false);
     }

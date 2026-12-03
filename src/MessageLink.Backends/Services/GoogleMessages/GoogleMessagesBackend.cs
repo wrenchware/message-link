@@ -24,6 +24,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private readonly DirectTypingState typing = new();
     private readonly HashSet<string> typingChats = [];
     private readonly object typingLock = new();
+    internal TimeProvider TypingClock { get; set; } = TimeProvider.System;
     // The helper calls go to now, and whether it is connected: the slot holds both.
     private HelperConnection? helper => Helper.Current;
     private bool connected => Helper.IsReady;
@@ -215,7 +216,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 lock(typingLock)
                 {
                     typingChats.Add(chat);
-                    typing.Apply(chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset(),DateTimeOffset.UtcNow);
+                    typing.Apply(chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset(),TypingClock.GetUtcNow());
                 }
             }
             else if(kind=="connection")
@@ -428,23 +429,24 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // Best effort: never queue behind a send/history call or reconnect just to send typing.
         // UI cancellation must not kill the shared helper while its response is being drained.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await connection.CallAsync("ui.typing",new {chatId=Models.Native(chatId),expiresAt=DateTimeOffset.UtcNow.AddSeconds(3)},timeout.Token,skipIfBusy:true);
+        await connection.CallAsync("ui.typing",new {chatId=Models.Native(chatId),expiresAt=TypingClock.GetUtcNow().AddSeconds(3)},timeout.Token,skipIfBusy:true);
     }
     public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken=default)
     {
         // One per open conversation window, all over the one shared set: the watch tells this one of a conversation
         // another watcher already saw end and dropped.
         var watch=new TypingWatch();
-        using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(300));
+        using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(300),TypingClock);
         while(await timer.WaitForNextTickAsync(cancellationToken))
         {
             List<TypingUpdate> updates;
             lock(typingLock)
             {
                 List<TypingUpdate> current=[];
+                var now=TypingClock.GetUtcNow();
                 foreach(var chat in typingChats.ToArray())
                 {
-                    var users=connected ? typing.Active(chat,DateTimeOffset.UtcNow) : [];
+                    var users=connected ? typing.Active(chat,now) : [];
                     chats.TryGetValue(Models.Native(chat),out var detail);
                     var persons=users.Where(id=>detail?.Participants.Any(p=>p.Id==id && p.Self)!=true).Select(id=>new TypingParticipant(id,detail?.Participants.FirstOrDefault(p=>p.Id==id)?.Name ?? "Someone",typing.ExpiresAt(chat,id))).ToArray();
                     current.Add(new(chat,persons));

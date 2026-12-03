@@ -1499,6 +1499,7 @@ await Suite.Run(InstagramRestoreChecks.RunAsync);
 await Suite.Run(InstagramSendSafetyChecks.RunAsync);
 await Suite.Run(LaunchRestoreChecks.RunAsync);
 await Suite.Run(TypingChecks.RunAsync);
+await Suite.Run(TypingChannelChecks.RunAsync);
 await Suite.Run(ConversationOwnersChecks.RunAsync);
 await Suite.Run(ConversationActionsChecks.RunAsync);
 await Suite.Run(ConversationPreferencesChecks.RunAsync);

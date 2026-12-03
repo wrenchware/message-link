@@ -1,12 +1,12 @@
 ---
 name: ship-feature
-description: Take a feature, fix or refactor from idea to an agreed GitHub issue, deciding code structure alone and grilling the maintainer only on what a person sees, does or risks, then start its build. Use for /ship-feature, "build this" or "ship this".
+description: Take a feature, fix or refactor from idea to an agreed GitHub issue, deciding code structure alone and asking the maintainer only about what a person sees, does or risks, then start its build. Use for /ship-feature, "build this" or "ship this".
 ---
 
 # Ship a feature
 
 This session talks it through, and a fresh session in its own worktree builds it with `build-issue`. The maintainer
-appears at the grilling round, the plan gate and the build's report. AGENTS.md (and AGENTS.local.md, when present)
+appears at the round of questions, the plan gate and the build's report. AGENTS.md (and AGENTS.local.md, when present)
 holds over every step here; its "Code design" section is the philosophy each design call follows.
 
 ## 1. Frame
@@ -18,10 +18,10 @@ holds over every step here; its "Code design" section is the philosophy each des
   the same steps are written out by hand in three or more places, the first unit (or sub-issue) deepens that module,
   and the feature goes on top of it.
 
-## 2. Grill (the maintainer's decisions only)
+## 2. Ask (the maintainer's decisions only)
 
-Skip when there are none, as in a behavior-neutral refactor. Otherwise run the `grilling` skill on the maintainer's
-decisions alone: rounds of numbered questions, each with a recommended answer, worded so "yes" accepts it. Look facts
+Skip this step when there are none, as in a behavior-neutral refactor. Otherwise ask the maintainer about their
+decisions alone, in rounds of numbered questions, each with a recommended answer worded so "yes" accepts it. Look facts
 up yourself. Don't build until the maintainer confirms nothing is left open. With three decisions or fewer, the last
 round's questions and the plan gate's go or no-go are asked together, the issue written first so the gate can link it.
 
@@ -36,8 +36,8 @@ it as a comment instead.
 ## 4. Plan gate
 
 Show the maintainer the plan in a few lines (the spec's link, what a person will notice, the risky parts) and ask go or
-no-go. Go is approval through the push. No-go ends it; a load-bearing reason goes into the issue, closed as not
-planned.
+no-go. A go approves the work up to and including the push. A no-go ends it. A reason that matters later goes into the
+issue, which is closed as not planned.
 
 After go, run `build-issue` on the issue, with any answer not yet in it. Done: the build is running and this session's
 report links it.

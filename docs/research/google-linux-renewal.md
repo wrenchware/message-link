@@ -6,12 +6,10 @@ what the Linux server does instead, and why.
 
 ## Tried and failed: a profile seeded from the client's sign-in
 
-The server first seeded a Chromium profile of its own from the cookies of the client's WebView2 sign-in and reloaded it
-before the two hours (`ProfileKeepingGoogleAccount`, `ChromiumGoogleBrowser`). Google never renewed it: the page loaded
-signed in, `__Secure-1PSIDTS` never changed (`rotated=no`) and the sign-in was refused at two hours, headless or headed
-under Xvfb, with or without accounts.google.com's own cookies, while WebView2 renewed the same sign-in each time. The
-sign-in is bound to the browser that made it. Signing in through the server's browser with DevTools on a loopback port
-was refused as an insecure browser (Chrome 154 sets `navigator.webdriver` for `--remote-debugging-port` alone).
+The server first kept a Chromium profile of its own, filled from the cookies of the client's WebView2 sign-in
+(`ProfileKeepingGoogleAccount`, `ChromiumGoogleBrowser`). Google never renewed that copy and refused it at two hours,
+while WebView2 renewed the same sign-in each time. Google binds a sign-in to the browser that made it, so the server
+signs in with its own Chrome.
 
 ## What works: the server's own Chrome
 

@@ -14,7 +14,7 @@ internal static class ChatFilterChecks
             model.Filters.All(filter => filter.AccountId != "c"));
         using (var hermes = new ChatListViewModel(Inbox()))
         {
-            hermes.SetAccounts([new("h1", "Hermes", "Morpheus", "connected", "h", "cloud"), new("h2", "Hermes", "Oracle", "connected", "h", "cloud")]);
+            hermes.SetAccounts([new("h1", "Hermes", "Morpheus", "connected", "h", "cloud"), new("h2", "Hermes", "Research", "connected", "h", "cloud")]);
             Check(hermes.Filters.Count == 2 && hermes.Filters[1].Network == "Hermes" && hermes.Filters.All(filter => filter.AccountId is null));
             Console.WriteLine("PASS Filters: Hermes profiles share one row");
         }

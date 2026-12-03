@@ -8,26 +8,36 @@ server image and package reach their channels. The Windows SDK (makeappx, makepr
 The Store package is the only Windows form. A Store uninstall runs none of the app's code, so the app keeps nothing
 outside its data folder and an uninstall leaves nothing behind.
 
-`installer\Publish-App.ps1` publishes Release x64 to `artifacts\publish`. It requires all four helper binaries, each built
-from its current source: every `Build.ps1` writes `bin\<exe>.source-sha256` (`tools\HelperStamp.ps1`), and the publish
-refuses, naming each one, a helper whose stamp is missing or stale. It also requires all 13 `.xbf` files, `MessageLink.pri`
-and the license and notice files, regenerating the third-party listing in `THIRD_PARTY_NOTICES.md` from the helpers'
-embedded module lists and the lock files (`tools\New-ThirdPartyNotices.ps1`, deterministic, about 1.5 s; commit the file
-whenever it changes), publishes .NET and the Windows App Runtime self-contained (about 116 MB), and refuses a publish still
-holding a `MessageLink.App*` file. Bump `<Version>` in `src\MessageLink.App\MessageLink.App.csproj` for an application
-release. The publish gate also requires `SMBLibrary.dll` and its license texts, replacement notice and exact source archive
-in `licenses\SMBLibrary`. `installer\New-AppIcon.ps1` regenerates `Assets\AppIcon.ico` from `assets\app-icon.png`.
+`installer\Publish-App.ps1` publishes Release x64 to `artifacts\publish`. Bump `<Version>` in
+`src\MessageLink.App\MessageLink.App.csproj` for an application release. The publish refuses to run unless these are
+present:
 
-`installer\Build-StorePackage.ps1` makes `artifacts\store\MessageLink-Store-<version>.msix` from that folder (the upload
-file, unsigned: the Store signs what it publishes) and, with `-StoreIdentityTest`, `MessageLink-StoreSigned-<version>.msix`
-with its `.cer`: the same package signed for sideloading. `tools\Test-StorePackage.ps1` installs the StoreSigned copy
-into Windows Sandbox and runs the certification kit; it puts a window on screen for several minutes.
+- All four helper binaries, each built from its current source. Every `Build.ps1` writes `bin\<exe>.source-sha256`
+  (`tools\HelperStamp.ps1`), and the publish names each helper whose stamp is missing or stale.
+- All 13 `.xbf` files and `MessageLink.pri`.
+- The license and notice files. The publish regenerates the third-party listing in `THIRD_PARTY_NOTICES.md` from the
+  helpers' embedded module lists and the lock files (`tools\New-ThirdPartyNotices.ps1`, deterministic, about 1.5 s).
+  Commit the file whenever it changes.
+- `SMBLibrary.dll`, with its license texts, replacement notice and exact source archive in `licenses\SMBLibrary`.
 
-mlink, Message Link in a terminal (`src\MessageLink.Terminal`), ships in two places. The publish takes its Windows build
-(the app's Windows framework, ahead of time) beside the app and the server, refusing any shared file that differs, and the
-Store package declares the `mlink.exe` alias and a Windows Terminal extension whose fragment `Build-StorePackage.ps1` prints
-with `mlink terminal-profile --print --packaged`. The server image and `tools\Build-ServerTarball.ps1` carry its linux-x64
-build beside `messages-server`, linked as `/usr/local/bin/mlink` (`docker exec -it messages-server mlink`).
+It publishes .NET and the Windows App Runtime self-contained (about 116 MB), and it refuses a publish folder that still
+holds a `MessageLink.App*` file. `installer\New-AppIcon.ps1` regenerates `Assets\AppIcon.ico` from
+`assets\app-icon.png`.
+
+`installer\Build-StorePackage.ps1` makes `artifacts\store\MessageLink-Store-<version>.msix` from that folder. This is
+the upload file, and it is unsigned because the Store signs what it publishes. With `-StoreIdentityTest` the script
+also makes `MessageLink-StoreSigned-<version>.msix` and its `.cer`, the same package signed for sideloading.
+`tools\Test-StorePackage.ps1` installs the StoreSigned copy into Windows Sandbox and runs the certification kit. It puts
+a window on screen for several minutes.
+
+mlink, Message Link in a terminal (`src\MessageLink.Terminal`), ships in two places:
+
+- On Windows, the publish puts its build (ahead-of-time compiled, on the app's Windows framework) beside the app and
+  the server, and refuses any shared file that differs. The Store package declares the `mlink.exe` alias and a Windows
+  Terminal extension. `Build-StorePackage.ps1` prints the extension's fragment with
+  `mlink terminal-profile --print --packaged`.
+- On Linux, the server image and `tools\Build-ServerTarball.ps1` carry its linux-x64 build beside `messages-server`,
+  linked as `/usr/local/bin/mlink` (`docker exec -it messages-server mlink`).
 
 The Store package installs its own Store updates through the Store's API. It starts with Windows and lives in the tray,
 and the Store cannot replace a package in use, so it asks the Store about once a day, downloads silently, installs once
@@ -59,13 +69,16 @@ package before a real Store install (`installer\Build-StorePackage.ps1`, header)
 
 ## Release.ps1
 
-`tools\Release.ps1 -Bump` runs steps 1 to 4 of [After application changes](#after-application-changes) in order (stop
-the app and helpers, bump the version, rebuild only stale helpers, build, harness, the probes named by `-Probes` (none by
-default), the Store packages) and stops at the first failure, naming the step. `-KnownProbeFailure "photo send
-confirmation"` continues past known flaky probes, named by text from their FAIL line; any other failure stops the
-release. `-NoProbes -NoPackage` is a quick build-and-harness check, never a release. `-Suites Bubble` runs only the
-named harness suites, for a release whose changes touch only the Windows app's look. Steps 5 to 7, the docs, the commit
-and its tag, stay by hand.
+`tools\Release.ps1 -Bump` runs steps 1 to 4 of [After application changes](#after-application-changes) in order. It
+stops the app and helpers, bumps the version, rebuilds only stale helpers, builds, runs the harness and the probes
+named by `-Probes` (none by default), and builds the Store packages. It stops at the first failure and names the step.
+
+- `-KnownProbeFailure "photo send confirmation"` continues past a known flaky probe, named by text from its FAIL line.
+  Any other failure stops the release.
+- `-NoProbes -NoPackage` is a quick build-and-harness check, never a release.
+- `-Suites Bubble` runs only the named harness suites, for a release whose changes touch only the Windows app's look.
+
+Steps 5 to 7 (the docs, the commit and its tag) are done by hand.
 
 ## Source offer
 
@@ -77,78 +90,106 @@ build that ships points at its own source in this repository (`Core\Services\Sou
   so the tag is made by hand once it is pushed (step 7 below); until then the link finds no tag.
 - Builds made before the move to this repository link to `wrenchware/message-link-source`, which is archived with its
   tags and releases.
-- Code and comments never name the tools a change was written or reviewed with: `.github/scripts/word-check.py` refuses
-  them, and a generated image carrying C2PA provenance, in CI on every push and pull request and in the harness's
-  `ProvenanceChecks`. It keeps the words only as digests. A generated image has its C2PA chunks removed, pixels
-  unchanged, before it is added.
 
 ## Server image channels
 
-The image has one tag: every build becomes `latest`. A Windows release ships the newest code of `main` with no wait,
-its server included, so holding the Linux server back for a separate stable channel buys nothing; the full harness
+The image has one tag: every build becomes `latest`. A Windows release ships the newest code of `main` right away,
+its server included, so a separate stable channel for the Linux server would hold nothing back. The full harness
 gates every push to `main` either way.
 
 Every workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which a public repository uses at no charge. The
 publishing workflows (image, promote, website, upstream watch) run only in `wrenchware/message-link`, on pushes to
-`main`, schedules and Run workflow, never on pull requests: forks and the private archive build nothing. The image is
-built by a BuildKit container on the runner, with the Actions cache (`type=gha`) carrying its layers between builds;
-packaging reads the image's files through a BuildKit container of its own (`package-linux.sh`). Pull requests run only
-`checks.yml`, which has no secrets.
+`main`, on schedules and from Run workflow. They never run on pull requests, so forks and the private archive build
+nothing. Pull requests run only `checks.yml`, which has no secrets. A BuildKit container on the runner builds the
+image, and the Actions cache (`type=gha`) keeps its layers between builds. Packaging reads the image's files through a
+BuildKit container of its own (`package-linux.sh`).
 
-- **Every build.** `.github/workflows/messages-server.yml` publishes the build's exact tag `:sha-<commit>-run-<run>-<attempt>`
-  alone for every push to `main` that touches the image, and for Sunday's Chrome rebuild. Its `stable` job then
-  calls `messages-server-promote.yml` with that exact tag, once the image is published, which moves
-  `latest` and publishes the Linux package (below). The exact tag is the build's fixed name, which a rollback gives.
-- **Stable.** `latest`: the Community Applications template and `install-unraid.sh` follow it. It moves
-  only through `.github/workflows/messages-server-promote.yml`: called by every build, or by hand to roll back (Actions,
-  "Message Link Server promote", Run workflow on `main`, with a build's exact tag or digest). It points `latest` at that
-  image's digest with `docker buildx imagetools create`, with no rebuild, then checks it names that digest. It refuses an
-  image that no run of the image workflow on `main` published, a commit no longer on `main`, anything but an image index
-  (the form copied unchanged), and an image this repository's image workflow did not sign on `main` at its tag's commit
-  (keyless cosign; builds signed under the earlier repository can't be rolled back to). It moves `latest` and publishes
-  the Linux release with the run's own token, reads the signing key from the `release` environment, and runs in the image
-  workflow's concurrency group (a build's call inside its caller's run), so it never meets a build. GitHub cancels a
-  waiting run when another joins the group, so a rollback cancelled that way is run again. A rollback to a build before
-  protocol 35 finds the refused sends' warnings renamed from `outbox:` to `refused:`: it hands no device the ones made
-  before it, a device that still shows one is told a dismissal worked while the warning stays, and they come back once
-  the server is on 35 again. Warnings it makes itself are renamed then.
-- **Linux package.** Each move of stable also publishes that image's Linux package as a release of this repository, at
-  a `server-<12 hex>` tag made at the image's commit, titled "Message Link Server <version>" and marked latest. Its files: `messages-server-<version>-linux-x64.tar.gz` and its `.sha256`, the same package as
-  `messages-server-linux-x64.tar.gz` and its `.sha256`, and that commit's `install-proxmox.sh`. The programs are the
-  image's own `/app`, not a rebuild, with the install files of the same commit, laid out as
-  `tools/Build-ServerTarball.ps1` lays them out (`docker/messages-server/release/package-linux.sh`; the release is
-  `publish-linux.sh`'s). `install-proxmox.sh` and the Linux nightly update use the stable addresses:
-  - `https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz` (and
-    `.sha256`)
-  - `https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh`
+### Every build
 
-  Hosts installed before the move follow `wrenchware/message-link-source` and keep its last release until
-  `install-proxmox.sh`, or the new package's `install.sh`, is run again, which moves that address to this one. Any
-  other release made here is never marked latest, since these addresses follow latest.
+`.github/workflows/messages-server.yml` publishes an image for every push to `main` that touches the image, and for
+Sunday's Chrome rebuild. It tags the image only with the build's exact tag, `:sha-<commit>-run-<run>-<attempt>`, which
+is the build's fixed name and what a rollback asks for. Once the image is published, the workflow's `stable` job calls
+`messages-server-promote.yml` with that tag. The promote workflow moves `latest` and publishes the Linux package
+(below).
 
-  The job's token and the package are checked before any tag moves, and the release is published after the stable
-  tags are verified. The release is made as a draft, every file is added to it, and only then is it published as latest,
-  so a published release always holds every file: the repository's immutable releases let nothing be added to, replaced
-  in or removed from a published release, nor its tag moved. A release that exists already is only marked latest again,
-  its files untouched, so servers comparing the `.sha256` don't reinstall. If publishing fails after `latest` moved, the
-  run is red: re-run the failed job, which points `latest` at the same digest again, adds the files its draft lacks and
-  publishes it. A draft left with a file of other bytes is deleted on GitHub before the re-run.
-- **Dry run.** Run workflow with "Dry run" ticked builds and checks the package from the given build and keeps it as
-  the run's artifact `messages-server-linux-x64` for seven days. It moves no tag, publishes nothing and stays out of the
-  image workflow's concurrency group, so it never cancels a waiting build.
-- **Package signing key.** Every Linux package carries an SSH signature (`.sig`, namespace `message-link-package`) by the
-  key in the secret `MESSAGES_PACKAGE_SIGNING_KEY` of the `release` environment, whose deployment branches are `main`
-  alone; it is never committed. `update.sh` and `install-proxmox.sh` carry
-  the public key (`signer=`) and install nothing it didn't sign: the `.sha256` comes from the same release as the
-  package, so it says only that the download is whole. A new key means changing `signer=` in both, and servers take it
-  with the first package signed by the old key.
-- Sunday's Chrome rebuild moves stable too, so stable carries that week's Chrome. A rebuild of a commit whose Linux
-  release exists only marks it latest again.
-- If a build's `stable` job fails, `latest` stays on the last build that passed: re-run the failed job.
-- Rolling back is running the promote workflow by hand with an older build while the package still has it: the cleanup
-  keeps the newest three images, every image of the last ten days, and whatever `latest` names. Its Linux release
-  becomes the latest again (made if it is missing). A Linux host's nightly update refuses an older version than it
-  runs, so a host takes a rolled-back package only with `MESSAGES_ALLOW_OLDER=1` in `/etc/messages-server/update`.
+### Stable
+
+`latest` is the stable tag. The Community Applications template and `install-unraid.sh` follow it. Only
+`.github/workflows/messages-server-promote.yml` moves it. Every build calls that workflow, and a person runs it by hand
+to roll back: Actions, "Message Link Server promote", Run workflow on `main`, with a build's exact tag or digest.
+
+The promote workflow points `latest` at the image's digest with `docker buildx imagetools create`, without rebuilding,
+and then checks that `latest` names that digest. It refuses:
+
+- an image that no run of the image workflow on `main` published;
+- a commit that is no longer on `main`;
+- anything other than an image index, the form that is copied unchanged;
+- an image that this repository's image workflow did not sign (keyless cosign) on `main` at its tag's commit. Builds
+  signed under the earlier repository therefore can't be rolled back to.
+
+It moves `latest` and publishes the Linux release with the run's own token, and it reads the signing key from the
+`release` environment. It runs in the image workflow's concurrency group, so it never runs at the same time as a
+build; a build's call runs inside its caller's run. GitHub cancels a waiting run when another joins the group, so a
+rollback cancelled that way has to be run again.
+
+A rollback to a build older than protocol 35 meets refused-send warnings that protocol 35 renamed from `outbox:` to
+`refused:`. The older server hands devices none of the warnings made before the rollback. A device that still shows
+one is told a dismissal worked while the warning stays. The warnings come back once the server is on protocol 35
+again, which also renames the warnings the older server made.
+
+### Linux package
+
+Each move of `latest` also publishes that image's Linux package as a release of this repository. The release is tagged
+`server-<12 hex>` at the image's commit, titled "Message Link Server <version>" and marked latest. It holds
+`messages-server-<version>-linux-x64.tar.gz` and its `.sha256`, the same package again as
+`messages-server-linux-x64.tar.gz` with its `.sha256`, and that commit's `install-proxmox.sh`. The package holds the
+image's own `/app` rather than a rebuild, with the install files of the same commit, in the layout
+`tools/Build-ServerTarball.ps1` uses. `docker/messages-server/release/package-linux.sh` builds it and `publish-linux.sh`
+makes the release. `install-proxmox.sh` and the Linux nightly update download from the stable addresses:
+
+- `https://github.com/wrenchware/message-link/releases/latest/download/messages-server-linux-x64.tar.gz` (and
+  `.sha256`)
+- `https://github.com/wrenchware/message-link/releases/latest/download/install-proxmox.sh`
+
+Hosts installed before the move to this repository follow `wrenchware/message-link-source` and keep its last release.
+Running `install-proxmox.sh` again, or the new package's `install.sh`, moves them to this repository's address. No other
+release made here is ever marked latest, since these addresses follow latest.
+
+The workflow checks the job's token and the package before it moves any tag, and publishes the release only after it
+has verified the stable tags. The repository's releases are immutable: once a release is published, nothing can be
+added to it, replaced in it or removed from it, and its tag can't move. So the workflow makes the release as a draft,
+adds every file, and only then publishes it as latest. A release that already exists is only marked latest again, with
+its files untouched, so servers comparing the `.sha256` don't reinstall.
+
+If publishing fails after `latest` moved, the run is red. Re-run the failed job: it points `latest` at the same digest
+again, adds the files its draft lacks and publishes the draft. If the draft holds a file with different bytes, delete
+the draft on GitHub before the re-run.
+
+### Dry run
+
+Run workflow with "Dry run" ticked builds and checks the package from the given build and keeps it for seven days as
+the run's artifact `messages-server-linux-x64`. A dry run moves no tag and publishes nothing. It stays out of the image
+workflow's concurrency group, so it never cancels a waiting build.
+
+### Package signing key
+
+Every Linux package carries an SSH signature (`.sig`, namespace `message-link-package`). The key is the secret
+`MESSAGES_PACKAGE_SIGNING_KEY` in the `release` environment, which only `main` can deploy to, and it is never
+committed. `update.sh` and `install-proxmox.sh` carry the public key (`signer=`) and install nothing it didn't sign.
+The `.sha256` comes from the same release as the package, so it proves only that the download is complete. A new key
+means changing `signer=` in both scripts. Servers pick up the new key from the first package that carries it, which
+the old key still signs.
+
+### Rebuilds, failures and rollbacks
+
+- Sunday's Chrome rebuild moves `latest` too, so stable carries that week's Chrome. A rebuild of a commit whose Linux
+  release already exists only marks that release latest again.
+- If a build's `stable` job fails, `latest` stays on the last build that passed. Re-run the failed job.
+- To roll back, run the promote workflow by hand with an older build that the package registry still holds. The
+  cleanup keeps the newest three images, every image from the last ten days, and whatever `latest` names. The older
+  build's Linux release becomes the latest again, and is made if it is missing. A Linux host's nightly update refuses a
+  version older than the one it runs, so a host takes a rolled-back package only with `MESSAGES_ALLOW_OLDER=1` in
+  `/etc/messages-server/update`.
 
 ## Community Applications listing
 
@@ -198,34 +239,10 @@ Before submitting, in order:
 
 ## community-scripts listing
 
-Message Link Server is a candidate for the Proxmox VE community scripts (https://community-scripts.org/scripts), but
-not eligible yet. Requirements, as of November 2026:
-
-- New scripts go to the testing repository https://github.com/community-scripts/DevScripts (ProxmoxVED until renamed),
-  never straight to ProxmoxVE, whose `CONTRIBUTING.md` closes such pull requests unreviewed. Testers report in an issue
-  and on Discord; maintainers then move the script to ProxmoxVE.
-- The app: at least six months old, actively maintained, 1,000+ GitHub stars, official release tarballs (DevScripts'
-  `.github/pull_request_template.md`, "Application Requirements"; `unmet-pr-close.yml` flags a pull request without
-  them). Maintainers close below that: "No 1k stars" (DevScripts #2556), "1k stars (for live) or 600 to begin our check"
-  (#2482), and #2515, an author's own app: "0 Stars, First release yesterday. Just a call to your own install.sh."
-  The earlier source repository, `wrenchware/message-link-source`, had no stars in November 2026, a month after it went
-  public.
-- The format (DevScripts' `AGENTS.md`): `ct/<app>.sh` sources their engine (https://github.com/community-scripts/core),
-  sets the container's resources and defines only `update_script` (`check_for_gh_release`, then
-  `fetch_and_deploy_gh_release`); `install/<app>-install.sh` uses their helpers only (`setup_deb822_repo` for an apt
-  repository, `msg_info`/`msg_ok`, the `motd_ssh`, `customize`, `cleanup_lxc` footer); `json/<app>.json` feeds the
-  website (at most three short notes; `app_vars` for answers given up front, read from exported `var_*` variables). No
-  functions of their own, no comments past the header, no calling an install script of the app's own, no Docker, and
-  no service account: the app runs as root, since the container is the boundary.
-- What fits already: Chrome from Google's repository (their FlareSolverr script does the same), nesting (their engine's
-  default, `ui/defaults.func`), a large prebuilt package (the stable release, "Server image channels"), the door's
-  userspace Tailscale.
-- What would need saying in the pull request: Chrome refuses its sandbox as root, and the server never runs Chrome
-  without it, so the service needs an account of its own, a deviation their rules allow only when stated.
-- Their pull request template asks which AI models helped write the script, and the answer must be accurate.
-
-Until then `install-proxmox.sh` is the way in, and the website guide's first choice. If a listing is ever accepted,
-its script installs the same release, and the guide can lead with it.
+Message Link Server does not yet meet the application requirements of the Proxmox VE community scripts
+(https://community-scripts.org/scripts), listed in the "Application Requirements" of the pull request template at
+https://github.com/community-scripts/DevScripts. Until it does, `install-proxmox.sh` is the way to install on Proxmox
+VE, and the website guide offers it first.
 
 ## After application changes
 
@@ -239,4 +256,3 @@ its script installs the same release, and the guide can lead with it.
 6. Commit focused changes and push `main` without force-pushing.
 7. Tag the release commit `v<version>` and push the tag (`git tag v<version> <commit>`, `git push origin v<version>`):
    Settings > About's "View source" opens it.
-8. Leave Message Link and all helpers closed after installation.

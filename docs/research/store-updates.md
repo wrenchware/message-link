@@ -39,8 +39,8 @@ on" should be replaced with what the first live update logs.
 ## Not documented, so not relied on
 
 - Whether the Store, updating by itself, closes the app or defers the registration until the package is free
-  (`DeferRegistrationWhenPackagesAreInUse`). Field reports disagree, and one on Windows 11 build 26300 says a
-  deferred registration needed a sign-out. Either way the app's own install goes through its quit first.
+  (`DeferRegistrationWhenPackagesAreInUse`). Field reports disagree, and one says a deferred registration needed a
+  sign-out. Either way the app's own install goes through its quit first.
 - `CanSilentlyDownloadStorePackageUpdates` was reported (Microsoft Q&A 42692, 2020) to fail natively while offline, so the
   app does not ask it and reads the download's state instead.
 - The command line and executable Windows uses for the restart after an update. The app registers the window's state

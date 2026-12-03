@@ -1,36 +1,39 @@
 ---
 name: build-issue
-description: Build, review, push and report one agreed GitHub issue, on its own branch in its own worktree. Use for /build-issue <n>, or a `ready-for-agent` issue the maintainer said go to.
+description: Build, review, push and report one agreed GitHub issue, on its own branch in its own worktree. Use for /build-issue <n>, or a `ready-for-agent` issue the maintainer approved.
 ---
 
 # Build an issue
 
-The issue is the contract: its body, and an agent brief or the maintainer's decisions in its comments. Starting this
-skill is the maintainer's go through the push (a `ship-feature` plan gate, or a triaged issue the maintainer named):
-from here it runs to the report without asking, inside "Stop and ask" below. AGENTS.md holds over every step (and
-AGENTS.local.md, when present, says where builds run, who reviews and how to report); its "Code design" section is the
-philosophy each design call follows.
+The issue is the contract: its body, plus an agent brief or the maintainer's decisions in its comments. Starting this
+skill means the maintainer has approved the work up to and including the push, either at a `ship-feature` plan gate or
+by naming a triaged issue. From here it runs to the report without asking, except in the cases under "Stop and ask"
+below. AGENTS.md applies to every step, and so does AGENTS.local.md when present, which says where builds run, who
+reviews and how to report. The "Code design" section of AGENTS.md guides each design call.
 
 It builds in its own git worktree off `origin/main`, never in a checkout other sessions share. Only a small fix in a
 session that is still nearly empty builds where it is.
 
 ## 1. Read
 
-The issue and all its comments, and the `docs/PROVIDERS.md` section of any service touched. Name the module that owns
-each rule the change adds (AGENTS.md "One owner per rule"). Done: every acceptance criterion in the brief has a check
-or a live step that will show it.
+Read the issue and all its comments, and the `docs/PROVIDERS.md` section of any service touched. Name the module that
+owns each rule the change adds (AGENTS.md "One owner per rule"). This step is done when every acceptance criterion in
+the brief has a check or a live step that will show it.
 
 ## 2. Build
 
-- Subtract first (before or in the same change as what replaces it), then build in units that each end in their
-  suites passing (`--only`, always with `Provenance`, which catches a tool's name in a comment). Test first (`tdd`)
-  where a cheap seam exists; test through the interface, not the internals. Prove each new check fails with its fix
+- Subtract first, before or in the same change as what replaces it. Then build in units that each end with their
+  suites passing (`--only`, always including `Provenance`). Write the test first where a cheap seam exists, and test
+  through the interface, not the internals. Prove each new check fails with its fix
   taken out, then put the fix back.
 - An existing check that pinned the old behavior is rewritten in the same change. If what it pinned is something a
-  person sees, does or risks, the change is the maintainer's (one grilling round); otherwise say why in the commit.
-- Before changing the server, protocol, storage, outbox or anything that sends: `blast-radius` on the change. A
-  contested design call between two shapes: `interrogate`, or prototype both and keep the simpler.
-- User-visible change: update `guide.md`, follow "Product and wording", and say what it does to a window (probes).
+  person sees, does or risks, the change is the maintainer's to decide in one round of questions. Otherwise say why in
+  the commit.
+- Before changing the server, protocol, storage, outbox or anything that sends, look past the diff for what the
+  change could break elsewhere, and prove the fact its safety rests on by running code. For a contested design call
+  between two shapes, have independent reviewers try to break each one, or prototype both and keep the simpler.
+- For a change a user sees, update `guide.md`, follow "Product and wording", and say what it does to a window, which
+  decides the probes.
 
 ## 3. Review
 
@@ -49,8 +52,7 @@ and desired behavior, acceptance criteria, out of scope). One that needs a maint
 question in its body and is asked in the report (step 5). `deferred` only for one waiting on a named event, which the
 body names.
 
-A fix's comment says why, never which review or reviewer found it: no tool or model name in code (AGENTS.md
-"Privacy").
+A fix's comment says why, never which review or reviewer found it.
 
 ## 4. Ship
 
@@ -77,5 +79,5 @@ uncommitted.
 
 ## Stop and ask
 
-Only for: a decision found mid-build that is the maintainer's (one grilling round, then continue), a live-account
-action, a second failed harness run, or a review finding standing after round two.
+Stop only for a decision found mid-build that is the maintainer's (ask one round of questions, then continue), a
+live-account action, a second failed harness run, or a review finding still standing after round two.

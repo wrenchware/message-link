@@ -45,7 +45,7 @@ public static class HermesThreads
     public static string Title(HermesAgentState agent) => agent.Title is { Length: > 0 } title ? title : DefaultTitle(agent.Name);
 
     /// <summary>
-    /// A profile's name made a conversation's (an assistant called "Oracle", not "Hermes Agent - oracle"): "Hermes" for the default
+    /// A profile's name made a conversation's (an assistant called "Research", not "Hermes Agent - research"): "Hermes" for the default
     /// profile, else the profile's name with its dashes and underscores as spaces and a capital first letter, so research-bot is "Research bot". The
     /// server's backend names threads by this too, so every client says the same.
     /// </summary>

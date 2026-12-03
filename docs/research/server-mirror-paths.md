@@ -103,8 +103,8 @@ server leaves alone for Instagram. Every background read comes out of the hourly
 ## Rows that leave the list without an event
 
 A rule that removed a row only when one read reached the end of every service's list at once never fired on a real
-server: Google Voice's list did not end within the routine read (`listed=666 pages=10 whole=0`) or the daily deep read
-(`listed=4466 pages=200 whole=0`). Where it could have fired, Messenger's list stops at its newest 200 and Google
+server. With thousands of Google Voice conversations, the list did not end within the routine read (10 pages) or the
+daily deep read (200 pages). Where it could have fired, Messenger's list stops at its newest 200 and Google
 Messages' spam at its newest 100, so rows past them that still existed would have left.
 
 Voice's main list (per number) and Instagram's inbox and spam (per account), each read newest first, are complete down

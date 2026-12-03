@@ -220,7 +220,7 @@ sys.exit(code)
         Check(replaced.Exit == 2 && replaced.Out.Contains("or the command has expired or was replaced", StringComparison.Ordinal) && EnvCode(scratch).Token == token2, $"a replaced command: {replaced.Exit} {replaced.Out}");
         Console.WriteLine("PASS Hermes setup installer: run again with a new code it replaces only the code; a used or replaced command is refused and changes nothing");
 
-        // A profile set up with one name (oracle): MESSAGELINK_CODE alone in .env and in env_passthrough, where
+        // A profile set up with one name (research): MESSAGELINK_CODE alone in .env and in env_passthrough, where
         // Hermes refuses it. New code adds the name commands get, takes the refused one out of the passthrough, and
         // restarts Hermes.
         using (var earlier = new Scratch(python, config: "terminal:\n  env_passthrough:\n    - MESSAGELINK_CODE\nmessagelink:\n  gateway_restart_notification: false\n",

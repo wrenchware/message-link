@@ -68,11 +68,11 @@ internal static class HermesClientChecks
         Check(HermesThreads.StatusWord("connected") == "Ready" && HermesThreads.StatusWord("unreachable") == "Can't reach Hermes" &&
             HermesThreads.StatusWord("key_rejected") == "Wrong API key" && HermesThreads.StatusWord("no_profile") == "Not found in Hermes" &&
             HermesThreads.StatusWord("unchecked") == "Checking" && HermesThreads.StatusWord(null) == "Checking", "status words");
-        // An assistant goes by its profile's name: "Oracle", "Hermes" for the default, never "Hermes Agent - oracle".
-        Check(HermesThreads.Title(new("default", null, "unchecked")) == "Hermes" && HermesThreads.Title(new("oracle", null, "unchecked")) == "Oracle" &&
+        // An assistant goes by its profile's name: "Research", "Hermes" for the default, never "Hermes Agent - research".
+        Check(HermesThreads.Title(new("default", null, "unchecked")) == "Hermes" && HermesThreads.Title(new("research", null, "unchecked")) == "Research" &&
             HermesThreads.Title(new("research-bot", null, "unchecked")) == "Research bot" && HermesThreads.Title(new("my_2nd", null, "unchecked")) == "My 2nd" &&
             HermesThreads.Title(new("2fa", null, "unchecked")) == "2fa" && HermesThreads.Title(new("work", "Helper-ish", "connected")) == "Helper-ish" &&
-            MessageLink.App.Services.Hermes.HermesBackend.DefaultTitle("oracle") == HermesThreads.DefaultTitle("oracle"), "titles");
+            MessageLink.App.Services.Hermes.HermesBackend.DefaultTitle("research") == HermesThreads.DefaultTitle("research"), "titles");
         // Hermes is shown only once a profile is set up on the server's page; a server that runs Hermes with none shows
         // no card and no filter.
         Check(!HermesThreads.Shown(null) && !HermesThreads.Shown(HermesAccountState.None) && !HermesThreads.Shown(new("http://hermes:8642", [], CanConfigure: true)) &&

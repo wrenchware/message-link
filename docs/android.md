@@ -11,8 +11,8 @@ nothing off the device.
 - `-Phone` is the shrunk, non-debuggable build for a phone. It has the same package as the debug build and upgrades it
   in place. The debuggable build cold-starts about six times slower, so a phone gets the `-Phone` build. Try a shrunk
   build on the emulator first with `-PphoneAbi=x86_64` (R8 can break JNI or serialization).
-- `-Play` is the app bundle for Google Play's internal testing track (`com.wrenchware.messages`). The upload key is in
-  `.local\play`: back it up.
+- `-Play` is the app bundle for Google Play's internal testing track (`com.wrenchware.messages`). It is signed with the
+  maintainer's upload key, which `Build.ps1` reads from `.local\play` and which is never committed.
 - `-Release` is the regular package, used to test onboarding as a new user would.
 - `Build.ps1` runs `Build-Tailnet.ps1`. After a change in `android/tailnet`, also run `helpers\Tailnet\Build.ps1`
   for the PC's copy.

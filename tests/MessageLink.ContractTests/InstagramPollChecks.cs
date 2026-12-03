@@ -118,6 +118,14 @@ internal static class InstagramPollChecks
         Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("a1"), inbox) == new InstagramReadPoint("a1", 1000, "message", 0));
         Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("gone"), inbox) == new InstagramReadPoint("gone", 9000, "list", 0));
         Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("gone"), null).At == 0);
+        // A merged read marks a member with nothing on its page by the list row's preview: it is read at the message the
+        // list names newest, and refused (a zero time) when the list names none.
+        var preview = identity.Map(inbox with { Preview = "Synthetic" }).Preview!.Id;
+        Check(identity.IsPreview(preview) && !identity.IsPreview(identity.Message("a1")) && !identity.IsPreview(chat));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, preview, inbox) == new InstagramReadPoint("a1", 1000, "message", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, preview, inbox with { Last = Said("b9", 8000) }) == new InstagramReadPoint("b9", 9000, "list", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, preview, inbox with { Last = null }).At == 0);
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, preview, null).At == 0);
         Console.WriteLine("PASS Instagram marks only the inbox read, with the message's own time");
         ReadThroughNotices();
     }

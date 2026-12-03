@@ -73,6 +73,10 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
 
     public string Chat(string threadId) => prefix + "chat:" + Encode(threadId);
     public string Message(string messageId) => prefix + "msg:" + Encode(messageId);
+    // The list row's newest message, drawn from the list's words for it. A colon never ends an encoded id.
+    private const string PreviewSuffix = ":preview";
+    public string Preview(string threadId) => Chat(threadId) + PreviewSuffix;
+    public bool IsPreview(string id) => Owns(id) && id.EndsWith(PreviewSuffix, StringComparison.Ordinal);
     // Participants carry the messaging FBID, because that is the number a message's sender carries. The Instagram id
     // is a different number for the same person, and the two must not be confused.
     public string Person(string messagingId) => string.IsNullOrEmpty(messagingId) ? "" : prefix + "user:" + messagingId;
@@ -131,7 +135,7 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
         // the conversation's messages come.
         var last = chat.Last is { Id.Length: > 0 } newest ? newest : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
-            : new ChatMessage(Chat(chat.Id) + ":preview", Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
+            : new ChatMessage(Preview(chat.Id), Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
                 last?.Outgoing ?? false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
         return new(Chat(chat.Id), Account, chat.Title, Network, chat.Group ? "group" : "single", at,
             chat.Unread ? 1 : 0, chat.Muted, chat.Pinned, false, chat.ReadOnly,
@@ -584,6 +588,13 @@ internal static class InstagramMarkRead
     public static InstagramReadPoint Point(InstagramSessionKnowledge knowledge, object connection, InstagramIdentity identity,
         string messageId, InstagramChat? chat)
     {
+        // A list row's preview (a merged read marks a member with nothing on its page by it) stands for the message the
+        // list names newest; with none named there is nothing to read at, and a zero time refuses the read.
+        if (identity.IsPreview(messageId))
+        {
+            if (chat?.Last is not { Id.Length: > 0 } listedNewest) return new("", 0, "list", 0);
+            messageId = identity.Message(listedNewest.Id);
+        }
         if (knowledge.Find(messageId) is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
             return new(identity.NativeMessage(messageId), chat?.At ?? 0, "list", 0);
         var through = message;

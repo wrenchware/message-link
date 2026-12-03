@@ -29,12 +29,12 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
   server on the PC. Android: [`docs/android.md`](docs/android.md).
 - **Hermes Agent reports**: [`integrations/hermes-messagelink/README.md`](integrations/hermes-messagelink/README.md).
 
-Using the app: the in-app guide (F1), whose source is
+The app has an in-app guide, opened with F1. Its source is
 [`src/MessageLink.Presentation/Help/guide.md`](src/MessageLink.Presentation/Help/guide.md).
 
 ## Build
 
-Windows 11 x64, the .NET SDK pinned in `global.json`, Go, and the Windows SDK for the Store package.
+You need Windows 11 x64, the .NET SDK pinned in `global.json`, Go, and the Windows SDK for the Store package.
 
 ```powershell
 powershell -NoProfile -File helpers\GoogleMessages\Build.ps1   # and Messenger, GoogleVoice, Instagram, Tailnet
@@ -43,10 +43,15 @@ dotnet run --project tests\MessageLink.ContractTests --no-build
 powershell -NoProfile -File tools\Run-DevBuild.ps1 -Preview        # isolated sample inbox, no accounts
 ```
 
-Never start the Debug `MessageLink.exe` directly: without `MESSAGELINK_DATA_ROOT` it opens the installed app's real
-data. [`AGENTS.md`](AGENTS.md) holds the project's rules (build, test, live-account safety, wording);
-[`docs/development.md`](docs/development.md) the development setup; [`docs/PROVIDERS.md`](docs/PROVIDERS.md) what each
-service allows.
+Never start the Debug `MessageLink.exe` directly. Without `MESSAGELINK_DATA_ROOT` set, it opens the installed app's
+real data.
+
+Further reading:
+
+- [`CONTRIBUTING.md`](CONTRIBUTING.md): issues, and what to know before pointing a build at your own accounts.
+- [`docs/development.md`](docs/development.md): the development setup.
+- [`docs/PROVIDERS.md`](docs/PROVIDERS.md): what each service allows and how it has behaved.
+- [`AGENTS.md`](AGENTS.md): the project's working rules for build, test, live-account safety and wording.
 
 This public repository starts from a single snapshot of the private development history.
 
@@ -54,8 +59,8 @@ This public repository starts from a single snapshot of the private development 
 
 Message Link is licensed under the GNU Affero General Public License, version 3 or later ([`LICENSE`](LICENSE)). The
 helpers derive from the AGPL-licensed mautrix bridges; third-party licenses are in
-[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). Contributing: [`CONTRIBUTING.md`](CONTRIBUTING.md). Security
-reports: [`SECURITY.md`](SECURITY.md).
+[`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md). [`CONTRIBUTING.md`](CONTRIBUTING.md) covers contributions, and
+[`SECURITY.md`](SECURITY.md) covers security reports.
 
 Message Link is an independent project. It is not affiliated with or endorsed by Google, Meta, Nous Research or any
 other service it connects to; their names and logos belong to their owners ([`TRADEMARKS.md`](TRADEMARKS.md)).

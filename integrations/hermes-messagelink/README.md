@@ -2,16 +2,17 @@
 
 `ml-report` lets a Hermes profile send a short report, or a file, into its own conversation in Message Link: a
 background job that finished, a scheduled script's result, or something that needs you. It is a Python 3 script
-(3.10 or later, standard library only). `mlreport_client.py` holds the code it shares with the Hermes plugin. Tested with Hermes
-v0.23.1.
+(3.10 or later, standard library only). `mlreport_client.py` holds the code it shares with the Hermes plugin. Tested
+with Hermes v0.23.1.
 
 ## How it works
 
 Each Hermes profile has its own connection code, kept in the profile's `.env` under two names with the same value:
 `MESSAGE_LINK_REPORTS` for `ml-report`, and `MESSAGELINK_CODE` for the plugin. The plugin declares `MESSAGELINK_CODE`
 as its password, so Hermes treats it as a platform secret and never passes it to commands; commands get
-`MESSAGE_LINK_REPORTS` instead. The code holds the server's address, the fingerprint of its certificate and a token for that profile.
-The setup command makes it inside the profile (below); setting up by hand, the server's page shows it once.
+`MESSAGE_LINK_REPORTS` instead. The code holds the server's address, the fingerprint of its certificate and a token
+for that profile. The setup command makes the code inside the profile (below). For a setup by hand, the server's page
+shows it once.
 
 - `ml-report` connects over HTTPS and checks the server's certificate against the fingerprint before it sends anything.
 - It posts the text to `/v1/reports` with the token as a bearer token. `GET /v1/reports/check` tests a code.
@@ -26,15 +27,21 @@ The setup command makes it inside the profile (below); setting up by hand, the s
   own name, never over another file. The server gives a profile only the files you sent it; one deleted on the
   server's page is gone. A message you send with a file names the command to run.
 
-Exit codes: 0 delivered (or already delivered), 1 refused or failed, 2 setup problem (the code is missing or malformed,
-the certificate doesn't match, or the server can't be reached). The reason is printed on standard error. Neither the
-code nor the token is ever printed.
+`ml-report` exits with:
+
+- 0 when the report was delivered, or already had been;
+- 1 when the server refused it or the send failed;
+- 2 for a setup problem: the code is missing or malformed, the certificate doesn't match, or the server can't be
+  reached.
+
+The reason goes to standard error. Neither the code nor the token is ever printed.
 
 ## Set up in one command
 
 On the Message Link server's page, open Hermes, select **Set up…** on the profile's Reports line and enter the server's
-password. The page shows one command. Run it on the computer that runs Hermes: if Hermes runs in Docker, run it in that computer's terminal,
-not in the container's console. On a PC that runs its own Message Link Server, the command is for PowerShell on that PC.
+password. The page shows one command. Run it on the computer that runs Hermes. If Hermes runs in Docker, run it in
+that computer's terminal, not in the container's console. On a PC that runs its own Message Link Server, the command
+is for PowerShell on that PC.
 
 The command works once, within 10 minutes. It downloads the installer over a connection pinned to the server's key,
 checks the installer's SHA-256 against the one in the command, and only then runs it. With Hermes in Docker, it finds
@@ -45,8 +52,8 @@ profile's folder and with Hermes's own Python. Then, inside the profile:
    container name on a Docker network both containers share, then the address the page was opened at.
 2. It makes the profile's report token there and sends the server only its hash. The token never leaves Hermes, and
    the command can't be used again.
-3. It puts `ml-report`, `mlreport_client.py`, `SKILL.md` and the `messagelink` plugin in the profile, sets
-   the code in its `.env` under both names, enables the plugin, and adds the two settings below to `config.yaml`, keeping its
+3. It puts `ml-report`, `mlreport_client.py`, `SKILL.md` and the `messagelink` plugin in the profile, sets the code
+   in its `.env` under both names, enables the plugin, and adds the two settings below to `config.yaml`, keeping its
    comments. If `config.yaml` is laid out in a way it can't edit with certainty, it changes nothing and prints the
    lines to add by hand.
 4. It checks the new code once.
@@ -59,7 +66,7 @@ Hermes needs that restart once. Until then, commands in a profile that ran one b
 profile set up before both names existed gets `MESSAGE_LINK_REPORTS` that way, and `MESSAGELINK_CODE` comes out of
 its `env_passthrough`, where Hermes refuses it.
 
-If Hermes can't reach the server, the command says so. With Hermes and Message Link in Docker on the same computer,
+If Hermes can't reach the server, the command reports it. With Hermes and Message Link in Docker on the same computer,
 put both containers on one user-defined Docker network (not the default bridge): a connection through a published
 port arrives from Docker's own address, which the server refuses.
 
@@ -113,7 +120,8 @@ ml-report --get 0123456789abcdef0123456789abcdef
 A no-agent scheduled job runs a script file and takes no arguments for it, so put the `ml-report` call in a small
 script of its own and give the job that script.
 
-If the profile's terminal runs over SSH, use the Message Link plugin for Hermes instead, which runs inside Hermes.
+If the profile's terminal runs over SSH, use the Message Link plugin for Hermes instead. `ml-report` runs where the
+terminal runs, and the plugin runs inside Hermes.
 
 ## The Hermes plugin
 
@@ -152,32 +160,45 @@ hermes send --to messagelink "The backup finished."
 hermes cron create "every 1d at 09:00" "Check the backups" --deliver messagelink
 ```
 
-What to know:
+### Scheduled jobs
 
-- A profile whose terminal runs over SSH should use the plugin. `ml-report` runs where the terminal runs; the plugin
-  runs inside Hermes.
-- A scheduled job made from a chat in Message Link has no chat of its own to deliver to, so Hermes delivers it to the
-  first platform with a home channel. With no other messaging platform set up, that is Message Link.
-- Hermes adds a header and footer to a scheduled job's result. To deliver the result alone, set
-  `cron.wrap_response: false` in the profile's `config.yaml`. It applies to every platform.
-- A message longer than one report (8,000 characters) is split at a line break or a space, into at most five reports.
-  A message that needs more is refused whole, and nothing of it is sent. Hermes hands the plugin each message whole,
-  and a scheduled job's long result isn't cut short.
-- Nothing that may have arrived is sent again. Hermes gives a platform no id for each delivery, so the server can't
-  recognize a repeat, and the plugin never sends a report twice instead. When no answer comes back, or a later part
-  of a long message fails, the plugin tells Hermes the message was partly delivered, so a scheduled job doesn't try
-  its other way of sending. The job records it as an error, and the report may or may not be in Message Link.
-- Hermes's restart notices ("Gateway online", restarting, shutting down) don't go to Message Link once
-  `gateway_restart_notification: false` is in `config.yaml`.
-  The plugin also turns them off when it starts, but Hermes rereads a profile's settings when its `.env` or
-  `config.yaml` changes, and that fresh copy has them on again unless `config.yaml` says otherwise. Hermes sends a
-  notice again until one succeeds, so the plugin also reports a notice, or a kanban notification sent to this home
-  channel, as sent when no answer came back. Hermes's log says it may not have been delivered.
-- A report refused with nothing stored, such as one over the limit of 6 a minute, may be tried once more by a
-  scheduled job's other way of sending, which can't make a duplicate. The plugin itself never retries.
-- Files attached in Hermes (`MEDIA:` files, and a scheduled job's files) are sent as well, each as its own upload of
-  up to 100 MB, after the message's text or with it as the first file's caption. A file that may have arrived is
-  never sent again: when no answer came back, the plugin tells Hermes it was sent, unconfirmed.
+A scheduled job made from a chat in Message Link has no chat of its own to deliver to, so Hermes delivers its result
+to the first platform with a home channel. With no other messaging platform set up, that is Message Link.
+
+Hermes adds a header and footer to a scheduled job's result. To deliver the result alone, set
+`cron.wrap_response: false` in the profile's `config.yaml`. The setting applies to every platform.
+
+### Long messages and files
+
+Hermes hands the plugin each message whole, so a scheduled job's long result isn't cut short. A message longer than
+one report (8,000 characters) is split at a line break or a space into at most five reports. A message that needs more
+is refused whole, and none of it is sent.
+
+Files attached in Hermes (`MEDIA:` files, and a scheduled job's files) are sent too, each as its own upload of up to
+100 MB. They follow the message's text, or the text becomes the first file's caption.
+
+### Nothing is sent twice
+
+Hermes gives a platform no ID for each delivery, so the server can't recognize a repeat. Instead, the plugin never
+sends anything that may have arrived a second time:
+
+- When no answer comes back, or a later part of a long message fails, the plugin tells Hermes the message was partly
+  delivered, so a scheduled job doesn't try its other way of sending. The job records an error, and the report may or
+  may not be in Message Link.
+- When no answer comes back for a file, the plugin tells Hermes the file was sent, unconfirmed.
+- When the server refuses a report and stores nothing, for example over the limit of 6 a minute, a scheduled job's
+  other way of sending may try it once more, which can't make a duplicate. The plugin itself never retries.
+
+### Restart notices
+
+Hermes's restart notices ("Gateway online", restarting, shutting down) stay out of Message Link once
+`gateway_restart_notification: false` is in `config.yaml` (step 4). The plugin also turns them off when it starts.
+But when a profile's `.env` or `config.yaml` changes, Hermes rereads its settings, and that fresh copy has the
+notices on again unless `config.yaml` turns them off.
+
+Hermes sends a notice again until one succeeds. So when no answer comes back for a notice, or for a kanban
+notification sent to this home channel, the plugin reports it as sent, and Hermes's log says it may not have been
+delivered.
 
 ## Without Python (unsupported)
 

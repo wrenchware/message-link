@@ -1,6 +1,6 @@
 # Messenger read receipts
 
-The ordinary connection's `ThreadMarkReadTask` must address encrypted hybrid threads using their Facebook thread key in **sync group 95**. Ordinary threads use group 1. The same distinction exists in `deletechat.go` and upstream encrypted-thread deletion. Group 1 returned an apparently successful task response for the encrypted test conversation without advancing the recipient's Seen position.
+The ordinary connection's `ThreadMarkReadTask` must address encrypted hybrid threads using their Facebook thread key in sync group 95. Ordinary threads use group 1. The same distinction exists in `deletechat.go` and upstream encrypted-thread deletion. Group 1 returned an apparently successful task response for the encrypted test conversation without advancing the recipient's Seen position.
 
 ## Evidence
 
@@ -24,8 +24,8 @@ Sends keep `SendFBMessage`'s server timestamp, as upstream does: with the comput
 
 Both are modes of `helpers/Messenger/MessageLink.Messenger.Diagnostics` (`docs/development.md`).
 
-`--observe-receipts <helper> [seconds]` reuses the app's existing device with Message Link closed. It refuses registration/recovery and user actions, omits presence, does not write the saved session, and reports only hashes/counts/protocol fields. Normal protocol acknowledgements and message archival remain enabled.
+`--observe-receipts <helper> [seconds]` reuses the app's existing device with Message Link closed. It refuses device registration, device recovery and user actions, omits presence, does not write the saved session, and reports only hashes, counts and protocol fields. Normal protocol acknowledgements and message archival remain enabled.
 
 `--test-receipt <helper> <exact test conversation name> single|device|batch|thread|app` is an explicitly opted-in action mode, for a conversation set aside for tests, never one with a real contact. It requires one exact matching encrypted DM, snapshots existing messages, waits for a fresh incoming message, and attempts the selected read once. `thread` uses current viewing time; `app` invokes the actual helper mark-read entry point. It never retries an uncertain attempt and blocks all other user actions and device registration. No names, bodies, credentials, session contents or raw protocol nodes are printed.
 
-Encrypted group recipients remain a separate limitation.
+These checks used a direct conversation. Read receipts to the members of an encrypted group are a separate limitation that they do not cover.

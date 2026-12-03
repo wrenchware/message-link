@@ -30,3 +30,4 @@ helpers/Tailnet/pc/*.syso
 # The maintainer's own notes: AGENTS.local.md (personal setup) and private/ (project state, release plans).
 /AGENTS.local.md
 /private/
+__pycache__/

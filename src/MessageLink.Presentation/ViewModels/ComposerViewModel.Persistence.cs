@@ -29,7 +29,7 @@ public sealed partial class ComposerViewModel : IDraftBox
 
     // The words held for conversations not in the box, and the reply chosen in each (the drafts' own, read in place).
     private Dictionary<string, string> drafts => book.Texts;
-    private Dictionary<string, (string Id, string Preview)> replies => book.Replies;
+    private Dictionary<string, (string Id, string? Preview)> replies => book.Replies;
 
     // Whether what is open was written as the account signed in now. Not for a conversation whose id names its account.
     private bool WrittenAsSignedInAccount() => chatId is not { } id || book.HeldAsSignedInAccount(id);

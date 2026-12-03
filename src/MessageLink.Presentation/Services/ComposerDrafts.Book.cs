@@ -52,7 +52,7 @@ public sealed partial class ComposerDrafts
     /// composer reads and writes these in place.
     /// </summary>
     internal readonly Dictionary<string, string> Texts = [];
-    internal readonly Dictionary<string, (string Id, string Preview)> Replies = [];
+    internal readonly Dictionary<string, (string Id, string? Preview)> Replies = [];
 
     // A Messenger conversation id names no account, so the text and reply held here for one are tied to the account they
     // were written as (DraftOwners). Absent for any other service, and for a Messenger conversation whose account was not
@@ -237,7 +237,7 @@ public sealed partial class ComposerDrafts
                 if (saved is not null)
                 {
                     Texts[id] = JoinWords(saved.Text, Texts.GetValueOrDefault(id, ""));
-                    if (saved.ReplyId is not null) Replies.TryAdd(id, (saved.ReplyId, ReplyStandIn.Of(saved.ReplyPreview)));
+                    if (saved.ReplyId is not null) Replies.TryAdd(id, (saved.ReplyId, saved.ReplyPreview));
                 }
                 draftScopes[id] = scope; loadedDrafts.Add(id); unfiledOnly.Remove(id); awaitingMerge.Remove(id);
                 await FlushAsync(id, null);
@@ -274,7 +274,7 @@ public sealed partial class ComposerDrafts
         if (back.Loaded && !carried && !held)
         {
             if (back.Draft.Text.Length > 0) Texts[id] = back.Draft.Text;
-            if (back.Draft.ReplyId is not null) Replies[id] = (back.Draft.ReplyId, ReplyStandIn.Of(back.Draft.ReplyPreview));
+            if (back.Draft.ReplyId is not null) Replies[id] = (back.Draft.ReplyId, back.Draft.ReplyPreview);
             loadedDrafts.Add(id);
             return false;
         }
@@ -282,7 +282,7 @@ public sealed partial class ComposerDrafts
         // saved draft is joined to both. Words that had been read from it already include it.
         supersedesSaved = back.Loaded;
         Texts[id] = JoinWords(back.Draft.Text, Texts.GetValueOrDefault(id, ""));
-        if (back.Draft.ReplyId is not null) Replies.TryAdd(id, (back.Draft.ReplyId, ReplyStandIn.Of(back.Draft.ReplyPreview)));
+        if (back.Draft.ReplyId is not null) Replies.TryAdd(id, (back.Draft.ReplyId, back.Draft.ReplyPreview));
         draftScopes.Remove(id); loadedDrafts.Remove(id);
         return true;
     }
@@ -299,7 +299,7 @@ public sealed partial class ComposerDrafts
             {
                 if (Boxed(key.Id)) continue;
                 Texts[key.Id] = JoinWords(back.Draft.Text, Texts[key.Id]);
-                if (back.Draft.ReplyId is not null) Replies.TryAdd(key.Id, (back.Draft.ReplyId, ReplyStandIn.Of(back.Draft.ReplyPreview)));
+                if (back.Draft.ReplyId is not null) Replies.TryAdd(key.Id, (back.Draft.ReplyId, back.Draft.ReplyPreview));
                 parked.Remove(key);
                 continue;
             }
@@ -432,7 +432,7 @@ public sealed partial class ComposerDrafts
                     if (later.Length > 0) extra = DraftOwners.JoinWords(extra, later);
                     joined = DraftOwners.JoinWords(joined, extra);
                     box.Show(shown = joined); Texts[id] = joined;
-                    if (saved.ReplyId is not null && !(carried && Replies.ContainsKey(id))) Replies[id] = (saved.ReplyId, ReplyStandIn.Of(saved.ReplyPreview));
+                    if (saved.ReplyId is not null && !(carried && Replies.ContainsKey(id))) Replies[id] = (saved.ReplyId, saved.ReplyPreview);
                     box.RepliesChanged();
                 }
             }
@@ -509,7 +509,7 @@ public sealed partial class ComposerDrafts
         var id = message.ChatId;
         if (BoxOf(id) is { } other && !ReferenceEquals(other, from)) return await other.ReturnHeldAsync(message);
         if (!await LoadForReturnAsync(id)) return false;
-        if (message.ReplyToId is not null) Replies.TryAdd(id, (message.ReplyToId, ReplyStandIn.Text));
+        if (message.ReplyToId is not null) Replies.TryAdd(id, (message.ReplyToId, null));
         Texts[id] = Follow(Texts.GetValueOrDefault(id, ""), message.Text);
         return await FlushAsync(id, from);
     }
@@ -536,7 +536,7 @@ public sealed partial class ComposerDrafts
             var saved = await ReadSavedAsync(profile, id, scope);
             if (Boxed(id) || loadedDrafts.Contains(id) || Texts.ContainsKey(id)) return true; // Loaded meanwhile: memory is current.
             if (saved is not null && saved.Text.Length > 0) Texts[id] = saved.Text;
-            if (saved?.ReplyId is { } savedReply) Replies.TryAdd(id, (savedReply, ReplyStandIn.Of(saved.ReplyPreview)));
+            if (saved?.ReplyId is { } savedReply) Replies.TryAdd(id, (savedReply, saved.ReplyPreview));
             loadedDrafts.Add(id);
             if (scope is not null) draftScopes[id] = scope;
             return true;
@@ -757,7 +757,7 @@ public sealed partial class ComposerDrafts
                 var text = stored?.Text ?? "";
                 box?.TakeRemote(text);
                 if (text.Length == 0) Texts.Remove(id); else Texts[id] = text;
-                if (stored?.ReplyId is { } replyId) Replies[id] = (replyId, ReplyStandIn.Of(stored.ReplyPreview)); else Replies.Remove(id);
+                if (stored?.ReplyId is { } replyId) Replies[id] = (replyId, stored.ReplyPreview); else Replies.Remove(id);
                 heldRows[key] = IsEmpty(stored) ? null : stored;
                 box?.RepliesChanged();
                 applied++;

@@ -434,7 +434,7 @@ Hover a message for a small toolbar: **Reply**, **React**, **Save photo** (when 
 
 ### Replies {#replies}
 
-- Choose **Reply** and the top of the message box shows who and what you're replying to: their name, or "You" for your own message; **×** or <kbd>Esc</kbd> cancels. Replies are text.
+- Choose **Reply** and the top of the message box shows who and what you're replying to: their name, "You" for your own message, or "Reply" when that message isn't loaded (with "Earlier message" when its words weren't kept either); **×** or <kbd>Esc</kbd> cancels. Replies are text.
 - A reply shows a quote above it. **Click the quote** and the conversation scrolls to the original and highlights it, loading up to three earlier pages to find it (not on Instagram, where you scroll up first).
 - Google Messages offers replies only in RCS chats; Google Voice has none.
 

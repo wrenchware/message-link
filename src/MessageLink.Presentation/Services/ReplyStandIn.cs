@@ -2,11 +2,12 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// The words a chosen reply shows when the answered message's own weren't kept (a restored draft, a scheduled reply or a
-/// send put back): the composer's strip then reads "Reply · Earlier message". The one owner of that stand-in.
+/// send put back): the composer's strip then reads "Reply · Earlier message". Shown only, never saved: a reply keeps the
+/// words it was saved with, or none, so another device's draft carries its own stand-in rather than this one.
 /// </summary>
 internal static class ReplyStandIn
 {
-    public const string Text = "Earlier message";
+    private const string Text = "Earlier message";
     // Drafts saved before this wording, and the Android client's (SharedEdits.EARLIER_MESSAGE), carry this one.
     private const string Earlier = "Reply to an earlier message";
 

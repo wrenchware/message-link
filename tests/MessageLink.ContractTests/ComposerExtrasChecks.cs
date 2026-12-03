@@ -53,6 +53,16 @@ internal static class ComposerExtrasChecks
         await composer.SelectAsync("messenger:kept");
         Check(composer.HasReply && composer.ReplyPreview == "What was said");
         Console.WriteLine("PASS A restored reply with no kept words says Earlier message, the earlier stand-in included, and kept words stay");
+        // Shown only: a draft another device wrote keeps its own words after the composer has opened and left it.
+        composer.Text = "Words";
+        await composer.SelectAsync("messenger:none");
+        composer.Text = "Words";
+        await composer.SelectAsync("messenger:old");
+        composer.Text = "Words";
+        await composer.SelectAsync("messenger:kept");
+        Check(await state.ReadAsync<SavedWords>(profile, "draft", "messenger:none") is { Text: "Words", ReplyId: "m1", ReplyPreview: null });
+        Check(await state.ReadAsync<SavedWords>(profile, "draft", "messenger:old") is { Text: "Words", ReplyId: "m2", ReplyPreview: "Reply to an earlier message" });
+        Console.WriteLine("PASS The stand-in is never saved into a draft: one with no kept words or another device's wording keeps it");
     }
 
     // Send with Undo send on, then a crash or a power cut in the wait: the words stay in the saved draft until the send

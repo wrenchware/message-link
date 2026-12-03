@@ -98,6 +98,38 @@ internal static class BackupVerifyChecks
         // The unchanged payload, sealed the same way, reads back: the refusals above are the changes, not the sealing.
         Check(Checked(root, Sealed(Changed(payload, _ => { }))).Outcome == BackupCheckOutcome.Ok);
         Console.WriteLine("PASS A backup missing a part its manifest counts, holding anything more, or with a part that does not parse is unreadable");
+        PageCountsAreBounded(root, payload);
+    }
+
+    // A manifest claiming more pages than the backup has entries, or a negative count, is refused as it is opened,
+    // before anything is built from the count: a password-valid backup claiming int.MaxValue pages once ran the
+    // server out of memory.
+    private static void PageCountsAreBounded(string root, byte[] payload)
+    {
+        int entries;
+        using (var zip = new ZipArchive(new MemoryStream(payload), ZipArchiveMode.Read)) entries = zip.Entries.Count;
+        byte[] Claiming(string part, int pages) => Changed(payload, zip =>
+        {
+            var entry = zip.GetEntry(ServerBackupArchive.ManifestEntry)!;
+            System.Text.Json.Nodes.JsonNode manifest;
+            using (var stream = entry.Open()) manifest = System.Text.Json.Nodes.JsonNode.Parse(stream)!;
+            manifest["pages"]![part] = pages;
+            entry.Delete();
+            Add(zip, ServerBackupArchive.ManifestEntry, manifest.ToJsonString());
+        });
+        bool Refused(byte[] changed)
+        {
+            using var stream = new MemoryStream(changed);
+            try { using var contents = ServerBackupContents.Open(stream); return false; }
+            catch (BackupFileException failure) { return failure.Failure == BackupFileFailure.Unreadable; }
+        }
+        Check(Refused(Claiming(ServerBackupArchive.Parts.State, int.MaxValue)));
+        Check(Refused(Claiming(ServerBackupArchive.Parts.Shared, -1)));
+        Check(Refused(Claiming(ServerBackupArchive.Parts.Photos, entries + 1)));
+        Check(Refused(Claiming(ServerBackupArchive.AccountPart("a1"), entries + 1)));
+        Check(Checked(root, Sealed(Claiming(ServerBackupArchive.Parts.State, int.MaxValue))).Outcome == BackupCheckOutcome.Unreadable);
+        Check(!Refused(Changed(payload, _ => { })));
+        Console.WriteLine("PASS A manifest claiming a negative page count or more pages than the backup holds is unreadable as it is opened");
     }
 
     // The newest of this server's own backups is picked: another install's newer one and a write still arriving are

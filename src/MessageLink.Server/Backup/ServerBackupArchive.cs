@@ -36,6 +36,8 @@ internal sealed record ServerBackupManifest(string Format, int Version, string I
     }
     public int Count(string part) => Counts.GetValueOrDefault(part);
     public int PagesOf(string part) => Pages.GetValueOrDefault(part);
+    // Every page the manifest claims, of any part, summed wide so no claim can wrap.
+    public long ClaimedPages => Pages.Values.Sum(pages => (long)pages) + (Messenger?.Pages ?? 0) + (Accounts?.Sum(a => (long)a.MessengerPages) ?? 0);
 }
 
 /// <summary>A row of <c>state.db</c> (one of <see cref="LocalStateBackup.Categories"/>) or of the shared state, its
@@ -211,6 +213,9 @@ internal sealed class ServerBackupContents : IDisposable
                 messenger.Account is not { Length: 32 } || !messenger.Account.All(char.IsAsciiHexDigitLower)))
                 throw new BackupFileException(BackupFileFailure.Unreadable);
             ServerBackupAccounts.Validate(manifest);
+            // Every page is an entry of its own, so a manifest claiming more than the ZIP holds is refused here, before
+            // anything is built from its counts (Verify's expected names, a part's reader).
+            if (manifest.Pages.Values.Any(pages => pages < 0) || manifest.ClaimedPages > zip.Entries.Count) throw new BackupFileException(BackupFileFailure.Unreadable);
             return new(zip, manifest);
         }
         catch { zip.Dispose(); throw; }
@@ -258,7 +263,8 @@ internal sealed class ServerBackupContents : IDisposable
     /// </summary>
     public void Verify(CancellationToken cancellationToken)
     {
-        if (zip.Entries.Count != ServerBackupArchive.ExpectedEntries(Manifest).Count || !zip.Entries.Select(entry => entry.FullName).ToHashSet(StringComparer.Ordinal).SetEquals(ServerBackupArchive.ExpectedEntries(Manifest))) throw Unreadable();
+        var expected = ServerBackupArchive.ExpectedEntries(Manifest);
+        if (zip.Entries.Count != expected.Count || !zip.Entries.Select(entry => entry.FullName).ToHashSet(StringComparer.Ordinal).SetEquals(expected)) throw Unreadable();
         _ = ReadIdentity();
         _ = ReadHistory();
         _ = ReadArchiveKeys();

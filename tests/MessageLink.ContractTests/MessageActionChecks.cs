@@ -24,6 +24,12 @@ internal static class MessageActionChecks
             Check(outbox.ForChat("c").Single().ReplyToId == "m");
             composer.RestoreRejectedCommand.Execute(null);
             Check(composer.HasReply && composer.Text == "reply draft");
+            // A reply chosen after the send was refused stays: Restore brings back the refused one only when none is chosen.
+            composer.Text = "second draft"; Check(composer.SelectReply("c", "m", "original"));
+            await composer.SendCommand.ExecuteAsync(null);
+            Check(!composer.HasReply && composer.SelectReply("c", "m2", "chosen since"));
+            composer.RestoreRejectedCommand.Execute(null);
+            Check(composer.ReplyId == "m2" && composer.Text == "second draft");
             Console.WriteLine("PASS Reply drafts remain chat-scoped and restore rejected reply context"); passed++;
             var actions = new MessageActionsViewModel(fake, new Tokens(), composer);
             actions.SetLive(true);

@@ -481,8 +481,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (restored is not null)
         {
             Text = Text.Length == 0 ? restored.Text : Text + Environment.NewLine + restored.Text;
-            // Replaces a reply chosen since, where every other put-back keeps it (ComposerDrafts.PutBackReply).
-            if (DraftReply.Of(restored.ReplyToId) is { } reply) book.ChooseReply(chatId, reply);
+            book.PutBackReply(chatId, DraftReply.Of(restored.ReplyToId));
         }
     }
     /// <summary>

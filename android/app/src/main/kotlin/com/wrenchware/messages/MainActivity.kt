@@ -1,8 +1,10 @@
 package com.wrenchware.messages
 
-import android.content.ContentResolver
+import android.app.ComponentCaller
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.View
@@ -11,6 +13,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.RequiresApi
 import androidx.core.content.IntentCompat
 import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.lifecycle.lifecycleScope
@@ -33,17 +36,25 @@ class MainActivity : ComponentActivity() {
         store.appVersion
         setContent { MessageLinkApp() }
         holdSplash()
-        if (savedInstanceState == null) shared(intent)
+        if (savedInstanceState == null) shared(intent) { initialCaller.reads(it) }
     }
 
     // A share from another app while Message Link is open comes here (singleTask).
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        shared(intent)
+        // The app that sent this intent, not the one that first started the activity: Android answers for it only while onNewIntent runs.
+        shared(intent) { currentCaller.reads(it) }
     }
 
-    // What another app shared: its words and its files, read now while this activity holds the right to read them.
-    private fun shared(intent: Intent?) {
+    // Whether the app that shared [uri] could read it itself, as Android worked out when the share arrived (ShareIntake asks from Android 15 only, and
+    // only for contacts files). A uri the intent never carried is a no. One binder call each.
+    @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
+    private fun ComponentCaller.reads(uri: Uri): Boolean =
+        runCatching { checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)
+
+    // What another app shared: its words and its files, read now while this activity holds the right to read them. [senderReads] says whether the app
+    // that sent it could read a contacts file it shared, from Android 15 (ShareIntake).
+    private fun shared(intent: Intent?, senderReads: (Uri) -> Boolean) {
         intent ?: return
         // Reopened from Recents, Android hands back the intent that first started the task: a share or a notification already acted on.
         if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
@@ -81,12 +92,11 @@ class MainActivity : ComponentActivity() {
         val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             .filter { it.isNotBlank() }.distinct().joinToString("\n")
         // IntentCompat: the typed getters arrived in Android 13, and this app runs from 12.
-        val uris = (if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
-            else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)))
-            // Only what an app hands over as content: a file path would be read with Message Link's own rights. This app's own share (a photo shared
-            // from the viewer, back into another conversation) comes through its own FileProvider, which reaches only the media and camera folders
-            // (res/xml/shared_files.xml); refused whole, a photo shared from Message Link to Message Link would arrive as nothing.
-            .filter { it.scheme == ContentResolver.SCHEME_CONTENT && (it.authority != "$packageName.files" || it.pathSegments.firstOrNull() in OWN_SHARED) }
+        val offered = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+            else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
+        val uris = offered.filter { uri -> ShareIntake.keeps(SharedAddress.of(uri), "$packageName.files", Build.VERSION.SDK_INT) { senderReads(uri) } }
+        // Counts only, for logcat: fewer kept than offered means ShareIntake refused some.
+        if (offered.isNotEmpty()) android.util.Log.i("MessageLink", "share files offered=${offered.size} kept=${uris.size}")
         // One of this app's conversations picked in the share sheet (Notifications.publishShareTargets). Only an id among the app's own shortcuts: another
         // app naming a conversation would open it, and so mark it read.
         val to = intent.getStringExtra(ShortcutManagerCompat.EXTRA_SHORTCUT_ID)?.takeIf { id ->
@@ -150,7 +160,5 @@ class MainActivity : ComponentActivity() {
     private companion object {
         const val SPLASH_MS = 1500L
         val TEXTING = setOf("sms", "smsto", "mms", "mmsto")
-        /** The folders this app's FileProvider hands out (res/xml/shared_files.xml), by the names its uris carry: the only own files a share may bring back in. */
-        val OWN_SHARED = setOf("media", "camera")
     }
 }

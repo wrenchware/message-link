@@ -46,7 +46,12 @@ internal static class TypingChannelChecks
             }
             Console.WriteLine($"PASS {Title(kind)} typing from others reaches every watching window, and ends, at the moments it did");
         }
+        // Every expectation was looked at: one for a scenario that no longer runs fails here, and one written twice
+        // fails as the table is built.
+        Check(Used.SetEquals(Expected.Keys));
     }
+
+    private static readonly HashSet<(string Kind, string Scenario)> Used = [];
 
     private static readonly string[] Kinds = ["instagram", "messenger", "google"];
     private static string Title(string kind) => kind switch { "instagram" => "Instagram's", "messenger" => "Messenger's", _ => "Google Messages'" };
@@ -115,6 +120,14 @@ internal static class TypingChannelChecks
         if (kind == "google") yield break;
         // The helper refuses each typing call; the pipe breaks under the first typing write; the pipe is busy with
         // another call when the start comes, and until after the stop is due.
+        // A start that read the first helper just before it went notes its stop after that helper has gone; a second
+        // helper comes and goes, and a third takes the next start, which gets its own stop.
+        yield return ("stop owed on a helper already gone", s =>
+        [
+            (1_000, s.CloseAsync), (1_000, () => s.StartOnFirstHelperAsync(s.Chat("A"))),
+            (2_000, s.ConnectAsync), (2_500, s.CloseAsync), (3_000, s.ConnectAsync),
+            .. Keys(s, Pc(s), "A", 4_000, 4_000),
+        ], 15_000);
         yield return ("typing call refused", s => [(0, () => Calls(s, TypingCalls.Refused)), .. Keys(s, Pc(s), "A", 0, 3_000)], 15_000);
         yield return ("typing write fails", s => [(0, () => Calls(s, TypingCalls.WriteFails)), .. Keys(s, Pc(s), "A", 0, 8_000)], 20_000);
         yield return ("pipe busy", s => [(0, s.HoldPipeAsync), .. Keys(s, Pc(s), "A", 0, 3_000), (9_000, s.FreePipeAsync)], 20_000);
@@ -223,6 +236,7 @@ internal static class TypingChannelChecks
     {
         string[] actual;
         lock (got) actual = [.. got];
+        Used.Add((kind, scenario));
         var expected = Expected[(kind, scenario)];
         if (!actual.SequenceEqual(expected))
             throw new Exception($"Typing regression: {kind} {scenario} gave [{string.Join(" | ", actual)}] where [{string.Join(" | ", expected)}] was expected");
@@ -293,6 +307,13 @@ internal static class TypingChannelChecks
         }
 
         protected abstract HelperSlot Helper { get; }
+
+        /// <summary>A start straight into the typing channel on the first helper this check put in place, as a request
+        /// that read the helper before it went reaches the channel.</summary>
+        public Task StartOnFirstHelperAsync(string chat) => Channel.SetAsync(helpers[0], chat, Native(chat), true);
+
+        protected virtual TypingChannel Channel => throw new NotSupportedException();
+        protected virtual string Native(string chat) => throw new NotSupportedException();
 
         public async Task WatchAsync(string name, List<string> seen, CancellationToken stop)
         {
@@ -392,6 +413,8 @@ internal static class TypingChannelChecks
         }
 
         public override ITypingService Typing => backend;
+        protected override TypingChannel Channel => backend.Typing;
+        protected override string Native(string chat) => identity.NativeChat(chat);
         public override string Known => "456";
         public override string Stranger => "999";
         public override string Chat(string name) => identity.Chat(name == "A" ? "t1" : "t2");
@@ -448,6 +471,8 @@ internal static class TypingChannelChecks
         }
 
         public override ITypingService Typing => backend;
+        protected override TypingChannel Channel => backend.Typing;
+        protected override string Native(string chat) => MessengerModels.Native(chat);
         public override string Known => "456";
         public override string Stranger => "999";
         public override string Chat(string name) => name == "A" ? "messenger:100" : "messenger:200";
@@ -637,425 +662,578 @@ internal static class TypingChannelChecks
     // What each scenario gave before the typing loops moved into one channel.
     private static readonly Dictionary<(string Kind, string Scenario), string[]> Expected = new()
     {
+        // Not recorded: what the old code did, worked out from it. Instagram cleared every pending stop when any helper
+        // was let go (ForgetTyping), so the second helper's going took the stop the first one owed; Messenger dropped
+        // it at the third helper's start. Either way the third helper's start gets its own stop.
+        {
+            ("instagram", "out stop owed on a helper already gone"),
+            [
+                "4.000 h3 t1 start",
+                "9.000 h3 t1 stop",
+            ]
+        },
+        {
+            ("messenger", "out stop owed on a helper already gone"),
+            [
+                "4.000 h3 100 start",
+                "9.000 h3 100 stop",
+            ]
+        },
         // Recorded from the backends before the channel too, after it had first shipped: odd as some are (a stop with
         // no start before it when the pipe was busy; Instagram losing the stop after a start made as its helper was
         // replaced), they are what each service did.
-        [("instagram", "out two clients")] =
-        [
-            "0.000 h1 t1 start",
-            "1.000 h1 t1 start",
-            "8.000 h1 t1 stop",
-        ],
-        [("instagram", "out cancelled")] =
-        [
-            "0.000 h1 t1 start",
-            "2.000 h1 t1 stop",
-        ],
-        [("instagram", "out replaced inside a start")] =
-        [
-            "5.000 h2 t1 start",
-        ],
-        [("instagram", "out typing call refused")] =
-        [
-            "0.000 h1 t1 start",
-            "8.000 h1 t1 stop",
-        ],
-        [("instagram", "out typing write fails")] =
-        [
-            "0.000 h1 t1 start",
-        ],
-        [("instagram", "out pipe busy")] =
-        [
-            "9.000 h1 t1 stop",
-        ],
-        [("instagram", "in replaced between ticks")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
-            "2.100 w1 instagram:acct:chat:dDE []",
-        ],
-        [("instagram", "in replaced with nobody watching")] =
-        [
-            "2.300 w1 instagram:acct:chat:dDE []",
-        ],
-        [("messenger", "out two clients")] =
-        [
-            "0.000 h1 100 start",
-            "1.000 h1 100 start",
-            "8.000 h1 100 stop",
-        ],
-        [("messenger", "out cancelled")] =
-        [
-            "0.000 h1 100 start",
-            "2.000 h1 100 stop",
-        ],
-        [("messenger", "out replaced inside a start")] =
-        [
-            "5.000 h2 100 start",
-            "10.000 h2 100 stop",
-        ],
-        [("messenger", "out typing call refused")] =
-        [
-            "0.000 h1 100 start",
-            "8.000 h1 100 stop",
-        ],
-        [("messenger", "out typing write fails")] =
-        [
-            "0.000 h1 100 start",
-        ],
-        [("messenger", "out pipe busy")] =
-        [
-            "9.000 h1 100 stop",
-        ],
-        [("messenger", "out start before the change is told")] =
-        [
-            "0.000 h1 100 start",
-            "2.000 h2 100 start",
-            "7.000 h2 100 stop",
-        ],
-        [("messenger", "in replaced between ticks")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "6.000 w1 messenger:100 []",
-        ],
-        [("messenger", "in replaced with nobody watching")] =
-        [
-            "2.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "6.200 w1 messenger:100 []",
-        ],
-        [("google", "out two clients")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "1.000 h1 42 start until=4.000",
-        ],
-        [("google", "out cancelled")] =
-        [
-        ],
-        [("google", "out replaced inside a start")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "5.000 h2 42 start until=8.000",
-        ],
-        [("google", "in replaced between ticks")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-        ],
-        [("google", "in replaced with nobody watching")] =
-        [
-            "2.300 w1 google-direct:42 [p1:Ann@10.000]",
-        ],
-        [("google", "out cancelled")] = [],
-        // Recorded with Google's read of the time put back in each conversation, as it was before the clock could be
-        // replaced.
-        [("google", "in read per conversation")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-            "0.300 w1 google-direct:43 [p9:Someone@0.601]",
-            "0.602 w1 google-direct:43 []",
-        ],
-        [("instagram", "out one key")] =
-        [
-            "0.000 h1 t1 start",
-            "5.000 h1 t1 stop",
-        ],
-        [("instagram", "out thirty seconds")] =
-        [
-            "0.000 h1 t1 start",
-            "5.000 h1 t1 start",
-            "10.000 h1 t1 start",
-            "15.000 h1 t1 start",
-            "20.000 h1 t1 start",
-            "25.000 h1 t1 start",
-            "30.000 h1 t1 start",
-            "35.000 h1 t1 stop",
-        ],
-        [("instagram", "out pause 3 s")] =
-        [
-            "0.000 h1 t1 start",
-            "5.000 h1 t1 start",
-            "12.000 h1 t1 stop",
-        ],
-        [("instagram", "out pause 7 s")] =
-        [
-            "0.000 h1 t1 start",
-            "7.000 h1 t1 stop",
-            "9.000 h1 t1 start",
-            "16.000 h1 t1 stop",
-        ],
-        [("instagram", "out send")] =
-        [
-            "0.000 h1 t1 start",
-            "3.500 h1 t1 stop",
-        ],
-        [("instagram", "out switch")] =
-        [
-            "0.000 h1 t1 start",
-            "3.250 h1 t2 start",
-            "8.000 h1 t1 stop",
-            "10.250 h1 t2 stop",
-        ],
-        [("instagram", "out helper replaced")] =
-        [
-            "0.000 h1 t1 start",
-            "5.000 h2 t1 start",
-            "13.000 h2 t1 stop",
-        ],
-        [("instagram", "out window closed")] =
-        [
-            "0.000 h1 t1 start",
-            "8.000 h1 t1 stop",
-        ],
-        [("instagram", "out account closed")] =
-        [
-            "0.000 h1 t1 start",
-        ],
-        [("instagram", "out another device")] =
-        [
-            "0.000 h1 t1 start",
-            "2.000 h2 t1 start",
-            "8.500 h2 t1 stop",
-        ],
-        [("instagram", "in reports")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
-            "0.600 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000,instagram:acct:user:999:Someone@6.500]",
-            "1.300 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000,instagram:acct:user:999:Someone@6.500]",
-            "2.100 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000,instagram:acct:user:999:Someone@6.500]",
-            "2.200 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000,instagram:acct:user:999:Someone@6.500]",
-            "3.100 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000]",
-            "3.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000]",
-            "4.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
-            "4.300 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
-            "5.100 w1 instagram:acct:chat:dDI []",
-            "10.000 w2 instagram:acct:chat:dDE []",
-            "10.200 w1 instagram:acct:chat:dDE []",
-        ],
-        [("instagram", "in group order")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.100,instagram:acct:user:999:Someone@6.000]",
-            "1.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.100,instagram:acct:user:999:Someone@7.000]",
-            "6.300 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@7.000]",
-            "7.200 w1 instagram:acct:chat:dDE []",
-        ],
-        [("instagram", "in helper replaced")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
-            "1.200 w1 instagram:acct:chat:dDI [instagram:acct:user:999:Someone@7.000]",
-            "2.100 w1 instagram:acct:chat:dDE []",
-            "2.100 w1 instagram:acct:chat:dDI []",
-            "4.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
-            "10.200 w1 instagram:acct:chat:dDE []",
-        ],
-        [("instagram", "in left from the last helper")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
-            "2.100 w1 instagram:acct:chat:dDE []",
-            "3.300 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@9.000]",
-            "9.000 w1 instagram:acct:chat:dDE []",
-        ],
-        [("instagram", "in helper down")] =
-        [
-            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
-            "1.200 w1 instagram:acct:chat:dDE []",
-        ],
-        [("messenger", "out one key")] =
-        [
-            "0.000 h1 100 start",
-            "5.000 h1 100 stop",
-        ],
-        [("messenger", "out thirty seconds")] =
-        [
-            "0.000 h1 100 start",
-            "5.000 h1 100 start",
-            "10.000 h1 100 start",
-            "15.000 h1 100 start",
-            "20.000 h1 100 start",
-            "25.000 h1 100 start",
-            "30.000 h1 100 start",
-            "35.000 h1 100 stop",
-        ],
-        [("messenger", "out pause 3 s")] =
-        [
-            "0.000 h1 100 start",
-            "5.000 h1 100 start",
-            "12.000 h1 100 stop",
-        ],
-        [("messenger", "out pause 7 s")] =
-        [
-            "0.000 h1 100 start",
-            "7.000 h1 100 stop",
-            "9.000 h1 100 start",
-            "16.000 h1 100 stop",
-        ],
-        [("messenger", "out send")] =
-        [
-            "0.000 h1 100 start",
-            "8.000 h1 100 stop",
-        ],
-        [("messenger", "out switch")] =
-        [
-            "0.000 h1 100 start",
-            "3.250 h1 200 start",
-            "8.000 h1 100 stop",
-            "10.250 h1 200 stop",
-        ],
-        [("messenger", "out helper replaced")] =
-        [
-            "0.000 h1 100 start",
-            "5.000 h2 100 start",
-            "13.000 h2 100 stop",
-        ],
-        [("messenger", "out window closed")] =
-        [
-            "0.000 h1 100 start",
-            "8.000 h1 100 stop",
-        ],
-        [("messenger", "out account closed")] =
-        [
-            "0.000 h1 100 start",
-        ],
-        [("messenger", "out another device")] =
-        [
-            "0.000 h1 100 start",
-            "2.000 h2 100 start",
-            "8.500 h2 100 stop",
-        ],
-        [("messenger", "in reports")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "0.600 w1 messenger:100 [fb:456:Ann@6.000,fb:999:Someone@6.500]",
-            "1.300 w2 messenger:100 [fb:456:Ann@6.000,fb:999:Someone@6.500]",
-            "2.100 w1 messenger:100 [fb:456:Ann@8.000,fb:999:Someone@6.500]",
-            "2.200 w2 messenger:100 [fb:456:Ann@8.000,fb:999:Someone@6.500]",
-            "3.100 w2 messenger:100 [fb:456:Ann@8.000]",
-            "3.300 w1 messenger:100 [fb:456:Ann@8.000]",
-            "4.200 w1 messenger:100 [fb:456:Ann@10.000]",
-            "4.300 w2 messenger:100 [fb:456:Ann@10.000]",
-            "5.100 w1 messenger:200 []",
-            "10.000 w2 messenger:100 []",
-            "10.200 w1 messenger:100 []",
-        ],
+        {
+            ("instagram", "out two clients"),
+            [
+                "0.000 h1 t1 start",
+                "1.000 h1 t1 start",
+                "8.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out cancelled"),
+            [
+                "0.000 h1 t1 start",
+                "2.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out replaced inside a start"),
+            [
+                "5.000 h2 t1 start",
+            ]
+        },
+        {
+            ("instagram", "out typing call refused"),
+            [
+                "0.000 h1 t1 start",
+                "8.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out typing write fails"),
+            [
+                "0.000 h1 t1 start",
+            ]
+        },
+        {
+            ("instagram", "out pipe busy"),
+            [
+                "9.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "in replaced between ticks"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+                "2.100 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("instagram", "in replaced with nobody watching"),
+            [
+                "2.300 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("messenger", "out two clients"),
+            [
+                "0.000 h1 100 start",
+                "1.000 h1 100 start",
+                "8.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out cancelled"),
+            [
+                "0.000 h1 100 start",
+                "2.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out replaced inside a start"),
+            [
+                "5.000 h2 100 start",
+                "10.000 h2 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out typing call refused"),
+            [
+                "0.000 h1 100 start",
+                "8.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out typing write fails"),
+            [
+                "0.000 h1 100 start",
+            ]
+        },
+        {
+            ("messenger", "out pipe busy"),
+            [
+                "9.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out start before the change is told"),
+            [
+                "0.000 h1 100 start",
+                "2.000 h2 100 start",
+                "7.000 h2 100 stop",
+            ]
+        },
+        {
+            ("messenger", "in replaced between ticks"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "6.000 w1 messenger:100 []",
+            ]
+        },
+        {
+            ("messenger", "in replaced with nobody watching"),
+            [
+                "2.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "6.200 w1 messenger:100 []",
+            ]
+        },
+        {
+            ("google", "out two clients"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "1.000 h1 42 start until=4.000",
+            ]
+        },
+        {
+            ("google", "out cancelled"),
+            [
+            ]
+        },
+        {
+            ("google", "out replaced inside a start"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "5.000 h2 42 start until=8.000",
+            ]
+        },
+        {
+            ("google", "in replaced between ticks"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+            ]
+        },
+        {
+            ("google", "in replaced with nobody watching"),
+            [
+                "2.300 w1 google-direct:42 [p1:Ann@10.000]",
+            ]
+        },
+        // The one expectation whose baseline is not 6eaa1c28b: that commit, which let the checks replace the clock, also
+        // moved Google's read of the time to once a tick. This is Google as it ran before it (849b4dbcc), reading the
+        // time for each conversation, recorded on 6eaa1c28b with that read put back.
+        {
+            ("google", "in read per conversation"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "0.300 w1 google-direct:43 [p9:Someone@0.601]",
+                "0.602 w1 google-direct:43 []",
+            ]
+        },
+        {
+            ("instagram", "out one key"),
+            [
+                "0.000 h1 t1 start",
+                "5.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out thirty seconds"),
+            [
+                "0.000 h1 t1 start",
+                "5.000 h1 t1 start",
+                "10.000 h1 t1 start",
+                "15.000 h1 t1 start",
+                "20.000 h1 t1 start",
+                "25.000 h1 t1 start",
+                "30.000 h1 t1 start",
+                "35.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out pause 3 s"),
+            [
+                "0.000 h1 t1 start",
+                "5.000 h1 t1 start",
+                "12.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out pause 7 s"),
+            [
+                "0.000 h1 t1 start",
+                "7.000 h1 t1 stop",
+                "9.000 h1 t1 start",
+                "16.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out send"),
+            [
+                "0.000 h1 t1 start",
+                "3.500 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out switch"),
+            [
+                "0.000 h1 t1 start",
+                "3.250 h1 t2 start",
+                "8.000 h1 t1 stop",
+                "10.250 h1 t2 stop",
+            ]
+        },
+        {
+            ("instagram", "out helper replaced"),
+            [
+                "0.000 h1 t1 start",
+                "5.000 h2 t1 start",
+                "13.000 h2 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out window closed"),
+            [
+                "0.000 h1 t1 start",
+                "8.000 h1 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "out account closed"),
+            [
+                "0.000 h1 t1 start",
+            ]
+        },
+        {
+            ("instagram", "out another device"),
+            [
+                "0.000 h1 t1 start",
+                "2.000 h2 t1 start",
+                "8.500 h2 t1 stop",
+            ]
+        },
+        {
+            ("instagram", "in reports"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+                "0.600 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000,instagram:acct:user:999:Someone@6.500]",
+                "1.300 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000,instagram:acct:user:999:Someone@6.500]",
+                "2.100 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000,instagram:acct:user:999:Someone@6.500]",
+                "2.200 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000,instagram:acct:user:999:Someone@6.500]",
+                "3.100 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000]",
+                "3.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@8.000]",
+                "4.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
+                "4.300 w2 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
+                "5.100 w1 instagram:acct:chat:dDI []",
+                "10.000 w2 instagram:acct:chat:dDE []",
+                "10.200 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("instagram", "in group order"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.100,instagram:acct:user:999:Someone@6.000]",
+                "1.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.100,instagram:acct:user:999:Someone@7.000]",
+                "6.300 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@7.000]",
+                "7.200 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("instagram", "in helper replaced"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+                "1.200 w1 instagram:acct:chat:dDI [instagram:acct:user:999:Someone@7.000]",
+                "2.100 w1 instagram:acct:chat:dDE []",
+                "2.100 w1 instagram:acct:chat:dDI []",
+                "4.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
+                "10.200 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("instagram", "in left from the last helper"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+                "2.100 w1 instagram:acct:chat:dDE []",
+                "3.300 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@9.000]",
+                "9.000 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("instagram", "in helper down"),
+            [
+                "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+                "1.200 w1 instagram:acct:chat:dDE []",
+            ]
+        },
+        {
+            ("messenger", "out one key"),
+            [
+                "0.000 h1 100 start",
+                "5.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out thirty seconds"),
+            [
+                "0.000 h1 100 start",
+                "5.000 h1 100 start",
+                "10.000 h1 100 start",
+                "15.000 h1 100 start",
+                "20.000 h1 100 start",
+                "25.000 h1 100 start",
+                "30.000 h1 100 start",
+                "35.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out pause 3 s"),
+            [
+                "0.000 h1 100 start",
+                "5.000 h1 100 start",
+                "12.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out pause 7 s"),
+            [
+                "0.000 h1 100 start",
+                "7.000 h1 100 stop",
+                "9.000 h1 100 start",
+                "16.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out send"),
+            [
+                "0.000 h1 100 start",
+                "8.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out switch"),
+            [
+                "0.000 h1 100 start",
+                "3.250 h1 200 start",
+                "8.000 h1 100 stop",
+                "10.250 h1 200 stop",
+            ]
+        },
+        {
+            ("messenger", "out helper replaced"),
+            [
+                "0.000 h1 100 start",
+                "5.000 h2 100 start",
+                "13.000 h2 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out window closed"),
+            [
+                "0.000 h1 100 start",
+                "8.000 h1 100 stop",
+            ]
+        },
+        {
+            ("messenger", "out account closed"),
+            [
+                "0.000 h1 100 start",
+            ]
+        },
+        {
+            ("messenger", "out another device"),
+            [
+                "0.000 h1 100 start",
+                "2.000 h2 100 start",
+                "8.500 h2 100 stop",
+            ]
+        },
+        {
+            ("messenger", "in reports"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "0.600 w1 messenger:100 [fb:456:Ann@6.000,fb:999:Someone@6.500]",
+                "1.300 w2 messenger:100 [fb:456:Ann@6.000,fb:999:Someone@6.500]",
+                "2.100 w1 messenger:100 [fb:456:Ann@8.000,fb:999:Someone@6.500]",
+                "2.200 w2 messenger:100 [fb:456:Ann@8.000,fb:999:Someone@6.500]",
+                "3.100 w2 messenger:100 [fb:456:Ann@8.000]",
+                "3.300 w1 messenger:100 [fb:456:Ann@8.000]",
+                "4.200 w1 messenger:100 [fb:456:Ann@10.000]",
+                "4.300 w2 messenger:100 [fb:456:Ann@10.000]",
+                "5.100 w1 messenger:200 []",
+                "10.000 w2 messenger:100 []",
+                "10.200 w1 messenger:100 []",
+            ]
+        },
         // The one change: two people typing at once in a Messenger group are listed by id, as Instagram and Google
         // Messages list them, where Messenger's own map listed them in the order it first heard them (999, then 456).
-        [("messenger", "in group order")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@6.000]",
-            "1.200 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@7.000]",
-            "6.300 w1 messenger:100 [fb:999:Someone@7.000]",
-            "7.200 w1 messenger:100 []",
-        ],
-        [("messenger", "in helper replaced")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "1.200 w1 messenger:200 [fb:999:Someone@7.000]",
-            "2.100 w1 messenger:100 []",
-            "2.100 w1 messenger:200 []",
-            "4.200 w1 messenger:100 [fb:456:Ann@10.000]",
-            "10.200 w1 messenger:100 []",
-        ],
-        [("messenger", "in left from the last helper")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "2.100 w1 messenger:100 []",
-            "3.300 w1 messenger:100 [fb:999:Someone@9.000]",
-            "9.000 w1 messenger:100 []",
-        ],
+        {
+            ("messenger", "in group order"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@6.000]",
+                "1.200 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@7.000]",
+                "6.300 w1 messenger:100 [fb:999:Someone@7.000]",
+                "7.200 w1 messenger:100 []",
+            ]
+        },
+        {
+            ("messenger", "in helper replaced"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "1.200 w1 messenger:200 [fb:999:Someone@7.000]",
+                "2.100 w1 messenger:100 []",
+                "2.100 w1 messenger:200 []",
+                "4.200 w1 messenger:100 [fb:456:Ann@10.000]",
+                "10.200 w1 messenger:100 []",
+            ]
+        },
+        {
+            ("messenger", "in left from the last helper"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "2.100 w1 messenger:100 []",
+                "3.300 w1 messenger:100 [fb:999:Someone@9.000]",
+                "9.000 w1 messenger:100 []",
+            ]
+        },
         // Messenger hears typing while it has a helper at all, where Instagram and Google Messages hear it only while
         // connected: a helper that stops taking calls for a moment leaves Ann showing until her report runs out.
-        [("messenger", "in helper down")] =
-        [
-            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
-            "6.000 w1 messenger:100 []",
-        ],
-        [("google", "out one key")] =
-        [
-            "0.000 h1 42 start until=3.000",
-        ],
-        [("google", "out thirty seconds")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "5.000 h1 42 start until=8.000",
-            "10.000 h1 42 start until=13.000",
-            "15.000 h1 42 start until=18.000",
-            "20.000 h1 42 start until=23.000",
-            "25.000 h1 42 start until=28.000",
-            "30.000 h1 42 start until=33.000",
-        ],
-        [("google", "out pause 3 s")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "5.000 h1 42 start until=8.000",
-        ],
-        [("google", "out pause 7 s")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "9.000 h1 42 start until=12.000",
-        ],
-        [("google", "out switch")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "3.250 h1 43 start until=6.250",
-        ],
-        [("google", "out helper replaced")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "5.000 h2 42 start until=8.000",
-        ],
-        [("google", "out window closed")] =
-        [
-            "0.000 h1 42 start until=3.000",
-        ],
-        [("google", "out account closed")] =
-        [
-            "0.000 h1 42 start until=3.000",
-        ],
-        [("google", "out another device")] =
-        [
-            "0.000 h1 42 start until=3.000",
-            "2.000 h2 42 start until=5.000",
-        ],
-        [("google", "in reports")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-            "0.600 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@10.500]",
-            "1.300 w2 google-direct:42 [p1:Ann@10.000,p9:Someone@10.500]",
-            "2.100 w1 google-direct:42 [p1:Ann@12.000,p9:Someone@10.500]",
-            "2.200 w2 google-direct:42 [p1:Ann@12.000,p9:Someone@10.500]",
-            "3.100 w2 google-direct:42 [p1:Ann@12.000]",
-            "3.300 w1 google-direct:42 [p1:Ann@12.000]",
-            "4.200 w1 google-direct:42 [p1:Ann@14.000]",
-            "4.300 w2 google-direct:42 [p1:Ann@14.000]",
-            "5.100 w1 google-direct:43 []",
-        ],
-        [("google", "in group order")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.100,p9:Someone@10.000]",
-            "1.200 w1 google-direct:42 [p1:Ann@10.100,p9:Someone@11.000]",
-        ],
-        [("google", "in helper replaced")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-            "1.200 w1 google-direct:43 [p9:Someone@11.000]",
-            "2.100 w1 google-direct:42 []",
-            "2.100 w1 google-direct:43 []",
-            "4.200 w1 google-direct:42 [p1:Ann@14.000]",
-        ],
+        {
+            ("messenger", "in helper down"),
+            [
+                "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+                "6.000 w1 messenger:100 []",
+            ]
+        },
+        {
+            ("google", "out one key"),
+            [
+                "0.000 h1 42 start until=3.000",
+            ]
+        },
+        {
+            ("google", "out thirty seconds"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "5.000 h1 42 start until=8.000",
+                "10.000 h1 42 start until=13.000",
+                "15.000 h1 42 start until=18.000",
+                "20.000 h1 42 start until=23.000",
+                "25.000 h1 42 start until=28.000",
+                "30.000 h1 42 start until=33.000",
+            ]
+        },
+        {
+            ("google", "out pause 3 s"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "5.000 h1 42 start until=8.000",
+            ]
+        },
+        {
+            ("google", "out pause 7 s"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "9.000 h1 42 start until=12.000",
+            ]
+        },
+        {
+            ("google", "out switch"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "3.250 h1 43 start until=6.250",
+            ]
+        },
+        {
+            ("google", "out helper replaced"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "5.000 h2 42 start until=8.000",
+            ]
+        },
+        {
+            ("google", "out window closed"),
+            [
+                "0.000 h1 42 start until=3.000",
+            ]
+        },
+        {
+            ("google", "out account closed"),
+            [
+                "0.000 h1 42 start until=3.000",
+            ]
+        },
+        {
+            ("google", "out another device"),
+            [
+                "0.000 h1 42 start until=3.000",
+                "2.000 h2 42 start until=5.000",
+            ]
+        },
+        {
+            ("google", "in reports"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "0.600 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@10.500]",
+                "1.300 w2 google-direct:42 [p1:Ann@10.000,p9:Someone@10.500]",
+                "2.100 w1 google-direct:42 [p1:Ann@12.000,p9:Someone@10.500]",
+                "2.200 w2 google-direct:42 [p1:Ann@12.000,p9:Someone@10.500]",
+                "3.100 w2 google-direct:42 [p1:Ann@12.000]",
+                "3.300 w1 google-direct:42 [p1:Ann@12.000]",
+                "4.200 w1 google-direct:42 [p1:Ann@14.000]",
+                "4.300 w2 google-direct:42 [p1:Ann@14.000]",
+                "5.100 w1 google-direct:43 []",
+            ]
+        },
+        {
+            ("google", "in group order"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.100,p9:Someone@10.000]",
+                "1.200 w1 google-direct:42 [p1:Ann@10.100,p9:Someone@11.000]",
+            ]
+        },
+        {
+            ("google", "in helper replaced"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "1.200 w1 google-direct:43 [p9:Someone@11.000]",
+                "2.100 w1 google-direct:42 []",
+                "2.100 w1 google-direct:43 []",
+                "4.200 w1 google-direct:42 [p1:Ann@14.000]",
+            ]
+        },
         // Google forgets others' typing where it marks its connection down, not when a connect lets the last helper go,
         // so Ann, reported on the last helper and not yet run out, comes back with the next report there.
-        [("google", "in left from the last helper")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-            "2.100 w1 google-direct:42 []",
-            "3.300 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@13.000]",
-        ],
-        [("google", "in helper down")] =
-        [
-            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
-            "1.200 w1 google-direct:42 []",
-        ],
-        [("google", "in self")] =
-        [
-            "0.300 w1 google-direct:42 []",
-        ],
+        {
+            ("google", "in left from the last helper"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "2.100 w1 google-direct:42 []",
+                "3.300 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@13.000]",
+            ]
+        },
+        {
+            ("google", "in helper down"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "1.200 w1 google-direct:42 []",
+            ]
+        },
+        {
+            ("google", "in self"),
+            [
+                "0.300 w1 google-direct:42 []",
+            ]
+        },
     };
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

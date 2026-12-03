@@ -89,7 +89,7 @@ internal sealed class TypingChannel
     {
         chats.Add(chatId);
         heard.Apply(chatId, personId, typing, until, now);
-        if (outgoing is not null) heardFrom = outgoing.How.Slot.Current;
+        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = outgoing!.How.Slot.Current;
     }
 
     /// <summary>Their message arrived: whatever they were typing has gone. Nobody named ends everyone there.</summary>
@@ -98,30 +98,23 @@ internal sealed class TypingChannel
         lock (sync) heard.Ended(chatId, personId);
     }
 
-    /// <summary>The connection went: nobody is typing on it, and no stop is owed on it. The watchers then say so for
-    /// every conversation that had somebody.</summary>
+    /// <summary>The connection went: nobody is typing on it. The watchers then say so for every conversation that had
+    /// somebody. For a service whose own typing has no stop to time; one that has forgets with its helper.</summary>
     public void Forget()
     {
-        lock (sync)
-        {
-            heard.Clear();
-            if (outgoing is not null)
-            {
-                outgoing.Stops.Clear();
-                outgoing.Owner = null;
-            }
-        }
+        lock (sync) heard.Clear();
     }
 
     // The slot's news that a helper stopped being current. It can come after a later change (the slot raises it
-    // outside its lock), so it clears only what belongs to the helper that went, or to none: a start the new helper
-    // has already made keeps its stop.
+    // outside its lock), so it clears only stops owed on a helper that is no longer current, or on none: a start the
+    // new helper has already made keeps its stop. A stop owed on an earlier helper that went before this news (a start
+    // that read the helper just before it went) goes with this one, as Instagram's reset on every release cleared it.
     private void HelperWent(HelperConnection? departed)
     {
         if (departed is null) return;
         lock (sync)
         {
-            if (outgoing!.Owner is null || ReferenceEquals(outgoing.Owner, departed))
+            if (outgoing!.Owner is not { } owner || !outgoing.How.Slot.IsCurrent(owner))
             {
                 outgoing.Stops.Clear();
                 outgoing.Owner = null;

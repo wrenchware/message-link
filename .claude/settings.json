@@ -11,6 +11,11 @@
             "type": "command",
             "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/sync-main.js\"",
             "timeout": 20
+          },
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/tools/hooks/local-guide.js\"",
+            "timeout": 10
           }
         ]
       }

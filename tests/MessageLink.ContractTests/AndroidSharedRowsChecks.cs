@@ -84,6 +84,21 @@ internal static class AndroidSharedRowsChecks
         Check(previews >= 10, "reply previews");
         Console.WriteLine($"PASS Android rows: a draft's reply reads as the PC's, its line worded as the PC words it ({previews} messages)");
 
+        // A scheduled row as the phone reads it, with the words it gives each status the server writes: the PC reads the same row (names only) and words
+        // it the same.
+        var statuses = 0;
+        foreach (var item in rows.GetProperty("scheduledWords").EnumerateArray())
+        {
+            var row = ScheduledRowJson.Read(System.Text.Encoding.UTF8.GetBytes(item.GetProperty("row").GetRawText())) ?? throw new Exception("a scheduled row read as nothing");
+            var status = new ScheduledStatus(row.State, row.Reason);
+            var pc = ScheduledSendRows.Describe(status, "8:00 PM");
+            var phone = item.GetProperty("words").GetString();
+            Check(pc == phone, $"{status}: the PC says \"{pc}\", the phone \"{phone}\"");
+            statuses++;
+        }
+        Check(statuses >= 8, "scheduled statuses");
+        Console.WriteLine($"PASS Android rows: a scheduled row's state and reason read as the PC's names, each worded as the PC words it ({statuses} statuses)");
+
         // The merges the phone refuses for a Google Voice person merged elsewhere: its judgement of each pair is the
         // PC's SameVoicePerson.
         var pairs = 0;

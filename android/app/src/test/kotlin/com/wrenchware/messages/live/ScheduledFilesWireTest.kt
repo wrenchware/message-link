@@ -31,7 +31,7 @@ class ScheduledFilesWireTest {
     @Test
     fun aRowPartlySentDrawsWhatIsLeft() {
         val row = RowJson.decodeFromString(ScheduledRow.serializer(), """
-            {"Id":"host:scheduled:op","ChatId":"chat","Text":"Hi","Due":"2026-11-30T20:00:00+00:00","State":2,"Reason":3,"Attempt":1,
+            {"Id":"host:scheduled:op","ChatId":"chat","Text":"Hi","Due":"2026-11-30T20:00:00+00:00","State":"notSent","Reason":"refused","Attempt":1,
              "Files":[{"Name":"a.png","MimeType":"image/png","Length":10,"IsVoiceNote":false,"Width":4,"Height":3},
                       {"Name":"b.m4a","MimeType":"audio/mp4","Length":20,"IsVoiceNote":true,"DurationSeconds":2.5}],
              "SentFiles":1,"TextSent":true}
@@ -39,8 +39,9 @@ class ScheduledFilesWireTest {
         assertEquals(listOf(1), row.filesLeft.map { it.first })
         assertEquals(2.5, row.filesLeft.single().second.durationSeconds!!, 0.0)
         assertEquals("", row.textLeft)
+        assertEquals(com.wrenchware.messages.model.Scheduled.NotSentRefused, row.status)
         // A row of words alone, as an older server writes it, has nothing more to go.
-        val words = RowJson.decodeFromString(ScheduledRow.serializer(), """{"Id":"x","ChatId":"chat","Text":"Hi","Due":"2026-11-30T20:00:00+00:00","State":0,"Reason":0}""")
+        val words = RowJson.decodeFromString(ScheduledRow.serializer(), """{"Id":"x","ChatId":"chat","Text":"Hi","Due":"2026-11-30T20:00:00+00:00","State":"waiting","Reason":"none"}""")
         assertEquals(emptyList<Pair<Int, Any>>(), words.filesLeft)
         assertEquals("Hi", words.textLeft)
     }

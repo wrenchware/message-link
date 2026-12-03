@@ -199,7 +199,7 @@ public sealed record MessageRow
     {
         if (!message.IsOutgoing || message.IsDeleted) return null;
         var delivery = message.Delivery;
-        if (ScheduledSendRows.Is(delivery.SendState)) return ScheduledSendRows.Describe(delivery.SendState, message.Timestamp, DateTimeOffset.Now);
+        if (ScheduledSendRows.StatusOf(delivery.SendState) is { State: not ScheduledSendState.Sending } scheduled) return ScheduledSendRows.Describe(scheduled, message.Timestamp, DateTimeOffset.Now);
         if (ReceiptRules.IsRead(message, chat)) return "Read";
         if (ReceiptRules.IsDelivered(message, chat)) return "Delivered";
         if (PendingRows.Of(message) is { } local) return local switch

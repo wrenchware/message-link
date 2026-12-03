@@ -45,8 +45,10 @@ import java.time.ZoneOffset
  * quiet from one with nothing to say (push/ServerWatch.kt).
  * 37: Send later carries photos and files, uploaded as a send's are and named by scheduled.create (ScheduledCreateParams.files);
  * a row names them (ScheduledRow.files), each read by media.read under ScheduledFiles.idOf, and an edit says which it took back (ScheduledText.files).
+ * 38: a scheduled row names its state and reason ("notSent", "late") where they were numbers (ScheduledRow.status); the server writes its saved rows again
+ * with names once, and server, PC and phone update together.
  */
-const val PROTOCOL = 37
+const val PROTOCOL = 38
 /** The first protocol whose Send later carries photos and files: below it the composer keeps files for a send now. */
 const val SCHEDULED_FILES = 37
 /** The first protocol whose server sends the heartbeat a phone asks for: below it none comes, and a deadline would only raise false notices. */

@@ -27,6 +27,7 @@ internal static class ScheduledSendChecks
         await UnsavedNeverQueuedAsync();
         await CancelNotKeptAsync();
         await WindowJudgedAtSendAsync();
+        StatusWords();
         await RowsAsync();
         await ConversationRowsAsync();
         Presets();
@@ -167,7 +168,7 @@ internal static class ScheduledSendChecks
         for (var pass = 0; pass < 3; pass++) await next.MoveAsync(TimeSpan.FromMinutes(1));
         Check(next.Sender.Sends == 1);
         var row = ScheduledSendRows.Row(next.Scheduled.Find(missed.Id)!);
-        Check(ScheduledSendRows.Describe(row.Delivery.SendState, row.Timestamp, next.Clock.GetUtcNow()).StartsWith("Not sent. Your Message Link Server wasn't running at ", StringComparison.Ordinal));
+        Check(ScheduledSendRows.StatusOf(row.Delivery.SendState) == new ScheduledStatus(ScheduledSendState.NotSent, ScheduledSendReason.Closed));
         Check(next.Logged("overdue_held", "reason=closed") == 1);
         // Held across another restart until the user decides; Send now sends it once.
         using var third = await Rig.CreateAsync(first.Store, first.Clock);
@@ -286,7 +287,6 @@ internal static class ScheduledSendChecks
             rig.Scope = "messenger:account-b";
             await rig.MoveAsync(TimeSpan.FromMinutes(1));
             Check(rig.Sender.Sends == 0 && rig.Scheduled.Find(item.Id) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account });
-            Check(ScheduledSendRows.Describe(ScheduledSendRows.SendState(rig.Scheduled.Find(item.Id)!), item.Due, rig.Clock.GetUtcNow()).Contains("different account", StringComparison.Ordinal));
             // Send now from the other account holds it again.
             await rig.Scheduled.SendNowAsync(item.Id);
             Check(rig.Sender.Sends == 0 && rig.Scheduled.Find(item.Id)?.Reason == ScheduledSendReason.Account);
@@ -304,6 +304,38 @@ internal static class ScheduledSendChecks
             Check(rig.Sender.Sends == 1 && rig.Scheduled.All.Count == 0);
         }
         Console.WriteLine("PASS Send later: a message scheduled from one Messenger account is held, never sent, after switching to another");
+    }
+
+    // Every status a scheduled row can be drawn in, worded once: each reason a message is not sent has its own sentence, and the send state a row is drawn with
+    // reads back as the status it was made from. The phone words the server's statuses the same (AndroidSharedRowsChecks).
+    private static void StatusWords()
+    {
+        const string At = "8:00 PM";
+        static ScheduledStatus NotSent(ScheduledSendReason reason) => new(ScheduledSendState.NotSent, reason);
+        var words = new Dictionary<ScheduledStatus, string>
+        {
+            [new(ScheduledSendState.Waiting, ScheduledSendReason.None)] = "Scheduled for 8:00 PM",
+            [new(ScheduledSendState.Waiting, ScheduledSendReason.Scheduling)] = "Scheduling…",
+            [new(ScheduledSendState.Sending, ScheduledSendReason.None)] = "",
+            [NotSent(ScheduledSendReason.None)] = "Not sent. Held after a restore. It was scheduled for 8:00 PM",
+            [NotSent(ScheduledSendReason.Closed)] = "Not sent. Your Message Link Server wasn't running at 8:00 PM",
+            [NotSent(ScheduledSendReason.Offline)] = "Not sent. The service wasn't connected at 8:00 PM",
+            [NotSent(ScheduledSendReason.Refused)] = "Not sent. The service couldn't take it at 8:00 PM",
+            [NotSent(ScheduledSendReason.Late)] = "Not sent. Message Link Server couldn't send it at 8:00 PM",
+            [NotSent(ScheduledSendReason.Account)] = "Not sent. A different account is signed in now",
+            [NotSent(ScheduledSendReason.Moved)] = "Not sent. Scheduled for 8:00 PM on this PC, before Message Link moved to its server",
+            [NotSent(ScheduledSendReason.Unconfirmed)] = "Not sent. The server never confirmed it was scheduled for 8:00 PM",
+        };
+        // Scheduling is a client's own, for a message drawn while its server answers: never a reason a message was not sent.
+        Check(Enum.GetValues<ScheduledSendReason>().Where(reason => reason != ScheduledSendReason.Scheduling).All(reason => words.ContainsKey(NotSent(reason))));
+        foreach (var (status, sentence) in words)
+        {
+            Check(ScheduledSendRows.Describe(status, At) == sentence);
+            var drawn = ScheduledSendRows.SendState(new ScheduledSend("local:scheduled:words", Chat, Words, Start, Start, State: status.State, Reason: status.Reason));
+            Check(ScheduledSendRows.StatusOf(drawn) == status && ScheduledSendRows.Is(drawn) == (status.State != ScheduledSendState.Sending));
+        }
+        Check(ScheduledSendRows.StatusOf("SUCCESS") is null && ScheduledSendRows.StatusOf(ScheduledSendRows.NotSentPrefix + "4") is null && !ScheduledSendRows.Is((string?)null));
+        Console.WriteLine($"PASS Send later words each of a row's {words.Count} statuses once, and a row's send state reads back as its status");
     }
 
     private static async Task RowsAsync()
@@ -335,7 +367,8 @@ internal static class ScheduledSendChecks
             }
         }
         var held = new MessageItemViewModel(ScheduledSendRows.Row(waiting with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Offline }), sent, chat, lookup);
-        Check(held.IsScheduled && held.ReceiptStage == "failed" && held.AttentionText.StartsWith("Not sent. The service wasn't connected at ", StringComparison.Ordinal));
+        Check(held.IsScheduled && held.ReceiptStage == "failed"
+            && held.AttentionText == ScheduledSendRows.Describe(new ScheduledStatus(ScheduledSendState.NotSent, ScheduledSendReason.Offline), held.Message.Timestamp, DateTimeOffset.Now));
         // With files (protocol 37): drawn with what is still to go, its photos and files read from the server by id,
         // and the words unless they went.
         var withFiles = waiting with

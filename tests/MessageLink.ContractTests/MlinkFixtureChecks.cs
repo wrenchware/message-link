@@ -110,7 +110,7 @@ internal static class MlinkFixtureChecks
     // ---- /queue ----
 
     private static byte[] Scheduled(string id, string text) =>
-        JsonSerializer.SerializeToUtf8Bytes(new ScheduledSend(id, Alex, text, DateTimeOffset.UnixEpoch.AddDays(20_000), DateTimeOffset.UnixEpoch.AddDays(19_999)));
+        ScheduledRowJson.Write(new ScheduledSend(id, Alex, text, DateTimeOffset.UnixEpoch.AddDays(20_000), DateTimeOffset.UnixEpoch.AddDays(19_999)));
 
     private static byte[] Unsettled(string id, string text) =>
         JsonSerializer.SerializeToUtf8Bytes(new SharedUnsettledSend(id, Bea, text, UnsettledStates.Unknown, DateTimeOffset.UnixEpoch.AddDays(19_998)));

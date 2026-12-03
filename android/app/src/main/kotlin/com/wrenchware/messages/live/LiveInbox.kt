@@ -2162,7 +2162,7 @@ class LiveInbox(
     private fun keptMessages(ids: List<String>, byId: Map<String, ChatSummary>, view: SharedView): List<Message> {
         val rows = view.scheduled.map { it.second }.filter { it.chatId in ids }
         // What is left to go: a message sent part of the way shows only the files and words that did not.
-        val drawn = rows.mapNotNull { row -> kept(row.id, row.chatId, row.textLeft, row.due, row.replyToId, stateOf(row), byId[row.chatId], row.filesLeft) }
+        val drawn = rows.mapNotNull { row -> kept(row.id, row.chatId, row.textLeft, row.due, row.replyToId, row.status, byId[row.chatId], row.filesLeft) }
         val asked = sendLater.drawn(ids, rows).mapNotNull { s -> kept(s.rowId, s.chatId, s.text, s.due, s.replyTo, s.shown, byId[s.chatId], s.drawnFiles) }
         return (drawn + asked).sortedBy { it.scheduledFor }
     }
@@ -2179,23 +2179,6 @@ class LiveInbox(
                 attachments = listOf(scheduledAttachment(id, place, file)), transport = chat.expectedTransport), chat)?.copy(status = null)
         }
         return message.copy(scheduledFor = LocalDateTime.ofInstant(due, ZoneId.systemDefault()), scheduled = state, status = null, scheduledFiles = parts)
-    }
-
-    // ScheduledSendState and ScheduledSendReason, as .NET writes enums: numbers.
-    private fun stateOf(row: ScheduledRow): Scheduled = when (row.state) {
-        1 -> Scheduled.Sending
-        2 -> when (row.reason) {
-            // Not sent with no reason: held by a restore before its time (ServerRestore.HoldScheduled).
-            0 -> Scheduled.NotSentRestored
-            1 -> Scheduled.NotSentClosed
-            2 -> Scheduled.NotSentOffline
-            3 -> Scheduled.NotSentRefused
-            4 -> Scheduled.NotSentLate
-            5 -> Scheduled.NotSentAccount
-            8 -> Scheduled.Unconfirmed
-            else -> Scheduled.NotSent
-        }
-        else -> if (row.reason == 6) Scheduled.Scheduling else Scheduled.Waiting
     }
 
     /**

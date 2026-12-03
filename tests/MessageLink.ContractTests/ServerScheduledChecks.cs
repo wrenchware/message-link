@@ -71,6 +71,8 @@ internal static partial class ServerScheduledChecks
         await InProcessUnchangedAsync();
         await ReviewUnknownIsSharedAsync();
         await ReviewLeftoverAtUpgradeAsync();
+        await NumberedRowsNamedAsync();
+        await ManyNumberedRowsNamedAsync();
         await DowngradeLeavesCachedRowsAsync();
         await ReviewScheduledRowsPinTheSpaceAsync();
         await ReviewLostEditKeepsWordsAsync();
@@ -406,13 +408,13 @@ internal static partial class ServerScheduledChecks
 
         /// <summary>The rows the server holds, as the engine reads them.</summary>
         public async Task<ScheduledSend[]> RowsAsync() =>
-            [.. (await Store.LiveRowsWithRevAsync("scheduled:")).Select(row => JsonSerializer.Deserialize<ScheduledSend>(row.Value)!).OrderBy(item => item.Due)];
+            [.. (await Store.LiveRowsWithRevAsync("scheduled:")).Select(row => ScheduledRowJson.Read(row.Value)!).OrderBy(item => item.Due)];
 
         public async Task<(ScheduledSend Item, long Rev)> RowAsync(string id)
         {
             var rows = await Store.LiveRowsWithRevAsync("scheduled:");
-            var row = rows.Single(found => JsonSerializer.Deserialize<ScheduledSend>(found.Value)!.Id == id);
-            return (JsonSerializer.Deserialize<ScheduledSend>(row.Value)!, row.Rev);
+            var row = rows.Single(found => ScheduledRowJson.Read(found.Value)?.Id == id);
+            return (ScheduledRowJson.Read(row.Value)!, row.Rev);
         }
 
         public async Task MoveAsync(TimeSpan by)
@@ -1312,6 +1314,55 @@ internal static partial class ServerScheduledChecks
         Check(host.Provider.Sends == 1 && (await Unsettled(host)).Length == 0);
         NoWords(host, device, other);
         Console.WriteLine("PASS Scheduled sends: a send of unknown outcome is a shared row every client draws as may not have sent, dismissed everywhere by outbox.dismiss and never made again");
+    }
+
+    // More numbered rows than the store takes in one commit, and one so long that its names would take it past a row's limit: the rest are named a page at a
+    // time, that one stays as it is, and the schedule loads all of them either way.
+    private static async Task ManyNumberedRowsNamedAsync()
+    {
+        using var host = new Host();
+        string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, id);
+        var items = Enumerable.Range(0, SharedLimits.PageRows + 1)
+            .Select(i => new ScheduledSend($"host:scheduled:many-{i:D4}", Chat, Words, Start.AddDays(2), Start.AddDays(-1))).ToList();
+        var bare = new ScheduledSend("host:scheduled:long", Chat, Words, Start.AddDays(2), Start.AddDays(-1), ReplyPreview: "");
+        var longest = bare with { ReplyPreview = new string('x', SharedLimits.ValueBytes - 5 - JsonSerializer.SerializeToUtf8Bytes(bare).Length) };
+        Check(JsonSerializer.SerializeToUtf8Bytes(longest).Length <= SharedLimits.ValueBytes && ScheduledRowJson.Write(longest).Length > SharedLimits.ValueBytes, "the long row's size");
+        foreach (var page in items.Append(longest).Chunk(SharedLimits.PageRows))
+            await host.Store.WriteOwnBatchAsync([.. page.Select(item => (Key(item.Id), (byte[]?)JsonSerializer.SerializeToUtf8Bytes(item)))], pin: true, makes: [.. page.Select(item => item.Id)]);
+        await host.Scheduled!.StartAsync();
+        var stored = (await host.Store.LiveRowsWithRevAsync("scheduled:")).ToDictionary(row => row.Key, row => row.Value);
+        Check(items.All(item => ScheduledRowJson.Read(stored[Key(item.Id)]) == item), "a page of rows was not named");
+        Check(ScheduledRowJson.Read(stored[Key(longest.Id)]) is null && ScheduledRowJson.ReadSaved(stored[Key(longest.Id)]) == longest, "the long row was changed");
+        Check(host.Lines.Count($"^scheduled rows named n={items.Count} left=0 too_long=1$") == 1, "the naming was not logged");
+        Console.WriteLine("PASS Scheduled sends: numbered rows past one commit's worth are named a page at a time, a row too long for its names stays, and the schedule loads them all");
+    }
+
+    // A server before protocol 38 kept a row's state and reason as numbers. The schedule's first load writes each row again with names, in one commit, and
+    // a client, which reads names only, draws them; a load after that writes nothing.
+    private static async Task NumberedRowsNamedAsync()
+    {
+        using var host = new Host();
+        var late = new ScheduledSend("host:scheduled:numbered", Chat, Words, Start.AddMinutes(-30), Start.AddDays(-1), State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Late);
+        var waiting = new ScheduledSend("host:scheduled:numbered-later", Chat, Words, Start.AddDays(2), Start.AddDays(-1));
+        string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, id);
+        var numbered = JsonSerializer.SerializeToUtf8Bytes(late);
+        Check(ScheduledRowJson.Read(numbered) is null && ScheduledRowJson.ReadSaved(numbered) == late, "a numbered row read as a client reads one");
+        await host.Store.WriteOwnBatchAsync([(Key(late.Id), numbered), (Key(waiting.Id), JsonSerializer.SerializeToUtf8Bytes(waiting))], pin: true, makes: [late.Id, waiting.Id]);
+        await host.Scheduled!.StartAsync();
+        async Task<Dictionary<string, (string Json, long Rev)>> Stored() =>
+            (await host.Store.LiveRowsWithRevAsync("scheduled:")).ToDictionary(row => row.Key, row => (System.Text.Encoding.UTF8.GetString(row.Value), row.Rev));
+        var named = await Stored();
+        Check(named[Key(late.Id)].Json.Contains("\"State\":\"notSent\"", StringComparison.Ordinal) && named[Key(late.Id)].Json.Contains("\"Reason\":\"late\"", StringComparison.Ordinal)
+            && named[Key(waiting.Id)].Json.Contains("\"State\":\"waiting\"", StringComparison.Ordinal) && named[Key(waiting.Id)].Json.Contains("\"Reason\":\"none\"", StringComparison.Ordinal),
+            "the rows were not written with names");
+        Check(named[Key(late.Id)].Rev == named[Key(waiting.Id)].Rev, "the rows were named in more than one commit");
+        using var device = new Device(host);
+        await device.ReadyAsync();
+        await Until(() => device.Sends.Find(late.Id) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Late } && device.Sends.Find(waiting.Id) is { State: ScheduledSendState.Waiting },
+            "the client to draw the named rows");
+        await host.CrashAsync();
+        Check((await Stored()).All(row => named[row.Key].Rev == row.Value.Rev), "rows of names were written again");
+        Console.WriteLine("PASS Scheduled sends: rows kept with numbers before protocol 38 are written again with names once, at the schedule's first load, and a client draws them");
     }
 
     private static async Task ReviewLeftoverAtUpgradeAsync()

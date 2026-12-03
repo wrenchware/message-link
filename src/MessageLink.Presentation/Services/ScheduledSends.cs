@@ -14,6 +14,9 @@ public enum ScheduledSendState { Waiting, Sending, NotSent }
 // Unconfirmed: a client asked its server to keep it and never learned whether it did; Send now asks again under the same operation id, so the server makes it once.
 public enum ScheduledSendReason { None, Closed, Offline, Refused, Late, Account, Scheduling, Moved, Unconfirmed }
 
+/// <summary>Where a scheduled message is, as its row is drawn (ScheduledSendRows.StatusOf) and worded (ScheduledSendRows.Describe).</summary>
+public readonly record struct ScheduledStatus(ScheduledSendState State, ScheduledSendReason Reason);
+
 // One message the user asked Message Link to send later: the words, the conversation and the message it replies to. Kept in
 // the protected local store (PrivateState), as drafts are; never written to a log.
 public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTimeOffset Due, DateTimeOffset CreatedAt,

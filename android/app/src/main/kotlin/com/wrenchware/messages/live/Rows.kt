@@ -1,5 +1,6 @@
 package com.wrenchware.messages.live
 
+import com.wrenchware.messages.model.Scheduled
 import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.Iso
 import com.wrenchware.messages.protocol.RowJson
@@ -58,10 +59,9 @@ data class DraftRow(val text: String = "", val replyId: String? = null, val repl
 data class PreferenceRow(val version: Int = 1, val value: Boolean = false, val at: Long? = null, val until: Long? = null)
 
 /**
- * A message the server keeps to send later (ScheduledSend). [state] and [reason] are .NET's enum numbers, as the row is written with default options: state 0
- * waiting, 1 sending (on its way: nothing takes it back), 2 not sent; reason 0 none, 1 closed, 2 offline, 3 refused, 4 late, 5 account, 6 scheduling,
- * 7 moved, 8 unconfirmed. [files] (protocol 37): the photos and files it carries, of which the first [sentFiles] went, and the words too when [textSent]
- * (a message sent part of the way, held as not sent).
+ * A message the server keeps to send later (ScheduledSend). [state] and [reason] are names (protocol 38, ScheduledRowJson): state waiting, sending (on its
+ * way: nothing takes it back) or notSent; reason none, closed, offline, refused, late, account, scheduling, moved or unconfirmed. [files] (protocol 37): the
+ * photos and files it carries, of which the first [sentFiles] went, and the words too when [textSent] (a message sent part of the way, held as not sent).
  */
 @Serializable
 data class ScheduledRow(
@@ -71,8 +71,8 @@ data class ScheduledRow(
     val due: Iso = Instant.EPOCH,
     val replyToId: String? = null,
     val replyPreview: String? = null,
-    val state: Int = 0,
-    val reason: Int = 0,
+    val state: String = "waiting",
+    val reason: String = "none",
     val files: List<com.wrenchware.messages.protocol.ScheduledFile> = emptyList(),
     val sentFiles: Int = 0,
     val textSent: Boolean = false,
@@ -81,6 +81,23 @@ data class ScheduledRow(
     val filesLeft: List<Pair<Int, com.wrenchware.messages.protocol.ScheduledFile>> get() = files.withIndex().drop(sentFiles).map { it.index to it.value }
     /** The words still to go: none once they went. */
     val textLeft: String get() = if (textSent) "" else text
+
+    /** How the message is drawn and worded (scheduledWords). A reason the phone does not know is drawn as not sent. */
+    val status: Scheduled get() = when (state) {
+        "sending" -> Scheduled.Sending
+        "notSent" -> when (reason) {
+            // Not sent with no reason: held by a restore before its time (ServerScheduledSends.HeldByRestore).
+            "none" -> Scheduled.NotSentRestored
+            "closed" -> Scheduled.NotSentClosed
+            "offline" -> Scheduled.NotSentOffline
+            "refused" -> Scheduled.NotSentRefused
+            "late" -> Scheduled.NotSentLate
+            "account" -> Scheduled.NotSentAccount
+            "unconfirmed" -> Scheduled.Unconfirmed
+            else -> Scheduled.NotSent
+        }
+        else -> if (reason == "scheduling") Scheduled.Scheduling else Scheduled.Waiting
+    }
 }
 
 /**

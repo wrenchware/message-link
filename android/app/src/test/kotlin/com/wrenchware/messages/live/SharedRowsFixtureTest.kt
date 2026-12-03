@@ -5,7 +5,9 @@ import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatParticipant
 import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.MessageAttachment
+import com.wrenchware.messages.protocol.RowJson
 import com.wrenchware.messages.protocol.WireJson
+import com.wrenchware.messages.ui.common.scheduledWords
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -62,6 +64,12 @@ class SharedRowsFixtureTest {
             // Not rows: the reply's line as the phone words it, each beside the message, which the harness words with the PC's own PreviewText.
             "replyPreviews" to JsonArray(previewed().map { m ->
                 JsonObject(mapOf("message" to WireJson.encodeToJsonElement(ChatMessage.serializer(), m), "preview" to JsonPrimitive(DraftRows.replyPreview(m))))
+            }),
+            // Nor these: each status the server writes on a scheduled row, as the phone reads the row and words it, which the harness reads and words with
+            // the PC's own ScheduledRowJson and ScheduledSendRows.Describe. A message on its way is drawn as a send on the PC, and a moved one exists only there.
+            "scheduledWords" to JsonArray(scheduledStatuses.map { (state, reason) ->
+                val row = ScheduledRow("host:scheduled:words", "google-direct:dad", "On my way", Instant.parse("2026-10-16T20:00:00Z"), state = state, reason = reason)
+                JsonObject(mapOf("row" to RowJson.encodeToJsonElement(ScheduledRow.serializer(), row), "words" to JsonPrimitive(scheduledWords(row.status, "8:00 PM"))))
             }),
             // Star: saved messages as the phone writes them, each beside its key; the harness reads them with SavedMessages and lists them as the PC does.
             "savedRows" to JsonArray(savedMade().map { (key, row) -> JsonObject(mapOf("key" to JsonPrimitive(key), "row" to row)) }),
@@ -178,6 +186,9 @@ class SharedRowsFixtureTest {
         voice("gvoice:me:texts") to voice("gvoice:me:spam", spam = true),
         voice("gvoice:me:spam", spam = true) to voice("gvoice:me:texts"),
     )
+
+    private val scheduledStatuses = listOf("waiting" to "none") +
+        listOf("none", "closed", "offline", "refused", "late", "account", "unconfirmed").map { "notSent" to it }
 
     @Test
     fun rowsAreTheOnesThePcReads() {

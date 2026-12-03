@@ -46,6 +46,13 @@ internal static class ProtocolSupportWindowChecks
         "word ServerAccountStates.All: moving is gone from it", "word AccountRemoveWords.Moving: gone", "word AccountRemoveWords.All: remove_moving is gone from it",
     };
 
+    // Protocol 38 writes a scheduled row's state and reason as names, where they were numbers, with no copy for older clients: server, PC and phone update
+    // together, so a client below 38 reads no scheduled row. Only those two fields of that row, and only for a client below 38.
+    private static readonly string[] RetiredRowFields = ["row sample scheduled.State: ", "row sample scheduled.Reason: "];
+
+    internal static bool RetiredFor(int version, string problem) =>
+        Retired(problem) || version < ProtocolVersion.ScheduledNames && RetiredRowFields.Any(field => problem.StartsWith(field, StringComparison.Ordinal));
+
     internal static bool Retired(string problem) =>
         problem.StartsWith("accounts.move.", StringComparison.Ordinal) && problem.EndsWith(": gone", StringComparison.Ordinal)
         || problem.StartsWith("limit AccountMoveUpload.", StringComparison.Ordinal) && problem.EndsWith(": gone", StringComparison.Ordinal)
@@ -186,7 +193,7 @@ internal static class ProtocolSupportWindowChecks
         {
             var old = JsonNode.Parse(File.ReadAllText(FixturePath(version)))!.AsObject();
             Check(old["protocol"]!.GetValue<int>() == version, "the fixture is of another version");
-            var problems = Compare(old, current).Where(problem => !Retired(problem)).ToList();
+            var problems = Compare(old, current).Where(problem => !RetiredFor(version, problem)).ToList();
             Check(problems.Count == 0, "the current protocol breaks a client of " + version + ": " + string.Join("; ", problems.Take(40)));
             // The comparison is not empty: the fixture names every method, event, row, category, limit and word list an
             // installed client may use.
@@ -217,7 +224,10 @@ internal static class ProtocolSupportWindowChecks
         // word of a retired kind, not a word kept elsewhere.
         Check(Retired("accounts.move.hold: gone") && Retired("words MoveStates: gone") && Retired("word ServerAccountStates.Moving: gone") && Retired("limit AccountMoveUpload.MaxPieceBytes: gone")
             && !Retired("devices.list: gone") && !Retired("accounts.move.hold: mutation changed") && !Retired("word ServerAccountStates.Saved: gone") && !Retired("words ServerLogNames: gone")
-            && !Retired("limit AccountMoveUpload.MaxPieceBytes: was 2, now 1, and a client of 18 sends up to 2") && !Retired("accounts.list: gone"), "the retirement lets more go than the move");
+            && !Retired("limit AccountMoveUpload.MaxPieceBytes: was 2, now 1, and a client of 18 sends up to 2") && !Retired("accounts.list: gone")
+            && RetiredFor(37, "row sample scheduled.State: was 1, now \"sending\"") && !RetiredFor(38, "row sample scheduled.State: was \"sending\", now 1")
+            && !RetiredFor(37, "row sample scheduled.Text: was \"a\", now \"b\"") && !RetiredFor(37, "row sample refused.State: was 1, now 2"),
+            "the retirement lets more go than the move and the scheduled row's names");
         Check(Broken(now => now["objects"]!["PairedDevice"]!.AsObject().Remove("name")).Any(problem => problem.EndsWith(".name: gone, and an older client reads it", StringComparison.Ordinal)));
         Check(Broken(now => Member(now, "PairedDevice", "created")["notNull"] = false).Any(problem => problem.Contains(".created: may now be absent", StringComparison.Ordinal)));
         Check(Broken(now => now["objects"]!["DeviceIdParams"]!.AsObject()["reason"] = Required()).Single() == "devices.revoke.params.reason: new and required, and an older client never sends it");

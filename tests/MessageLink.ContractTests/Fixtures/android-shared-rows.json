@@ -1127,6 +1127,120 @@
             "preview": "Meta AI reply — open in Messenger"
         }
     ],
+    "scheduledWords": [
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "waiting",
+                "Reason": "none",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Scheduled for 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "none",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. Held after a restore. It was scheduled for 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "closed",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. Your Message Link Server wasn't running at 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "offline",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. The service wasn't connected at 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "refused",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. The service couldn't take it at 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "late",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. Message Link Server couldn't send it at 8:00 PM"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "account",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. A different account is signed in now"
+        },
+        {
+            "row": {
+                "Id": "host:scheduled:words",
+                "ChatId": "google-direct:dad",
+                "Text": "On my way",
+                "Due": "2026-10-16T20:00Z",
+                "State": "notSent",
+                "Reason": "unconfirmed",
+                "Files": [],
+                "SentFiles": 0,
+                "TextSent": false
+            },
+            "words": "Not sent. The server never confirmed it was scheduled for 8:00 PM"
+        }
+    ],
     "savedRows": [
         {
             "key": "saved:F7FD10202BC6FE8A31A699E2F68A9CFEB673B6FAADE6F11FE9B0CE4856F0FB97:AC59C62FE973892934E36FCFE6263C9CF8C36C5353C99F2C88674BF69C3D06A2",

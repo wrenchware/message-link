@@ -45,7 +45,8 @@ internal static class SharedSpaceViewChecks
             (SharedCategories.KeyOf(Profile, SharedCategories.Refused, outbox.OperationId), JsonSerializer.SerializeToUtf8Bytes(outbox)),
             (SharedRows.SnoozeKey(Other, snooze.ChatId), SharedRows.SnoozeValue(snooze)),
         ]);
-        var scheduled = await store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null).FiledAsync();
+        var scheduled = await store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null,
+            ServerScheduledSends.RowValue, ScheduledRowJson.ReadSaved).FiledAsync();
         var rows = await scheduled!.RowsAsync();
         Check(rows is [{ Id: "sched-a" }], "a scheduled row, alone of its profile");
         var only = rows[0];

@@ -126,22 +126,22 @@ fun whenWords(at: LocalDateTime, now: LocalDateTime = LocalDateTime.now()): Stri
     }
 }
 
-/** The words beside a kept message's clock (ScheduledSendRows.Describe), its server named where the PC names itself. */
-fun scheduledWords(message: Message): String {
-    val at = whenWords(message.scheduledFor ?: return "")
-    return when (message.scheduled) {
-        com.wrenchware.messages.model.Scheduled.Waiting -> "Scheduled for $at"
-        com.wrenchware.messages.model.Scheduled.Scheduling -> "Scheduling…"
-        com.wrenchware.messages.model.Scheduled.Sending -> "Sending…"
-        com.wrenchware.messages.model.Scheduled.Unconfirmed -> "Not sent. The server never confirmed it was scheduled for $at"
-        com.wrenchware.messages.model.Scheduled.NotSentClosed -> "Not sent. Your Message Link Server wasn't running at $at"
-        com.wrenchware.messages.model.Scheduled.NotSentOffline -> "Not sent. The service wasn't connected at $at"
-        com.wrenchware.messages.model.Scheduled.NotSentRefused -> "Not sent. The service couldn't take it at $at"
-        com.wrenchware.messages.model.Scheduled.NotSentLate -> "Not sent. Message Link Server couldn't send it at $at"
-        com.wrenchware.messages.model.Scheduled.NotSentAccount -> "Not sent. A different account is signed in now"
-        com.wrenchware.messages.model.Scheduled.NotSentRestored -> "Not sent. Held after a restore. It was scheduled for $at"
-        com.wrenchware.messages.model.Scheduled.NotSent -> "Not sent"
-    }
+/** The words beside a kept message's clock (ScheduledSendRows.Describe). */
+fun scheduledWords(message: Message): String = scheduledWords(message.scheduled, whenWords(message.scheduledFor ?: return ""))
+
+/** As the PC words each status, [at] its time already worded; AndroidSharedRowsChecks holds the two to the same words. */
+fun scheduledWords(status: com.wrenchware.messages.model.Scheduled, at: String): String = when (status) {
+    com.wrenchware.messages.model.Scheduled.Waiting -> "Scheduled for $at"
+    com.wrenchware.messages.model.Scheduled.Scheduling -> "Scheduling…"
+    com.wrenchware.messages.model.Scheduled.Sending -> "Sending…"
+    com.wrenchware.messages.model.Scheduled.Unconfirmed -> "Not sent. The server never confirmed it was scheduled for $at"
+    com.wrenchware.messages.model.Scheduled.NotSentClosed -> "Not sent. Your Message Link Server wasn't running at $at"
+    com.wrenchware.messages.model.Scheduled.NotSentOffline -> "Not sent. The service wasn't connected at $at"
+    com.wrenchware.messages.model.Scheduled.NotSentRefused -> "Not sent. The service couldn't take it at $at"
+    com.wrenchware.messages.model.Scheduled.NotSentLate -> "Not sent. Message Link Server couldn't send it at $at"
+    com.wrenchware.messages.model.Scheduled.NotSentAccount -> "Not sent. A different account is signed in now"
+    com.wrenchware.messages.model.Scheduled.NotSentRestored -> "Not sent. Held after a restore. It was scheduled for $at"
+    com.wrenchware.messages.model.Scheduled.NotSent -> "Not sent"
 }
 
 /** The day a run of messages starts on, for the divider between days. */

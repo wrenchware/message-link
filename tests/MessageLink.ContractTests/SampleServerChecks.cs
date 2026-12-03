@@ -353,7 +353,7 @@ internal static class SampleServerChecks
         {
             var sync = await Within(client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new()));
             return [.. sync.Rows.Where(row => row.Key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal) && row.Value is not null)
-                .Select(row => (row.Key, Item: row.Value!.Value.Deserialize<ScheduledSend>()!, row.Rev))
+                .Select(row => (row.Key, Item: ScheduledRowJson.Read(System.Text.Encoding.UTF8.GetBytes(row.Value!.Value.GetRawText()))!, row.Rev))
                 .Where(row => row.Key == PrivateState.KeyOf(profile, SharedCategories.Scheduled, row.Item.Id))];
         }
         // The phone's birthday message for Leo is kept from the start, waiting for eight o'clock.

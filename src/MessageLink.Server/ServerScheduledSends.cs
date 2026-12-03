@@ -55,9 +55,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// <summary>The id a send is made under at the provider's door: the message and the attempt, so no attempt is ever
     /// sent under another's id.</summary>
     public static string OperationId(string id, int attempt) => $"sched:{id}:{attempt}";
-    /// <summary>A scheduled message as its row holds it, in System.Text.Json's default spelling, which every client
-    /// reads it in (ScheduledServerLink): the support window holds the bytes.</summary>
-    internal static byte[] RowValue(ScheduledSend item) => JsonSerializer.SerializeToUtf8Bytes(item);
+    /// <summary>A scheduled message as its row holds it (ScheduledRowJson), which every client reads it in (ScheduledServerLink): the support window holds the
+    /// bytes.</summary>
+    internal static byte[] RowValue(ScheduledSend item) => ScheduledRowJson.Write(item);
 
     /// <summary>Whether a shared row's key is one of the schedule's (its category; the whole-list row an in-process app
     /// keeps is one too, and is no message).</summary>
@@ -73,10 +73,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     internal static byte[]? HeldByRestore(string key, byte[] value, DateTimeOffset now)
     {
         if (!IsRowKey(key)) return null;
-        ScheduledSend? item;
-        try { item = JsonSerializer.Deserialize<ScheduledSend>(value); }
-        catch (JsonException) { return null; }
-        if (item is not { Id.Length: > 0, ChatId.Length: > 0 } || item.State is not (ScheduledSendState.Sending or ScheduledSendState.Waiting)) return null;
+        // A backup from before protocol 38 holds numbers: what is held is written as names, and the rest are written as names when the schedule loads (Rows).
+        if (ScheduledRowJson.ReadSaved(value) is not { State: ScheduledSendState.Sending or ScheduledSendState.Waiting } item) return null;
         var reason = item.State == ScheduledSendState.Sending || item.Due <= now ? ScheduledSendReason.Closed : ScheduledSendReason.None;
         return RowValue(item with { State = ScheduledSendState.NotSent, Reason = reason, SendingAt = null, Asking = null });
     }
@@ -84,16 +82,10 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// <summary>The places of the files a scheduled message's row still has to send, or null when the row is no message
     /// of the schedule or has none (a restore leaves out one whose files the backup does not hold).</summary>
     internal static IReadOnlyList<int>? FilePlacesOf(string key, byte[] value) =>
-        IsRowKey(key) && Read(value) is { Files: not null } item ? [.. item.FilesLeft.Select(left => left.Place)] : null;
+        IsRowKey(key) && ScheduledRowJson.ReadSaved(value) is { Files: not null } item ? [.. item.FilesLeft.Select(left => left.Place)] : null;
 
     /// <summary>The message id a scheduled row holds, or null.</summary>
-    internal static string? IdOf(string key, byte[] value) => IsRowKey(key) ? Read(value)?.Id : null;
-
-    private static ScheduledSend? Read(byte[] value)
-    {
-        try { return JsonSerializer.Deserialize<ScheduledSend>(value); }
-        catch (JsonException) { return null; }
-    }
+    internal static string? IdOf(string key, byte[] value) => IsRowKey(key) ? ScheduledRowJson.ReadSaved(value)?.Id : null;
 
     private readonly Rows rows;
     private readonly ScheduledFilePorts? files;
@@ -600,11 +592,39 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // The whole-list row the in-process app keeps (scheduled:<H(profile, "all")>) is an array, not a message: not
         // one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
-            store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue);
+            store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue, ScheduledRowJson.ReadSaved);
 
         public async Task<string?> ProfileAsync() => (await scheduled.FiledAsync().ConfigureAwait(false))?.Profile;
 
-        public async Task<ScheduledSend[]?> ReadAsync(string profile) => [.. (await scheduled.Under(profile).RowsAsync().ConfigureAwait(false)).Select(row => row.Value)];
+        /// <summary>
+        /// The profile's messages. Rows written before protocol 38 (state and reason as numbers, from an earlier server or a backup) are written again as names
+        /// first, a commit for each page of rows the store takes at once, each row at the rev it was read at: the clients' replicas take them as any change,
+        /// and read only names. The schedule loads whatever that writing does: a row changed meanwhile, or a page that could not be written, is left to the
+        /// next load, and a row its names would take past a row's limit stays as it is.
+        /// </summary>
+        public async Task<ScheduledSend[]?> ReadAsync(string profile)
+        {
+            var filed = scheduled.Under(profile);
+            var rows = await filed.RowsAsync().ConfigureAwait(false);
+            var earlier = rows.Select(row => (Row: row, Named: filed.Encode(row.Value))).Where(row => !row.Row.Bytes.AsSpan().SequenceEqual(row.Named)).ToList();
+            var tooLong = earlier.RemoveAll(row => row.Named.Length > SharedLimits.ValueBytes);
+            int named = 0, left = 0;
+            foreach (var page in earlier.Chunk(SharedLimits.PageRows))
+            {
+                try
+                {
+                    await filed.WriteAsync([.. page.Select(row => (row.Row.Id, (ScheduledSend?)row.Row.Value))], ifRevs: [.. page.Select(row => (long?)row.Row.Rev)]).ConfigureAwait(false);
+                    named += page.Length;
+                }
+                catch (Exception failure) when (failure is not OperationCanceledException)
+                {
+                    left += page.Length;
+                    log($"scheduled rows naming failed error={failure.GetType().Name}");
+                }
+            }
+            if (named + left + tooLong > 0) log($"scheduled rows named n={named} left={left} too_long={tooLong}");
+            return [.. rows.Select(row => row.Value)];
+        }
 
         public async Task ApplyAsync(string profile, IReadOnlyList<ScheduledRowChange> changes)
         {

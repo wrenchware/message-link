@@ -26,7 +26,7 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
     // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row,
     // the in-process app's own record of unsettled sends (refused:<H(profile, "unsettled")>, a list) and another
     // profile's rows are not this server's for this client.
-    private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, Read, item => item.Id);
+    private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, ScheduledRowJson.Read, item => item.Id);
     private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedCategories.Refused, ReadUnsettled, send => send.OperationId);
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";
     public const string UnsupportedSentence = "This server can't send scheduled messages.";
@@ -86,12 +86,6 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         if (await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false) is not { } profile) return null;
         reading?.Invoke();
         return (await ReadRowsAsync(profile, cancellationToken).ConfigureAwait(false), await ReadUnsettledAsync(profile, cancellationToken).ConfigureAwait(false));
-    }
-
-    private static ScheduledSend? Read(byte[] value)
-    {
-        try { return JsonSerializer.Deserialize<ScheduledSend>(value) is { Id.Length: > 0, ChatId.Length: > 0 } item ? item : null; }
-        catch (JsonException) { return null; }
     }
 
     // ---- Stand-ins this device keeps ----

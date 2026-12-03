@@ -204,10 +204,15 @@ namespace MessageLink.Protocol;
 /// never names files and skips the row fields it does not know, so it draws such a message's words alone; its edit of
 /// one with files is refused (<c>Update Message Link to edit this message.</c>), since it would lose them, and its Send
 /// now and Cancel act on the whole message. A client sends files only to a server of 37.</para>
+/// <para>38 writes a scheduled row's <c>State</c> and <c>Reason</c> as names in the protocol's casing (<c>"notSent"</c>, <c>"late"</c>,
+/// <c>ScheduledRowJson</c>) where they were numbers. The server writes its saved rows again with names once, when its schedule first loads. Server, PC
+/// and phone update together: a client below 38 reads no scheduled row of a server of 38, and a client of 38 none of an older server.</para>
 /// </remarks>
 public static class ProtocolVersion
 {
-    public const int Current = 37;
+    public const int Current = 38;
+    /// <summary>The first version whose scheduled rows name their state and reason (ScheduledRowJson).</summary>
+    public const int ScheduledNames = 38;
     /// <summary>The first version whose scheduled messages carry photos and files
     /// (<see cref="ScheduledCreateParams.Files"/>).</summary>
     public const int ScheduledFiles = 37;

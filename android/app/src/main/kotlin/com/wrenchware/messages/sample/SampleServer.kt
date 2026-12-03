@@ -656,7 +656,7 @@ class SampleServer(
     private fun writeScheduled(row: ScheduledRow): Long {
         val rev = commit(listOf(shared(SharedKeys.Scheduled, row.id) to RowJson.encodeToJsonElement(ScheduledRow.serializer(), row)))
         timers.remove(row.id)?.cancel()
-        if (row.state == 0) timers[row.id] = scope.launch {
+        if (row.state == "waiting") timers[row.id] = scope.launch {
             delay(Duration.between(clock(), row.due).toMillis().coerceAtLeast(0))
             timers.remove(row.id)
             fire(row.id)
@@ -706,7 +706,7 @@ class SampleServer(
         }
         if (params.ifRev != 0L && params.ifRev != row.rev) return ScheduledAnswer(ScheduledStatus.Conflict, params.id, row.rev)
         val kept = scheduledOf(row)
-        if (kept.state == 1) return ScheduledAnswer(ScheduledStatus.AlreadySending, params.id, row.rev)
+        if (kept.state == "sending") return ScheduledAnswer(ScheduledStatus.AlreadySending, params.id, row.rev)
         if (method == Methods.ScheduledSendNow) { fire(params.id); return ScheduledAnswer(ScheduledStatus.Done, params.id) }
         timers.remove(params.id)?.cancel()
         retired += params.id
@@ -723,7 +723,7 @@ class SampleServer(
     private fun fire(id: String) {
         val row = scheduledRow(id) ?: return
         val kept = scheduledOf(row)
-        writeScheduled(kept.copy(state = 1))
+        writeScheduled(kept.copy(state = "sending"))
         world.chats[kept.chatId]?.let { chat ->
             val replyTo = kept.replyToId?.takeIf { reply -> chat.messages.any { it.id == reply } }
             val bytes = scheduledFiles[id].orEmpty()

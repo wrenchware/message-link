@@ -138,7 +138,7 @@ public sealed class MessageItemViewModel : CommunityToolkit.Mvvm.ComponentModel.
     public string Status => row.Status;
     public bool HasStatus => Status.Length > 0;
     // Words shown beside the receipt icon too, for a state the icon alone would leave looking like an ordinary send.
-    public string AttentionText => Message.IsDeleted ? "" : IsScheduled ? ScheduledSendRows.Describe(Message.Delivery.SendState, Message.Timestamp, DateTimeOffset.Now)
+    public string AttentionText => Message.IsDeleted ? "" : ScheduledSendRows.StatusOf(Message.Delivery.SendState) is { State: not ScheduledSendState.Sending } scheduled ? ScheduledSendRows.Describe(scheduled, Message.Timestamp, DateTimeOffset.Now)
         : PendingRows.Of(Message) switch
     {
         LocalSendState.Unconfirmed => "Not confirmed yet",

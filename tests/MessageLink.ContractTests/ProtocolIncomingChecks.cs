@@ -439,7 +439,7 @@ internal static class ProtocolIncomingChecks
         // (ServerCompositionChecks).
         var host = Read("src/MessageLink.Server/ProtocolServer.cs");
         Check(host.Contains("MediaPreparer: media", StringComparison.Ordinal) && host.Contains("IncomingCards: options.IncomingCards", StringComparison.Ordinal)
-            && host.Contains("new BackendCaughtUp(google, options.Messenger, options.Instagram, accounts)", StringComparison.Ordinal) && host.Contains("eventLog.AppendCaughtUp(notice)", StringComparison.Ordinal),
+            && host.Contains("new BackendCaughtUp(accounts)", StringComparison.Ordinal) && host.Contains("eventLog.AppendCaughtUp(notice)", StringComparison.Ordinal),
             "the host does not serve the 3.0b ports and announce catch-ups");
         // Messenger announces its messages (their own events follow); the others' are page reads that nothing follows.
         var caught = Read("src/MessageLink.Backends/Services/BackendCaughtUp.cs");

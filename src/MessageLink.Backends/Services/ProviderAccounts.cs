@@ -10,11 +10,13 @@ using MessageLink.Storage;
 
 namespace MessageLink.App.Services;
 
-// The original accounts remain at their original paths. Added slots are never reused, including after removal:
-// a draft, scheduled send or cached conversation naming a removed slot must stay unavailable forever.
+// Every Google Messages, Messenger and Instagram account the server has. The first account of each service is an
+// entry like any other, in the original slot (ProviderAccountSlot.Legacy) at the original paths, and is never saved in
+// the registry: it exists whether or not it has a session. Added slots are never reused, including after removal: a
+// draft, scheduled send or cached conversation naming a removed slot must stay unavailable forever.
 internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPresence presence, IGoogleBrowser browser,
     IPrivateStateStore privateStore, MediaDiskCache mediaCache, GoogleMessagesBackend google, GoogleMediaBackend googleMedia,
-    MessengerBackend messenger, InstagramBackend instagram, string? dataRoot = null) : IAsyncDisposable, IDisposable
+    GoogleSignInKeeper keeper, MessengerBackend messenger, InstagramBackend instagram, string? dataRoot = null) : IAsyncDisposable, IDisposable
 {
     internal sealed record Registration(string Key, string Service, string? Identity = null, bool Removed = false, bool Pending = false);
     internal sealed record Account(Registration Registration, ProviderAccountSlot Slot, GoogleMessagesBackend? Google = null,
@@ -22,15 +24,29 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         InstagramBackend? Instagram = null, MessageArchive? Archive = null)
     {
         internal CancellationTokenSource Lifetime { get; } = new();
+        internal ServiceTag Service => Registration.Service switch
+        { "google" => ServiceTags.GoogleMessages, "messenger" => ServiceTags.Messenger, _ => ServiceTags.Instagram };
+        internal ConnectionScope Scope => new(Service, Slot.Key);
     }
 
+    // The word the server page and the search cursor already name the first account by.
+    internal const string FirstKey = "legacy";
+    private readonly Account[] first =
+    [
+        new(new(FirstKey, "google"), ProviderAccountSlot.Legacy, google, googleMedia, keeper),
+        new(new(FirstKey, "messenger"), ProviderAccountSlot.Legacy, Messenger: messenger),
+        new(new(FirstKey, "instagram"), ProviderAccountSlot.Legacy, Instagram: instagram),
+    ];
     private readonly SemaphoreSlim gate = new(1);
     private Account[] accounts = [];
     private bool loaded;
+    // When an account joins or leaves the set, or one of them changes what it shows.
     internal event Action? Changed;
     internal bool RequiresAccountProtocol => Volatile.Read(ref accounts).Any(a => !a.Registration.Pending);
     internal IReadOnlyList<Account> Available => Volatile.Read(ref accounts).Where(a => !a.Registration.Removed).ToArray();
     internal IReadOnlyList<Account> Added => Available.Where(a => !a.Registration.Pending).ToArray();
+    /// <summary>Every live account: each service's first, then each added one that finished signing in.</summary>
+    internal IReadOnlyList<Account> Live => [.. first, .. Added];
     private string Root => dataRoot ?? AppPaths.DataRoot;
     private string RegistryPath => Path.Combine(Root, "ProviderAccounts", "registry.protected");
 
@@ -175,13 +191,22 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         if (account.Registration.Pending) throw new BackendException(BackendFailure.Unavailable, "This account has not finished signing in.");
         return account;
     }
-    internal GoogleMessagesBackend Google(string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, "google").Google! : google;
-    internal GoogleMediaBackend GoogleMedia(string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, "google").GoogleMedia! : googleMedia;
-    internal MessengerBackend Messenger(string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, "messenger").Messenger! : messenger;
-    internal InstagramBackend Instagram(string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, "instagram").Instagram! : instagram;
-    internal IEnumerable<GoogleMessagesBackend> Googles => new[] { google }.Concat(Added.Where(a => a.Google is not null).Select(a => a.Google!));
-    internal IEnumerable<MessengerBackend> Messengers => new[] { messenger }.Concat(Added.Where(a => a.Messenger is not null).Select(a => a.Messenger!));
-    internal IEnumerable<InstagramBackend> Instagrams => new[] { instagram }.Concat(Added.Where(a => a.Instagram is not null).Select(a => a.Instagram!));
+    private Account First(string service) => first.First(a => a.Registration.Service == service);
+    // The account an id names: its slot key's, refused once removed or while signing in; the first account's for an id
+    // with none.
+    private Account For(string service, string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, service) : First(service);
+    /// <summary>The account a scope names, a sign-in still open on it included; null for none, or for a removed
+    /// one.</summary>
+    internal Account? Of(ConnectionScope scope) => scope.Account is null
+        ? first.FirstOrDefault(a => a.Service == scope.Service)
+        : Available.FirstOrDefault(a => a.Registration.Key == scope.Account && a.Service == scope.Service);
+    internal GoogleMessagesBackend Google(string id) => For("google", id).Google!;
+    internal GoogleMediaBackend GoogleMedia(string id) => For("google", id).GoogleMedia!;
+    internal MessengerBackend Messenger(string id) => For("messenger", id).Messenger!;
+    internal InstagramBackend Instagram(string id) => For("instagram", id).Instagram!;
+    internal IEnumerable<GoogleMessagesBackend> Googles => Live.Where(a => a.Google is not null).Select(a => a.Google!);
+    internal IEnumerable<MessengerBackend> Messengers => Live.Where(a => a.Messenger is not null).Select(a => a.Messenger!);
+    internal IEnumerable<InstagramBackend> Instagrams => Live.Where(a => a.Instagram is not null).Select(a => a.Instagram!);
 
     private readonly HashSet<string> authenticating = [];
     internal async Task<IDisposable> HoldSignInAsync(string key, string service, CancellationToken token)

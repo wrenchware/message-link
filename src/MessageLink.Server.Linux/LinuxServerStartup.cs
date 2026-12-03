@@ -92,8 +92,8 @@ internal sealed partial class LinuxServerStartup : IDisposable
             // Google's backend is left out of the real restarter, which then answers its scope not_started; the wrapper
             // answers it first.
             Unavailable = backends => withGoogle is null
-                ? UnavailableProviders.Ports(new ServerHelperRestarter(null, backends.Keeper, backends.Messenger, backends.Instagram, backends.Voice, log) { Accounts = backends.Accounts })
-                : GooglePorts(withGoogle, backends.GoogleAccount, backends.Google, backends.Keeper, backends.Messenger, backends.Instagram, backends.Voice, backends.VoicePort, log, backends.Accounts),
+                ? UnavailableProviders.Ports(new ServerHelperRestarter(backends.Accounts, backends.Voice, log, firstGoogle: false))
+                : GooglePorts(withGoogle, backends.GoogleAccount, backends.Voice, backends.VoicePort, log, backends.Accounts),
             // One object for the browser sign-in of Google Messages, Google Voice and Messenger or Instagram, so that
             // only one runs at a time (LinuxServerStartup.Google.cs).
             RemoteSignIn = backends => RemoteSignIn(withGoogle, withGoogle is null ? null : backends.GoogleAccount, backends.VoicePort, log),

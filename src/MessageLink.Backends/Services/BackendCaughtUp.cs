@@ -8,43 +8,39 @@ namespace MessageLink.App.Services;
 /// <summary>
 /// The three providers' catch-ups as one feed (<see cref="ICaughtUpFeed"/>): what came while the app was closed, named
 /// as each connection starts. Messenger delivers its messages as it connects and announces them, so its notice says so
-/// (<c>Announced</c>); Instagram's and Google Messages' are page reads that no event follows. A server serves this as
-/// the <c>caughtUp</c> kind of its event feed, and an application in the server's process hears it directly.
+/// (<c>Announced</c>); Instagram's and Google Messages' are page reads that no event follows. Every live account is
+/// heard, the first and each added one as it joins. A server serves this as the <c>caughtUp</c> kind of its event feed,
+/// and an application in the server's process hears it directly.
 /// </summary>
 internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
 {
-    private readonly InstagramBackend instagram;
-    private readonly MessengerBackend messenger;
-    private readonly GoogleMessagesBackend google;
+    private readonly ProviderAccounts accounts;
     private readonly Action<string, IReadOnlyList<string>> fromInstagram, fromMessenger, fromGoogle;
+    // The backends heard so far; a removed account's backend is disposed and raises nothing more.
+    private readonly HashSet<object> heard = new(ReferenceEqualityComparer.Instance);
 
-    private readonly ProviderAccounts? accounts;
-    private readonly List<BackendCaughtUp> added = [];
-    private readonly HashSet<string> subscribed = [];
-    private void Refresh()
-    {
-        lock (added) foreach (var account in accounts?.Added ?? [])
-        {
-            if (!subscribed.Add(account.Registration.Key)) continue;
-            if (account.Google is { } g) g.CaughtUp += fromGoogle;
-            if (account.Messenger is { } m) m.CaughtUp += fromMessenger;
-            if (account.Instagram is { } i) i.CaughtUp += fromInstagram;
-        }
-    }
-    public BackendCaughtUp(GoogleMessagesBackend google, MessengerBackend messenger, InstagramBackend instagram, ProviderAccounts? accounts = null)
+    public BackendCaughtUp(ProviderAccounts accounts)
     {
         this.accounts = accounts;
-        this.google = google; this.messenger = messenger; this.instagram = instagram;
         fromInstagram = (chat, ids) => Raise(chat, ids, announced: false);
         fromMessenger = (chat, ids) => Raise(chat, ids, announced: true);
         fromGoogle = (chat, ids) => Raise(chat, ids, announced: false);
-        instagram.CaughtUp += fromInstagram;
-        messenger.CaughtUp += fromMessenger;
-        google.CaughtUp += fromGoogle;
-        if (accounts is not null) { accounts.Changed += Refresh; Refresh(); }
+        accounts.Changed += Refresh;
+        Refresh();
     }
 
     public event Action<CaughtUpNotice>? CaughtUp;
+
+    private void Refresh()
+    {
+        lock (heard)
+            foreach (var account in accounts.Live)
+            {
+                if (account.Google is { } g && heard.Add(g)) g.CaughtUp += fromGoogle;
+                if (account.Messenger is { } m && heard.Add(m)) m.CaughtUp += fromMessenger;
+                if (account.Instagram is { } i && heard.Add(i)) i.CaughtUp += fromInstagram;
+            }
+    }
 
     private void Raise(string chat, IReadOnlyList<string> ids, bool announced)
     {
@@ -54,18 +50,17 @@ internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
 
     public void Dispose()
     {
-        if (accounts is not null)
+        accounts.Changed -= Refresh;
+        lock (heard)
         {
-            accounts.Changed -= Refresh;
-            foreach (var account in accounts.Added)
-            {
-                if (account.Google is { } g) g.CaughtUp -= fromGoogle;
-                if (account.Messenger is { } m) m.CaughtUp -= fromMessenger;
-                if (account.Instagram is { } i) i.CaughtUp -= fromInstagram;
-            }
+            foreach (var backend in heard)
+                switch (backend)
+                {
+                    case GoogleMessagesBackend g: g.CaughtUp -= fromGoogle; break;
+                    case MessengerBackend m: m.CaughtUp -= fromMessenger; break;
+                    case InstagramBackend i: i.CaughtUp -= fromInstagram; break;
+                }
+            heard.Clear();
         }
-        instagram.CaughtUp -= fromInstagram;
-        messenger.CaughtUp -= fromMessenger;
-        google.CaughtUp -= fromGoogle;
     }
 }

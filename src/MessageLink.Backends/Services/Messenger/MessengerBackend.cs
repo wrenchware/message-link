@@ -30,6 +30,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // What Messenger has changed since the app last looked, for the realtime feed. Bounded and dropping: a backlog
     // nobody is reading must never hold up the helper's own event pump. A drop reaches the reader as a resync.
     private readonly RealtimeBuffer realtime = new(512, MessengerLog.Write);
+    // An event put in the feed as the helper's own announcement would be, for checks of what hears this account.
+    internal void Announce(RealtimeEvent change) => realtime.Writer.TryWrite(change);
 
     internal string SessionFile => Slot.PathFor("Messenger", "session.protected");
     // The last known conversations, so the list keeps them at launch instead of dropping them until Messenger

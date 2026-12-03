@@ -94,7 +94,7 @@ internal static class ServerComposition
             services.GetRequiredService<MediaRouter>(), services.GetRequiredService<TypingRouter>(), google, services.GetRequiredService<GoogleMediaBackend>(),
             messenger, instagram, voice, feed, SharedChatSnoozes.Over(shared, platform.Snoozes),
             platform.Version, log, services.GetRequiredService<ServerDiagnosticsSource>(),
-            backends.Keeper, services.GetRequiredKeyedService<IAccessTokenStore>(BackendServices.ServerTokensKey),
+            backends.Keeper, backends.Accounts, services.GetRequiredKeyedService<IAccessTokenStore>(BackendServices.ServerTokensKey),
             JournalStore: new ProtectedFileJournalStore(layout.Journal, protector),
             KeptHistory: kept,
             IncomingCards: services.GetRequiredService<IncomingCardRequester>(),
@@ -125,7 +125,7 @@ internal static class ServerComposition
             // in-process server keeps none.
             WholeHistory: new MessageLink.Storage.HistoryDatabase(layout.History, protector),
             // Its status to every device, Back up now and its password to the server's owner (protocol 26).
-            Backup: backup, Accounts: backends.Accounts, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet);
+            Backup: backup, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet);
         var host = ProtocolServer.Create(options);
         built = host;
         // Each change in how the backup stands is a signal in the server's sequence, so a client of 26 reads the status

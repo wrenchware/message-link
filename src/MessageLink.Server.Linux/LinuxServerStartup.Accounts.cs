@@ -21,7 +21,7 @@ internal sealed partial class LinuxServerStartup
             accountSignInQueue ??= new SerialQueue("Account sign-in", log);
             var signIn = new LinuxSignInHost(accountSignInQueue, Services.GetRequiredService<ServerClientState>(),
                 async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
-                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderAccounts.Scope(account))));
+                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
             if (google?.Chrome is { } chrome)
             {
                 account.Google!.Files.BrowserProfile.BeforeChange = () => chrome.Chrome.StopAsync();

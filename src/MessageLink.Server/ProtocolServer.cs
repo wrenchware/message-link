@@ -81,13 +81,13 @@ namespace MessageLink.Server;
 internal sealed record ProtocolServerOptions(
     MessagingRouter Messaging, DirectoryRouter Directory, MediaRouter Media, TypingRouter Typing,
     GoogleMessagesBackend Google, GoogleMediaBackend GoogleMedia, MessengerBackend Messenger, InstagramBackend Instagram, GoogleVoiceAccounts VoiceAccounts,
-    IRealtimeFeed ProviderFeed, IChatSnoozes Snoozes, string Version, Action<string> Log, IServerDiagnostics Diagnostics, GoogleSignInKeeper Keeper,
+    IRealtimeFeed ProviderFeed, IChatSnoozes Snoozes, string Version, Action<string> Log, IServerDiagnostics Diagnostics, GoogleSignInKeeper Keeper, ProviderAccounts Accounts,
     IAccessTokenStore? ServerTokens = null, IOperationJournalStore? JournalStore = null, IKeptHistorySearch? KeptHistory = null, IIncomingCards? IncomingCards = null,
     ServerClientState? ClientState = null, string? UploadFolder = null, RestoreOnce? Restores = null, ServerUnavailablePorts? Unavailable = null,
     SharedStateStore? SharedState = null, ServerUnarchive? IncomingUnarchive = null, SavedPhotos? SavedPhotos = null, ServerScheduled? Scheduled = null,
     IRemoteSignInHost? RemoteSignIn = null, Func<bool>? BrowserOutOfDate = null, IRemoteSignInHost? VoiceRemoteSignIn = null,
     Func<string, SemaphoreSlim>? AccountLocks = null, IServerLogs? Logs = null, IServerAdmin? Admin = null, IPrivateStateStore? ConversationSyncStore = null,
-    MessageLink.Storage.HistoryDatabase? WholeHistory = null, IServerBackup? Backup = null, IRemoteCookieSignInHost? MetaRemoteSignIn = null, ProviderAccounts? Accounts = null, IHelperCellUnprotector? HelperCells = null,
+    MessageLink.Storage.HistoryDatabase? WholeHistory = null, IServerBackup? Backup = null, IRemoteCookieSignInHost? MetaRemoteSignIn = null, IHelperCellUnprotector? HelperCells = null,
     MessageLink.App.Services.Hermes.HermesBackend? Hermes = null, TailnetOutbound? Tailnet = null);
 
 /// <summary>
@@ -173,11 +173,8 @@ internal sealed class ProtocolServer : IDisposable
         var media = options.Media;
         var google = options.Google;
         var accounts = options.Accounts;
-        if (accounts is not null)
-        {
-            accounts.LoadAsync().GetAwaiter().GetResult();
-            messaging.Accounts = accounts; directory.Accounts = accounts; media.Accounts = accounts; options.Typing.Accounts = accounts;
-        }
+        accounts.LoadAsync().GetAwaiter().GetResult();
+        messaging.Accounts = accounts; directory.Accounts = accounts; media.Accounts = accounts; options.Typing.Accounts = accounts;
         var log = options.Log;
         // The account ports as BackendServices registers them. The window's own registrations are replaced by proxies
         // over these (App.Protocol.cs), so they are made here rather than asked of the container; the adapters hold no
@@ -199,7 +196,7 @@ internal sealed class ProtocolServer : IDisposable
         var roster = new ConnectionRoster();
         // A server runs the incoming unarchive in the log's source, so it sees every provider event once however many
         // clients read the log.
-        var source = accounts?.Over(options.ProviderFeed) ?? options.ProviderFeed;
+        var source = accounts.Over(options.ProviderFeed);
         // A server's whole history sees each event first, nearest the providers: the messages it names are in the copy
         // before anything else reads them.
         var history = options.WholeHistory is { } historyStore
@@ -242,7 +239,7 @@ internal sealed class ProtocolServer : IDisposable
         // Not told of every sign-in the way the window's own port is, so it follows the files the key is read from
         // itself.
         IServerIdentity? identity = options.ServerTokens is { } tokens ? ServerIdentityPort.Over(tokens, options.Messenger, options.Instagram, options.VoiceAccounts, followsFiles: true) : null;
-        if (identity is not null && accounts is not null) identity = new MultipleAccountIdentity(identity, accounts);
+        if (identity is not null) identity = new MultipleAccountIdentity(identity, accounts);
         // A server's shared state is filed under its space key (Server\space.protected), pinned at the first write, and
         // that key is what the server serves as LocalKey from then on, so a later Google pairing on the server cannot
         // orphan the rows. Only a server given a shared state (the two servers) does this; the app's in-process and
@@ -286,12 +283,12 @@ internal sealed class ProtocolServer : IDisposable
             GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
             UnarchivesChats: unarchivesChats, FiresScheduled: scheduled is not null,
             ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true,
-            AdditionalScopes: accounts is null ? null : () => accounts.Added.Select(ProviderAccounts.Scope).ToArray(),
+            AdditionalScopes: () => accounts.Added.Select(account => account.Scope.ToString()).ToArray(),
             Hermes: hermesAccount, Repeats: repeats is not null),
             AttachmentBatchRules.ItemLimit);
         var statePublisher = new StatePublisher(eventLog, builder.Build, write: log);
         publisher = statePublisher;
-        if (accounts is not null) accounts.Changed += () => statePublisher.Refresh();
+        accounts.Changed += () => statePublisher.Refresh();
         if (hermesAccount is not null) hermesAccount.Changed += (_, _) => statePublisher.Refresh();
         statePublisher.Attach(messengerAccount, instagramAccount, googleAccount, voiceAccounts);
         var step = new StepClock(log);
@@ -304,12 +301,12 @@ internal sealed class ProtocolServer : IDisposable
         // Made below, once the services exist; a sign-out tells it which account went.
         ServerSavedPhotos? savedPhotos = null;
         // chats.sync lists the rows as the history builds them, their last message from its copy, as chats.list does.
-        var multiAdmin = accounts is not null && options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts) : null;
+        var multiAdmin = options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts) : null;
         if (options.IncomingCards is IncomingCardRequester incomingCards) incomingCards.Accounts = accounts;
-        var services = new ProtocolServices(Backend: accounts is null ? unavailable?.Backend ?? google : new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log), Chats: history is null ? messaging : history,
+        var services = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log), Chats: history is null ? messaging : history,
             ConversationSync: new ConversationSync(history is null ? messaging : history, options.ConversationSyncStore, log), Sender: history is null ? messaging : history,
             Peek: history is null ? messaging : history, Actions: history is null ? messaging : history, History: history is null ? messaging : history, WholeHistory: history,
-            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: accounts is null ? google : new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging), Settings: messaging,
+            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging), Settings: messaging,
             Attachments: readBack ?? (IAttachmentBackend)media, Snoozes: options.Snoozes, Mutations: history is null ? messaging : history, Deletion: messaging,
             GroupManagement: directory, FirstMessage: readBack ?? (IFirstMessageStarter)directory,
             Events: eventLog, Media: media, AttachmentBatches: readBack ?? (IAttachmentBatchBackend)media, Uploads: uploads,
@@ -317,7 +314,7 @@ internal sealed class ProtocolServer : IDisposable
             InstagramAccount: options.AccountLocks is { } instagramLocks ? new LockedInstagramAccount(instagramAccount, () => instagramLocks(RestoreOnce.Instagram)) : instagramAccount,
             GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, State: statePublisher, Typing: new PrivateReadingServerTyping(options.Typing), TypingFeed: typingHub, ComposerActivity: options.Typing,
             Diagnostics: options.Diagnostics,
-            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(google, options.Keeper, options.Messenger, options.Instagram, options.VoiceAccounts, log) { Accounts = accounts }, options.AccountLocks), KeptHistory: accounts is not null && options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
+            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), options.AccountLocks), KeptHistory: options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
             MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
             GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Connections: roster, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
             AccountEnded: (account, key) => _ = Forget(account, key),
@@ -325,7 +322,7 @@ internal sealed class ProtocolServer : IDisposable
             // key it adopts is put in its state.
             Imports: options.SharedState is { } importing && identity is not null
                 ? new ServerStateImport(importing, uploads, () => Task.Run(() => statePublisher.Refresh()), log) : null);
-        services = services with { RequiredProtocol = () => accounts?.RequiresAccountProtocol == true ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
+        services = services with { RequiredProtocol = () => accounts.RequiresAccountProtocol ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
         if (multiAdmin is not null) multiAdmin.Ended = services.AccountEnded;
         // What the server kept of an account that ended: of scheduled sends, those made before createdBefore when
         // given. A Voice number's is forgotten by its own sign-out, which waits for it before the same number can be
@@ -347,7 +344,7 @@ internal sealed class ProtocolServer : IDisposable
         if (identity is null) options.SharedState?.Attach(change => eventLog.AppendShared(change), null);
         // What the providers' catch-ups name goes into the log in the order they happen, ahead of the events that
         // follow them.
-        var caughtUp = new BackendCaughtUp(google, options.Messenger, options.Instagram, accounts);
+        var caughtUp = new BackendCaughtUp(accounts);
         caughtUp.CaughtUp += notice => eventLog.AppendCaughtUp(notice);
         // A server keeps its clients' saved photos' originals, from the rows they write.
         savedPhotos = options.SharedState is { } sharedRows && options.SavedPhotos is { } kept ? new ServerSavedPhotos(sharedRows, kept, log) : null;

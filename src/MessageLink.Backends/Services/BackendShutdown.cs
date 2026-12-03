@@ -1,9 +1,6 @@
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
-using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
 using MessageLink.GoogleMessages.Spike;
 
 namespace MessageLink.App.Services;
@@ -42,16 +39,11 @@ internal static class BackendShutdown
         var settled = sending == 0 || await HelperConnection.WhenMutationsSettledAsync(budget.Sends);
         AppLog.Write($"shutdown sends before={sending} after={HelperConnection.MutationsInFlight} settled={settled} ms={clock.ElapsedMilliseconds}");
 
-        var google = provider.GetRequiredService<GoogleMessagesBackend>();
-        var messenger = provider.GetRequiredService<MessengerBackend>();
-        var instagram = provider.GetRequiredService<InstagramBackend>();
         var voice = provider.GetRequiredService<GoogleVoiceAccounts>();
         var hermes = provider.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>();
         (string Name, Func<Task> Stop)[] stops =
         [
-            ("google", google.StopAsync),
-            ("messenger", messenger.ShutdownAsync),
-            ("instagram", instagram.CloseAsync),
+            .. AccountStops(provider.GetRequiredService<ProviderAccounts>()),
             ("hermes", hermes.CloseAsync),
             // Every account at once: one after another, at up to three seconds each, a few accounts would outrun the
             // bound by themselves. Each finishes its protected cookie save before its close completes.
@@ -60,7 +52,6 @@ internal static class BackendShutdown
                 await Task.WhenAll(voice.Accounts.Select(account => account.DisposeAsync().AsTask()));
                 await voice.DisposeAsync();
             }),
-            .. AddedStops(provider.GetRequiredService<ProviderAccounts>()),
         ];
         var finished = new HashSet<string>();
         async Task Timed(string name, Func<Task> stop)
@@ -83,17 +74,18 @@ internal static class BackendShutdown
         AppLog.Write($"shutdown helpers closed={ended - endedBefore} killed={killed - killedBefore} providers={closed}/{stops.Length} swept={swept} left={HelperConnection.LiveCount} ms={clock.ElapsedMilliseconds}");
     }
 
-    // Each added account, stopped as its service's first account is and in the same step. Left to the sweep, an added
-    // Instagram account's helper would be gone before ProviderAccounts' disposal asked it to save the session, and the
-    // next run would resume from an older one. Named by the account's slot key, which is also its folder name.
-    internal static IEnumerable<(string Name, Func<Task> Stop)> AddedStops(ProviderAccounts accounts)
+    // Every Google Messages, Messenger and Instagram account, the first and each added one, in the providers' bounded
+    // step. Left to the sweep, an added Instagram account's helper would be gone before ProviderAccounts' disposal asked
+    // it to save the session, and the next run would resume from an older one. A first account is named by its service,
+    // an added one also by its slot key, which is also its folder name.
+    internal static IEnumerable<(string Name, Func<Task> Stop)> AccountStops(ProviderAccounts accounts)
     {
-        foreach (var account in accounts.Added)
+        foreach (var account in accounts.Live)
         {
-            var key = account.Registration.Key;
-            if (account.Google is { } google) yield return ($"google:{key}", google.StopAsync);
-            if (account.Messenger is { } messenger) yield return ($"messenger:{key}", messenger.ShutdownAsync);
-            if (account.Instagram is { } instagram) yield return ($"instagram:{key}", instagram.CloseAsync);
+            var name = account.Slot.Key is { } key ? $"{account.Registration.Service}:{key}" : account.Registration.Service;
+            if (account.Google is { } google) yield return (name, google.StopAsync);
+            if (account.Messenger is { } messenger) yield return (name, messenger.ShutdownAsync);
+            if (account.Instagram is { } instagram) yield return (name, instagram.CloseAsync);
         }
     }
 }

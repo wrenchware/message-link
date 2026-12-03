@@ -466,7 +466,7 @@ internal static class HelperRestartChecks
             ["src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs"] = ["ReadSavedSessionAsync()", "ConnectLockedAsync(cookies, adoptLegacy: true)", "HelperSupervisor.Seal(current, force, through)", "RestartRefusal(), RestartAsync)"],
             ["src/MessageLink.Backends/Services/Instagram/InstagramBackend.Restart.cs"] = ["ResumeAsync(automatic: true)", "TakeForUser(", "HelperSupervisor.Seal(current, force, through)", "RestartRefusal(), RestartAsync)"],
             ["src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.Restart.cs"] = ["ReadAsync(Path.Combine(Root, account.Key, \"session.protected\"))", "StopForRestartAsync(force, through)", "RestartRefusal(key), (force, through) => RestartAsync(key, force, through))"],
-            ["src/MessageLink.Backends/Services/HelperRestartTargets.cs"] = ["google?.RestartTarget(() => keeper.Recovering)", "messenger.RestartTarget(signingIn)", "instagram.RestartTarget(signingIn)", "voice.RestartTarget(", "HelperRestartTargets.For("],
+            ["src/MessageLink.Backends/Services/HelperRestartTargets.cs"] = ["google.RestartTarget(() => account.Keeper!.Recovering)", "messenger.RestartTarget(signingIn)", "Instagram?.RestartTarget(signingIn)", "voice.RestartTarget(", "HelperRestartTargets.For("],
             ["src/MessageLink.App/MainWindow.HelperRestart.cs"] = ["HelperRestarter", "HelperRestartStages.RunAsync("],
         };
         foreach (var (path, needed) in files)

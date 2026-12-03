@@ -73,8 +73,6 @@ public static class BackendServices
         collection.AddSingleton<IAttachmentBackend>(sp => sp.GetRequiredService<MediaRouter>());
         collection.AddSingleton<ServerDiagnosticsSource>();
         collection.AddSingleton<IServerDiagnostics>(sp => sp.GetRequiredService<ServerDiagnosticsSource>());
-        collection.AddSingleton<IHelperRestarter>(sp => new ServerHelperRestarter(sp.GetRequiredService<GoogleMessagesBackend>(), sp.GetRequiredService<GoogleSignInKeeper>(),
-            sp.GetRequiredService<MessengerBackend>(), sp.GetRequiredService<InstagramBackend>(), sp.GetRequiredService<GoogleVoiceAccounts>(), AppLog.Write));
         // What the incoming-photo and recent-photo services ask of the server: the concrete objects stay registered for
         // a server that serves them over the protocol, because the interfaces are what a client replaces with its
         // proxies.

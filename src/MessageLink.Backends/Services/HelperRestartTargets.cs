@@ -1,27 +1,23 @@
-using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
 
 // Each service's own restore path behind one shape, for Connection health's Restart. A sign-in the caller says it is
 // running (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own state
-// does; Google's invisible refresh is the keeper's, asked here.
+// does; Google's invisible refresh is the account's keeper's, asked here.
 internal static class HelperRestartTargets
 {
-    public static IHelperRestartTarget? For(string scope, GoogleMessagesBackend? google, GoogleSignInKeeper keeper,
-        MessengerBackend messenger, InstagramBackend instagram, GoogleVoiceAccounts voice, bool signingIn)
+    // firstGoogle: whether this host runs its first Google Messages account (a Linux image without its own browser
+    // doesn't; its added accounts still restart).
+    public static IHelperRestartTarget? For(ConnectionScope scope, ProviderAccounts accounts, GoogleVoiceAccounts voice, bool signingIn, bool firstGoogle)
     {
-        switch (scope)
-        {
-            case "google-direct:": return google?.RestartTarget(() => keeper.Recovering);
-            case "messenger:": return messenger.RestartTarget(signingIn);
-            case "instagram:": return instagram.RestartTarget(signingIn);
-        }
-        if (!scope.StartsWith("gvoice:", StringComparison.Ordinal) || scope.Length <= "gvoice:".Length + 1) return null;
-        return voice.RestartTarget(scope["gvoice:".Length..^1], signingIn);
+        if (scope.Service == ServiceTags.GoogleVoice) return voice.RestartTarget(scope.Account!, signingIn);
+        if (scope is { Account: null } && scope.Service == ServiceTags.GoogleMessages && !firstGoogle) return null;
+        if (accounts.Of(scope) is not { } account) return null;
+        if (account.Google is { } google) return google.RestartTarget(() => account.Keeper!.Recovering);
+        if (account.Messenger is { } messenger) return messenger.RestartTarget(signingIn);
+        return account.Instagram?.RestartTarget(signingIn);
     }
 }
 
@@ -31,31 +27,21 @@ internal static class HelperRestartTargets
 // state, the keeper's recovery) are asked here. The Hold that keeps the client's Connect and Sign out still while a
 // restart runs is the client's to take: its calls reach this server through their own (journaled) methods, and the
 // backend refuses them while it restarts.
-internal sealed class ServerHelperRestarter(GoogleMessagesBackend? google, GoogleSignInKeeper keeper, MessengerBackend messenger,
-    InstagramBackend instagram, GoogleVoiceAccounts voice, HelperRestarts restarts) : IHelperRestarter
+internal sealed class ServerHelperRestarter(ProviderAccounts accounts, GoogleVoiceAccounts voice, HelperRestarts restarts, bool firstGoogle = true) : IHelperRestarter
 {
     // The scope is a client's string and goes no further than the table and the running set, so its size is all that is
     // checked.
     internal const int MaxScopeLength = 128;
-    internal ProviderAccounts? Accounts { get; set; }
 
-    public ServerHelperRestarter(GoogleMessagesBackend? google, GoogleSignInKeeper keeper, MessengerBackend messenger,
-        InstagramBackend instagram, GoogleVoiceAccounts voice, Action<string> log)
-        : this(google, keeper, messenger, instagram, voice, new HelperRestarts(TimeProvider.System, log)) { }
+    public ServerHelperRestarter(ProviderAccounts accounts, GoogleVoiceAccounts voice, Action<string> log, bool firstGoogle = true)
+        : this(accounts, voice, new HelperRestarts(TimeProvider.System, log), firstGoogle) { }
 
     public async Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)
     {
-        IHelperRestartTarget? target;
-        if (scope.Length <= MaxScopeLength && MessageLink.Core.Messaging.AccountNamespace.KeyOf(scope) is { } key && Accounts is { } accounts)
-        {
-            var account = accounts.ByKey(key);
-            if (scope != ProviderAccounts.Scope(account)) return new("refused", "unknown_scope", 0);
-            var native = account.Slot.Ids.Native(scope);
-            target = HelperRestartTargets.For(native, account.Google ?? google, account.Keeper ?? keeper, account.Messenger ?? messenger, account.Instagram ?? instagram, voice, signingIn);
-        }
-        else target = scope.Length > MaxScopeLength ? null : HelperRestartTargets.For(scope, google, keeper, messenger, instagram, voice, signingIn);
-        // A scope no helper serves, or Google's backend missing from a server that was composed without it: said as the
-        // refusals the window already words.
+        var target = scope.Length <= MaxScopeLength && ConnectionScope.Parse(scope) is { } parsed
+            ? HelperRestartTargets.For(parsed, accounts, voice, signingIn, firstGoogle) : null;
+        // A scope no helper serves, an account no longer here, or Google's first account on a server that doesn't run
+        // it: said as the refusals the window already words.
         if (target is null) return new("refused", HelperRestartScope.Service(scope) is null ? "unknown_scope" : "not_started", 0);
         return await restarts.RunAsync(scope, target, settle, force, token).ConfigureAwait(false);
     }

@@ -12,13 +12,12 @@ public static class ServiceScopes
     /// such an id, and a newer server's service this build doesn't know is no service here either), as on Android.</summary>
     public static string? Name(string? scopeOrChatId) => ServiceTags.Of(scopeOrChatId)?.Name;
 
-    /// <summary>The connection scope a conversation id (or a scope) belongs to; null when it names no known service.</summary>
+    /// <summary>The connection scope a conversation id (or a scope) belongs to; null when it names no known service. A
+    /// service's added accounts share its scope here; only Google Voice's accounts are scopes of their own.</summary>
     public static string? Scope(string? id)
     {
         if (ServiceTags.Of(id) is not { } tag) return null;
-        if (!tag.ScopedByAccount) return tag.Prefix;
-        var end = id!.IndexOf(':', tag.Prefix.Length);
-        return end >= 0 ? id[..(end + 1)] : null;
+        return tag.ScopedByAccount ? ConnectionScope.Of(id)?.ToString() : tag.Prefix;
     }
 
     /// <summary>What the composer says under words its conversation's service won't take, and what scheduling such words answers.</summary>

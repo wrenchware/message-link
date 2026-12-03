@@ -14,9 +14,9 @@ internal sealed partial class ProviderAccounts
     private readonly HashSet<string> keeperStarted = [];
     private CancellationToken lifetime;
 
-    internal static string Scope(Account account) => account.Slot.Ids.Qualify(account.Registration.Service switch
-    { "google" => "google-direct:", "messenger" => "messenger:", _ => "instagram:" });
-
+    // The catalog, the restore and the feed below cover added accounts only. The server composes each first account's
+    // with Google Voice's and Hermes': its accounts list (MultipleAccountBackend's original), its restore under the
+    // lifecycle locks and RestoreOnce (ComposedServer), and its events in the provider feed behind Google's gate.
     internal async Task<IReadOnlyList<ChatAccount>> CatalogAsync(CancellationToken token = default)
     {
         await LoadAsync(token);
@@ -110,7 +110,7 @@ internal sealed partial class ProviderAccounts
                         if (account.Instagram is not null && !owner.started.Task.IsCompleted) continue;
                         var ownStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
                         IRealtimeFeed feed = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
-                        var scope = Scope(account);
+                        var scope = account.Scope.ToString();
                         pumps.Add(account.Registration.Key, (ownStop, feed.RunAsync((change, token) => Deliver(change with { Scope = scope }, token), ownStop.Token)));
                     }
                 }

@@ -20,7 +20,7 @@ internal sealed partial class WindowsServerStartup
         {
             var signIn = new ServerSignInHost(sta, Services.GetRequiredService<ServerClientState>(),
                 async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
-                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderAccounts.Scope(account))));
+                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
             account.Keeper!.Start(signIn);
             signIn.EndStartupLoad();
         };

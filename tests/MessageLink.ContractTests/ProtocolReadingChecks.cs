@@ -578,7 +578,7 @@ internal static class ProtocolReadingChecks
         // The server's own table, with no provider behind it: a scope no helper serves, an over-long one, and Google's
         // backend missing are refusals the window already words, and nothing is logged or touched.
         var log = new ConcurrentQueue<string>();
-        var table = new ServerHelperRestarter(null, null!, null!, null!, null!, log.Enqueue);
+        var table = new ServerHelperRestarter(null!, null!, log.Enqueue, firstGoogle: false);
         foreach (var scope in new[] { "bogus:", "gvoice:", "gvoice::", new string('x', ServerHelperRestarter.MaxScopeLength + 1), "" })
             Check(await table.RestartAsync(scope, false, false) is { Outcome: "refused", Code: "unknown_scope" } or { Outcome: "refused", Code: "not_started" } && log.IsEmpty, "scope '" + scope + "' was not refused");
         Check(await table.RestartAsync("google-direct:", false, false) is { Outcome: "refused", Code: "not_started" });

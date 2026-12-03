@@ -3,9 +3,10 @@ using MessageLink.App.Services.Helpers;
 namespace MessageLink.App.Services.GoogleVoice;
 
 // Connection health's Restart for one Voice account: what the paced restart does once a helper has stopped by itself,
-// run at once — the saved session started again, and when Google refuses it, the kept browser profile's refresh. It
+// run at once — the saved session started again. When Google refuses that session it stops at Sign in again, as the
+// other services' restarts do: renewing it from the kept browser profile is Voice's own recovery, never a restart's. It
 // owns the account's recovery throughout, as that restart does, so no other replacement starts beside it; and if it
-// fails, that paced restart takes over, exactly as it would after a crash.
+// fails otherwise, that paced restart takes over, exactly as it would after a crash.
 internal sealed partial class GoogleVoiceAccounts
 {
     private GoogleVoiceAccount? Listed(string key) => Accounts.FirstOrDefault(account => account.Key == key);
@@ -27,8 +28,9 @@ internal sealed partial class GoogleVoiceAccounts
     }
 
     /// <summary>Why a restart of this account may not run now, as a fixed word, or null when it may.</summary>
-    internal string? RestartRefusal(string key) => Listed(key) is not { } account ? "not_started"
-        : account.IsDisposed ? "not_started"
+    internal string? RestartRefusal(string key) => Listed(key) is { } account ? Refusal(account) : "not_started";
+
+    private static string? Refusal(GoogleVoiceAccount account) => account.IsDisposed ? "not_started"
         : account.NeedsSignIn ? "needs_sign_in"
         // A browser recovery, or the paced restart after a stop: already bringing it back.
         : account.Recovery.IsOwned ? HelperSlot.Reconnecting
@@ -41,8 +43,10 @@ internal sealed partial class GoogleVoiceAccounts
     /// </summary>
     internal async Task<string?> RestartAsync(string key, bool force, string? through = null)
     {
-        if (RestartRefusal(key) is { } refusal) return refusal;
-        var account = Listed(key)!;
+        // Looked up once: an account signed out from here on is the one this restart holds, and its gone lifetime
+        // answers not_started below.
+        if (Listed(key) is not { } account) return "not_started";
+        if (Refusal(account) is { } refusal) return refusal;
         if (!account.Recovery.TryBegin()) return HelperSlot.Reconnecting;
         var tag = GoogleVoiceLog.Tag(key);
         var handedOn = false;
@@ -65,10 +69,11 @@ internal sealed partial class GoogleVoiceAccounts
                 }
                 catch (InvalidOperationException failure) when (failure.Message == "auth_required")
                 {
-                    // Google's two hours ran out on the saved sign-in; the browser profile renews it, as after a crash.
+                    // Google refused the saved sign-in. The account waits on a sign-in, as when Voice's own recovery
+                    // cannot renew it; that recovery is not run from here.
                     GoogleVoiceLog.Write($"restart account={tag} refused reason=user");
-                    await RecoverOwnedAsync(account);
-                    return Listed(key) is { IsConnected: true } ? null : "auth_required";
+                    if (Accounts.Contains(account)) account.RequireSignIn();
+                    return "auth_required";
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {

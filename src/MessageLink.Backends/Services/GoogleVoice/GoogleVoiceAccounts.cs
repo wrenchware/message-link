@@ -465,9 +465,9 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         finally { account.Recovery.End(); }
     }
 
-    // The browser refresh, run by whoever owns the account's recovery: an 'auth' event, or a restart whose saved
-    // cookies Google refused. Ending the ownership is the owner's job, so a restart can run it without letting a second
-    // recovery in.
+    // The browser refresh, run by whoever owns the account's recovery: an 'auth' event, or the paced restart after a
+    // stop whose saved cookies Google refused (never Connection health's Restart, which stops at Sign in again). Ending
+    // the ownership is the owner's job, so that restart can run it without letting a second recovery in.
     private async Task RecoverOwnedAsync(GoogleVoiceAccount account)
     {
         Dictionary<string, string>? refreshed = null;

@@ -28,6 +28,8 @@ internal static class HelperRestartChecks
         await InstagramRefusedSealRefundsAsync();
         await InstagramRestartBesideStartAsync();
         await InstagramReadOfRequestAsync();
+        await VoiceRestartSignedOutAsync();
+        await VoiceRestartRefusedAsync();
     }
 
     private static async Task WaitsForSendsAsync()
@@ -543,6 +545,69 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram refuses a read of a conversation that became a request after it was offered, without asking Instagram");
     }
 
+    // A Voice account signed out as its restart begins answers not_started, at whatever moment it left the list, and
+    // nothing throws. A second thread takes the account off the list and puts it back throughout, so some restarts find
+    // it gone at once and others find it listed and lose it just after. The account never started, and its lifetime is
+    // already over, so a restart that gets past its refusal ends at its next step with nothing to stop.
+    private static async Task VoiceRestartSignedOutAsync()
+    {
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        await using var owner = new MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts(null!, new TestKit.XorProtector());
+        var account = new MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount(owner, null);
+        ((CancellationTokenSource)typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount).GetField("lifetime", Private)!.GetValue(account)!).Dispose();
+        var listed = (List<MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount>)typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts).GetField("accounts", Private)!.GetValue(owner)!;
+        using var stop = new CancellationTokenSource();
+        var signingOut = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                lock (listed) listed.Add(account);
+                lock (listed) listed.Remove(account);
+            }
+        });
+        var answers = new HashSet<string?>();
+        Exception? thrown = null;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        try
+        {
+            for (var i = 0; i < 100_000 && clock.Elapsed < TimeSpan.FromSeconds(1.5); i++)
+            {
+                try { answers.Add(await owner.RestartAsync(account.Key, force: false)); }
+                catch (Exception failure) { thrown = failure; break; }
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await signingOut;
+        }
+        Check(thrown is null && answers.SetEquals(["not_started"]) && !account.Recovery.IsOwned);
+        Console.WriteLine("PASS A Voice account signed out as its restart begins answers not started, and nothing throws");
+    }
+
+    // A Voice restart whose saved sign-in Google refuses stops at Sign in again: the kept browser profile is not asked
+    // to renew it, here where it would at once, since that renewal is Voice's own recovery and not a restart's. The
+    // account shows Sign in again, and the next restart is refused as needing a sign-in.
+    private static async Task VoiceRestartRefusedAsync()
+    {
+        const string number = "+15550193";
+        var refusing = 0;
+        await using var rig = new VoiceAccountsRig(sid => Interlocked.Exchange(ref refusing, 0) == 1 ? throw new InvalidOperationException("auth_required") : Task.FromResult(sid));
+        var key = await rig.SaveAsync(number, rig.Profile(), madeAt: DateTimeOffset.UtcNow);
+        Check((await rig.Accounts.RestoreAsync()).Count == 0 && rig.Accounts.Accounts.Single().IsConnected);
+        rig.Browser.Refresh = () => new(new() { ["SID"] = number }, "");
+        var asked = rig.Browser.Refreshes;
+        Interlocked.Exchange(ref refusing, 1);
+        var target = rig.Accounts.RestartTarget(key);
+        var code = await target.RestartAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
+        Check(code == "auth_required" && rig.Browser.Refreshes == asked);
+        var account = rig.Accounts.Accounts.Single();
+        Check(account.NeedsSignIn && !account.IsConnected && rig.Port.Accounts.Single().State == "Sign in again");
+        var refused = new HelperRestartResult("refused", target.Refusal(), 0);
+        Check(refused.Code == "needs_sign_in" && HelperRestarts.Describe(refused) == "Needs signing in again in Settings. A restart can't fix that.");
+        Console.WriteLine("PASS A Voice restart whose saved sign-in Google refuses stops at Sign in again without renewing it from the browser");
+    }
+
     // The harness's protector, which runs Reads once, at the next unseal, before it answers.
     private sealed class Reading : IStateProtector
     {
@@ -569,7 +634,9 @@ internal static class HelperRestartChecks
     {
         var root = RepositoryRoot();
         string Source(string path) => File.ReadAllText(Path.Combine(root, path));
-        string[] never = ["SignInAsync", "SignInWindow", "pair.start", "pair.finish", "reauthenticate", "AddAsync", "CreateProfileAsync", "EnableEncrypted", "ConnectAsync(Dictionary"];
+        string[] never = ["SignInAsync", "SignInWindow", "pair.start", "pair.finish", "reauthenticate", "AddAsync", "CreateProfileAsync", "EnableEncrypted", "ConnectAsync(Dictionary",
+            // Voice's renewal from the kept browser profile, which only its own recovery runs.
+            "RecoverOwnedAsync", "FromBrowserAsync"];
         var files = new Dictionary<string, string[]>
         {
             ["src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs"] = ["ConnectAsync(CancellationToken.None)", "Helper.ReplaceAsync(force, through,", "slot.Serve(RestartRefusal, RestartAsync)"],

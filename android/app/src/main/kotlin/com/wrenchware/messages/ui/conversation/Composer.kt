@@ -1,6 +1,7 @@
 package com.wrenchware.messages.ui.conversation
 
 import com.wrenchware.messages.ui.theme.Symbols
+import com.wrenchware.messages.live.DraftRows
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.SystemClock
@@ -722,7 +723,7 @@ private fun ReplyBar(reply: DraftReply, loaded: Message?, group: Boolean, onCanc
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                message?.let { previewOf(it.copy(outgoing = false, sender = null), group) } ?: reply.preview,
+                message?.let { previewOf(it.copy(outgoing = false, sender = null), group) } ?: DraftRows.shownPreview(reply.preview),
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

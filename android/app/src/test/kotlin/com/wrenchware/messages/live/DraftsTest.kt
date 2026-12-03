@@ -298,6 +298,14 @@ class DraftsTest {
         assertEquals("Also\nYes, at seven", w.shown(sam).text)
     }
 
+    /** A reply whose message is not held and whose words weren't kept saves none: the stand-in is only shown, so the PC's draft keeps its own. */
+    @Test
+    fun aReplyWithNoKeptWordsSavesNone() = runTest {
+        val w = World(this)
+        assertEquals(DraftBack.Kept, w.drafts.giveBack(sam, sam, "Yes", DraftReply("gone", null), via = sam))
+        assertEquals(DraftRows.value("Yes", "gone", null), w.rows.rows[key(sam)])
+    }
+
     /**
      * Words come back only to a draft that can be filed, and are kept only once the phone has kept it: one whose profile isn't known yet takes nothing,
      * and one the phone can't keep holds them in memory alone, which its caller is told so it keeps them too.

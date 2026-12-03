@@ -542,7 +542,7 @@ internal class Sends(
         val send = pending.firstOrNull { it.localId == localId && it.refused && it.words && !it.taken } ?: return@launch
         send.taken = true
         host.publish(listOf(send.chatId), "send")
-        val reply = send.replyTo?.let { real -> DraftReply(host.shownId(real), DraftRows.EARLIER_MESSAGE, send.chatId) }
+        val reply = send.replyTo?.let { real -> DraftReply(host.shownId(real), null, send.chatId) }
         // The draft safe on the phone before the row's record goes; unkept, the row stays (without Retry), and the words with it.
         when (drafts.giveBack(send.listId, send.chatId, send.text, reply, via = send.chatId)) {
             DraftBack.Kept -> {}

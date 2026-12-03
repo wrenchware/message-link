@@ -8,7 +8,7 @@ namespace MessageLink.Presentation.Services;
 internal static class ReplyStandIn
 {
     private const string Text = "Earlier message";
-    // Drafts saved before this wording, and the Android client's (SharedEdits.EARLIER_MESSAGE), carry this one.
+    // Drafts saved before this wording, by either app, carry this one (the Android client's copy: DraftRows.shownPreview).
     private const string Earlier = "Reply to an earlier message";
 
     /// <summary>A reply's saved words as the composer shows them: the stand-in when none were kept.</summary>

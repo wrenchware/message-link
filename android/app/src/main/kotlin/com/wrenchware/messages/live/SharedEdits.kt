@@ -395,8 +395,13 @@ object DraftRows {
             put("ReplyPreview", replyPreview?.let(::JsonPrimitive) ?: JsonNull)
         }
 
-    /** What the PC shows for a reply whose row names no preview (ComposerViewModel). */
-    const val EARLIER_MESSAGE = "Reply to an earlier message"
+    /** What a reply shows when the answered message's own words weren't kept, as the PC shows it (ReplyStandIn). Shown only, never saved. */
+    private const val EARLIER_MESSAGE = "Earlier message"
+    /** The stand-in a draft saved before that wording carries, by the phone or the PC. */
+    private const val EARLIER_WORDING = "Reply to an earlier message"
+
+    /** A reply's kept words as the composer shows them: the stand-in when none were kept. */
+    fun shownPreview(kept: String?): String = if (kept == null || kept == EARLIER_WORDING) EARLIER_MESSAGE else kept
 
     /** Meta AI's account on Messenger and what stands for a reply of it with no words (MetaAiMessages). */
     private const val META_AI = "fb:156025504001094"

@@ -265,7 +265,7 @@ internal class Drafts(
         if (replies.containsKey(id)) return replies[id]
         val (chatId, row) = sourceOf(members, view) ?: return null
         val replyId = row.replyId ?: return null
-        return DraftReply(host.shownId(replyId), row.replyPreview ?: DraftRows.EARLIER_MESSAGE, chatId)
+        return DraftReply(host.shownId(replyId), row.replyPreview, chatId)
     }
 
     // The conversation whose draft row a merge shows (the PC keeps one a member): the first with words, else the first with a reply.

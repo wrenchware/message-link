@@ -187,7 +187,7 @@ data class SendNote(val operationId: String, val at: java.time.Instant, val refu
  * The message a draft answers, kept with the draft as the PC keeps it (SavedDraft's ReplyId and ReplyPreview), so a reply chosen on one device opens with
  * the draft on the other: its id as the thread shows it, one line of it for when it is not loaded, and the conversation it is in when known.
  */
-data class DraftReply(val messageId: String, val preview: String, val chatId: String? = null)
+data class DraftReply(val messageId: String, val preview: String?, val chatId: String? = null)
 
 /**
  * A message being edited: its id and words as they were, what the box held until the edit ends, and where saving it stands ([finished]: nothing more to do

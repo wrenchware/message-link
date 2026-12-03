@@ -126,6 +126,10 @@ class SharedEditsTest {
         assertEquals("Running late? See you at 6", DraftRows.replyPreview(message("Running late?\nSee you at 6\n")))
         assertEquals("Message deleted", DraftRows.replyPreview(message("gone", deleted = true)))
         assertEquals("x".repeat(160) + "…", DraftRows.replyPreview(message("x".repeat(161))))
+        // A reply whose words weren't kept shows the PC's stand-in, drafts saved with the earlier wording included; kept words stay.
+        assertEquals("Earlier message", DraftRows.shownPreview(null))
+        assertEquals("Earlier message", DraftRows.shownPreview("Reply to an earlier message"))
+        assertEquals("Dinner?", DraftRows.shownPreview("Dinner?"))
         // A draft with a reply and no words is still a draft; with neither it is none.
         assertEquals(null, DraftRows.value(""))
         assertEquals("""{"Text":"","ReplyId":"m","ReplyPreview":"Photo"}""", DraftRows.value("", "m", "Photo").toString())

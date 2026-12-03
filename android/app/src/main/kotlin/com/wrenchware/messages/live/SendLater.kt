@@ -566,7 +566,7 @@ internal class SendLater(
 
     // The message [replyTo] (as the server knows it) as a draft or the composer answers it.
     private fun replyOf(replyTo: String?, preview: String?, chatId: String?) =
-        replyTo?.let { real -> DraftReply(host.shownId(real), preview?.ifBlank { null } ?: DraftRows.EARLIER_MESSAGE, chatId) }
+        replyTo?.let { real -> DraftReply(host.shownId(real), preview?.ifBlank { null }, chatId) }
 
     // A scheduled message's file as the composer holds one: from the phone's bytes while it has them, else read whole from the server. Null when it can't be.
     private suspend fun fileBack(rowId: String, place: Int, file: ScheduledFile): OutgoingFile? {

@@ -40,7 +40,7 @@ jobs:
         run: |
           set +e
           go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 || exit 1
-          latest=$(curl -fsS 'https://go.dev/dl/?mode=json' | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["version"])')
+          latest=$(curl -fsS 'https://go.dev/dl/?mode=json' | jq -er '.[0].version')
           [ -n "$latest" ] || { echo "::error::go.dev did not name Go's newest release"; exit 1; }
           body=$RUNNER_TEMP/body.md
           details=$RUNNER_TEMP/details.md

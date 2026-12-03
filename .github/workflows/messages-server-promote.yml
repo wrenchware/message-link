@@ -30,12 +30,9 @@ on:
         default: false
         type: boolean
 
-# packages: latest is moved with the run's own token, which the repository's role in the package's Manage Actions access allows. contents: the
-# Linux package is published as a release with the same token.
+# Write access is the promote job's alone (below).
 permissions:
-  contents: write
-  actions: read
-  packages: write
+  contents: read
 
 # A rollback takes the image workflow's group: it never runs beside a build or its cleanup of old images. A dry run moves nothing and stays out of it,
 # since GitHub cancels a waiting run when another joins its group and a dry run could cancel a waiting build. Called from a build, the caller holds that
@@ -51,6 +48,12 @@ jobs:
     timeout-minutes: 30
     # The release environment, limited to main, holds the package's signing key: no job on another branch can read it.
     environment: release
+    # packages: latest is moved with the run's own token, which the repository's role in the package's Manage Actions access allows. contents: the
+    # Linux package is published as a release with the same token.
+    permissions:
+      contents: write
+      actions: read
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

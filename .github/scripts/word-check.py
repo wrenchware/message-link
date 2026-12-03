@@ -38,9 +38,11 @@ EXEMPT_PATHS = [
     ('*.md', 'the root guide files'),
 ]
 
-# Files with a line that names the agent's folder as a real path, quoted in a list of folders to skip like bin and obj
-# (its worktrees hold whole copies of the repository). Only that quoted name is allowed there.
+# Files with a line that names the agent's folder as a real path, quoted: in a list of folders to skip like bin and obj
+# (its worktrees hold whole copies of the repository), or in the pre-push hook's paths that need no harness run. Only
+# that quoted name is allowed there.
 EXEMPT_LINES = [
+    '.githooks/pre-push',
     'tools/New-ThirdPartyNotices.ps1',
     'tests/MessageLink.ContractTests/RepositoryHygieneChecks.cs',
 ]

@@ -753,7 +753,7 @@ internal static class TailnetDoorChecks
         // refuses a package without it.
         Check(Read("tools", "Build-ServerTarball.ps1").Contains("Exe = 'messages-tailnet'", StringComparison.Ordinal)
             && Read("docker", "messages-server", "systemd", "install.sh").Contains("messages-tailnet", StringComparison.Ordinal), "the Linux package has no tailnet door");
-        Check(Read(".github", "dependabot.yml").Contains("directory: /helpers/Tailnet/door", StringComparison.Ordinal), "Dependabot does not watch the door's Tailscale");
+        Check(Read(".github", "dependabot.yml").Contains("      - /helpers/Tailnet/door\n", StringComparison.Ordinal), "Dependabot does not watch the door's Tailscale");
         // A change to the door alone (a Tailscale security release) must rebuild the images servers pull.
         Check(Read(".github", "workflows", "messages-server.yml").Contains("      - 'helpers/Tailnet/door/**'\n", StringComparison.Ordinal), "the image workflow does not rebuild for the door");
         var watch = Read("helpers", "Tailnet", "door", "parentwatch_linux.go");

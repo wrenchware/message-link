@@ -1,7 +1,7 @@
 # Pull requests when something pinned here has a newer release, so a security fix in a base image, a Go module, a NuGet
 # package or a workflow action shows up as a pull request instead of waiting for an audit, by which time a runtime can be
-# several security releases behind. Nothing merges itself: every pull request is reviewed and goes through the
-# harness like any other change.
+# several security releases behind. Nothing merges itself: the weekly dependency audit judges every pull request, and
+# each goes through the checks like any other change.
 version: 2
 updates:
   - package-ecosystem: docker
@@ -27,7 +27,8 @@ updates:
         patterns: ["SkiaSharp", "SkiaSharp.*"]
   # The Messenger helper is left out on purpose: Dependabot tidies go.mod, and tidying that module moves or bumps a
   # dozen modules at once (its file is deliberately untidy; dependencies are added there by hand). Its shared ones move
-  # with the Instagram helper's, which uses the same third_party copy; govulncheck covers it in an audit.
+  # with the Instagram helper's, which uses the same third_party copy; the weekly Go watch (go-watch.yml) runs govulncheck
+# over it.
   - package-ecosystem: gomod
     directory: /helpers/GoogleMessages/helper
     schedule: { interval: weekly }
@@ -37,14 +38,19 @@ updates:
   - package-ecosystem: gomod
     directory: /helpers/Instagram/helper
     schedule: { interval: weekly }
-  # The server's tailnet door: Tailscale's security releases arrive as pull requests too.
-  # The phone: its Gradle dependencies, and its own copy of Tailscale (Build-Tailnet.ps1 rebuilds it when go.mod changes).
+  # The phone's Gradle dependencies.
   - package-ecosystem: gradle
     directory: /android
     schedule: { interval: weekly }
+  # Tailscale's three copies, so its security releases arrive as pull requests: the phone's (Build-Tailnet.ps1 rebuilds it
+  # when go.mod changes), the server's door, and the PC's helper, which builds over the phone's through a replace and
+  # needs the same versions in its own go.mod. One pull request moves all three.
   - package-ecosystem: gomod
-    directory: /android/tailnet
+    directories:
+      - /android/tailnet
+      - /helpers/Tailnet/door
+      - /helpers/Tailnet/pc
     schedule: { interval: weekly }
-  - package-ecosystem: gomod
-    directory: /helpers/Tailnet/door
-    schedule: { interval: weekly }
+    groups:
+      tailnet:
+        patterns: ["*"]

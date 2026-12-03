@@ -1,8 +1,11 @@
 name: Checks
 
-# What runs with no secrets on every push to main and every pull request: the word check (.github/scripts/word-check.py),
-# which refuses code and comments that name the tools a change was written or reviewed with. The contract harness needs
-# Windows and runs before each push to main.
+# What runs with no secrets on every push to main and every pull request. The word check (.github/scripts/word-check.py)
+# refuses code and comments that name the tools a change was written or reviewed with. The other three fail the breaks a
+# dependency pull request can carry before anyone reads it: Dependabot changes one project's lock file or one Go module
+# and leaves the ones that build over it behind (Presentation's lock file without its dependents', and the PC's tailnet
+# helper twice), and its SDK image pull request moves the Dockerfile without global.json. The contract harness
+# needs Windows and runs before each push to main.
 on:
   push:
     branches: [main]
@@ -23,3 +26,78 @@ jobs:
         run: |
           python3 .github/scripts/word-check.py --self-test
           python3 .github/scripts/word-check.py
+
+  # Publishing restores in locked mode, so a lock file that no longer matches its project's graph stops a release.
+  # Windows, because the app's projects target it.
+  locked-restore:
+    runs-on: windows-2025
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          global-json-file: global.json
+      - name: Restore every project in locked mode
+        run: dotnet restore MessageLink.slnx --locked-mode -p:Platform=x64
+
+  # Each Go module builds read-only for the system it ships on, so a go.mod or go.sum that needs another change fails
+  # here instead of in a helper's build. The PC's tailnet helper builds over android/tailnet through a replace.
+  go-modules:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: helpers/GoogleMessages/helper/go.mod
+          cache: false
+      - name: Build every module read-only
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: '0'
+        run: |
+          failed=0
+          for spec in helpers/GoogleMessages/helper:linux helpers/Messenger/helper:linux helpers/GoogleVoice/helper:linux \
+                      helpers/Instagram/helper:linux helpers/Tailnet/door:linux helpers/Tailnet/pc:windows \
+                      helpers/Tailnet/pc/versioninfo:windows android/tailnet:linux; do
+            dir=${spec%%:*}
+            echo "::group::$dir (${spec##*:})"
+            if ! (cd "$dir" && go mod verify && GOOS=${spec##*:} go build -o "$RUNNER_TEMP/bin/" ./...); then
+              echo "::error::$dir does not build read-only; its go.mod or go.sum needs another change"
+              failed=1
+            fi
+            echo "::endgroup::"
+          done
+          if [ -n "$(git ls-files '*go.mod' | grep -v '^third_party/' | grep -v -x -F -e helpers/GoogleMessages/helper/go.mod \
+              -e helpers/Messenger/helper/go.mod -e helpers/GoogleVoice/helper/go.mod -e helpers/Instagram/helper/go.mod \
+              -e helpers/Tailnet/door/go.mod -e helpers/Tailnet/pc/go.mod -e helpers/Tailnet/pc/versioninfo/go.mod \
+              -e android/tailnet/go.mod)" ]; then
+            echo "::error::A Go module this job doesn't build was added: list it above"
+            failed=1
+          fi
+          exit $failed
+
+  # The server image's SDK and global.json move together: the image builds with the SDK global.json names.
+  sdk-pin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: SDK image matches global.json
+        run: |
+          python3 - <<'PY'
+          import json, re, sys
+          sdk = json.load(open('global.json'))['sdk']['version']
+          images = set(re.findall(r'mcr\.microsoft\.com/dotnet/sdk:([0-9.]+)-', open('docker/messages-server/Dockerfile').read()))
+          if images != {sdk}:
+              print(f"::error::The server image builds with SDK {', '.join(sorted(images))} but global.json names {sdk}: move both together.")
+              sys.exit(1)
+          print(f'SDK {sdk} in both')
+          PY

@@ -67,6 +67,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         Helper = new("instagram", "instagram-helper", 2,
             () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
         Helper.Serve(RestartRefusal, RestartAsync);
+        Typing = new(() => IsConnected, TypistName, sends: new(Helper, TypingIdle, SendTypingAsync));
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
         // but a new sign-in.
         LoadGuard();
@@ -784,7 +785,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private void Stopped(HelperConnection stopped)
     {
         if (!Helper.Release(stopped)) return;
-        ForgetTyping();
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
         var since = readySince;
         var reached = since is not null && ReferenceEquals(since.Helper, stopped);
@@ -894,7 +894,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
             if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the file. Check the conversation before sending it again.");
             chatsReadAt = DateTimeOffset.MinValue;
-            TypingEndedBySend(started, chatId, native);
+            Typing.EndedBySend(started, chatId, native);
             return new(chatId, known.Message(id));
         }
         catch (OperationCanceledException) { throw; }
@@ -1010,7 +1010,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the message. Check the conversation before sending it again.");
         chatsReadAt = DateTimeOffset.MinValue;
-        TypingEndedBySend(started, chatId, known.NativeChat(chatId));
+        Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
     }
 
@@ -1062,7 +1062,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the reply. Check the conversation before sending it again.");
         chatsReadAt = DateTimeOffset.MinValue;
-        TypingEndedBySend(started, chatId, known.NativeChat(chatId));
+        Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
     }
 
@@ -1281,7 +1281,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private async Task CloseCoreAsync()
     {
         if (Helper.Release() is not { } running) return;
-        ForgetTyping();
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
         try { await running.DisposeAsync(); } catch (Exception) { }
     }

@@ -1,5 +1,4 @@
 ﻿using System.Collections.Concurrent;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -21,10 +20,15 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private readonly ConcurrentDictionary<string, GoogleMessage> messages = new();
     internal int HeldMessages => messages.Count;
     private readonly Channel<RealtimeEvent> realtime = Channel.CreateBounded<RealtimeEvent>(256);
-    private readonly DirectTypingState typing = new();
-    private readonly HashSet<string> typingChats = [];
-    private readonly object typingLock = new();
-    internal TimeProvider TypingClock { get; set; } = TimeProvider.System;
+    private TypingChannel? typingChannel;
+    private object? typingChannelLock;
+    // Others' typing only. This account's goes out as starts alone, each with its own end the phone keeps to, since
+    // upstream never sends a stop (PROVIDERS.md): there is no pending stop for the channel to time. Forgotten wherever
+    // the connection is marked down rather than when the helper changes, since a stopped helper stays in place until a
+    // connect replaces it.
+    internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock, () => new(() => connected,
+        (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) ? detail.Participants.FirstOrDefault(p => p.Id == person)?.Name : null,
+        (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) && detail.Participants.Any(p => p.Id == person && p.Self)));
     // The helper calls go to now, and whether it is connected: the slot holds both.
     private HelperConnection? helper => Helper.Current;
     private bool connected => Helper.IsReady;
@@ -158,7 +162,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                     return;
                 }
                 Receive(kind, data);
-            }, Stopped: stopped => { if (!Helper.IsCurrent(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Helper.MarkDown(); lock(typingLock) typing.Clear(); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
+            }, Stopped: stopped => { if (!Helper.IsCurrent(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Helper.MarkDown(); Typing.Forget(); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
             GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
             try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await owner.CallAsync("connect",auth.RootElement,current.Token); }
@@ -213,11 +217,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (kind=="typing")
             {
                 var chat=Models.Qualify(value.GetProperty("chatId").GetString()!);
-                lock(typingLock)
-                {
-                    typingChats.Add(chat);
-                    typing.Apply(chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset(),TypingClock.GetUtcNow());
-                }
+                Typing.Heard(chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset());
             }
             else if(kind=="connection")
             {
@@ -235,7 +235,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost)
                 {
                     Helper.MarkDown();
-                    lock(typingLock) typing.Clear();
+                    Typing.Forget();
                     GoogleMessagesLog.Write("listen failed action=reconnect");
                     Publish(new(RealtimeKind.Disconnected));
                 }
@@ -271,7 +271,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 else { var was=chats.TryGetValue(c.Id,out var held) ? held.Unread : (bool?)null; GoogleMessagesLog.Write($"event=chat state=changed chat={GoogleMessagesLog.Tag(c.Id)} unread={c.Unread} was={(was?.ToString() ?? "unknown")} spam={c.Spam}"); SetChat(c); ArrivalHold.Deliver(c.Id,new(RealtimeKind.ChatChanged,Models.Qualify(c.Id))); }
             }
             else if((kind=="message" || kind=="messageUpdate") && value.Deserialize<GoogleMessage>(Json) is { } m)
-            { var from=messages.TryGetValue(m.Id,out var before) && before.ChatId!=m.ChatId ? before.ChatId : null; var isNew=messages.TryAdd(m.Id,m); GoogleMessagesLog.Write($"event=message state={(isNew ? "new" : "updated")} chat={GoogleMessagesLog.Tag(m.ChatId)} message={GoogleMessagesLog.Tag(m.Id)} status={GoogleMessagesLog.Status(m.Status)} chatUnread={(chats.TryGetValue(m.ChatId,out var owner) ? owner.Unread.ToString() : "unknown")}{ReaderCounts([m],owner)}"); if(!isNew) RememberMessage(m); else ArchiveMessages([m]); if(isNew && kind=="message") NoteRealtimeMessage(); if(isNew && kind=="message" && GoogleModels.EndsTyping(m,owner,DateTimeOffset.UtcNow,out var typist)) lock(typingLock) typing.Ended(Models.Qualify(m.ChatId),typist); if(isNew) HoldIfUnsettled(m); ReinstateIfReal(m); ArrivalHold.Deliver(m.ChatId,new(RealtimeKind.MessageChanged,Models.Qualify(m.ChatId),[Models.Qualify(m.Id)],isNew && kind=="message",DateTimeOffset.UtcNow)); ReleaseIfSettled(m.ChatId); if(from is not null) MessageMoved(from,m); }
+            { var from=messages.TryGetValue(m.Id,out var before) && before.ChatId!=m.ChatId ? before.ChatId : null; var isNew=messages.TryAdd(m.Id,m); GoogleMessagesLog.Write($"event=message state={(isNew ? "new" : "updated")} chat={GoogleMessagesLog.Tag(m.ChatId)} message={GoogleMessagesLog.Tag(m.Id)} status={GoogleMessagesLog.Status(m.Status)} chatUnread={(chats.TryGetValue(m.ChatId,out var owner) ? owner.Unread.ToString() : "unknown")}{ReaderCounts([m],owner)}"); if(!isNew) RememberMessage(m); else ArchiveMessages([m]); if(isNew && kind=="message") NoteRealtimeMessage(); if(isNew && kind=="message" && GoogleModels.EndsTyping(m,owner,DateTimeOffset.UtcNow,out var typist)) Typing.Ended(Models.Qualify(m.ChatId),typist); if(isNew) HoldIfUnsettled(m); ReinstateIfReal(m); ArrivalHold.Deliver(m.ChatId,new(RealtimeKind.MessageChanged,Models.Qualify(m.ChatId),[Models.Qualify(m.Id)],isNew && kind=="message",DateTimeOffset.UtcNow)); ReleaseIfSettled(m.ChatId); if(from is not null) MessageMoved(from,m); }
         }
         catch (Exception) { GoogleMessagesLog.Write("event=invalid action=resync"); Publish(new(RealtimeKind.ResyncRequired)); }
     }
@@ -429,34 +429,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // Best effort: never queue behind a send/history call or reconnect just to send typing.
         // UI cancellation must not kill the shared helper while its response is being drained.
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
-        await connection.CallAsync("ui.typing",new {chatId=Models.Native(chatId),expiresAt=TypingClock.GetUtcNow().AddSeconds(3)},timeout.Token,skipIfBusy:true);
+        await connection.CallAsync("ui.typing",new {chatId=Models.Native(chatId),expiresAt=Typing.Clock.GetUtcNow().AddSeconds(3)},timeout.Token,skipIfBusy:true);
     }
-    public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken=default)
-    {
-        // One per open conversation window, all over the one shared set: the watch tells this one of a conversation
-        // another watcher already saw end and dropped.
-        var watch=new TypingWatch();
-        using var timer=new PeriodicTimer(TimeSpan.FromMilliseconds(300),TypingClock);
-        while(await timer.WaitForNextTickAsync(cancellationToken))
-        {
-            List<TypingUpdate> updates;
-            lock(typingLock)
-            {
-                List<TypingUpdate> current=[];
-                var now=TypingClock.GetUtcNow();
-                foreach(var chat in typingChats.ToArray())
-                {
-                    var users=connected ? typing.Active(chat,now) : [];
-                    chats.TryGetValue(Models.Native(chat),out var detail);
-                    var persons=users.Where(id=>detail?.Participants.Any(p=>p.Id==id && p.Self)!=true).Select(id=>new TypingParticipant(id,detail?.Participants.FirstOrDefault(p=>p.Id==id)?.Name ?? "Someone",typing.ExpiresAt(chat,id))).ToArray();
-                    current.Add(new(chat,persons));
-                    if(users.Count==0) typingChats.Remove(chat);
-                }
-                updates=watch.Next(current);
-            }
-            foreach(var update in updates) yield return update;
-        }
-    }
+    public IAsyncEnumerable<TypingUpdate> WatchAsync(CancellationToken cancellationToken=default) => Typing.WatchAsync(cancellationToken);
     public async Task RunAsync(Func<RealtimeEvent,CancellationToken,Task> receive,CancellationToken cancellationToken)
     {
         // Each run says a refusal afresh: a restarted synchronization forgets what the last one was told, and a sign-in
@@ -488,10 +463,10 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // never Google.
             catch(BackendException ex) when(ex.Failure == BackendFailure.AuthenticationRequired)
             {
-                Helper.MarkDown(); lock(typingLock) typing.Clear();
+                Helper.MarkDown(); Typing.Forget();
                 if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await receive(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
             }
-            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); Helper.MarkDown(); lock(typingLock) typing.Clear(); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
+            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); Helper.MarkDown(); Typing.Forget(); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
             // Not before the pause after a failed attempt, which a call in the meantime would only be refused.
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }

@@ -1,12 +1,10 @@
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MessageLink.Core.Services;
 using MessageLink.App.Services.Helpers;
-using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.Instagram;
 
-// Typing for Instagram, in both directions, the way Messenger does it. The helper reports who started or stopped in
+// Typing for Instagram, in both directions, through its typing channel. The helper reports who started or stopped in
 // the app's own ids, and anyone not reported again within a few seconds is taken to have stopped — upstream's fixed
 // six seconds, since Instagram's own time-to-live has no documented unit. Only inbox conversations: the helper drops
 // reports from anywhere else, and a message request or spam thread is never told this account is typing.
@@ -14,11 +12,9 @@ internal sealed partial class InstagramBackend : ITypingService
 {
     private static readonly TimeSpan TypingLasts = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan TypingIdle = TimeSpan.FromSeconds(5);
-    private readonly object typingLock = new();
-    private readonly DirectTypingState typingNow = new();
-    private readonly HashSet<string> typingChats = new(StringComparer.Ordinal);
-    private readonly OutgoingTyping typingStops = new(TypingIdle);
-    internal TimeProvider TypingClock { get; set; } = TimeProvider.System;
+
+    /// <summary>Others' typing and this account's, reset whenever the helper changes.</summary>
+    internal TypingChannel Typing { get; }
 
     public bool CanReceive => IsConnected;
     public bool CanSend => IsConnected;
@@ -26,69 +22,24 @@ internal sealed partial class InstagramBackend : ITypingService
     private void ReceiveTyping(JsonElement data)
     {
         if (identity is not { } known || InstagramTypingEvent.Read(data, known) is not { } report) return;
-        var now = TypingClock.GetUtcNow();
-        lock (typingLock)
-        {
-            typingChats.Add(report.ChatId);
-            typingNow.Apply(report.ChatId, report.PersonId, report.Active, now + TypingLasts, now);
-        }
+        Typing.Heard(report.ChatId, report.PersonId, report.Active, TypingLasts);
     }
 
-    // Nobody is typing on a connection that has gone; the watchers then say so for every conversation that had
-    // somebody.
-    private void ForgetTyping()
+    private string? TypistName(string chatId, string person)
     {
-        lock (typingLock)
-        {
-            typingNow.Clear();
-            typingStops.Clear();
-        }
+        if (identity is not { } known) return null;
+        return chats.FirstOrDefault(chat => known.Chat(chat.Id) == chatId)?.Participants.FirstOrDefault(p => known.Person(p.Id) == person)?.Name;
     }
 
-    // One per open conversation window, all over the one shared set.
-    public async IAsyncEnumerable<TypingUpdate> WatchAsync([EnumeratorCancellation] CancellationToken cancellationToken = default)
-    {
-        var watch = new TypingWatch();
-        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(300), TypingClock);
-        while (await timer.WaitForNextTickAsync(cancellationToken))
-        {
-            List<TypingUpdate> updates;
-            lock (typingLock)
-            {
-                var now = TypingClock.GetUtcNow();
-                var known = identity;
-                var list = chats;
-                List<TypingUpdate> current = [];
-                foreach (var chatId in typingChats.ToArray())
-                {
-                    var people = IsConnected && known is not null ? typingNow.Active(chatId, now) : [];
-                    var detail = known is null ? null : list.FirstOrDefault(chat => known.Chat(chat.Id) == chatId);
-                    current.Add(new(chatId, people.Select(person => new TypingParticipant(person,
-                        detail?.Participants.FirstOrDefault(p => known!.Person(p.Id) == person)?.Name ?? "Someone",
-                        typingNow.ExpiresAt(chatId, person))).ToArray()));
-                    if (people.Count == 0) typingChats.Remove(chatId);
-                }
-                updates = watch.Next(current);
-            }
-            foreach (var update in updates) yield return update;
-        }
-    }
+    public IAsyncEnumerable<TypingUpdate> WatchAsync(CancellationToken cancellationToken = default) => Typing.WatchAsync(cancellationToken);
 
-    // A start as the person types, returning once it is sent; the stop once they have paused, on a timer the composer's
-    // edits put off, and not tied to the window, so one closed mid-sentence still says the typing stopped.
+    // A start as the person types, returning once it is sent; the stop once they have paused (TypingChannel).
     public async Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default)
     {
         if (identity is not { } known || helper is not { } started || !IsConnected || !known.Owns(chatId)) return;
         var native = known.NativeChat(chatId);
         if (chats.FirstOrDefault(chat => chat.Id == native) is not { Folder: "inbox", ReadOnly: false }) return;
-        var timer = false;
-        lock (typingLock)
-        {
-            if (isTyping) timer = typingStops.Started(chatId, TypingClock.GetUtcNow());
-            else typingStops.Take(chatId);
-        }
-        await SendTypingAsync(started, native, isTyping);
-        if (timer) _ = StopWhenIdleAsync(started, chatId, native);
+        await Typing.SetAsync(started, chatId, native, isTyping);
     }
 
     /// <summary>An edit in the composer, which puts off the stop for a conversation typing was sent to. Every account
@@ -96,35 +47,7 @@ internal sealed partial class InstagramBackend : ITypingService
     public void NoteComposerActivity(string? chatId)
     {
         if (chatId is null || !InstagramIdentity.OwnsAny(chatId) || MessageLink.Core.Messaging.AccountNamespace.KeyOf(chatId) != Slot.Ids.Key) return;
-        lock (typingLock) typingStops.Activity(chatId, TypingClock.GetUtcNow());
-    }
-
-    // A message that went ends the typing that led to it, so the other person is not left watching dots under it.
-    private void TypingEndedBySend(HelperConnection started, string chatId, string native)
-    {
-        bool pending;
-        lock (typingLock) pending = typingStops.Take(chatId);
-        if (pending) _ = SendTypingAsync(started, native, false);
-    }
-
-    private async Task StopWhenIdleAsync(HelperConnection started, string chatId, string native)
-    {
-        while (true)
-        {
-            TimeSpan? wait;
-            lock (typingLock)
-            {
-                // After a recovery the pending stop belongs to the new helper's own start and timer; taking it here
-                // would drop it, since this helper cannot send it any more.
-                if (!ReferenceEquals(helper, started)) return;
-                var now = TypingClock.GetUtcNow();
-                if (typingStops.TakeDue(chatId, now)) break;
-                wait = typingStops.Remaining(chatId, now);
-            }
-            if (wait is not { } delay) return;
-            await Task.Delay(delay, TypingClock);
-        }
-        await SendTypingAsync(started, native, false);
+        Typing.Activity(chatId);
     }
 
     // The helper answers typing beside its queue within six seconds, and at most one more waits per conversation, so

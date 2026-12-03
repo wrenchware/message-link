@@ -52,7 +52,7 @@ internal sealed partial class GoogleMessagesBackend
             // last handed over first.
             return await Helper.ReplaceAsync(force, through, async _ =>
             {
-                lock (typingLock) typing.Clear();
+                Typing.Forget();
                 GoogleMessagesLog.Write($"helper restart by=user forced={force}");
                 Helper.Leave();
                 held = false;

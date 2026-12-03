@@ -10,9 +10,11 @@ using MessageLink.Presentation.Services;
 
 // Typing as each service's backend sends and hears it, on a clock only the check moves. The other person sees this
 // account's typing, so every ui.typing call is pinned to the moment it goes: what the PC's composer sends for one key,
-// thirty seconds of typing, a pause, a message sent, another conversation, the helper replaced, and the account closed.
-// Incoming typing is pinned the same way: what each of two watching windows is told, and when. The expected lines were
-// recorded from the backends before their typing moved into one channel, and the channel must give the same.
+// thirty seconds of typing, pauses, a message sent, another conversation, the helper replaced, another device, a window
+// closed and the account closed. Incoming typing is pinned the same way: what each watching window is told, and when.
+// The expected lines were recorded from each backend's own typing code before it moved into one channel
+// (TypingChannel), and the channel gives the same, but for the order of a Messenger group's typists, marked where it
+// is expected.
 internal static class TypingChannelChecks
 {
     private const string Account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -24,6 +26,7 @@ internal static class TypingChannelChecks
         {
             foreach (var (name, build, end) in Outgoing(kind))
             {
+                // Google's send has no part in its typing, which only ever sends starts.
                 if (name == "send" && kind == "google") continue;
                 await using var service = Service.Of(kind);
                 await service.ConnectAsync();
@@ -72,6 +75,15 @@ internal static class TypingChannelChecks
         // A window closed mid-sentence says nothing more; the account closed lets its helper go.
         yield return ("window closed", s => [.. Keys(s, Pc(s), "A", 0, 3_000)], 15_000);
         yield return ("account closed", s => [.. Keys(s, Pc(s), "A", 0, 3_000), (3_100, s.CloseAsync)], 15_000);
+        // Another device starts in the same conversation on the new helper while the last helper's stop timer still
+        // runs, and is due at the same moment: that timer takes nothing the new helper owes.
+        yield return ("another device", s =>
+        {
+            var pc = Pc(s);
+            var phone = Pc(s);
+            return [(0, () => pc.KeyAsync(s.Chat("A"))), (1_000, s.CloseAsync), (1_500, s.ConnectAsync),
+                (2_000, () => phone.KeyAsync(s.Chat("A"))), (3_500, () => phone.KeyAsync(s.Chat("A")))];
+        }, 15_000);
     }
 
     private static IEnumerable<(string Name, Watched Build, int End)> Incoming(string kind)
@@ -100,6 +112,18 @@ internal static class TypingChannelChecks
             (0, Report(s, "A", s.Known, true)), (1_000, Report(s, "B", s.Stranger, true)),
             (2_000, s.CloseAsync), (3_000, s.ConnectAsync), (4_000, Report(s, "A", s.Known, true)),
         ], 12_000);
+        // Someone else typing there on the new helper: whether the one the last helper reported comes back with them.
+        yield return ("left from the last helper", (s, seen, stop) =>
+        [
+            (0, Watch(s, "w1", seen, stop)),
+            (0, Report(s, "A", s.Known, true)), (2_000, s.CloseAsync), (2_500, s.ConnectAsync), (3_000, Report(s, "A", s.Stranger, true)),
+        ], 10_000);
+        // The helper stops taking calls for a moment and is ready again, still the same one.
+        yield return ("helper down", (s, seen, stop) =>
+        [
+            (0, Watch(s, "w1", seen, stop)),
+            (0, Report(s, "A", s.Known, true)), (1_000, s.DownAsync), (2_000, s.UpAsync),
+        ], 8_000);
         if (kind == "google")
             yield return ("self", (s, seen, stop) => [(0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", "me", true))], 4_000);
     }
@@ -175,6 +199,20 @@ internal static class TypingChannelChecks
         public abstract Task ConnectAsync();
         public abstract Task CloseAsync();
 
+        public Task DownAsync()
+        {
+            Helper.MarkDown();
+            return Task.CompletedTask;
+        }
+
+        public Task UpAsync()
+        {
+            Check(Helper.MarkReady(Helper.Current!));
+            return Task.CompletedTask;
+        }
+
+        protected abstract HelperSlot Helper { get; }
+
         public async Task WatchAsync(string name, List<string> seen, CancellationToken stop)
         {
             try
@@ -221,7 +259,7 @@ internal static class TypingChannelChecks
         public InstagramService()
         {
             backend = new(Protector, new Present(), new MessageLink.Storage.InstagramSessionStore(Root, Protector));
-            backend.TypingClock = Clock;
+            backend.Typing.Clock = Clock;
             typeof(InstagramBackend).GetField("identity", Private)!.SetValue(backend, identity);
             typeof(InstagramBackend).GetField("chats", Private)!.SetValue(backend, new[]
             {
@@ -252,6 +290,8 @@ internal static class TypingChannelChecks
         }
 
         // As a connect, a sign-out and a quit let the helper go.
+        protected override HelperSlot Helper => backend.Helper;
+
         public override Task CloseAsync() => (Task)typeof(InstagramBackend).GetMethod("CloseCoreAsync", Private)!.Invoke(backend, null)!;
 
         public override async ValueTask DisposeAsync()
@@ -268,7 +308,7 @@ internal static class TypingChannelChecks
         public MessengerService()
         {
             backend = new(Protector, new ProviderAccountSlot(null, Root));
-            backend.TypingClock = Clock;
+            backend.Typing.Clock = Clock;
             var at = Clock.Start;
             typeof(MessengerBackend).GetField("chats", Private)!.SetValue(backend, new[]
             {
@@ -299,6 +339,8 @@ internal static class TypingChannelChecks
         }
 
         // As a connect and a sign-out let the helper go.
+        protected override HelperSlot Helper => backend.Helper;
+
         public override Task CloseAsync() => (Task)typeof(MessengerBackend).GetMethod("CloseAsync", Private)!.Invoke(backend, null)!;
 
         public override async ValueTask DisposeAsync()
@@ -315,7 +357,7 @@ internal static class TypingChannelChecks
         public GoogleService()
         {
             backend = new(null!, null!, null!, Protector, new ProviderAccountSlot(null, Root));
-            backend.TypingClock = Clock;
+            backend.Typing.Clock = Clock;
             var chats = (System.Collections.Concurrent.ConcurrentDictionary<string, GoogleChat>)typeof(GoogleMessagesBackend).GetField("chats", Private)!.GetValue(backend)!;
             chats["42"] = new GoogleChat("42", "Ann", [new("p1", "Ann", false, "n1"), new("me", "Me", true, "n0")], "", Clock.Start, false, false);
             chats["43"] = new GoogleChat("43", "Bo", [new("p2", "Bo", false, "n2"), new("me", "Me", true, "n0")], "", Clock.Start, false, false);
@@ -344,6 +386,8 @@ internal static class TypingChannelChecks
         }
 
         // As its connect lets the last helper go before starting the next.
+        protected override HelperSlot Helper => backend.Helper;
+
         public override Task CloseAsync()
         {
             backend.Helper.Release();
@@ -489,6 +533,12 @@ internal static class TypingChannelChecks
         [
             "0.000 h1 t1 start",
         ],
+        [("instagram", "out another device")] =
+        [
+            "0.000 h1 t1 start",
+            "2.000 h2 t1 start",
+            "8.500 h2 t1 stop",
+        ],
         [("instagram", "in reports")] =
         [
             "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
@@ -519,6 +569,18 @@ internal static class TypingChannelChecks
             "2.100 w1 instagram:acct:chat:dDI []",
             "4.200 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@10.000]",
             "10.200 w1 instagram:acct:chat:dDE []",
+        ],
+        [("instagram", "in left from the last helper")] =
+        [
+            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+            "2.100 w1 instagram:acct:chat:dDE []",
+            "3.300 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@9.000]",
+            "9.000 w1 instagram:acct:chat:dDE []",
+        ],
+        [("instagram", "in helper down")] =
+        [
+            "0.300 w1 instagram:acct:chat:dDE [instagram:acct:user:456:Ann@6.000]",
+            "1.200 w1 instagram:acct:chat:dDE []",
         ],
         [("messenger", "out one key")] =
         [
@@ -576,6 +638,12 @@ internal static class TypingChannelChecks
         [
             "0.000 h1 100 start",
         ],
+        [("messenger", "out another device")] =
+        [
+            "0.000 h1 100 start",
+            "2.000 h2 100 start",
+            "8.500 h2 100 stop",
+        ],
         [("messenger", "in reports")] =
         [
             "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
@@ -591,10 +659,12 @@ internal static class TypingChannelChecks
             "10.000 w2 messenger:100 []",
             "10.200 w1 messenger:100 []",
         ],
+        // The one change: two people typing at once in a Messenger group are listed by id, as Instagram and Google
+        // Messages list them, where Messenger's own map listed them in the order it first heard them (999, then 456).
         [("messenger", "in group order")] =
         [
-            "0.300 w1 messenger:100 [fb:999:Someone@6.000,fb:456:Ann@6.100]",
-            "1.200 w1 messenger:100 [fb:999:Someone@7.000,fb:456:Ann@6.100]",
+            "0.300 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@6.000]",
+            "1.200 w1 messenger:100 [fb:456:Ann@6.100,fb:999:Someone@7.000]",
             "6.300 w1 messenger:100 [fb:999:Someone@7.000]",
             "7.200 w1 messenger:100 []",
         ],
@@ -606,6 +676,20 @@ internal static class TypingChannelChecks
             "2.100 w1 messenger:200 []",
             "4.200 w1 messenger:100 [fb:456:Ann@10.000]",
             "10.200 w1 messenger:100 []",
+        ],
+        [("messenger", "in left from the last helper")] =
+        [
+            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+            "2.100 w1 messenger:100 []",
+            "3.300 w1 messenger:100 [fb:999:Someone@9.000]",
+            "9.000 w1 messenger:100 []",
+        ],
+        // Messenger hears typing while it has a helper at all, where Instagram and Google Messages hear it only while
+        // connected: a helper that stops taking calls for a moment leaves Ann showing until her report runs out.
+        [("messenger", "in helper down")] =
+        [
+            "0.300 w1 messenger:100 [fb:456:Ann@6.000]",
+            "6.000 w1 messenger:100 []",
         ],
         [("google", "out one key")] =
         [
@@ -649,6 +733,11 @@ internal static class TypingChannelChecks
         [
             "0.000 h1 42 start until=3.000",
         ],
+        [("google", "out another device")] =
+        [
+            "0.000 h1 42 start until=3.000",
+            "2.000 h2 42 start until=5.000",
+        ],
         [("google", "in reports")] =
         [
             "0.300 w1 google-direct:42 [p1:Ann@10.000]",
@@ -674,6 +763,19 @@ internal static class TypingChannelChecks
             "2.100 w1 google-direct:42 []",
             "2.100 w1 google-direct:43 []",
             "4.200 w1 google-direct:42 [p1:Ann@14.000]",
+        ],
+        // Google forgets others' typing where it marks its connection down, not when a connect lets the last helper go,
+        // so Ann, reported on the last helper and not yet run out, comes back with the next report there.
+        [("google", "in left from the last helper")] =
+        [
+            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+            "2.100 w1 google-direct:42 []",
+            "3.300 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@13.000]",
+        ],
+        [("google", "in helper down")] =
+        [
+            "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+            "1.200 w1 google-direct:42 []",
         ],
         [("google", "in self")] =
         [

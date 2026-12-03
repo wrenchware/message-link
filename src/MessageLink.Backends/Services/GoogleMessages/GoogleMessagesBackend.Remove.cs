@@ -64,7 +64,7 @@ internal sealed partial class GoogleMessagesBackend
             signIn.SignedIn();
             authenticationRequired = false; lastLogoutMarker = null; renewalFailure = null; LastSignInFailure = null; presumedFor = null; qrSession = false;
             connectFailures = 0; ClearPause();
-            lock (typingLock) typing.Clear();
+            Typing.Forget();
             ForgetDefaultSms(); ForgetSims();
             GoogleMessagesLog.Write($"remove outcome=removed phone={outcome}");
         }

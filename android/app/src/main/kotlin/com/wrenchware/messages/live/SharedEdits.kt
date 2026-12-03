@@ -395,7 +395,7 @@ object DraftRows {
             put("ReplyPreview", replyPreview?.let(::JsonPrimitive) ?: JsonNull)
         }
 
-    /** What a reply shows when the answered message's own words weren't kept, as the PC shows it (ReplyStandIn). Shown only, never saved. */
+    /** What a reply shows when the answered message's own words weren't kept, as the PC shows it (ComposerDrafts.ReplyLine). Shown only, never saved. */
     private const val EARLIER_MESSAGE = "Earlier message"
     /** The stand-in a draft saved before that wording carries, by the phone or the PC. */
     private const val EARLIER_WORDING = "Reply to an earlier message"

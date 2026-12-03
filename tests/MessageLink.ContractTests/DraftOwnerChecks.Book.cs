@@ -13,6 +13,57 @@ internal static partial class DraftOwnerChecks
         await AccountSwitchDuringARestoreAsync();
         await UndoAfterTheWindowClosedAsync();
         Console.WriteLine("PASS The drafts keep one copy of a conversation for every window, take held sends into conversations no window shows, open again as an account that changed during a restore, and undo a send whose window has closed");
+        await RepliesAsync();
+        Console.WriteLine("PASS A draft's reply: one put back never replaces one chosen since, Send later lets go of only the one it kept, the box holding it hears each change, and a reply with no kept words shows Earlier message without saving it");
+    }
+
+    // The reply a draft answers is the drafts' own. A reply that comes back with words (an undone or refused send, an edited
+    // scheduled message) never replaces one chosen since; Send later lets go of only the reply it kept; the box holding the
+    // conversation hears each change and no other does; and the strip's line stands in for words that weren't kept.
+    private static async Task RepliesAsync()
+    {
+        const string X = "google-direct:replies", Y = "google-direct:replies-unboxed";
+        var f = Fixture();
+        var book = new ComposerDrafts(f.Owners);
+        var box = new Box(book, f);
+        await box.OpenAsync(X);
+        var profile = (await f.State.ProfileAsync())!;
+        var heard = box.RepliesHeard;
+        BookCheck(book.ReplyOf(X) is null && book.ReplyLine(X) == "");
+
+        book.ChooseReply(X, new("m1", "What was said"));
+        BookCheck(book.ReplyLine(X) == "What was said" && box.RepliesHeard == heard + 1);
+        book.PutBackReply(X, new("m2", null));
+        BookCheck(book.ReplyOf(X) == new DraftReply("m1", "What was said") && box.RepliesHeard == heard + 1);
+        BookCheck(book.TakeReply(X) == new DraftReply("m1", "What was said") && book.ReplyOf(X) is null && box.RepliesHeard == heard + 2);
+        book.PutBackReply(X, new("m2", null));
+        BookCheck(book.ReplyLine(X) == "Earlier message" && box.RepliesHeard == heard + 3);
+        book.PutBackReply(X, null);
+        BookCheck(book.ReplyOf(X)?.MessageId == "m2" && box.RepliesHeard == heard + 3);
+
+        // Choosing the same reply again is heard too: it puts the caret back in the box.
+        book.ChooseReply(X, new("m2", null));
+        BookCheck(box.RepliesHeard == heard + 4);
+        heard++;
+        // A draft saved before "Earlier message" carries the older stand-in (the phone's too): shown as the new one.
+        book.ChooseReply(X, new("m3", "Reply to an earlier message"));
+        BookCheck(book.ReplyLine(X) == "Earlier message" && box.RepliesHeard == heard + 4);
+        // Send later lets go of the reply it kept, and not of one chosen while it was being kept.
+        book.LetGoOfReply(X, new("m2", null));
+        BookCheck(book.ReplyOf(X)?.MessageId == "m3");
+        book.LetGoOfReply(X, new("m3", "Reply to an earlier message"));
+        BookCheck(book.ReplyOf(X) is null && box.RepliesHeard == heard + 5);
+
+        // A conversation no box holds keeps its reply, and no box hears of it.
+        book.PutBackReply(Y, new("m4", null));
+        BookCheck(book.ReplyLine(Y) == "Earlier message" && box.RepliesHeard == heard + 5);
+
+        // The stand-in is shown only: the draft keeps the words it was saved with, or none.
+        book.PutBackReply(X, new("m5", null));
+        box.Type("Words");
+        BookCheck(await book.FlushAsync(X, box) && await f.State.ReadAsync<SavedDraft>(profile, "draft", X) is { Text: "Words", ReplyId: "m5", ReplyPreview: null });
+        book.CancelReply(X);
+        BookCheck(await book.FlushAsync(X, box) && await f.State.ReadAsync<SavedDraft>(profile, "draft", X) is { Text: "Words", ReplyId: null });
     }
 
     // A conversation moves from the main window to a window of its own: the second box opens it from the one copy held
@@ -150,7 +201,8 @@ internal static partial class DraftOwnerChecks
         string IDraftBox.Box => Text;
         public void Show(string text) => Text = text;
         public void TakeRemote(string text) => Text = text;
-        public void RepliesChanged() { }
+        public int RepliesHeard;
+        public void RepliesChanged() => RepliesHeard++;
         public void ReportStorage(string? status) { }
         public void RestoreSubmitted(string chatId, string submitted) => Text = ComposerDrafts.Follow(Text, submitted);
         public void ShowNotice(string notice) { }

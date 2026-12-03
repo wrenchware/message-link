@@ -36,15 +36,15 @@ public sealed partial class ComposerViewModel
     {
         if (!CanScheduleWith(files is { Count: > 0 }) || scheduledSends is null || chatId is null) return false;
         var target = chatId; var body = Text;
-        var reply = replies.TryGetValue(target, out var selectedReply) ? selectedReply : default;
+        var reply = book.ReplyOf(target);
         SetScheduling(target, true);
         try
         {
-            try { await scheduledSends.ScheduleAsync(target, body, due, reply.Id, reply.Preview, files); }
+            try { await scheduledSends.ScheduleAsync(target, body, due, reply?.MessageId, reply?.Preview, files); }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException) { Status = ex.Message; return false; }
             catch (Exception) { Status = "Couldn't schedule this message: Message Link couldn't save it."; return false; }
             // The words go only once they are kept; typing that happened meanwhile stays, as it does for a send.
-            if (reply.Id is not null && replies.TryGetValue(target, out var current) && current == reply) { replies.Remove(target); NotifyReply(); }
+            if (reply is not null) book.LetGoOfReply(target, reply);
             ClearSubmittedText(target, body);
         }
         finally { SetScheduling(target, false); }
@@ -75,8 +75,7 @@ public sealed partial class ComposerViewModel
         if (taken is not { } item) return null;
         // Its words are what was asked to come back to the box, so an edit of a sent message there ends first.
         if (Holds(item.ChatId) && !IsSavingEdit) EndEdit();
-        if (item.ReplyToId is not null && !replies.ContainsKey(item.ChatId))
-        { replies[item.ChatId] = (item.ReplyToId, item.ReplyPreview); NotifyReply(); }
+        book.PutBackReply(item.ChatId, DraftReply.Of(item.ReplyToId, item.ReplyPreview));
         RestoreSubmittedText(item.ChatId, item.Text);
         if (Holds(item.ChatId)) ScheduleDraftSave();
         // Said where the words went: this box, or the one holding the conversation now if this one let it go meanwhile (its window closed).

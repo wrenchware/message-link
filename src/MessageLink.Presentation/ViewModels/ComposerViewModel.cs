@@ -11,16 +11,16 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     private readonly Outbox outbox;
     private readonly IMessageActions? messageActions;
     // A reply chosen before an edit began is kept, out of sight, and is there again when the edit ends.
-    public bool HasReply => chatId is not null && editing is null && replies.ContainsKey(chatId);
+    public bool HasReply => chatId is not null && editing is null && book.ReplyOf(chatId) is not null;
     public bool CanChooseRoute => !HasReply && editing is null;
-    public string ReplyPreview => chatId is not null && replies.TryGetValue(chatId, out var reply) ? ReplyStandIn.Of(reply.Preview) : "";
+    public string ReplyPreview => chatId is null ? "" : book.ReplyLine(chatId);
     public string? ReplyId => chatId is null ? null : SelectedReplyId(chatId);
     public bool SelectReply(string targetChat, string messageId, string preview)
     {
         if (targetChat != chatId || messageActions is null || IsSavingEdit) return false;
         // Choosing Reply while editing leaves the edit: the reply is for a new message.
         EndEdit();
-        replies[targetChat] = (messageId, preview); NotifyReply(); ScheduleDraftSave(); return true;
+        book.ChooseReply(targetChat, new(messageId, preview)); ScheduleDraftSave(); return true;
     }
     public Func<string, Task<bool>>? PrepareReplyRouteAsync { get; set; }
     public async Task<bool> SelectReplyAsync(string targetChat, string messageId, string preview)
@@ -30,7 +30,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     }
     private void NotifyReply() { NoteQueuedReplyChange(); OnPropertyChanged(nameof(HasReply)); OnPropertyChanged(nameof(ReplyPreview)); OnPropertyChanged(nameof(ReplyId)); OnPropertyChanged(nameof(CanChooseRoute)); }
     [RelayCommand]
-    private void CancelReply() { if (chatId is not null) replies.Remove(chatId); NotifyReply(); ScheduleDraftSave(); }
+    private void CancelReply() { if (chatId is not null) book.CancelReply(chatId); ScheduleDraftSave(); }
     private CancellationTokenSource? permissionRequest;
     private string? chatId;
     public string? ChatId => chatId;
@@ -184,7 +184,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         SendDelaySummary = $"Last composer send waited {System.Diagnostics.Stopwatch.GetElapsedTime(queued.QueuedAt).TotalSeconds:0.0} s after Enter (first waiting for the {queued.WaitingFor}).";
         await SendCommand.ExecuteAsync(null);
     }
-    private string? SelectedReplyId(string target) => replies.TryGetValue(target, out var reply) ? reply.Id : null;
+    private string? SelectedReplyId(string target) => book.ReplyOf(target)?.MessageId;
     // Marked the moment the reply changes, so cancelling it and choosing the same message again does not bring the send back;
     // said when the check allows the send, after the check's own hint.
     private bool queuedReplyChanged;
@@ -300,6 +300,8 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
             {
                 // Kept: the box holds the words again, with any that came back to the draft while it was saved.
                 if ((drafts.TryGetValue(id, out var held) ? held : "") is var words && words != Text) { restoringDraft = true; Text = words; restoringDraft = false; }
+                // A reply that came back while it was let go told no box (ComposerDrafts.BoxOf finds none then).
+                NotifyReply();
                 IsReady = true;
                 await RefreshPermissionAsync();
                 if (book.TakeNotice(id) is { } notice) Status = notice;
@@ -372,8 +374,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         var otherAccount = WaitingAsOtherAccount(message);
         var waited = ForgetWaiting(message);
         if (otherAccount) return;
-        if (message.ReplyToId is not null && !replies.ContainsKey(message.ChatId))
-        { replies[message.ChatId] = (message.ReplyToId, null); NotifyReply(); }
+        book.PutBackReply(message.ChatId, DraftReply.Of(message.ReplyToId));
         // This composer's window has closed since: the words go where the conversation's draft is now (another box, or the one
         // held). Drafts of its own alone keep them in the saved row, where the next composer reads them.
         if (holdsEnded) { if (!alone) book.Restore(this, message.ChatId, message.Text); return; }
@@ -393,8 +394,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         var id = message.ChatId;
         // Not in this box: the drafts put them where the conversation's words are (another box, or the draft held).
         if (!Holds(id)) return await book.ReturnHeldAsync(this, message);
-        if (message.ReplyToId is not null && !replies.ContainsKey(id))
-        { replies[id] = (message.ReplyToId, null); NotifyReply(); }
+        book.PutBackReply(id, DraftReply.Of(message.ReplyToId));
         if (editing is { } session) session.SavedDraft = ComposerDrafts.Follow(session.SavedDraft, message.Text);
         else Text = ComposerDrafts.Follow(Text, message.Text);
         return await FlushDraftAsync(id);
@@ -454,12 +454,11 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (!CanSend() || chatId is null) return;
         if (Status == QueuedReplyChangedStatus) Advisory("Enter to send · Shift+Enter for a new line");
         var target = chatId; var body = Text;
-        var reply = replies.TryGetValue(target, out var selectedReply) ? selectedReply : default;
+        var reply = book.TakeReply(target);
         // With Undo send on the words stay in the saved draft until the wait ends, so a crash in it cannot lose them.
-        var words = outbox.Hold > TimeSpan.Zero ? book.Wait(target, body, reply.Id, reply.Preview) : null;
+        var words = outbox.Hold > TimeSpan.Zero ? book.Wait(target, body, reply) : null;
         if (words is not null) ownWaits.Add(words.LocalId);
         Func<Task<bool>>? holdEnding = words is null ? null : async () => { try { return await book.LetGoOfWaitingAsync(target, words); } finally { Waited(words.LocalId); } };
-        replies.Remove(target); NotifyReply();
         Text = ""; drafts.Remove(target);
         // The pending message is added to the outbox — and so to the conversation — before anything is awaited, so it
         // appears the moment Enter is pressed. Clearing the saved draft runs alongside rather than in front of it.
@@ -467,12 +466,12 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         Sending?.Invoke(this, target);
         try
         {
-            if (reply.Id is not null && messageActions is not null)
-                await outbox.SendOperationAsync(target, body, ct => messageActions.ReplyAsync(target, reply.Id, body, ct), true, reply.Id, holdFor: this, localId: words?.LocalId, holdEnding: holdEnding);
+            if (reply is not null && messageActions is not null)
+                await outbox.SendOperationAsync(target, body, ct => messageActions.ReplyAsync(target, reply.MessageId, body, ct), true, reply.MessageId, holdFor: this, localId: words?.LocalId, holdEnding: holdEnding);
             else await outbox.SendAsync(target, body, this, holdEnding, words?.LocalId);
             await cleared;
         }
-        catch (Exception) { if (words is not null) { book.Unwait(target, words); Waited(words.LocalId); } drafts[target] = body; if (reply.Id is not null) replies.TryAdd(target, reply); NotifyReply(); if (chatId == target && Text.Length == 0) Text = body; Status = "Review pending sends before sending more messages."; }
+        catch (Exception) { if (words is not null) { book.Unwait(target, words); Waited(words.LocalId); } drafts[target] = body; book.PutBackReply(target, reply); if (chatId == target && Text.Length == 0) Text = body; Status = "Review pending sends before sending more messages."; }
     }
     [RelayCommand(CanExecute = nameof(CanRestore))]
     private void RestoreRejected()
@@ -482,8 +481,8 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
         if (restored is not null)
         {
             Text = Text.Length == 0 ? restored.Text : Text + Environment.NewLine + restored.Text;
-            if (restored.ReplyToId is not null) replies[chatId] = (restored.ReplyToId, null);
-            NotifyReply();
+            // Replaces a reply chosen since, where every other put-back keeps it (ComposerDrafts.PutBackReply).
+            if (DraftReply.Of(restored.ReplyToId) is { } reply) book.ChooseReply(chatId, reply);
         }
     }
     /// <summary>
@@ -495,8 +494,7 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     {
         if (IsSavingEdit || outbox.TakeRejectedText(localId) is not { } restored) return false;
         if (restored.ChatId == chatId) EndEdit();
-        if (restored.ReplyToId is not null && !replies.ContainsKey(restored.ChatId))
-        { replies[restored.ChatId] = (restored.ReplyToId, null); NotifyReply(); }
+        book.PutBackReply(restored.ChatId, DraftReply.Of(restored.ReplyToId));
         RestoreSubmittedText(restored.ChatId, restored.Text);
         if (restored.ChatId == chatId) ScheduleDraftSave();
         return restored.ChatId == chatId;

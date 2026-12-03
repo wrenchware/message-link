@@ -154,9 +154,10 @@ internal sealed class InstagramSessionKnowledge
     /// than the page's newest message, or with that message as its newest (the list's time is the conversation's last
     /// activity).
     /// </summary>
-    public bool Current(object connection, string chatId, long listedAt, string? listedNewestId)
+    public bool Current(object connection, InstagramIdentity identity, InstagramChat listed)
     {
-        lock (gate) return Held.Current(connection, chatId, listedAt, listedNewestId);
+        var (chatId, newestId) = Listed(identity, listed);
+        lock (gate) return Held.Current(connection, chatId, listed.At, newestId);
     }
 
     /// <summary>
@@ -164,10 +165,16 @@ internal sealed class InstagramSessionKnowledge
     /// null when no current page is held. Complete only when the page reaches back to that moment, or holds the whole
     /// conversation, and every message since it fits.
     /// </summary>
-    public HeldHistory? HeldHistory(object connection, string chatId, long listedAt, string? listedNewestId, DateTimeOffset after, int limit)
+    public HeldHistory? HeldHistory(object connection, InstagramIdentity identity, InstagramChat listed, DateTimeOffset after, int limit)
     {
-        lock (gate) return Held.Answer(connection, chatId, listedAt, listedNewestId, after, limit);
+        var (chatId, newestId) = Listed(identity, listed);
+        lock (gate) return Held.Answer(connection, chatId, listed.At, newestId, after, limit);
     }
+
+    // The list row names its conversation and newest message by Instagram's ids, and a held page keeps the app's.
+    // Taking the row itself, not ids, keeps a caller from comparing one kind with the other.
+    private static (string Chat, string? NewestId) Listed(InstagramIdentity identity, InstagramChat listed) =>
+        (identity.Chat(listed.Id), listed.Last is { } last ? identity.Message(last.Id) : null);
 
     /// <summary>The helper was replaced: every page held is forgotten, and every read begun so far is retired.
     /// InstagramNewestReads.Clear calls it.</summary>

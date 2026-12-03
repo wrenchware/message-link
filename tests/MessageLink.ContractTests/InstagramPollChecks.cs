@@ -115,9 +115,9 @@ internal static class InstagramPollChecks
         var connection = new object();
         var knowledge = new InstagramSessionKnowledge();
         knowledge.Answered(connection, chat, knowledge.BeginRead(), [identity.Map(Said("a1", 1000) with { ChatId = "a" })], hasMore: true, hold: false);
-        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("a1"), inbox) == new InstagramReadPoint("a1", 1000, "message", 0));
-        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("gone"), inbox) == new InstagramReadPoint("gone", 9000, "list", 0));
-        Check(InstagramMarkRead.Point(knowledge, connection, identity, chat, identity.Message("gone"), null).At == 0);
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("a1"), inbox) == new InstagramReadPoint("a1", 1000, "message", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("gone"), inbox) == new InstagramReadPoint("gone", 9000, "list", 0));
+        Check(InstagramMarkRead.Point(knowledge, connection, identity, identity.Message("gone"), null).At == 0);
         Console.WriteLine("PASS Instagram marks only the inbox read, with the message's own time");
         ReadThroughNotices();
     }
@@ -140,7 +140,7 @@ internal static class InstagramPollChecks
             // The message read is remembered whatever page is held: the rule under test is the page's alone.
             knowledge.Answered(connection, chat, knowledge.BeginRead(), [At("m1", 1000)], hasMore: true, hold: false);
             knowledge.Answered(connection, chat, knowledge.BeginRead(), page, hasMore, hold: true);
-            return InstagramMarkRead.Point(knowledge, on ?? connection, identity, chat, identity.Message("m1"), row);
+            return InstagramMarkRead.Point(knowledge, on ?? connection, identity, identity.Message("m1"), row);
         }
         Check(Notice("x", 1).IsHidden);
         // The read goes through the notices after the message: one read clears the thread.
@@ -217,9 +217,9 @@ internal static class InstagramPollChecks
         knowledge.Unsent(identity.Message("m3"));
         knowledge.Unsent(photo.Id);
         // The list not yet read again still names the page's newest: the page stands, without what was taken back.
-        Check(knowledge.HeldHistory(connection, chat, 3000, identity.Message("m3"), DateTimeOffset.MinValue, 50) is { Complete: true } held
+        Check(knowledge.HeldHistory(connection, identity, Row(identity, chat, 3000, "m3"), DateTimeOffset.MinValue, 50) is { Complete: true } held
             && held.Messages.Select(message => message.Id).SequenceEqual([identity.Message("m1")]));
-        Check(knowledge.Current(connection, chat, 3000, null));
+        Check(knowledge.Current(connection, identity, Row(identity, chat, 3000)));
         Check(knowledge.Peek(identity.Message("m2")) is null && knowledge.Peek(photo.Id) is null && knowledge.Answer(identity.Chat("b"), photo.Id) == (null, null));
         Check(knowledge.Peek(identity.Message("m1")) is not null);
         // Taking back the oldest message a page holds leaves the page reaching as far back as its read did.
@@ -227,7 +227,7 @@ internal static class InstagramPollChecks
         ChatMessage In(string conversation, string id, long ms) => identity.Map(Said(id, ms) with { ChatId = conversation });
         knowledge.Answered(connection, older, knowledge.BeginRead(), [In("c", "c1", 1000), In("c", "c2", 2000), In("c", "c3", 3000)], hasMore: true, hold: true);
         knowledge.Unsent(identity.Message("c1"));
-        Check(knowledge.HeldHistory(connection, older, 3000, null, DateTimeOffset.FromUnixTimeMilliseconds(1500), 50) is { Complete: true, Messages.Count: 2 });
+        Check(knowledge.HeldHistory(connection, identity, Row(identity, older, 3000), DateTimeOffset.FromUnixTimeMilliseconds(1500), 50) is { Complete: true, Messages.Count: 2 });
         // A read shared by two, the second answered after an unsend of the page's newest: the page held still reaches
         // to it, as the read did.
         var shared = identity.Chat("d");
@@ -236,7 +236,7 @@ internal static class InstagramPollChecks
         knowledge.Answered(connection, shared, stamp, page, hasMore: false, hold: true);
         knowledge.Unsent(identity.Message("d2"));
         Check(knowledge.Answered(connection, shared, stamp, page, hasMore: false, hold: true).Length == 1);
-        Check(knowledge.HeldHistory(connection, shared, 2000, identity.Message("d2"), DateTimeOffset.MinValue, 50) is { Complete: true } whole
+        Check(knowledge.HeldHistory(connection, identity, Row(identity, shared, 2000, "d2"), DateTimeOffset.MinValue, 50) is { Complete: true } whole
             && whole.Messages.Select(message => message.Id).SequenceEqual([identity.Message("d1")]));
         Console.WriteLine("PASS An Instagram unsend reaches the held page and the glimpse, so neither answers with the message");
     }
@@ -272,7 +272,7 @@ internal static class InstagramPollChecks
         var pages = new InstagramSessionKnowledge();
         void Record(object on, string conversation, ChatMessage[] newest, bool hasMore, long started) =>
             pages.Answered(on, conversation, started, newest, hasMore, hold: true);
-        Check(pages.HeldHistory(connection, chat, 3000, null, DateTimeOffset.FromUnixTimeMilliseconds(1000), 100) is null);
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 3000), DateTimeOffset.FromUnixTimeMilliseconds(1000), 100) is null);
         var first = pages.BeginRead();
         var second = pages.BeginRead();
         Record(connection, chat, [At("m3", 3000), At("m1", 1000), At("m2", 2000)], hasMore: true, started: second);
@@ -281,46 +281,48 @@ internal static class InstagramPollChecks
         Record(connection, chat, [At("m1", 1000)], hasMore: false, started: first);
         var after = DateTimeOffset.FromUnixTimeMilliseconds(1500);
         // What came after the saved copy's newest, oldest first; complete because the page reaches back past it.
-        Check(pages.HeldHistory(connection, chat, 3000, null, after, 100) is { Complete: true } held &&
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 3000), after, 100) is { Complete: true } held &&
             held.Messages.Select(m => m.Id).SequenceEqual([identity.Message("m2"), identity.Message("m3")]));
         // A saved copy older than the page's oldest message would leave a gap above what the page holds.
-        Check(pages.HeldHistory(connection, chat, 3000, null, DateTimeOffset.FromUnixTimeMilliseconds(500), 100) is { Complete: false });
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 3000), DateTimeOffset.FromUnixTimeMilliseconds(500), 100) is { Complete: false });
         // More than the opening asked for is not all of them.
-        Check(pages.HeldHistory(connection, chat, 3000, null, after, 1) is { Complete: false, Messages.Count: 1 });
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 3000), after, 1) is { Complete: false, Messages.Count: 1 });
         // Something newer listed since the read: the page no longer holds everything...
-        Check(pages.HeldHistory(connection, chat, 4000, null, after, 100) is null);
-        // ...unless the list's newest message is the page's own, its later time a reaction or a read.
-        Check(pages.HeldHistory(connection, chat, 4000, identity.Message("m3"), after, 100) is { Complete: true });
-        Check(pages.Current(connection, chat, 3000, null) && !pages.Current(connection, chat, 3001, null));
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 4000), after, 100) is null);
+        // ...unless the list's newest message is the page's own, its later time a reaction or a read. The list names it
+        // by Instagram's id and the page by the app's: the catch-up skips the conversation and an opening draws the page.
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 4000, "m3"), after, 100) is { Complete: true });
+        Check(pages.Current(connection, identity, Row(identity, chat, 4000, "m3")) && !pages.Current(connection, identity, Row(identity, chat, 4000, "m2")));
+        Check(pages.Current(connection, identity, Row(identity, chat, 3000)) && !pages.Current(connection, identity, Row(identity, chat, 3001)));
         // A page another helper read answers nothing.
-        Check(pages.HeldHistory(new object(), chat, 3000, null, after, 100) is null);
+        Check(pages.HeldHistory(new object(), identity, Row(identity, chat, 3000), after, 100) is null);
         // A page answered without being held (an older page, or a reuse of the newest) leaves the one held as it was.
         pages.Answered(connection, chat, pages.BeginRead(), [At("m0", 500)], hasMore: true, hold: false);
-        Check(pages.HeldHistory(connection, chat, 3000, null, after, 100) is { Messages.Count: 2 });
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 3000), after, 100) is { Messages.Count: 2 });
         // A conversation with no more history is whole from its first message.
         Record(connection, chat, [At("m1", 1000)], hasMore: false, started: pages.BeginRead());
-        Check(pages.HeldHistory(connection, chat, 1000, null, DateTimeOffset.MinValue, 50) is { Complete: true, Messages.Count: 1 });
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 1000), DateTimeOffset.MinValue, 50) is { Complete: true, Messages.Count: 1 });
         // Bounded: the page read longest ago goes first.
         for (var index = 0; index < 70; index++) Record(connection, identity.Chat($"c{index}"), [At($"x{index}", 1000)], hasMore: false, started: pages.BeginRead());
-        Check(pages.HeldHistory(connection, chat, 1000, null, DateTimeOffset.MinValue, 50) is null &&
-            pages.HeldHistory(connection, identity.Chat("c69"), 1000, null, DateTimeOffset.MinValue, 50) is not null);
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 1000), DateTimeOffset.MinValue, 50) is null &&
+            pages.HeldHistory(connection, identity, Row(identity, identity.Chat("c69"), 1000), DateTimeOffset.MinValue, 50) is not null);
         // Across a reconnect: a read the old helper answered after the helper was replaced holds nothing, and a later
         // one answered before it is not replaced by it, so the next opening on the new helper is answered from its own
         // page.
         var retired = pages.BeginRead();
         pages.HelperReplaced();
-        Check(pages.HeldHistory(connection, identity.Chat("c69"), 1000, null, DateTimeOffset.MinValue, 50) is null);
+        Check(pages.HeldHistory(connection, identity, Row(identity, identity.Chat("c69"), 1000), DateTimeOffset.MinValue, 50) is null);
         Check(pages.Retired(retired) && !pages.Retired(pages.BeginRead()));
         var fresh = new object();
         Record(connection, chat, [At("m1", 1000)], hasMore: false, started: retired);
-        Check(pages.HeldHistory(connection, chat, 1000, null, DateTimeOffset.MinValue, 50) is null);
+        Check(pages.HeldHistory(connection, identity, Row(identity, chat, 1000), DateTimeOffset.MinValue, 50) is null);
         var oldLate = pages.BeginRead();
         Record(fresh, chat, [At("m3", 3000)], hasMore: false, started: pages.BeginRead());
         Record(connection, chat, [At("m1", 1000)], hasMore: false, started: oldLate);
-        Check(pages.HeldHistory(fresh, chat, 3000, null, DateTimeOffset.MinValue, 50) is { Complete: true, Messages.Count: 1 });
+        Check(pages.HeldHistory(fresh, identity, Row(identity, chat, 3000), DateTimeOffset.MinValue, 50) is { Complete: true, Messages.Count: 1 });
         // A sign-out forgets every page too.
         pages.SignedOut();
-        Check(pages.HeldHistory(fresh, chat, 3000, null, DateTimeOffset.MinValue, 50) is null);
+        Check(pages.HeldHistory(fresh, identity, Row(identity, chat, 3000), DateTimeOffset.MinValue, 50) is null);
         Console.WriteLine("PASS An Instagram page held for an opening answers only while nothing newer is listed, and is complete only when it reaches back to the saved copy");
 
         var budget = new InstagramReadBudget(2);
@@ -374,6 +376,10 @@ internal static class InstagramPollChecks
 
     private static InstagramChat Chat(string id, InstagramMessage? last) =>
         new(id, "Synthetic", [], null, last?.At ?? 0, true, false, false, false, "inbox", Last: last);
+    // The list's row for a conversation by the app's id, as Instagram names it: its last activity and, when given, its
+    // newest message by Instagram's own id.
+    private static InstagramChat Row(InstagramIdentity identity, string chat, long at, string? newest = null) =>
+        Chat(identity.NativeChat(chat), newest is null ? null : Said(newest, at)) with { At = at };
     private static InstagramMessage Said(string id, long at, bool outgoing = false) =>
         new(id, "chat", outgoing ? "1234" : "456", null, "Synthetic", at, outgoing, Kind: "text");
     private static void Check(bool value) { if (!value) throw new Exception("Instagram poll assertion failed"); }

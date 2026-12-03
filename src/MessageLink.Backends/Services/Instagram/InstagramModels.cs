@@ -582,7 +582,7 @@ internal static class InstagramMarkRead
     /// even one at the same millisecond, or one the page doesn't hold, keeps the read where it was asked for.
     /// </remarks>
     public static InstagramReadPoint Point(InstagramSessionKnowledge knowledge, object connection, InstagramIdentity identity,
-        string chatId, string messageId, InstagramChat? chat)
+        string messageId, InstagramChat? chat)
     {
         if (knowledge.Find(messageId) is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
             return new(identity.NativeMessage(messageId), chat?.At ?? 0, "list", 0);
@@ -590,7 +590,7 @@ internal static class InstagramMarkRead
         // From a millisecond before the message, so another item at the same time as it counts as after it. The read goes
         // only as far as the item the list names newest: a page that merely reaches that time may not hold it.
         if (chat?.Last is { } last
-            && knowledge.HeldHistory(connection, chatId, chat.At, identity.Message(last.Id), message.Timestamp.AddMilliseconds(-1), NoticesPassed)
+            && knowledge.HeldHistory(connection, identity, chat, message.Timestamp.AddMilliseconds(-1), NoticesPassed)
                 is { Complete: true, Messages: [.., var newest] } after
             && newest.Id == identity.Message(last.Id)
             && after.Messages.All(item => item.Id == message.Id || item.IsHidden))

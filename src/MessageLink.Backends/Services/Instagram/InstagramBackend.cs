@@ -1162,7 +1162,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             throw Refused("Instagram doesn't mark message requests as read.");
         }
         // Instagram wants the message's own time alongside its id, as upstream sends it.
-        var point = InstagramMarkRead.Point(knowledge, started, known, chatId, messageId, chat);
+        var point = InstagramMarkRead.Point(knowledge, started, known, messageId, chat);
         if (point.At <= 0) throw Refused("Instagram can't mark this as read yet.");
         // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure
         // for one conversation: a refusing or throttled Instagram is never asked faster than that.

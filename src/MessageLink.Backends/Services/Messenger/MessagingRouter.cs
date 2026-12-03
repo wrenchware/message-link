@@ -197,7 +197,8 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // Reads a service took and then did not keep (ReadDrift): seen in the conversations passing back through here, told
     // once more.
     private ReadDrift? drift;
-    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () => new ReadDrift(TellReadAsync, GetChatAsync, AppLog.Write));
+    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () => new ReadDrift(TellReadAsync, GetChatAsync,
+        chatId => Owner(chatId) is MessageLink.App.Services.Instagram.InstagramBackend instagram ? instagram.ReadKept(chatId) : null, AppLog.Write));
 
     private ChatSummary Observed(ChatSummary chat) { Drift.Observe(chat); return chat; }
 

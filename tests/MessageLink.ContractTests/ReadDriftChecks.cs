@@ -35,7 +35,7 @@ internal static class ReadDriftChecks
         var lines = new List<string>();
         var sent = new List<(string Chat, string Message)>();
         ReadDrift? drift = null;
-        drift = new ReadDrift((chat, message, _) => { sent.Add((chat, message)); drift!.Accepted(chat, message); return Task.FromResult(true); }, null, lines.Add);
+        drift = new ReadDrift((chat, message, _) => { sent.Add((chat, message)); drift!.Accepted(chat, message); return Task.FromResult(true); }, null, _ => null, lines.Add);
         var chat = Chat("messenger:1", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
@@ -60,7 +60,7 @@ internal static class ReadDriftChecks
     {
         var lines = new List<string>();
         var sent = 0;
-        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, null, lines.Add);
+        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, null, _ => null, lines.Add);
         var chat = Chat("google-direct:2", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
@@ -89,7 +89,7 @@ internal static class ReadDriftChecks
         var asked = 0;
         ReadDrift? drift = null;
         drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); },
-            (_, _) => { asked++; drift!.Observe(later); return Task.FromResult(later); }, lines.Add);
+            (_, _) => { asked++; drift!.Observe(later); return Task.FromResult(later); }, _ => null, lines.Add);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
         // The service's unread trails the read it took: asked again once the grace is over, and by then it says read.
@@ -112,23 +112,41 @@ internal static class ReadDriftChecks
         var lines = new List<string>();
         var sent = 0;
         var asked = 0;
-        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, (_, _) => { asked++; throw new InvalidOperationException(); }, lines.Add);
+        // What Instagram's own list reads begun after the read said of it (InstagramReadsTaken.Kept).
+        bool? kept = null;
+        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, (_, _) => { asked++; throw new InvalidOperationException(); }, _ => kept, lines.Add);
         var chat = Chat("instagram:acct:chat:3", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
+        // Unread from a list read begun before the read landed, and nothing since by the end of the grace: not drift.
+        drift.Observe(chat with { UnreadCount = 1 });
+        await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
+        Check(asked == 0 && sent == 0 && lines.Count == 0);
+        // A list read begun after it still says unread, with nothing newer than the read: told once more.
+        kept = false;
         drift.Observe(chat with { UnreadCount = 1 });
         await Until(() => lines.Count == 1);
-        // Never asked again (that is a request to Instagram): what it last said decides, and the read is told once
-        // more.
+        // Never asked again (that is a request to Instagram).
         Check(asked == 0 && sent == 1 && lines[0].StartsWith("read drift reverted service=instagram ", StringComparison.Ordinal) && !lines[0].Contains("acct", StringComparison.Ordinal));
-        Console.WriteLine("PASS Instagram's drift is judged on what it last said, without asking it again");
+        // Unread for a newer item than the read reached (a shown message after it) is the thread's honest state: not
+        // reverted, never resent, at the end of the grace or after it.
+        var other = Chat("instagram:acct:chat:8", 0, 0);
+        kept = true;
+        drift.Observe(other);
+        drift.Accepted(other.Id, other.Preview!.Id);
+        drift.Observe(other with { UnreadCount = 1 });
+        await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
+        drift.Observe(other with { UnreadCount = 1 });
+        await Task.Delay(50);
+        Check(sent == 1 && lines.Count == 1);
+        Console.WriteLine("PASS Instagram's drift is judged only from its own list reads begun after the read, without asking it again");
     }
 
     private static async Task WithheldAndFailedAreCountedAsync()
     {
         var lines = new List<string>();
         var failing = true;
-        var drift = new ReadDrift((_, _, _) => failing ? throw new InvalidOperationException("mark_read_failed") : Task.FromResult(false), null, lines.Add);
+        var drift = new ReadDrift((_, _, _) => failing ? throw new InvalidOperationException("mark_read_failed") : Task.FromResult(false), null, _ => null, lines.Add);
         var a = Chat("messenger:4", 0, 0);
         var b = Chat("messenger:5", 0, 0);
         foreach (var chat in new[] { a, b }) { drift.Observe(chat); drift.Accepted(chat.Id, chat.Preview!.Id); }

@@ -16,6 +16,7 @@ internal static class InstagramPollChecks
         Ledger();
         Failures();
         MarkRead();
+        ReadsTaken();
         Glimpses();
         CatchUp();
         Held();
@@ -168,6 +169,36 @@ internal static class InstagramPollChecks
         // moment before the thread's activity is still the newest item.
         Check(Read([At("m1", 1000), Notice("n1", 457_000)], listed).MessageId == "n1");
         Console.WriteLine("PASS An Instagram read goes on through the hidden notices after its message, never past a shown message or the page");
+    }
+
+    // A read is judged kept or reverted only from a list read begun after Instagram took it: one under way when the
+    // read landed can still say unread, and a resend is one more change on the account.
+    private static void ReadsTaken()
+    {
+        var taken = new InstagramReadsTaken();
+        var row = Chat("a", Said("a1", 1000)) with { At = 1000, Unread = true };
+        var before = taken.BeginList();
+        taken.Took("a", 1000);
+        Check(taken.Kept("a") is null && taken.Kept("b") is null);
+        taken.Listed(before, [row]);
+        Check(taken.Kept("a") is null);
+        // Begun after: still unread at the item read is reverted; read is kept.
+        var after = taken.BeginList();
+        taken.Listed(after, [row]);
+        Check(taken.Kept("a") == false);
+        var later = taken.BeginList();
+        taken.Listed(later, [row with { Unread = false }]);
+        Check(taken.Kept("a") == true);
+        // A list read begun earlier that answers last does not replace a later one.
+        taken.Listed(after, [row]);
+        Check(taken.Kept("a") == true);
+        // Unread with the list naming an item newer than the read reached: rightly unread, so kept.
+        taken.Took("a", 1000);
+        taken.Listed(taken.BeginList(), [Chat("a", Said("a2", 2000)) with { Unread = true }]);
+        Check(taken.Kept("a") == true);
+        taken.Clear();
+        Check(taken.Kept("a") is null);
+        Console.WriteLine("PASS An Instagram read is judged only from a list read begun after it, and unread for a newer item is kept");
     }
 
     private static void Glimpses()

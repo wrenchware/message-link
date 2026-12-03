@@ -665,7 +665,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // find out what changed elsewhere. A refresh that fails says so, where any other read of the list is
                 // answered with the one already held. Most polls read the first page alone, which is where a
                 // conversation with a new message rises to; a read or a change further down waits for the sweep.
+                var began = readsTaken.BeginList();
                 var fresh = await ReadChatsAsync(started, true, read == InstagramPollRead.Sweep ? "all" : "first", cancellationToken);
+                // Only a refresh is Instagram's answer from after it began; any other list read may be the helper's
+                // copy from before a read landed.
+                readsTaken.Listed(began, fresh);
                 if (read == InstagramPollRead.Sweep) schedule.Swept();
                 if (failures > 0) InstagramLog.Write($"instagram poll recovered after={failures}");
                 failures = 0;
@@ -1186,6 +1190,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         finally { Announced(chatId); }
         readFailures.Succeeded(native);
+        readsTaken.Took(native, point.At);
         chatsReadAt = DateTimeOffset.MinValue;
         // Whether Instagram accepted the id and time it was given, and which time that was: the measurement that says
         // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short
@@ -1196,6 +1201,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     }
 
     private readonly InstagramReadFailures readFailures = new();
+    private readonly InstagramReadsTaken readsTaken = new();
+
+    /// <summary>Whether Instagram kept the last read it took of the conversation, from the poll's own list reads only
+    /// (<see cref="InstagramReadsTaken.Kept"/>); null until one begun after it answered.</summary>
+    internal bool? ReadKept(string chatId) => identity is { } known && known.Owns(chatId) ? readsTaken.Kept(known.NativeChat(chatId)) : null;
 
     private static bool Flag(JsonElement result, string name) =>
         result.ValueKind == JsonValueKind.Object && result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -1243,6 +1253,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             identity = null;
             AccountName = null;
             chats = [];
+            readsTaken.Clear();
             newestReads.Clear();
             knowledge.SignedOut();
             restored = false;

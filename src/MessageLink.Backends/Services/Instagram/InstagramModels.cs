@@ -646,3 +646,58 @@ internal sealed class InstagramReadFailures
         lock (failedAt) failedAt.Remove(chatId);
     }
 }
+
+/// <summary>
+/// Whether a read Instagram took has held, for ReadDrift, judged only from a list read begun after Instagram took it:
+/// one already under way when the read landed can say unread for a read that worked, and sending the read again is one
+/// more change on the account. Memory only, from list reads made anyway; never a request.
+/// </summary>
+internal sealed class InstagramReadsTaken
+{
+    private readonly record struct Taken(long Stamp, long ReachedAt, InstagramChat? After, long AfterStamp);
+    private readonly object gate = new();
+    // By Instagram's conversation id; one entry per conversation read, so bounded by the list.
+    private readonly Dictionary<string, Taken> taken = new(StringComparer.Ordinal);
+    // The order reads were taken and list reads began in.
+    private long stamps;
+
+    /// <summary>A list read is beginning; its place in the order, for <see cref="Listed"/>.</summary>
+    public long BeginList()
+    {
+        lock (gate) return ++stamps;
+    }
+
+    /// <summary>Instagram took a read of the conversation through the item at <paramref name="reachedAt"/> (Unix
+    /// ms).</summary>
+    public void Took(string native, long reachedAt)
+    {
+        lock (gate) taken[native] = new(++stamps, reachedAt, null, 0);
+    }
+
+    /// <summary>What a list read begun at <paramref name="began"/> said of its conversations.</summary>
+    public void Listed(long began, IEnumerable<InstagramChat> chats)
+    {
+        lock (gate)
+            foreach (var chat in chats)
+                if (taken.TryGetValue(chat.Id, out var read) && read.Stamp < began && read.AfterStamp <= began)
+                    taken[chat.Id] = read with { After = chat, AfterStamp = began };
+    }
+
+    /// <summary>
+    /// Null until a list read begun after the read has answered. Then whether the read held: the conversation read, or
+    /// unread with the list naming an item newer than the read reached, which keeps it unread rightly.
+    /// </summary>
+    public bool? Kept(string native)
+    {
+        lock (gate)
+        {
+            if (!taken.TryGetValue(native, out var read) || read.After is not { } after) return null;
+            return !after.Unread || after.Last is { } newest && newest.At > read.ReachedAt;
+        }
+    }
+
+    public void Clear()
+    {
+        lock (gate) taken.Clear();
+    }
+}

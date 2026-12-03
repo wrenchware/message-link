@@ -13,8 +13,8 @@ internal data class SharedAddress(val scheme: String?, val authority: String?, v
 
 /**
  * Which files another app's share (EXTRA_STREAM) Message Link takes in (MainActivity.shared). Each is read with this app's own rights (readPicked):
- * the grant the share carries, and also whatever this app's own permissions reach. Of those, only READ_CONTACTS reaches another app's files, so a
- * contact's card is the file a sender could pass on without being able to read it itself.
+ * the grant the share carries, and also whatever this app reaches by itself. Of that, READ_CONTACTS reaches another app's files and this app's own
+ * FileProvider reaches its cached media, so a contact's card or a cached photo is what a sender could pass on without being able to read it itself.
  */
 internal object ShareIntake {
     /** The folders this app's FileProvider hands out (res/xml/shared_files.xml), by the names its uris carry: the only own files a share may bring back in. */
@@ -48,20 +48,21 @@ internal object ShareIntake {
     }
 
     /**
-     * Whether Android is asked if the sender could read a file: a contacts file.
+     * Whether Android is asked if the sender could read a file: a contacts file, and one of this app's own shared folders. Android answers yes for this
+     * app's own share back into itself, the FileProvider being its own, and for an app this app shared the file with, which holds a grant for it.
      *
-     * Only contacts files, because Android's answer (ComponentCaller.checkContentUriPermission) counts a provider's declared read permission and the sender's own
+     * Only those, because Android's answer (ComponentCaller.checkContentUriPermission) counts a provider's declared read permission and the sender's own
      * uri grants, not a permission a provider checks inside itself. MediaStore checks READ_MEDIA_* inside, so a gallery or file app sharing the photos it
      * reads is answered no; on the Android 17 emulator every MediaStore file such an app shared was refused.
      *
      * Asked from Android 15 only, where that call arrived. Android 14's Activity.getLaunchedFromUid names the sender only when it opted in
      * (ActivityOptions.setShareIdentityEnabled) and only for the activity's first launch, so asking with it would refuse most contact cards shared from
-     * other apps. Before 15 a contacts file is taken as before.
+     * other apps. Before 15 these files are taken as before.
      */
     fun asks(address: SharedAddress, ownAuthority: String, sdk: Int): Boolean {
         if (sdk < Build.VERSION_CODES.VANILLA_ICE_CREAM) return false
         val provider = providerOf(address) ?: return false
-        return provider in CONTACTS
+        return provider in CONTACTS || provider == ownAuthority && address.folder in OWN_SHARED
     }
 
     /** The provider Android opens for a content address. A user in front ("0@com.android.contacts") names the same one (ContentProvider.getAuthorityWithoutUserId). */

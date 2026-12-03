@@ -50,15 +50,25 @@ class ShareIntakeTest {
         assertTrue(keeps(card, sdk = 31, senderReads = false))
     }
 
-    // A photo shared from Message Link's own viewer comes back through its FileProvider, whichever app Android names as the sender.
+    // A photo shared from Message Link's own viewer comes back through its FileProvider; nothing else of this app's own files comes in.
     @Test fun keepsThisAppsOwnSharedFoldersOnly() {
         for (sdk in listOf(31, 34, 35)) {
-            assertTrue(keeps(SharedAddress("content", own, "media"), sdk, senderReads = false))
-            assertTrue(keeps(SharedAddress("content", own, "camera"), sdk, senderReads = false))
-            assertTrue(keeps(SharedAddress("content", "0@$own", "media"), sdk, senderReads = false))
+            assertTrue(keeps(SharedAddress("content", own, "media"), sdk, senderReads = true))
+            assertTrue(keeps(SharedAddress("content", own, "camera"), sdk, senderReads = true))
+            assertTrue(keeps(SharedAddress("content", "0@$own", "media"), sdk, senderReads = true))
             assertFalse(keeps(SharedAddress("content", own, "diagnostics"), sdk, senderReads = true))
             assertFalse(keeps(SharedAddress("content", "0@$own", "diagnostics"), sdk, senderReads = true))
             assertFalse(keeps(SharedAddress("content", own, null), sdk, senderReads = true))
+        }
+    }
+
+    // Another app that knows the address of a cached photo, which Message Link reads as the FileProvider's owner, gets no further than with a contact's
+    // card. Before Android 15 the photo is taken as before.
+    @Test fun refusesThisAppsOwnFilesFromASenderThatCannotReadThemFromAndroid15() {
+        for (folder in listOf("media", "camera")) {
+            assertFalse(keeps(SharedAddress("content", own, folder), sdk = 35, senderReads = false))
+            assertFalse(keeps(SharedAddress("content", "0@$own", folder), sdk = 37, senderReads = false))
+            assertTrue(keeps(SharedAddress("content", own, folder), sdk = 34, senderReads = false))
         }
     }
 
@@ -93,6 +103,7 @@ class ShareIntakeTest {
     @Test fun saysWhichFilesAreAskedAbout() {
         assertTrue(ShareIntake.asks(card, own, 35))
         assertTrue(ShareIntake.asks(SharedAddress("content", "0@contacts", "contacts"), own, 37))
+        assertTrue(ShareIntake.asks(SharedAddress("content", own, "media"), own, 35))
         assertFalse(ShareIntake.asks(card, own, 34))
         assertFalse(ShareIntake.asks(gallery, own, 37))
         assertFalse(ShareIntake.asks(photo, own, 37))

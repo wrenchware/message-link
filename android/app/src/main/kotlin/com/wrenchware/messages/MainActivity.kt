@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
     }
 
     // Whether the app that shared [uri] could read it itself, as Android worked out when the share arrived (ShareIntake asks from Android 15 only, and
-    // only for contacts files). A uri the intent never carried is a no. One binder call each.
+    // only for contacts files and this app's own). A uri the intent never carried is a no. One binder call each.
     @RequiresApi(Build.VERSION_CODES.VANILLA_ICE_CREAM)
     private fun ComponentCaller.reads(uri: Uri): Boolean =
         runCatching { checkContentUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) == PackageManager.PERMISSION_GRANTED }.getOrDefault(false)

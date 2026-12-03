@@ -716,7 +716,10 @@ internal static class ProtocolSharedReadChecks
         await a.Shared.RefreshAsync();
         await a.SettledAsync("the kept choice sent");
         await Until(() => b.Reading.IsOn(ReadService.Instagram), "the kept private choice on B");
-        Check(await HostChoiceAsync(host, ReadService.Instagram) == true && await HostChoiceAsync(host, ReadService.GoogleVoice) is null);
+        // Waited for, not read once: read once right after B's answer, the host's rows failed this once on a loaded PC
+        // and passed alone (#5).
+        await UntilAsync(async () => await HostChoiceAsync(host, ReadService.Instagram) == true && await HostChoiceAsync(host, ReadService.GoogleVoice) is null,
+            "the kept private choice on the host and no \"not private\" one");
         Console.WriteLine("PASS A private choice is always written (even over \"no row\"), a \"not private\" one is written against the rev it was chosen against and loses to a newer write, a private one that failed to write is kept and tried again, and a \"not private\" one that failed is let go");
     }
 

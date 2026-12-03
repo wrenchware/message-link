@@ -29,33 +29,39 @@ internal sealed partial class InstagramBackend
     internal async Task<string?> RestartAsync(bool force, string? through = null)
     {
         if (Refusal() is { } refusal) return refusal;
-        var current = helper;
-        var (reached, uptime) = Uptime();
-        if (Budget(recovery => recovery.TakeForUser(reached, uptime, RefusedWith())) is { } spent) return spent;
-        int used;
-        lock (recovery) used = recovery.Used;
-        if (current is not null)
-        {
-            // Where the next connection resumes from, as the helper holds it now: the save quitting makes, for the same
-            // reason. A read, answered from memory.
-            if (IsConnected)
-            {
-                using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-                if (!await ResaveSessionAsync(current, "restart", bound.Token)) InstagramLog.Write("instagram session not saved after=restart");
-            }
-            // The session the new helper resumes from must be readable before the old one is closed off: otherwise the
-            // resume gives up before starting anything, and the closed-off helper would be left refusing every call.
-            var (probe, problem) = await store.ReadSessionAsync();
-            if (probe is null)
-            {
-                lock (recovery) recovery.Refund();
-                return "saved_session_" + (problem ?? "unreadable");
-            }
-            System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
-        }
+        // The start lock, held from before anything is sealed until the resume is done, as Messenger's and Google
+        // Messages' restarts hold theirs. Taken only at the resume, a start already holding it could finish first and
+        // put in a helper that the resume then closed, under a send begun on it after the seal.
+        if (!Helper.TryEnter()) return HelperSlot.Busy;
         var resumed = false;
+        var shown = -1;
         try
         {
+            var current = helper;
+            var (reached, uptime) = Uptime();
+            if (Budget(recovery => recovery.TakeForUser(reached, uptime, RefusedWith())) is { } spent) return spent;
+            int used;
+            lock (recovery) used = recovery.Used;
+            if (current is not null)
+            {
+                // Where the next connection resumes from, as the helper holds it now: the save quitting makes, for the
+                // same reason. A read, answered from memory.
+                if (IsConnected)
+                {
+                    using var bound = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+                    if (!await ResaveSessionAsync(current, "restart", bound.Token)) InstagramLog.Write("instagram session not saved after=restart");
+                }
+                // The session the new helper resumes from must be readable before the old one is closed off: otherwise
+                // the resume gives up before starting anything, and the closed-off helper would be left refusing every
+                // call.
+                var (probe, problem) = await store.ReadSessionAsync();
+                if (probe is null)
+                {
+                    lock (recovery) recovery.Refund();
+                    return "saved_session_" + (problem ?? "unreadable");
+                }
+                System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
+            }
             // A resume that failed before its start closed anything (the helper file gone, an account check, a held
             // refusal) leaves the closed-off helper current: it is closed rather than left refusing every call while
             // Settings says reconnecting.
@@ -67,7 +73,7 @@ internal sealed partial class InstagramBackend
                 try
                 {
                     // automatic: a close somebody asked for (signing out, quitting) still wins over this.
-                    var shown = await ResumeAsync(automatic: true);
+                    shown = await ResumeLockedAsync(StartLockedAsync, automatic: true, CancellationToken.None);
                     // It changed between the look above and the resume.
                     if (shown < 0) return "saved_session_" + (SavedSessionProblem ?? "unreadable");
                     InstagramLog.Write($"instagram helper restarted conversations={shown}");
@@ -80,20 +86,24 @@ internal sealed partial class InstagramBackend
                     return code;
                 }
             }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); },
-                // The session was saved from, and probed for, this helper: a start that put another in place meanwhile
-                // is that start's, and this restart stops nothing and hands its attempt back.
+                // The session was saved from, and probed for, this helper: one that stopped meanwhile is not sealed,
+                // and this restart stops nothing and hands its attempt back.
                 preparedFor: new(current));
         }
-        finally { if (resumed && !IsConnected) ExpectReconnect(false); }
+        finally
+        {
+            Helper.Leave();
+            // What ResumeAsync raises after it lets the lock go.
+            if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
+            if (resumed && !IsConnected) ExpectReconnect(false);
+        }
     }
 
     // The closed-off helper of a restart whose resume gave up before starting anything: closed as a start would close
-    // it, and only if it is still the current one, so a start that came in meanwhile is left alone.
+    // it, under the start lock the restart holds, and only if it is still the current one.
     private async Task CloseSealedAsync(HelperConnection sealedHelper)
     {
-        await Helper.EnterAsync();
-        try { if (Helper.IsCurrent(sealedHelper)) await CloseCoreAsync(); }
-        finally { Helper.Leave(); }
+        if (Helper.IsCurrent(sealedHelper)) await CloseCoreAsync();
     }
 
     private string? Refusal()

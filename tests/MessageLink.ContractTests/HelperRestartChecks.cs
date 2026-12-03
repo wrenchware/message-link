@@ -26,6 +26,7 @@ internal static class HelperRestartChecks
         RestoreOnly();
         await InstagramResumeFailsAsync();
         await InstagramRefusedSealRefundsAsync();
+        await InstagramRestartBesideStartAsync();
         await InstagramReadOfRequestAsync();
     }
 
@@ -433,6 +434,73 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram's restart under a send stops nothing and hands its attempt back to the recovery budget");
     }
 
+    // A start (the launch restore, a recovery, a Reconnect) that comes in once the restart has read the session it
+    // resumes from, before the restart seals anything. Whichever runs first, the restart never closes a helper it did
+    // not seal: the start's helper is the one left, and a send that begins on it once the start is done completes, sent
+    // once. Where the restart has left the start lock free at that moment, the start takes it and holds it until the
+    // restart has sealed. The start is a stand-in that puts its own helper in place and marks it ready (ResumeAsync's
+    // login hook); the restart's own resume is the real one, over stand-in helpers that answer only their hello, so it
+    // fails at the session call after closing whatever helper was current.
+    private static async Task InstagramRestartBesideStartAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-beside-" + Guid.NewGuid().ToString("N"));
+        HelperConnection? running = null, started = null;
+        try
+        {
+            var protector = new Reading();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
+            using var backend = new InstagramBackend(protector, new Present(), store);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sends = 0;
+            var helpers = new FakeHelper(async (method, _, token) =>
+            {
+                if (method == "ui.sendText") { Interlocked.Increment(ref sends); await answer.Task.WaitAsync(token); }
+                return method == "hello" ? new { protocol = 2 } : new { };
+            });
+            backend.Helper.Launcher = helpers;
+            running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+            var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var came = new TaskCompletionSource<Task<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var raced = false;
+            // The restart's own read of the saved session, its last step before the seal.
+            protector.Reads = async () =>
+            {
+                raced = !backend.Helper.Entered;
+                var start = backend.ResumeAsync(async (_, _, token) =>
+                {
+                    holding.TrySetResult();
+                    await go.Task;
+                    started = await backend.Helper.StartAsync("instagram:", null, default, token);
+                    backend.Helper.MarkReady(started);
+                    return 0;
+                }, automatic: true);
+                if (raced) await holding.Task;
+                came.TrySetResult(start);
+            };
+            var restart = backend.RestartAsync(force: false);
+            var startDone = await came.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            if (raced) for (var i = 0; i < 400 && !backend.Helper.IsRestarting; i++) await Task.Delay(5);
+            go.SetResult();
+            await startDone.WaitAsync(TimeSpan.FromSeconds(4));
+            var send = started!.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
+            await restart.WaitAsync(TimeSpan.FromSeconds(4));
+            answer.SetResult();
+            var sent = false;
+            try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
+            Check(sent && Volatile.Read(ref sends) == 1);
+            Check(backend.Helper.IsCurrent(started) && backend.Helper.IsReady);
+        }
+        finally
+        {
+            if (started is not null) await started.DisposeAsync();
+            if (running is not null) await running.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Instagram's restart never closes a helper a start put in place beside it, and a send on that helper completes");
+    }
+
     // A conversation that became a message request between the view's CanMarkReadAsync and its MarkReadAsync: the read
     // is skipped, as it must be, and not answered as done, or the view would show the conversation read and never ask
     // again. The helper is a stand-in that records what it is asked: nothing past its hello.
@@ -506,7 +574,7 @@ internal static class HelperRestartChecks
         {
             ["src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs"] = ["ConnectAsync(CancellationToken.None)", "Helper.ReplaceAsync(force, through,", "slot.Serve(RestartRefusal, RestartAsync)"],
             ["src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs"] = ["ReadSavedSessionAsync()", "ConnectLockedAsync(cookies, adoptLegacy: true)", "Helper.ReplaceAsync(force, through,", "slot.Serve(RestartRefusal, RestartAsync)"],
-            ["src/MessageLink.Backends/Services/Instagram/InstagramBackend.Restart.cs"] = ["ResumeAsync(automatic: true)", "TakeForUser(", "Helper.ReplaceAsync(force, through,"],
+            ["src/MessageLink.Backends/Services/Instagram/InstagramBackend.Restart.cs"] = ["ResumeLockedAsync(StartLockedAsync, automatic: true,", "Helper.TryEnter()", "TakeForUser(", "Helper.ReplaceAsync(force, through,"],
             ["src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.Restart.cs"] = ["ReadAsync(Path.Combine(Root, account.Key, \"session.protected\"))", "account.Helper.ReplaceAsync(force, through,", "owner.RestartAsync(key, force, through)"],
             ["src/MessageLink.Backends/Services/Helpers/HelperSlot.cs"] = ["SealThrough(through)", "SealIfIdle()"],
             ["src/MessageLink.Backends/Services/HelperRestartTargets.cs"] = ["(google.Helper, () => account.Keeper!.Recovering)", "(messenger.Helper, () => signingIn)", "(instagram.Helper, () => signingIn)", "voice.RestartTarget(", "HelperRestartTargets.For(", "found.SigningIn"],

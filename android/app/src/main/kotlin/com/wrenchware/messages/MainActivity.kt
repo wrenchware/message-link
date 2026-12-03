@@ -91,10 +91,11 @@ class MainActivity : ComponentActivity() {
         if (intent.action != Intent.ACTION_SEND && intent.action != Intent.ACTION_SEND_MULTIPLE) return
         val text = listOfNotNull(intent.getStringExtra(Intent.EXTRA_SUBJECT), intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString())
             .filter { it.isNotBlank() }.distinct().joinToString("\n")
-        // IntentCompat: the typed getters arrived in Android 13, and this app runs from 12.
-        val offered = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
+        // IntentCompat: the typed getters arrived in Android 13, and this app runs from 12. Below 14 it doesn't check the list's items, so they stay
+        // untyped until ShareIntake.kept sorts out the Uris.
+        val offered: List<*> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             else listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-        val uris = offered.filter { uri -> ShareIntake.keeps(SharedAddress.of(uri), "$packageName.files", Build.VERSION.SDK_INT) { senderReads(uri) } }
+        val uris = ShareIntake.kept(offered, "$packageName.files", Build.VERSION.SDK_INT, senderReads)
         // Counts only, for logcat: fewer kept than offered means ShareIntake refused some.
         if (offered.isNotEmpty()) android.util.Log.i("MessageLink", "share files offered=${offered.size} kept=${uris.size}")
         // One of this app's conversations picked in the share sheet (Notifications.publishShareTargets). Only an id among the app's own shortcuts: another

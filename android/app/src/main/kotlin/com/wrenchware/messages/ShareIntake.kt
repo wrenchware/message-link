@@ -24,6 +24,13 @@ internal object ShareIntake {
     private val CONTACTS = setOf("com.android.contacts", "contacts")
 
     /**
+     * The files of a share that are taken in, by [keeps]. [offered] is EXTRA_STREAM's list as the sender built it: below Android 14 IntentCompat hands it
+     * back without checking its items, so anything in it that isn't a Uri is dropped here, as a refused file is.
+     */
+    fun kept(offered: List<*>, ownAuthority: String, sdk: Int, senderReads: (Uri) -> Boolean): List<Uri> =
+        offered.filterIsInstance<Uri>().filter { uri -> keeps(SharedAddress.of(uri), ownAuthority, sdk) { senderReads(uri) } }
+
+    /**
      * Whether a shared file is taken in. Only content: a file path would be read with this app's own rights. This app's own share (a photo shared from
      * the viewer, back into another conversation) comes through its own FileProvider, which reaches only the media and camera folders; refused whole, a
      * photo shared from Message Link to Message Link would arrive as nothing. A contacts file is taken only if the sender could read it ([senderReads]).

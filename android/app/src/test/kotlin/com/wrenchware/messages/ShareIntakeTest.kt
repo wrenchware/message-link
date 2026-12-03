@@ -1,5 +1,7 @@
 package com.wrenchware.messages
 
+import android.net.Uri
+import android.os.Bundle
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -66,6 +68,14 @@ class ShareIntakeTest {
             assertFalse(keeps(SharedAddress("file", null, "data"), sdk, senderReads = true))
             assertFalse(keeps(SharedAddress(null, null, null), sdk, senderReads = true))
             assertFalse(keeps(SharedAddress("content", null, null), sdk, senderReads = true))
+        }
+    }
+
+    // Below Android 14 IntentCompat hands back EXTRA_STREAM's list unchecked, so another app can put anything in it. (Only things that aren't a Uri
+    // here: android.net.Uri has no body on the PC's JVM.)
+    @Test fun dropsWhatIsNotAUri() {
+        for (sdk in listOf(31, 32, 33, 35)) {
+            assertEquals(emptyList<Uri>(), ShareIntake.kept(listOf(Bundle(), "content://com.android.contacts/contacts/1", null), own, sdk) { true })
         }
     }
 

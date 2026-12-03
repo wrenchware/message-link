@@ -48,6 +48,8 @@ internal static class MultipleAccountChecks
             && ReferenceEquals(pool.Messenger("messenger:1"), messenger) && ReferenceEquals(pool.Instagram("instagram:1"), instagram)
             && !File.Exists(Path.Combine(root, "ProviderAccounts", "registry.protected")));
         Check(BackendShutdown.AccountStops(pool).Select(stop => stop.Name).SequenceEqual(["google", "messenger", "instagram"]));
+        using var caughtUp = new BackendCaughtUp(pool);
+        Check(caughtUp.Heard == 3, "catch-ups are not heard from the first accounts");
         Console.WriteLine("PASS The first account of each service is an entry of the account set, in the original slot, and is never saved");
         // Scopes as types: what each string names, and back. A Voice account is a scope of its own.
         var keyed = new string('c', 32);
@@ -77,6 +79,7 @@ internal static class MultipleAccountChecks
         foreach (var service in new[] { "google", "messenger", "instagram" })
         {
             var pending = (await pool.SelectForSignInAsync(service, "new", default))!;
+            Check(ReferenceEquals(pool.Of(pending.Scope), pending) && !pool.Live.Contains(pending), "a restart does not find an account still signing in");
             var guard = pending.Google?.ValidateAccount ?? pending.Messenger?.ValidateAccount ?? pending.Instagram!.ValidateAccount!;
             await guard(ProviderAccounts.Identity(service, "cancelled"), default);
             Check(!pool.RequiresAccountProtocol && pool.Added.Count == 0);
@@ -142,6 +145,7 @@ internal static class MultipleAccountChecks
             Check(composer.RecentlyActive(TimeSpan.FromSeconds(15)));
             await Refused(() => Task.FromResult(pool.ByKey(a.Registration.Key)));
             Check(pool.Of(a.Scope) is null && !pool.Live.Any(account => account.Registration.Key == a.Registration.Key));
+            Check(caughtUp.Heard == pool.Live.Count, "a removed account's backend is still heard, or a live one is not");
             await Refused(() => pool.SelectForSignInAsync(service, a.Registration.Key, default));
             Check(pool.RequiresAccountProtocol);
         }

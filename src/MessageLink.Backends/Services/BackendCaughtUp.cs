@@ -16,7 +16,7 @@ internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
 {
     private readonly ProviderAccounts accounts;
     private readonly Action<string, IReadOnlyList<string>> fromInstagram, fromMessenger, fromGoogle;
-    // The backends heard so far; a removed account's backend is disposed and raises nothing more.
+    // The live accounts' backends, heard now. A removed account's backend is let go as the set changes.
     private readonly HashSet<object> heard = new(ReferenceEqualityComparer.Instance);
 
     public BackendCaughtUp(ProviderAccounts accounts)
@@ -34,13 +34,31 @@ internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
     private void Refresh()
     {
         lock (heard)
-            foreach (var account in accounts.Live)
+        {
+            var live = accounts.Live;
+            var backends = live.SelectMany(a => new object?[] { a.Google, a.Messenger, a.Instagram }).OfType<object>().ToHashSet(ReferenceEqualityComparer.Instance);
+            foreach (var gone in heard.Where(backend => !backends.Contains(backend)).ToArray()) Leave(gone);
+            foreach (var account in live)
             {
                 if (account.Google is { } g && heard.Add(g)) g.CaughtUp += fromGoogle;
                 if (account.Messenger is { } m && heard.Add(m)) m.CaughtUp += fromMessenger;
                 if (account.Instagram is { } i && heard.Add(i)) i.CaughtUp += fromInstagram;
             }
+        }
     }
+
+    private void Leave(object backend)
+    {
+        switch (backend)
+        {
+            case GoogleMessagesBackend g: g.CaughtUp -= fromGoogle; break;
+            case MessengerBackend m: m.CaughtUp -= fromMessenger; break;
+            case InstagramBackend i: i.CaughtUp -= fromInstagram; break;
+        }
+        heard.Remove(backend);
+    }
+
+    internal int Heard { get { lock (heard) return heard.Count; } }
 
     private void Raise(string chat, IReadOnlyList<string> ids, bool announced)
     {
@@ -51,16 +69,6 @@ internal sealed class BackendCaughtUp : ICaughtUpFeed, IDisposable
     public void Dispose()
     {
         accounts.Changed -= Refresh;
-        lock (heard)
-        {
-            foreach (var backend in heard)
-                switch (backend)
-                {
-                    case GoogleMessagesBackend g: g.CaughtUp -= fromGoogle; break;
-                    case MessengerBackend m: m.CaughtUp -= fromMessenger; break;
-                    case InstagramBackend i: i.CaughtUp -= fromInstagram; break;
-                }
-            heard.Clear();
-        }
+        lock (heard) foreach (var backend in heard.ToArray()) Leave(backend);
     }
 }

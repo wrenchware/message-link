@@ -77,7 +77,7 @@ RUN go test ./... \
     done
 
 # ---- Server (.NET), self-contained: the Debian base below has no .NET of its own. ---------------------------------------------------------------
-FROM mcr.microsoft.com/dotnet/sdk:10.0.302-noble@sha256:72dd743782f2ae7e5476fd64f6a460045e3998dc862218b80e6944cba79a01b0 AS server
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404-noble@sha256:cf3f65c82e25016f002204a1940137934f5a368b4fa7084b6b744b08a4832eff AS server
 ENV DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1 DOTNET_SKIP_FIRST_TIME_EXPERIENCE=1
 WORKDIR /source
 COPY global.json Directory.Build.props Directory.Build.targets ./

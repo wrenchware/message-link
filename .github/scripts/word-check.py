@@ -47,6 +47,7 @@ EXEMPT_LINES = [
 QUOTED_FOLDER = re.compile(r"""(['"])\.([a-z0-9_]+)\1""")
 
 WORD = re.compile(r'[a-z0-9_]+(?:[.-][a-z0-9_]+)*')
+RAW = re.compile(r'[A-Za-z0-9_]+(?:[.-][A-Za-z0-9_]+)*')
 # Where a name joins words by case or digits (a test method's name), each word is read too.
 HUMP = re.compile(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])|(?<=[A-Za-z])(?=[0-9])|(?<=[0-9])(?=[A-Za-z])')
 PROVENANCE = re.compile(rb'(?i)c2pa|trainedAlgorithmicMedia')
@@ -70,8 +71,19 @@ def refused_token(token, words=WORDS):
     return any(digest(candidate) in words for candidate in candidates)
 
 
+_humps = {}
+
+
 def tokens_of(text):
-    return set(WORD.findall(text.lower())) | set(WORD.findall(HUMP.sub(' ', text).lower()))
+    # Humps fall only inside a run of letters and digits, so splitting each distinct word once gives what splitting the
+    # whole text gives, at a fraction of the cost (the Provenance suite's 5 s limit).
+    tokens = set()
+    for raw in set(RAW.findall(text)):
+        found = _humps.get(raw)
+        if found is None:
+            found = _humps[raw] = {raw.lower(), *WORD.findall(HUMP.sub(' ', raw).lower())}
+        tokens |= found
+    return tokens
 
 
 def named(line, words=WORDS):

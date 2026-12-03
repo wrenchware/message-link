@@ -1,0 +1,7 @@
+# Gradle and Kotlin output; the tools and caches live in the main checkout's .local (Build.ps1).
+.gradle/
+.kotlin/
+build/
+local.properties
+# The app's Tailscale node, built by Build-Tailnet.ps1.
+app/libs/

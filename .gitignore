@@ -1,0 +1,33 @@
+**/bin/
+**/obj/
+artifacts/
+.vs/
+.local/
+*.user
+*.log
+# Never commit local state, sessions or secrets
+*.db
+*.db-*
+*.sqlite
+.env
+.env.*
+*session*.json
+*.pfx
+*.snk
+docs/research/cli-tree.json
+docs/research/cli-*.ts
+docs/research/sdk-api.md
+docs/research/index.md
+
+# Go helper build output. The bin/ path is where Build.ps1 writes; the bare rule catches a stray
+# "go build ./..." run in the helper directory, which writes the executable beside its source.
+helpers/*/helper/*.exe
+helpers/*/helper/bin/
+
+# The tailnet helper's version resource, written by helpers/Tailnet/Build.ps1.
+helpers/Tailnet/pc/*.syso
+
+# The maintainer's own notes: AGENTS.local.md (personal setup) and private/ (project state, release plans).
+/AGENTS.local.md
+/private/
+__pycache__/

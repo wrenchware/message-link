@@ -1,0 +1,8 @@
+# The hooks run under Git for Windows' sh, which needs LF.
+.githooks/* text eol=lf
+
+# The website: LF text, as GitHub Pages serves it.
+website/** text=auto eol=lf
+website/**/*.png binary
+website/**/*.jpg binary
+website/**/*.woff2 binary

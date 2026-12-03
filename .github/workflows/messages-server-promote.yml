@@ -1,0 +1,181 @@
+name: Message Link Server promote
+
+# Points stable at one build (docs/release.md, "Server image channels"): latest, the image's one tag, is pointed at that build's
+# digest, with no rebuild, and the image's Linux package (install-proxmox.sh and the Linux nightly update fetch it) becomes this repository's latest
+# release. The image workflow's stable job calls this for every build; run by hand, it rolls stable back to an earlier build.
+on:
+  workflow_call:
+    inputs:
+      image:
+        type: string
+        required: true
+      dry_run:
+        type: boolean
+        required: false
+        default: false
+      # Called by the image workflow's stable job, which already holds the image workflow's group.
+      from_build:
+        type: boolean
+        required: false
+        default: false
+  workflow_dispatch:
+    inputs:
+      image:
+        description: "The build to make stable (to roll back to): its exact tag (sha-<commit>-run-<run>-<attempt>) or its digest (sha256:...)"
+        required: true
+        type: string
+      dry_run:
+        description: "Dry run: build and check the Linux package from this build and keep it as the run's artifact; no tag moves, nothing is published"
+        required: false
+        default: false
+        type: boolean
+
+# packages: latest is moved with the run's own token, which the repository's role in the package's Manage Actions access allows. contents: the
+# Linux package is published as a release with the same token.
+permissions:
+  contents: write
+  actions: read
+  packages: write
+
+# A rollback takes the image workflow's group: it never runs beside a build or its cleanup of old images. A dry run moves nothing and stays out of it,
+# since GitHub cancels a waiting run when another joins its group and a dry run could cancel a waiting build. Called from a build, the caller holds that
+# group already, and a called workflow in its caller's group deadlocks: it takes a group of its own.
+concurrency:
+  group: ${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || inputs.from_build && format('messages-server-stable-{0}', github.run_id) || 'messages-server-ghcr' }}
+  cancel-in-progress: false
+
+jobs:
+  promote:
+    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The release environment, limited to main, holds the package's signing key: no job on another branch can read it.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Offline, with GitHub, the registry and Docker stood in for: the refusals below still refuse, and the package is laid out as packages are.
+      - name: Promotion checks
+        run: python3 docker/messages-server/tests/check_install.py PromoteChecks LinuxPackageChecks
+
+      # The input reaches the script through the environment only, never the shell's text.
+      - name: Check the image is a published build from main
+        id: nightly
+        env:
+          INPUT_IMAGE: ${{ inputs.image }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/promote-server-image.py check
+
+      # latest names only an image the image workflow signed on main, at the commit its tag names: anyone else who can push to the package
+      # cannot make one that passes. Builds older than the signing step carry no signature, so they cannot be rolled back to.
+      - name: Install cosign
+        run: sh .github/scripts/install-cosign.sh
+      - name: Check main's image workflow signed the build
+        env:
+          IMAGE: ${{ steps.nightly.outputs.image }}
+          DIGEST: ${{ steps.nightly.outputs.digest }}
+          COMMIT: ${{ steps.nightly.outputs.commit }}
+        run: |
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/messages-server.yml@refs/heads/main" \
+            --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+            --certificate-github-workflow-sha "$COMMIT" > /dev/null
+          echo "- Signed by $GITHUB_REPOSITORY's image workflow on main at $COMMIT." >> "$GITHUB_STEP_SUMMARY"
+
+      # Before any tag moves: a promotion whose package could not be published would leave stable and the Linux release apart.
+      - name: Check the job's token can publish the Linux package
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash docker/messages-server/release/publish-linux.sh check
+
+      - name: Tag the image's commit for its release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.nightly.outputs.commit }}
+        run: bash docker/messages-server/release/publish-linux.sh tag --tag "server-${COMMIT:0:12}" --commit "$COMMIT"
+
+      # The install files come from the promoted commit, the packaging script from main.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.nightly.outputs.commit }}
+          path: promoted
+          persist-credentials: false
+
+      - name: Build the Linux package from the image
+        id: package
+        env:
+          IMAGE: ${{ steps.nightly.outputs.image }}
+          DIGEST: ${{ steps.nightly.outputs.digest }}
+          COMMIT: ${{ steps.nightly.outputs.commit }}
+          # The package's signing key (package-linux.sh): update.sh and install-proxmox.sh install only what it signed.
+          SIGNING_KEY: ${{ secrets.MESSAGES_PACKAGE_SIGNING_KEY }}
+        run: |
+          if [ -z "$SIGNING_KEY" ]; then
+            echo "MESSAGES_PACKAGE_SIGNING_KEY is missing, so the Linux package cannot be signed; nothing was moved." >&2
+            exit 1
+          fi
+          export MESSAGES_PACKAGE_SIGNING_KEY="$RUNNER_TEMP/package-signing"
+          trap 'rm -f "$MESSAGES_PACKAGE_SIGNING_KEY"' EXIT
+          (umask 077 && printf '%s\n' "$SIGNING_KEY" > "$MESSAGES_PACKAGE_SIGNING_KEY")
+          when=$(git -C promoted log -1 --format=%ct "$COMMIT")
+          bash docker/messages-server/release/package-linux.sh --image "$IMAGE@$DIGEST" --commit "$COMMIT" --time "$when" \
+            --source promoted --out "$RUNNER_TEMP/linux-package"
+
+      - name: Keep the dry run's package
+        if: ${{ inputs.dry_run }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: messages-server-linux-x64
+          path: ${{ runner.temp }}/linux-package/
+          if-no-files-found: error
+          retention-days: 7
+
+      - if: ${{ !inputs.dry_run }}
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+        with:
+          driver-opts: image=moby/buildkit:v0.35.1@sha256:baf6138eb8c37644800c7c913fba051e840ebb9ba13eaf92d92ef9a1712d0b4c
+      - if: ${{ !inputs.dry_run }}
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # A single image index as the only source is pushed under the new tags unchanged (no annotations are given), so its digest stays the build's.
+      - name: Point the stable tags at the build
+        if: ${{ !inputs.dry_run }}
+        env:
+          IMAGE: ${{ steps.nightly.outputs.image }}
+          DIGEST: ${{ steps.nightly.outputs.digest }}
+          TAGS: ${{ steps.nightly.outputs.tags }}
+        run: |
+          args=()
+          for tag in $TAGS; do args+=(--tag "$IMAGE:$tag"); done
+          docker buildx imagetools create "${args[@]}" "$IMAGE@$DIGEST"
+
+      - name: Check every stable tag names the build's digest
+        if: ${{ !inputs.dry_run }}
+        env:
+          IMAGE: ${{ steps.nightly.outputs.image }}
+          DIGEST: ${{ steps.nightly.outputs.digest }}
+          TAGS: ${{ steps.nightly.outputs.tags }}
+        run: python3 .github/scripts/promote-server-image.py verify
+
+      # After the tags: the release becomes latest only once stable is this image. If this fails, re-running the failed job finishes it: the tags are
+      # moved again to the same digest, and the release's draft gets the files it lacks, the same bytes, before it is published as latest.
+      - name: Publish the Linux package as the latest release
+        if: ${{ !inputs.dry_run }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IMAGE: ${{ steps.nightly.outputs.image }}
+          DIGEST: ${{ steps.nightly.outputs.digest }}
+          COMMIT: ${{ steps.nightly.outputs.commit }}
+          VERSION: ${{ steps.package.outputs.version }}
+        run: |
+          bash docker/messages-server/release/publish-linux.sh publish --tag "server-${COMMIT:0:12}" --commit "$COMMIT" --version "$VERSION" \
+            --image "$IMAGE@$DIGEST" --assets "$RUNNER_TEMP/linux-package"

@@ -1,0 +1,40 @@
+namespace MessageLink.Server;
+
+/// <summary>
+/// The right to host the backends for one data root ("one host per data root"): whichever process runs the providers,
+/// the in-process app or <c>MessageLinkServer.exe</c>, holds this for as long as it does. Two hosts on one account is
+/// the worst failure here (two Messenger devices, a second Instagram login), so a second one does not start.
+/// </summary>
+/// <remarks>
+/// The lease is the operating system's lock on <c>host.lock</c>, opened with no sharing and held open, not what the
+/// file says. That is why a file left by a process that died is simply taken: the lock went with the process, and
+/// nothing here has to judge whether a recorded owner is still alive. It works across Windows sessions, where a
+/// <c>Local\</c> mutex does not. The file is never deleted, since removing it while another process is opening it is a
+/// race for nothing.
+/// </remarks>
+public sealed class ServerLease : IDisposable
+{
+    public const string FileName = "host.lock";
+
+    private readonly FileStream held;
+
+    private ServerLease(FileStream held) => this.held = held;
+
+    /// <summary>Takes the lease for <paramref name="dataRoot"/>, or returns null when another process (or lease) holds
+    /// it. Anything else that goes wrong is thrown.</summary>
+    public static ServerLease? TryAcquire(string dataRoot)
+    {
+        Directory.CreateDirectory(dataRoot);
+        try
+        {
+            return new ServerLease(new FileStream(Path.Combine(dataRoot, FileName), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None));
+        }
+        // Held by another process, or by another lease in this one.
+        catch (IOException failure) when (MessageLink.Storage.FileInUse.Is(failure))
+        {
+            return null;
+        }
+    }
+
+    public void Dispose() => held.Dispose();
+}

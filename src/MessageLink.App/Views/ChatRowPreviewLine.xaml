@@ -1,0 +1,35 @@
+<UserControl
+    x:Class="MessageLink.App.Views.ChatRowPreviewLine"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!-- A read preview one step dimmer than the app's preview colour in dark, so an unread one (the name colour) stands
+                 out from it as clearly as it does in light. Light and high contrast keep the app's colours (App.xaml PreviewTextBrush). -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default"><SolidColorBrush x:Key="ChatPreviewReadBrush" Color="#A8FFFFFF"/></ResourceDictionary>
+                <ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="ChatPreviewReadBrush" Color="{ThemeResource TextFillColorSecondary}"/></ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast"><SolidColorBrush x:Key="ChatPreviewReadBrush" Color="{ThemeResource SystemColorWindowTextColor}"/></ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+            <!-- Styles rather than brushes set in code, so a theme switch repaints the line. -->
+            <Style x:Key="PreviewRead" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource ChatPreviewReadBrush}"/></Style>
+            <Style x:Key="PreviewUnread" TargetType="TextBlock"><Setter Property="Foreground" Value="{ThemeResource NameTextBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+    <!-- A conversation row's second line: the last message; or "Draft:" and the unsent text; or who is typing. Always one
+         12 px line, so the row never changes height. No column spacing: the label's own margin is the gap, and it
+         collapses with the label, so a row with no draft keeps the preview in the same place. Typing covers the
+         line rather than replacing it (the preview only turns transparent), so nothing is measured again either way. -->
+    <Grid x:Name="Line">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+        <TextBlock x:Name="DraftLabel" Text="Draft:" FontSize="12" Margin="0,0,4,0" MaxLines="1" Visibility="Collapsed"
+                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
+        <TextBlock x:Name="PreviewText" Grid.Column="1" FontSize="12" MaxLines="1" TextTrimming="CharacterEllipsis" Style="{StaticResource PreviewRead}"/>
+        <TextBlock x:Name="TypingLine" Grid.ColumnSpan="2" FontSize="12" MaxLines="1" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                   Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+        <!-- The line as it was, fading out over what replaced it (ChatRowPreviewLine.Leave). Drawn only, never read. -->
+        <TextBlock x:Name="LeavingLine" Grid.ColumnSpan="2" FontSize="12" MaxLines="1" TextTrimming="CharacterEllipsis" Visibility="Collapsed"
+                   IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"/>
+    </Grid>
+</UserControl>

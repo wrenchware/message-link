@@ -1,0 +1,245 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The one connection the app makes: to the Message Link Server it joined, while the app is open. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Voice messages, recorded only while the mic button is on (VoiceRecording.kt); asked for the first time it is tapped. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- The gallery panel's live viewfinder and the full-screen camera (InAppCamera.kt), asked for the first time the panel opens. A phone without
+         a camera still installs: the panel then shows its photos alone. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Notifications of new messages; asked for once the server sends pushes. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Call places the call straight away (CallActions.kt), asked for the first time it is tapped; refused, the number opens in the dialer.
+         A phone without calling still installs. -->
+    <uses-permission android:name="android.permission.CALL_PHONE" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <!-- The app's own Tailscale node is told when the phone changes networks (tailnet/Net.kt); Go cannot see it on Android. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Android 17 drops an app's connections to private addresses (a server on the home network, or the PC as the emulator's 10.0.2.2)
+         unless the person allows this, asked for when they ask to join. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Save contacts from your PC (contacts/PhoneContacts.kt): a PC's Add to contacts is written into the Google account chosen in Settings, asked for when the
+         switch is turned on. Reading finds the number first (never a second contact) and Existing contact's names. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission android:name="android.permission.WRITE_CONTACTS" />
+
+    <!-- Nothing leaves the phone in a backup or a device transfer: the app holds a token that reaches every account on
+         the server, and its copy of the conversations. -->
+    <!-- The apps a call or a video call is handed to (CallActions.kt): the dialer, Google Meet, Google Voice, Messenger and Instagram; and the service apps whose
+         notification settings the server status notice offers (push/ServerWatch.kt), Google Messages among them. -->
+    <queries>
+        <!-- Which app opens a texting link, for Settings' row about the dialer's Message. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="sms" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="smsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="sms" />
+        </intent>
+        <!-- The form the dialer sends can be an mms one, kept by TextingLinks.learn. -->
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mmsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SENDTO" />
+            <data android:scheme="mms" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mmsto" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="mms" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+            <data android:scheme="tel" />
+        </intent>
+        <package android:name="com.google.android.apps.messaging" />
+        <package android:name="com.google.android.apps.tachyon" />
+        <package android:name="com.google.android.apps.googlevoice" />
+        <package android:name="com.facebook.orca" />
+        <package android:name="com.instagram.android" />
+        <!-- Whether the phone is in Android Auto, so a notification the PC would have silenced still sounds in the car (push/Notifications.kt). -->
+        <provider android:authorities="androidx.car.app.connection" />
+    </queries>
+
+    <application
+        android:name=".MessageLinkApplication"
+        android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
+        android:enableOnBackInvokedCallback="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Message Link"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.MessageLink">
+
+        <!-- Android Auto shows a messaging app's notifications, and reads and replies to them, only when the app says it is one
+             (res/xml/automotive_app_desc.xml); without this the car shows nothing at all. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+
+        <!-- The screens. Reached from the launcher and from shares through the two icons below, and directly by the app's own notifications and
+             conversation shortcuts; exported for adb's am start (Build.ps1 -Install, baselineprofile). Turning or folding the phone only redraws the screen:
+             rebuilding it would end a recording and close New chat with its first message. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <!-- Texting a number: the dialer's Message and sms: links open its Google Messages conversation here (MainActivity.shared). On the activity,
+                 not the icons, so Android offers Message Link once whichever icon is on. This is not the default SMS app's role, which stays Google Messages':
+                 the server sends through it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+            <!-- A Message Link Server's join code, when a camera app or a link opens it: the website's join page, its
+                 values in the fragment. Not verified as an App Link, so Android may offer the browser too; the page there says to open it in Message Link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="wrenchware.github.io" />
+                <data android:path="/message-link/join" />
+                <data android:path="/message-link/join/" />
+            </intent-filter>
+        </activity>
+
+
+        <!-- The launcher entry and share target. IconModern is it; IconPlain wears the same icon and stays only so a phone that has it enabled keeps a
+             launcher entry until AppIcon.settle moves it back (Android keeps which alias is enabled across updates). Both open MainActivity. -->
+        <activity-alias
+            android:name=".IconModern"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Sharing into Message Link from another app: words, links, photos, clips and files wait in the chosen conversation's composer until Send.
+                 One task (MainActivity's singleTask), so a share reaches the one connection to the server rather than opening a second. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <!-- The newest conversations, offered in the share sheet's row of people (res/xml/share_targets.xml). -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/share_targets" />
+        </activity-alias>
+        <activity-alias
+            android:name=".IconPlain"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/*" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="application/*" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Message Link in Android Auto's launcher: the newest conversations, with Play, Mark as read and Reply (car/CarMessaging.kt). ConversationItem needs
+             Car API 7, so an older car shows the notifications alone. -->
+        <meta-data
+            android:name="androidx.car.app.minCarApiLevel"
+            android:value="7" />
+        <service
+            android:name=".car.MessagesCarService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="androidx.car.app.CarAppService" />
+                <category android:name="androidx.car.app.category.MESSAGING" />
+            </intent-filter>
+        </service>
+
+        <!-- Pushes from the server through Firebase, opened with this phone's key (push/MessagingService.kt). -->
+        <service
+            android:name=".push.MessagingService"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.google.firebase.MESSAGING_EVENT" />
+            </intent-filter>
+        </service>
+
+        <!-- Reply and Mark as read from a notification. -->
+        <receiver
+            android:name=".push.NotificationActions"
+            android:exported="false" />
+
+        <!-- A photo or clip handed to another app from the viewer's Share, and the file the system camera fills from the composer's gallery panel,
+             in the app's own cache folders (res/xml/shared_files.xml). -->
+        <provider
+            android:name="androidx.core.content.FileProvider"
+            android:authorities="${applicationId}.files"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/shared_files" />
+        </provider>
+    </application>
+</manifest>

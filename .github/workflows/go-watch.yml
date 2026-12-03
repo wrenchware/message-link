@@ -1,0 +1,92 @@
+name: Go watch
+
+# What Dependabot cannot show for the Go helpers: a new Go release (the toolchain each go.mod names builds every helper and
+# carries its standard library's security fixes), and a vulnerability the code actually reaches through a module Dependabot
+# doesn't move (an indirect one, or one in the Messenger helper, which it leaves alone). Weekly, before the dependency audit:
+# one issue labelled go-watch stays open while anything is found and closes when a run finds nothing.
+on:
+  schedule:
+    - cron: '17 12 * * 3'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: go-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    # The public repository's issues only: its forks and the private archive watch nothing.
+    if: github.repository == 'wrenchware/message-link'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: helpers/GoogleMessages/helper/go.mod
+          cache: false
+      - name: Check each module
+        env:
+          GOTOOLCHAIN: local
+          GOFLAGS: -mod=readonly
+          CGO_ENABLED: '0'
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 || exit 1
+          latest=$(curl -fsS 'https://go.dev/dl/?mode=json' | python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["version"])')
+          [ -n "$latest" ] || { echo "::error::go.dev did not name Go's newest release"; exit 1; }
+          body=$RUNNER_TEMP/body.md
+          details=$RUNNER_TEMP/details.md
+          : > "$details"
+          found=0
+          {
+            echo "Weekly by \`go-watch.yml\`: each Go module's toolchain against Go's newest release ($latest), and what"
+            echo "govulncheck finds the code reaching. The dependency audit takes it from here."
+            echo
+          } > "$body"
+          for spec in helpers/GoogleMessages/helper:linux helpers/Messenger/helper:linux helpers/GoogleVoice/helper:linux \
+                      helpers/Instagram/helper:linux helpers/Tailnet/door:linux helpers/Tailnet/pc:windows android/tailnet:linux; do
+            dir=${spec%%:*}
+            pinned=go$(awk '$1 == "go" { print $2; exit }' "$dir/go.mod")
+            if [ "$pinned" != "$latest" ]; then
+              echo "- \`$dir\` builds with $pinned; Go's newest release is $latest." >> "$body"
+              found=1
+            fi
+            out=$(cd "$dir" && GOOS=${spec##*:} "$(go env GOPATH)/bin/govulncheck" ./... 2>&1)
+            code=$?
+            if [ $code -eq 3 ]; then
+              ids=$(grep -o 'GO-[0-9]\{4\}-[0-9]\+' <<< "$out" | sort -u | tr '\n' ' ')
+              echo "- \`$dir\` reaches $ids" >> "$body"
+              { echo "<details><summary>$dir</summary>"; echo; echo '```'; head -c 12000 <<< "$out"; echo '```'; echo "</details>"; echo; } >> "$details"
+              found=1
+            elif [ $code -ne 0 ]; then
+              echo "- \`$dir\`: govulncheck failed (exit $code)." >> "$body"
+              { echo "<details><summary>$dir</summary>"; echo; echo '```'; head -c 4000 <<< "$out"; echo '```'; echo "</details>"; echo; } >> "$details"
+              found=1
+            fi
+          done
+          { echo; cat "$details"; } >> "$body"
+          cat "$body"
+
+          gh label create go-watch --color 0e8a16 --description "Go releases and govulncheck findings, from go-watch.yml" 2>/dev/null
+          existing=$(gh issue list --label go-watch --state all --limit 1 --json number,state --jq '.[0] | "\(.number) \(.state)"')
+          number=${existing%% *}
+          state=${existing##* }
+          if [ $found -eq 1 ]; then
+            title="Go watch: a Go release or a reachable vulnerability to take"
+            if [ -z "$number" ]; then
+              gh issue create --title "$title" --body-file "$body" --label go-watch --assignee "$GITHUB_REPOSITORY_OWNER" || exit 1
+            else
+              gh issue edit "$number" --title "$title" --body-file "$body" || exit 1
+              if [ "$state" = "CLOSED" ]; then gh issue reopen "$number" --comment "Found again: see the body." || exit 1; fi
+            fi
+          elif [ -n "$number" ] && [ "$state" = "OPEN" ]; then
+            gh issue close "$number" --comment "Nothing found: every module builds with $latest and govulncheck reaches nothing." || exit 1
+          fi

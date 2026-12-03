@@ -1,0 +1,13 @@
+up-2 cold: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+up-2 untold: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown
+up-2 told: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+up-2 settled: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+up-2 warm: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+up-2 again untold: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files
+up-2 again settled: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1
+down-2 cold: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+down-2 untold: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown
+down-2 settled: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+2 version+1 link+1 snoozes+1 reading-looks+1
+down-2 warm: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+down-2 again untold: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files
+down-2 again settled: kept@2=no kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1

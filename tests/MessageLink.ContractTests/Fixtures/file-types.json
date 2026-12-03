@@ -1,0 +1,574 @@
+{
+  "about": "FileTypes' rows (src/MessageLink.Presentation/Services/FileTypes.cs), written by the harness's FileTypeChecks; the phone's ReceivedNames holds the same endings and saved types (ReceivedNamesTest). endings: the first is what a save adds; sent: the type a picked file goes as; saved: the types a received file is saved with the first ending for, the first being what the phone opens those endings as; none for a kind Windows runs. runnable: the endings Windows runs (AttachmentLabel), which the phone never takes from its own type map for a file with no ending.",
+  "rows": [
+    {
+      "endings": [
+        "jpg",
+        "jpeg",
+        "jpe",
+        "jfif"
+      ],
+      "sent": "image/jpeg",
+      "saved": [
+        "image/jpeg"
+      ]
+    },
+    {
+      "endings": [
+        "png"
+      ],
+      "sent": "image/png",
+      "saved": [
+        "image/png"
+      ]
+    },
+    {
+      "endings": [
+        "webp"
+      ],
+      "sent": "image/webp",
+      "saved": [
+        "image/webp"
+      ]
+    },
+    {
+      "endings": [
+        "gif"
+      ],
+      "sent": "image/gif",
+      "saved": [
+        "image/gif"
+      ]
+    },
+    {
+      "endings": [
+        "heic"
+      ],
+      "sent": "image/heic",
+      "saved": [
+        "image/heic"
+      ]
+    },
+    {
+      "endings": [
+        "heif"
+      ],
+      "sent": "image/heif",
+      "saved": [
+        "image/heif"
+      ]
+    },
+    {
+      "endings": [
+        "avif"
+      ],
+      "sent": "image/avif",
+      "saved": [
+        "image/avif"
+      ]
+    },
+    {
+      "endings": [
+        "bmp"
+      ],
+      "sent": "image/bmp",
+      "saved": [
+        "image/bmp"
+      ]
+    },
+    {
+      "endings": [
+        "tif",
+        "tiff"
+      ],
+      "sent": "image/tiff",
+      "saved": [
+        "image/tiff"
+      ]
+    },
+    {
+      "endings": [
+        "mp4",
+        "m4v"
+      ],
+      "sent": "video/mp4",
+      "saved": [
+        "video/mp4"
+      ]
+    },
+    {
+      "endings": [
+        "mov"
+      ],
+      "sent": "video/quicktime",
+      "saved": [
+        "video/quicktime"
+      ]
+    },
+    {
+      "endings": [
+        "webm"
+      ],
+      "sent": "video/webm",
+      "saved": [
+        "video/webm"
+      ]
+    },
+    {
+      "endings": [
+        "avi"
+      ],
+      "sent": "video/x-msvideo",
+      "saved": [
+        "video/x-msvideo"
+      ]
+    },
+    {
+      "endings": [
+        "mkv"
+      ],
+      "sent": "video/x-matroska",
+      "saved": [
+        "video/x-matroska"
+      ]
+    },
+    {
+      "endings": [
+        "3gp"
+      ],
+      "sent": "video/3gpp",
+      "saved": [
+        "video/3gpp"
+      ]
+    },
+    {
+      "endings": [
+        "3g2"
+      ],
+      "sent": "video/3gpp2",
+      "saved": [
+        "video/3gpp2"
+      ]
+    },
+    {
+      "endings": [
+        "mpg",
+        "mpeg"
+      ],
+      "sent": "video/mpeg",
+      "saved": [
+        "video/mpeg"
+      ]
+    },
+    {
+      "endings": [
+        "wmv"
+      ],
+      "sent": "video/x-ms-wmv",
+      "saved": [
+        "video/x-ms-wmv"
+      ]
+    },
+    {
+      "endings": [
+        "mp3"
+      ],
+      "sent": "audio/mpeg",
+      "saved": [
+        "audio/mpeg"
+      ]
+    },
+    {
+      "endings": [
+        "m4a"
+      ],
+      "sent": "audio/mp4",
+      "saved": [
+        "audio/mp4"
+      ]
+    },
+    {
+      "endings": [
+        "ogg",
+        "opus"
+      ],
+      "sent": "audio/ogg",
+      "saved": [
+        "audio/ogg"
+      ]
+    },
+    {
+      "endings": [
+        "wav"
+      ],
+      "sent": "audio/wav",
+      "saved": [
+        "audio/wav"
+      ]
+    },
+    {
+      "endings": [
+        "amr"
+      ],
+      "sent": "audio/amr",
+      "saved": [
+        "audio/amr"
+      ]
+    },
+    {
+      "endings": [
+        "aac"
+      ],
+      "sent": "audio/aac",
+      "saved": [
+        "audio/aac"
+      ]
+    },
+    {
+      "endings": [
+        "flac"
+      ],
+      "sent": "audio/flac",
+      "saved": [
+        "audio/flac"
+      ]
+    },
+    {
+      "endings": [
+        "wma"
+      ],
+      "sent": "audio/x-ms-wma",
+      "saved": [
+        "audio/x-ms-wma"
+      ]
+    },
+    {
+      "endings": [
+        "mid",
+        "midi"
+      ],
+      "sent": "audio/midi",
+      "saved": [
+        "audio/midi"
+      ]
+    },
+    {
+      "endings": [
+        "zip"
+      ],
+      "sent": "application/zip",
+      "saved": [
+        "application/zip",
+        "application/x-zip-compressed"
+      ]
+    },
+    {
+      "endings": [
+        "7z"
+      ],
+      "sent": "application/x-7z-compressed",
+      "saved": [
+        "application/x-7z-compressed"
+      ]
+    },
+    {
+      "endings": [
+        "rar"
+      ],
+      "sent": "application/vnd.rar",
+      "saved": [
+        "application/vnd.rar",
+        "application/x-rar-compressed"
+      ]
+    },
+    {
+      "endings": [
+        "gz"
+      ],
+      "sent": "application/gzip",
+      "saved": [
+        "application/gzip",
+        "application/x-gzip"
+      ]
+    },
+    {
+      "endings": [
+        "tar"
+      ],
+      "sent": "application/x-tar",
+      "saved": [
+        "application/x-tar"
+      ]
+    },
+    {
+      "endings": [
+        "bz2"
+      ],
+      "sent": "application/x-bzip2",
+      "saved": [
+        "application/x-bzip2"
+      ]
+    },
+    {
+      "endings": [
+        "xz"
+      ],
+      "sent": "application/x-xz",
+      "saved": [
+        "application/x-xz"
+      ]
+    },
+    {
+      "endings": [
+        "pdf"
+      ],
+      "sent": "application/pdf",
+      "saved": [
+        "application/pdf"
+      ]
+    },
+    {
+      "endings": [
+        "rtf"
+      ],
+      "sent": "application/rtf",
+      "saved": [
+        "application/rtf",
+        "text/rtf"
+      ]
+    },
+    {
+      "endings": [
+        "doc"
+      ],
+      "sent": "application/msword",
+      "saved": [
+        "application/msword"
+      ]
+    },
+    {
+      "endings": [
+        "docx"
+      ],
+      "sent": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      "saved": [
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+      ]
+    },
+    {
+      "endings": [
+        "xls"
+      ],
+      "sent": "application/vnd.ms-excel",
+      "saved": [
+        "application/vnd.ms-excel"
+      ]
+    },
+    {
+      "endings": [
+        "xlsx"
+      ],
+      "sent": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "saved": [
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      ]
+    },
+    {
+      "endings": [
+        "ppt"
+      ],
+      "sent": "application/vnd.ms-powerpoint",
+      "saved": [
+        "application/vnd.ms-powerpoint"
+      ]
+    },
+    {
+      "endings": [
+        "pptx"
+      ],
+      "sent": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+      "saved": [
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+      ]
+    },
+    {
+      "endings": [
+        "odt"
+      ],
+      "sent": "application/vnd.oasis.opendocument.text",
+      "saved": [
+        "application/vnd.oasis.opendocument.text"
+      ]
+    },
+    {
+      "endings": [
+        "ods"
+      ],
+      "sent": "application/vnd.oasis.opendocument.spreadsheet",
+      "saved": [
+        "application/vnd.oasis.opendocument.spreadsheet"
+      ]
+    },
+    {
+      "endings": [
+        "odp"
+      ],
+      "sent": "application/vnd.oasis.opendocument.presentation",
+      "saved": [
+        "application/vnd.oasis.opendocument.presentation"
+      ]
+    },
+    {
+      "endings": [
+        "epub"
+      ],
+      "sent": "application/epub+zip",
+      "saved": [
+        "application/epub+zip"
+      ]
+    },
+    {
+      "endings": [
+        "txt",
+        "log"
+      ],
+      "sent": "text/plain",
+      "saved": [
+        "text/plain"
+      ]
+    },
+    {
+      "endings": [
+        "csv"
+      ],
+      "sent": "text/csv",
+      "saved": [
+        "text/csv"
+      ]
+    },
+    {
+      "endings": [
+        "tsv"
+      ],
+      "sent": "text/tab-separated-values",
+      "saved": [
+        "text/tab-separated-values"
+      ]
+    },
+    {
+      "endings": [
+        "md"
+      ],
+      "sent": "text/markdown",
+      "saved": [
+        "text/markdown"
+      ]
+    },
+    {
+      "endings": [
+        "html",
+        "htm"
+      ],
+      "sent": "text/html",
+      "saved": [
+        "text/html"
+      ]
+    },
+    {
+      "endings": [
+        "ics"
+      ],
+      "sent": "text/calendar",
+      "saved": [
+        "text/calendar"
+      ]
+    },
+    {
+      "endings": [
+        "vcf"
+      ],
+      "sent": "text/vcard",
+      "saved": [
+        "text/x-vcard",
+        "text/vcard",
+        "text/directory"
+      ]
+    },
+    {
+      "endings": [
+        "json"
+      ],
+      "sent": "application/json",
+      "saved": [
+        "application/json"
+      ]
+    },
+    {
+      "endings": [
+        "xml"
+      ],
+      "sent": "text/xml",
+      "saved": [
+        "application/xml",
+        "text/xml"
+      ]
+    },
+    {
+      "endings": [
+        "apk"
+      ],
+      "sent": "application/vnd.android.package-archive",
+      "saved": [
+        "application/vnd.android.package-archive"
+      ]
+    },
+    {
+      "endings": [
+        "jar"
+      ],
+      "sent": "application/java-archive",
+      "saved": []
+    }
+  ],
+  "runnable": [
+    "appinstaller",
+    "application",
+    "appx",
+    "bat",
+    "chm",
+    "cmd",
+    "com",
+    "cpl",
+    "dll",
+    "exe",
+    "gadget",
+    "hta",
+    "img",
+    "iso",
+    "jar",
+    "js",
+    "jse",
+    "library-ms",
+    "lnk",
+    "msc",
+    "msi",
+    "msix",
+    "pif",
+    "ps1",
+    "psc1",
+    "reg",
+    "scf",
+    "scr",
+    "search-ms",
+    "settingcontent-ms",
+    "sys",
+    "url",
+    "vbe",
+    "vbs",
+    "vhd",
+    "vhdx",
+    "ws",
+    "wsf",
+    "wsh"
+  ]
+}

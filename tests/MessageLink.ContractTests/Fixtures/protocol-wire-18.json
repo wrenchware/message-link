@@ -1,0 +1,5604 @@
+{
+  "protocol": 18,
+  "methods": {
+    "accounts.google.avatarKeys": {
+      "mutation": false,
+      "params": "object:AvatarKeysParams",
+      "result": "array:string"
+    },
+    "accounts.google.forgetAvatars": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:Done"
+    },
+    "accounts.google.knownChats": {
+      "mutation": false,
+      "params": null,
+      "result": "array:object:GoogleKnownChat"
+    },
+    "accounts.google.knownConversations": {
+      "mutation": false,
+      "params": null,
+      "result": "array:object:ChatSummary"
+    },
+    "accounts.google.loadRenumbered": {
+      "mutation": false,
+      "params": null,
+      "result": "object:Done"
+    },
+    "accounts.google.reset": {
+      "mutation": true,
+      "params": "object:GoogleResetParams",
+      "result": "object:Done"
+    },
+    "accounts.google.setHistoryIndexing": {
+      "mutation": true,
+      "params": "object:GoogleIndexingParams",
+      "result": "object:Done"
+    },
+    "accounts.google.signIn": {
+      "mutation": true,
+      "params": "object:GoogleSignInParams",
+      "result": "object:Done"
+    },
+    "accounts.google.simFor": {
+      "mutation": false,
+      "params": "object:SimForParams",
+      "result": "object:GoogleSimChip"
+    },
+    "accounts.google.warmArchive": {
+      "mutation": false,
+      "params": null,
+      "result": "object:Done"
+    },
+    "accounts.instagram.answersFromMemory": {
+      "mutation": false,
+      "params": "object:MessageIdParams",
+      "result": "bool"
+    },
+    "accounts.instagram.connect": {
+      "mutation": true,
+      "params": "object:InstagramConnectParams",
+      "result": "int"
+    },
+    "accounts.instagram.restore": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:AccountRestore"
+    },
+    "accounts.instagram.resume": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "int"
+    },
+    "accounts.instagram.signOut": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:Done"
+    },
+    "accounts.list": {
+      "mutation": false,
+      "params": null,
+      "result": "array:object:ChatAccount"
+    },
+    "accounts.messenger.connect": {
+      "mutation": true,
+      "params": "object:MessengerConnectParams",
+      "result": "int"
+    },
+    "accounts.messenger.describe": {
+      "mutation": false,
+      "params": null,
+      "result": "string"
+    },
+    "accounts.messenger.enableEncrypted": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:FailureCode"
+    },
+    "accounts.messenger.enableEncryptedAfterSignIn": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:FailureCode"
+    },
+    "accounts.messenger.hasSavedSession": {
+      "mutation": false,
+      "params": null,
+      "result": "bool"
+    },
+    "accounts.messenger.refreshEncrypted": {
+      "mutation": false,
+      "params": null,
+      "result": "bool"
+    },
+    "accounts.messenger.restore": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:AccountRestore"
+    },
+    "accounts.messenger.signOut": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "object:Done"
+    },
+    "accounts.move.abort": {
+      "mutation": true,
+      "params": "object:AccountMoveAbortParams",
+      "result": "object:AccountMoveStatus"
+    },
+    "accounts.move.activate": {
+      "mutation": true,
+      "params": "object:AccountMoveActivateParams",
+      "result": "object:AccountMoveActivated"
+    },
+    "accounts.move.history.get": {
+      "mutation": false,
+      "params": "object:AccountMoveHistoryGetParams",
+      "result": "object:AccountMoveHistoryPage"
+    },
+    "accounts.move.history.put": {
+      "mutation": false,
+      "params": "object:MoveHistoryPutParams",
+      "result": "object:MoveHistoryPutResult"
+    },
+    "accounts.move.hold": {
+      "mutation": true,
+      "params": "object:AccountMoveHoldParams",
+      "result": "object:AccountMoveStatus"
+    },
+    "accounts.move.read": {
+      "mutation": false,
+      "params": "object:AccountMoveReadParams",
+      "result": "object:AccountMoveChunk"
+    },
+    "accounts.move.release": {
+      "mutation": true,
+      "params": "object:AccountMoveReleaseParams",
+      "result": "object:AccountMoveStatus"
+    },
+    "accounts.move.stage": {
+      "mutation": true,
+      "params": "object:AccountMoveStageParams",
+      "result": "object:MovePiece"
+    },
+    "accounts.move.status": {
+      "mutation": false,
+      "params": "object:AccountMoveStatusParams",
+      "result": "object:AccountMoveStatus"
+    },
+    "accounts.move.verify": {
+      "mutation": true,
+      "params": "object:AccountMoveVerifyParams",
+      "result": "object:AccountMoveVerified"
+    },
+    "accounts.voice.add": {
+      "mutation": true,
+      "params": "object:VoiceAddParams",
+      "result": "object:GoogleVoiceAccountState"
+    },
+    "accounts.voice.restore": {
+      "mutation": true,
+      "params": "object:AccountOpParams",
+      "result": "array:string"
+    },
+    "accounts.voice.signOut": {
+      "mutation": true,
+      "params": "object:VoiceSignOutParams",
+      "result": "object:Done"
+    },
+    "attachments.canSendBatch": {
+      "mutation": false,
+      "params": "object:CanSendBatchParams",
+      "result": "bool"
+    },
+    "attachments.captionSupport": {
+      "mutation": false,
+      "params": "object:AttachmentFileParams",
+      "result": "object:AttachmentCaptionSupport"
+    },
+    "attachments.filePermission": {
+      "mutation": false,
+      "params": "object:AttachmentFileParams",
+      "result": "object:SendPermission"
+    },
+    "attachments.send": {
+      "mutation": true,
+      "params": "object:AttachmentSendParams",
+      "result": "object:SendReceipt"
+    },
+    "attachments.sendBatch": {
+      "mutation": true,
+      "params": "object:AttachmentBatchParams",
+      "result": "object:SendReceipt"
+    },
+    "backend.discover": {
+      "mutation": false,
+      "params": null,
+      "result": "object:BackendInfo"
+    },
+    "chats.attachmentPermission": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "object:SendPermission"
+    },
+    "chats.canMarkRead": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "bool"
+    },
+    "chats.delete": {
+      "mutation": true,
+      "params": "object:ChatMutationParams",
+      "result": "object:Done"
+    },
+    "chats.get": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "object:ChatSummary"
+    },
+    "chats.list": {
+      "mutation": false,
+      "params": "object:ChatsListParams",
+      "result": "object:Page-ChatSummary"
+    },
+    "chats.markRead": {
+      "mutation": false,
+      "params": "object:MarkReadParams",
+      "result": "object:Done"
+    },
+    "chats.sendPermission": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "object:SendPermission"
+    },
+    "chats.set": {
+      "mutation": true,
+      "params": "object:ChatSetParams",
+      "result": "object:ChatSummary"
+    },
+    "chats.settings": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "object:ChatSettings"
+    },
+    "client.state": {
+      "mutation": false,
+      "params": "object:ClientStateParams",
+      "result": "object:Done"
+    },
+    "contacts.find": {
+      "mutation": false,
+      "params": "object:ContactsFindParams",
+      "result": "array:object:ContactPerson"
+    },
+    "contacts.findDirect": {
+      "mutation": false,
+      "params": "object:FindDirectParams",
+      "result": "object:FindDirectResult"
+    },
+    "contacts.frequent": {
+      "mutation": false,
+      "params": "object:AccountIdParams",
+      "result": "array:object:ContactPerson"
+    },
+    "contacts.options": {
+      "mutation": false,
+      "params": "object:AccountIdParams",
+      "result": "object:ContactOptions"
+    },
+    "contacts.startDirect": {
+      "mutation": true,
+      "params": "object:StartDirectParams",
+      "result": "object:ChatSummary"
+    },
+    "contacts.startWithMessage": {
+      "mutation": true,
+      "params": "object:StartWithMessageParams",
+      "result": "object:ChatSummary"
+    },
+    "devices.list": {
+      "mutation": false,
+      "params": null,
+      "result": "array:object:PairedDevice"
+    },
+    "devices.pairNew": {
+      "mutation": false,
+      "params": null,
+      "result": "object:PairingCodeIssued"
+    },
+    "devices.revoke": {
+      "mutation": false,
+      "params": "object:DeviceIdParams",
+      "result": "object:DeviceRevoked"
+    },
+    "events.subscribe": {
+      "mutation": false,
+      "params": "object:EventsSubscribeParams",
+      "result": "object:EventsSubscribed"
+    },
+    "events.unsubscribe": {
+      "mutation": false,
+      "params": null,
+      "result": "object:Done"
+    },
+    "groups.addMembers": {
+      "mutation": true,
+      "params": "object:GroupMembersParams",
+      "result": "object:ChatSummary"
+    },
+    "groups.create": {
+      "mutation": true,
+      "params": "object:GroupCreateParams",
+      "result": "object:ChatSummary"
+    },
+    "groups.options": {
+      "mutation": false,
+      "params": "object:AccountIdParams",
+      "result": "object:GroupOptions"
+    },
+    "groups.removeMember": {
+      "mutation": true,
+      "params": "object:GroupMemberParams",
+      "result": "object:ChatSummary"
+    },
+    "groups.rename": {
+      "mutation": true,
+      "params": "object:GroupRenameParams",
+      "result": "object:ChatSummary"
+    },
+    "history.canReadWindow": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "bool"
+    },
+    "history.held": {
+      "mutation": false,
+      "params": "object:HistoryHeldParams",
+      "result": "object:HeldHistory"
+    },
+    "history.window": {
+      "mutation": false,
+      "params": "object:HistoryWindowParams",
+      "result": "object:HistoryWindowReply"
+    },
+    "history.windowRefresh": {
+      "mutation": false,
+      "params": "object:WindowRefreshParams",
+      "result": "object:WindowRefreshed"
+    },
+    "host.diagnostics": {
+      "mutation": false,
+      "params": null,
+      "result": "object:ServerDiagnostics"
+    },
+    "host.logs": {
+      "mutation": false,
+      "params": "object:ServerLogReadParams",
+      "result": "object:ServerLogChunk"
+    },
+    "host.restartHelper": {
+      "mutation": false,
+      "params": "object:HelperRestartParams",
+      "result": "object:HelperRestartResult"
+    },
+    "host.shutdown": {
+      "mutation": false,
+      "params": null,
+      "result": "object:ServerShutdownResult"
+    },
+    "media.prepare": {
+      "mutation": false,
+      "params": "object:MediaPrepareParams",
+      "result": "object:MediaPrepared"
+    },
+    "media.read": {
+      "mutation": false,
+      "params": "object:MediaReadParams",
+      "result": "object:MediaChunk"
+    },
+    "media.requestCard": {
+      "mutation": false,
+      "params": "object:RequestCardParams",
+      "result": "object:Done"
+    },
+    "media.uploadAbort": {
+      "mutation": false,
+      "params": "object:UploadIdParams",
+      "result": "object:Done"
+    },
+    "media.uploadBegin": {
+      "mutation": false,
+      "params": "object:UploadBeginParams",
+      "result": "object:UploadBegun"
+    },
+    "media.uploadChunk": {
+      "mutation": false,
+      "params": "object:UploadChunkParams",
+      "result": "object:UploadReceived"
+    },
+    "media.uploadEnd": {
+      "mutation": false,
+      "params": "object:UploadIdParams",
+      "result": "object:UploadEnded"
+    },
+    "messages.actionOptions": {
+      "mutation": false,
+      "params": "object:MessageIdParams",
+      "result": "object:MessageActionOptions"
+    },
+    "messages.delete": {
+      "mutation": true,
+      "params": "object:DeleteParams",
+      "result": "object:Done"
+    },
+    "messages.edit": {
+      "mutation": true,
+      "params": "object:EditParams",
+      "result": "object:Done"
+    },
+    "messages.loadLinkPreviews": {
+      "mutation": false,
+      "params": "object:LinkPreviewsParams",
+      "result": "object:Done"
+    },
+    "messages.page": {
+      "mutation": false,
+      "params": "object:MessagesPageParams",
+      "result": "object:Page-ChatMessage"
+    },
+    "messages.peek": {
+      "mutation": false,
+      "params": "object:MessageIdParams",
+      "result": "object:ChatMessage"
+    },
+    "messages.peekWhole": {
+      "mutation": false,
+      "params": "object:MessageIdParams",
+      "result": "object:ChatMessage"
+    },
+    "messages.react": {
+      "mutation": true,
+      "params": "object:ReactParams",
+      "result": "object:Done"
+    },
+    "messages.reply": {
+      "mutation": true,
+      "params": "object:ReplyParams",
+      "result": "object:SendReceipt"
+    },
+    "messages.resolve": {
+      "mutation": false,
+      "params": "object:MessageIdParams",
+      "result": "object:ChatMessage"
+    },
+    "messages.send": {
+      "mutation": true,
+      "params": "object:SendTextParams",
+      "result": "object:SendReceipt"
+    },
+    "ops.status": {
+      "mutation": false,
+      "params": "object:OpStatusParams",
+      "result": "object:OpStatus"
+    },
+    "outbox.dismiss": {
+      "mutation": true,
+      "params": "object:OutboxDismissParams",
+      "result": "object:Done"
+    },
+    "scheduled.cancel": {
+      "mutation": true,
+      "params": "object:ScheduledCommandParams",
+      "result": "object:ScheduledAnswer"
+    },
+    "scheduled.create": {
+      "mutation": true,
+      "params": "object:ScheduledCreateParams",
+      "result": "object:ScheduledAnswer"
+    },
+    "scheduled.edit": {
+      "mutation": true,
+      "params": "object:ScheduledCommandParams",
+      "result": "object:ScheduledAnswer"
+    },
+    "scheduled.sendNow": {
+      "mutation": true,
+      "params": "object:ScheduledCommandParams",
+      "result": "object:ScheduledAnswer"
+    },
+    "search.query": {
+      "mutation": false,
+      "params": "object:SearchQueryParams",
+      "result": "object:Page-SearchHit"
+    },
+    "search.scopeDescription": {
+      "mutation": false,
+      "params": null,
+      "result": "string"
+    },
+    "search.warmKept": {
+      "mutation": false,
+      "params": null,
+      "result": "object:Done"
+    },
+    "snoozes.get": {
+      "mutation": false,
+      "params": "object:SnoozeGetParams",
+      "result": "datetime"
+    },
+    "snoozes.list": {
+      "mutation": false,
+      "params": null,
+      "result": "array:object:ChatSnooze"
+    },
+    "snoozes.set": {
+      "mutation": true,
+      "params": "object:SnoozeSetParams",
+      "result": "object:Done"
+    },
+    "state.get": {
+      "mutation": false,
+      "params": "object:StateGetParams",
+      "result": "object:StateGetResult"
+    },
+    "state.import": {
+      "mutation": true,
+      "params": "object:StateImportParams",
+      "result": "object:StateImportResult"
+    },
+    "state.put": {
+      "mutation": false,
+      "params": "object:StatePutParams",
+      "result": "object:StatePutResult"
+    },
+    "state.sync": {
+      "mutation": false,
+      "params": "object:StateSyncParams",
+      "result": "object:StateSyncResult"
+    },
+    "typing.noteActivity": {
+      "mutation": false,
+      "params": "object:ChatIdParams",
+      "result": "object:Done"
+    },
+    "typing.set": {
+      "mutation": false,
+      "params": "object:TypingSetParams",
+      "result": "object:Done"
+    }
+  },
+  "events": {
+    "account": "object:AccountSignal",
+    "caughtUp": "object:CaughtUpNotice",
+    "progress": "object:ProgressPayload",
+    "realtime": "object:RealtimeEvent",
+    "resync": null,
+    "shared": "object:SharedChange",
+    "state": "object:ServerState",
+    "typing": "object:TypingUpdate"
+  },
+  "frames": {
+    "cancel": "object:CancelFrame",
+    "event": "object:EventFrame",
+    "hello": "object:HelloFrame",
+    "req": "object:RequestFrame",
+    "res": "object:ResponseFrame"
+  },
+  "pairing": {
+    "params": "object:PairClaimParams",
+    "result": "object:PairClaimed"
+  },
+  "rows": {
+    "merges": "array:object:MergedConversation",
+    "outbox": "object:SharedUnsettledSend",
+    "saved": "object:Envelope",
+    "scheduled": "object:ScheduledSend",
+    "snooze": "object:SnoozeEntry"
+  },
+  "rowUses": {
+    "merges": "sent",
+    "outbox": "read",
+    "saved": "sent",
+    "scheduled": "read",
+    "snooze": "both"
+  },
+  "rowSamples": {
+    "scheduled": {
+      "Id": "host:scheduled:sample",
+      "ChatId": "chat-sample",
+      "Text": "Sample words",
+      "Due": "2026-10-13T12:00:00\u002B00:00",
+      "CreatedAt": "2026-10-12T12:00:00\u002B00:00",
+      "ReplyToId": "reply-sample",
+      "ReplyPreview": "Sample preview",
+      "State": 1,
+      "Reason": 4,
+      "SendingAt": "2026-10-13T11:59:00\u002B00:00",
+      "Scope": "messenger:"
+    },
+    "outbox": {
+      "OperationId": "op-sample",
+      "ChatId": "chat-sample",
+      "Text": "Sample words",
+      "State": "unknown",
+      "CreatedAt": "2026-10-12T12:00:00\u002B00:00",
+      "ScheduledId": "host:scheduled:sample",
+      "RecordedAt": "2026-10-13T12:00:00\u002B00:00"
+    },
+    "snooze": {
+      "Version": 1,
+      "Profile": "profile-sample",
+      "ChatId": "chat-sample",
+      "Until": "2026-10-13T12:00:00\u002B00:00"
+    },
+    "name": "Sample name",
+    "saved": {
+      "Version": 1,
+      "Value": {
+        "Scope": "google-direct:",
+        "Chat": {
+          "Id": "chat-sample",
+          "AccountId": null,
+          "Title": "Sample",
+          "Network": "google",
+          "Type": "single",
+          "LastActivity": null,
+          "UnreadCount": 0,
+          "IsMuted": false,
+          "IsPinned": false,
+          "IsArchived": false,
+          "IsReadOnly": false,
+          "AvatarUrl": null,
+          "Preview": null,
+          "MemberChatIds": null,
+          "DefaultMemberChatId": null,
+          "MergedIntoChatId": null,
+          "Capabilities": null,
+          "Participants": null,
+          "ParticipantCount": 0,
+          "ExpectedTransport": null,
+          "AvatarColor": null,
+          "IsEncrypted": null,
+          "IsMarkedUnread": false,
+          "IsSpam": false,
+          "SnoozedUntil": null,
+          "IsCallHistory": false,
+          "SavedSwitch": null,
+          "MutedUntil": null,
+          "ReadUpTo": null,
+          "ServiceMute": null
+        },
+        "Message": {
+          "Id": "message-sample",
+          "ChatId": "chat-sample",
+          "SenderId": "sender-sample",
+          "SenderName": null,
+          "Timestamp": "2026-10-12T12:00:00\u002B00:00",
+          "SortKey": "1",
+          "Text": "Sample words",
+          "Type": null,
+          "IsOutgoing": false,
+          "IsDeleted": false,
+          "IsHidden": false,
+          "EditedAt": null,
+          "ReplyToId": null,
+          "Attachments": null,
+          "Reactions": null,
+          "Delivery": null,
+          "Transport": null,
+          "EncryptionSwitch": null,
+          "CallKind": null,
+          "IsEncrypted": null,
+          "PendingId": null
+        },
+        "SavedAt": "2026-10-13T12:00:00\u002B00:00",
+        "RemindAt": "2026-10-14T12:00:00\u002B00:00",
+        "RemindedAt": null
+      }
+    }
+  },
+  "keySamples": {
+    "snooze": "snooze:A62A5A5BECBDBB77C1A6D750048A8767A6CE84BCA7C4F3A33E6E98617D64BC3D",
+    "chatpref": "chatpref:A62A5A5BECBDBB77C1A6D750048A8767A6CE84BCA7C4F3A33E6E98617D64BC3D.muted",
+    "name": "name:961A4B7CD4D425E4C3468731356F767117111DAFEEB477A4944A3DD8603E9EBF",
+    "scheduled": "scheduled:F704E334BC4BB389C941CECC9149EC357C3FFA8A3DD8FEFCF9F6A901168F38F3",
+    "outbox": "outbox:6E3AF238A0833A47CBFC90DBF65420F68101C06AC44FDB6478FE4C8A7FF314A1",
+    "merges": "merges:B9E3AC198DD29D33909727DDE093B29E0ABED411DA3B6AA0845BD4F2AA961951",
+    "labels": "labels:A2B22A3DCC489E7DB69687E3CF7CEC8C6A75BD1F2911162AA302E6D0F77C8FCA",
+    "draft": "draft:A62A5A5BECBDBB77C1A6D750048A8767A6CE84BCA7C4F3A33E6E98617D64BC3D",
+    "avatar-v2": "avatar-v2:04B09A5FCBDC79F02BCA6A0188C38E8FA87E4C19CB1CA5BC9F9845B88912522B",
+    "saved": "saved:3EC621D8B7BF0D8C829AE50A2E06C5E150DB56153BAF644F31D530BC56BBC75A:7CD13BA7D214ADA149F75EC934AFA0BB8E7E93763EB6CB7423EE116687B8BEC4",
+    "profile": "C6159E36AB778FF2041515B66589782CD3EE6131C029E8B87467A61DBF1C799D"
+  },
+  "categories": {
+    "avatar-v2|*": {
+      "since": 8,
+      "hostOwned": false
+    },
+    "chatpref|*": {
+      "since": 3,
+      "hostOwned": false
+    },
+    "draft|*": {
+      "since": 6,
+      "hostOwned": false
+    },
+    "draft-owner|*": {
+      "since": 6,
+      "hostOwned": false
+    },
+    "labels|book": {
+      "since": 5,
+      "hostOwned": false
+    },
+    "merges|groups": {
+      "since": 5,
+      "hostOwned": false
+    },
+    "name|*": {
+      "since": 3,
+      "hostOwned": false
+    },
+    "outbox|*": {
+      "since": 9,
+      "hostOwned": true
+    },
+    "preferences|pinned-order": {
+      "since": 3,
+      "hostOwned": false
+    },
+    "preferences|private-reading.google-messages": {
+      "since": 7,
+      "hostOwned": false
+    },
+    "preferences|private-reading.google-voice": {
+      "since": 7,
+      "hostOwned": false
+    },
+    "preferences|private-reading.instagram": {
+      "since": 7,
+      "hostOwned": false
+    },
+    "preferences|private-reading.messenger": {
+      "since": 7,
+      "hostOwned": false
+    },
+    "preferences|quick-replies": {
+      "since": 2,
+      "hostOwned": false
+    },
+    "preferences|read-here": {
+      "since": 7,
+      "hostOwned": false
+    },
+    "saved|*": {
+      "since": 8,
+      "hostOwned": false
+    },
+    "scheduled|*": {
+      "since": 9,
+      "hostOwned": true
+    },
+    "snooze|*": {
+      "since": 3,
+      "hostOwned": false
+    }
+  },
+  "limits": {
+    "AccountMoveUpload.MaxPageBytes": 2097152,
+    "AccountMoveUpload.MaxPieceBytes": 268435456,
+    "AccountMoveUpload.MaxReadBytes": 1048576,
+    "MoveBundle.MaxBytes": 50331648,
+    "ProtocolDispatcher.MaxBatchFiles": 32,
+    "ProtocolDispatcher.MaxCardId": 512,
+    "ProtocolDispatcher.MaxClientStateServices": 16,
+    "ProtocolDispatcher.MaxClientStateWord": 64,
+    "ProtocolDispatcher.MaxCopyBytes": 268435456,
+    "ProtocolDispatcher.MaxHeldRefreshes": 64,
+    "ProtocolDispatcher.MaxLinkPreviewIds": 512,
+    "ProtocolDispatcher.MaxLookups": 64,
+    "ProtocolDispatcher.MaxRestartScope": 128,
+    "ProtocolDispatcher.MaxRestartToken": 64,
+    "ProtocolDispatcher.MaxWindowRows": 1000,
+    "RemoteSignIn.MaxEvents": 64,
+    "RemoteSignIn.MaxTextCharacters": 4096,
+    "SharedLimits.GetKeys": 256,
+    "SharedLimits.KeyLength": 256,
+    "SharedLimits.PutWrites": 64,
+    "SharedLimits.ValueBytes": 1048576,
+    "UploadStore.MaxChunkBytes": 1048576,
+    "WebSocketFrameChannel.MaxMessageBytes": 4194304
+  },
+  "outputLimits": {
+    "AccountMoveUpload.MaxPageBytes": 2097152,
+    "AccountMoveUpload.MaxReadBytes": 1048576,
+    "ServerLogChunk.MaxChunk": 262144,
+    "RemoteSignIn.MaxFrameCharacters": 700000,
+    "SharedLimits.EventBytes": 1048576,
+    "SharedLimits.PageBytes": 2097152
+  },
+  "pinned": {
+    "MoveBundle.CurrentVersion": 1
+  },
+  "words": {
+    "UnsettledStates": {
+      "Failed": "failed",
+      "Unknown": "unknown"
+    },
+    "AccountFailureWords": {
+      "AccountMovedAway": "account_moved_away",
+      "NotOnThisServer": "not_on_this_host"
+    },
+    "AccountMoveWords": {
+      "AccountPresent": "account_present",
+      "Busy": "move_busy",
+      "DeviceBusy": "device_busy",
+      "DeviceMissing": "device_missing",
+      "Files": "move_files",
+      "HistoryFailed": "move_history_failed",
+      "Mismatch": "move_mismatch",
+      "MovedAway": "account_moved_away",
+      "NoRecord": "move_record_unreadable",
+      "NotAllowed": "move_not_allowed",
+      "NotHeld": "move_not_held",
+      "NotInstalled": "move_not_installed",
+      "NotStopped": "move_not_stopped",
+      "OtherMove": "move_other_id",
+      "PageOrder": "move_page_order",
+      "PieceInvalid": "move_piece_invalid"
+    },
+    "AccountSignals": {
+      "DefaultSmsApp": "defaultSmsApp",
+      "ReconnectAbandoned": "reconnectAbandoned",
+      "Renumbered": "renumbered",
+      "Sims": "sims"
+    },
+    "EventKinds": {
+      "Account": "account",
+      "CaughtUp": "caughtUp",
+      "Progress": "progress",
+      "Realtime": "realtime",
+      "Resync": "resync",
+      "Shared": "shared",
+      "State": "state",
+      "Typing": "typing"
+    },
+    "ServerLogNames": {
+      "GoogleMessages": "google-messages",
+      "GoogleMessagesPrevious": "google-messages.previous",
+      "GoogleSignInHistory": "google-messages.sign-in-history",
+      "GoogleVoice": "google-voice",
+      "GoogleVoicePrevious": "google-voice.previous",
+      "Instagram": "instagram",
+      "InstagramPrevious": "instagram.previous",
+      "Messenger": "messenger",
+      "MessengerHelper": "messenger-helper",
+      "MessengerHelperPrevious": "messenger-helper.previous",
+      "Server": "server",
+      "ServerPrevious": "server.previous",
+      "All": [
+        "server",
+        "server.previous",
+        "google-messages",
+        "google-messages.sign-in-history",
+        "google-voice",
+        "instagram",
+        "instagram.previous",
+        "messenger-helper",
+        "messenger-helper.previous",
+        "messenger",
+        "google-messages.previous",
+        "google-voice.previous"
+      ]
+    },
+    "MoveBundle": {
+      "MimeType": "application/vnd.messages.move\u002Bjson"
+    },
+    "MovePieces": {
+      "Device": "device",
+      "Envelope": "envelope",
+      "Flag": "flag",
+      "Guard": "guard",
+      "Session": "session"
+    },
+    "MoveProviders": {
+      "Instagram": "instagram",
+      "Messenger": "messenger",
+      "All": [
+        "messenger",
+        "instagram"
+      ]
+    },
+    "MoveStates": {
+      "Activating": "activating",
+      "Active": "active",
+      "Held": "held",
+      "Installed": "installed",
+      "Installing": "installing",
+      "None": "none",
+      "Own": "own",
+      "Unreadable": "unreadable"
+    },
+    "NetworkEndpoint": {
+      "Target": "/v1/socket"
+    },
+    "NetworkPairing": {
+      "ClaimMethod": "pair.claim",
+      "Header": "X-Messages-Pair"
+    },
+    "ProtocolErrorCodes": {
+      "AccountFailed": "account_failed",
+      "AuthenticationRequired": "authentication_required",
+      "Cancelled": "cancelled",
+      "FirstMessageRequired": "first_message_required",
+      "Forbidden": "forbidden",
+      "Internal": "internal",
+      "InvalidRequest": "invalid_request",
+      "InvalidResponse": "invalid_response",
+      "NotReady": "not_ready",
+      "NotSupported": "not_supported",
+      "OutcomeUnknown": "outcome_unknown",
+      "ProtocolUnsupported": "protocol_unsupported",
+      "RateLimited": "rate_limited",
+      "SendFailed": "send_failed",
+      "ServerError": "server_error",
+      "Unavailable": "unavailable",
+      "UnknownMethod": "unknown_method",
+      "Unsupported": "unsupported"
+    },
+    "ProviderScopes": {
+      "Google": "google-direct:",
+      "Instagram": "instagram:",
+      "Messenger": "messenger:",
+      "VoicePrefix": "gvoice:"
+    },
+    "RemoteSignIn": {
+      "FrameKind": "frame",
+      "Key": "key",
+      "Mouse": "mouse",
+      "Resize": "resize",
+      "SignedInKind": "signedIn",
+      "Text": "text"
+    },
+    "ScheduledIds": {
+      "Prefix": "host:scheduled:"
+    },
+    "ScheduledStatuses": {
+      "AlreadySending": "already_sending",
+      "Conflict": "conflict",
+      "Done": "done",
+      "Refused": "refused",
+      "Retired": "retired"
+    },
+    "SharedCategories": {
+      "Avatar": "avatar-v2",
+      "ChatPreference": "chatpref",
+      "ContactName": "name",
+      "Draft": "draft",
+      "DraftOwner": "draft-owner",
+      "Labels": "labels",
+      "LabelsRow": "book",
+      "Merges": "merges",
+      "MergesRow": "groups",
+      "Outbox": "outbox",
+      "OutboxLegacyRow": "unsettled",
+      "Preferences": "preferences",
+      "PrivateReadingRowPrefix": "private-reading.",
+      "ReadHereRow": "read-here",
+      "Saved": "saved",
+      "Scheduled": "scheduled",
+      "ScheduledLegacyRow": "all",
+      "Snooze": "snooze",
+      "PrivateReadingWords": [
+        "google-messages",
+        "messenger",
+        "instagram",
+        "google-voice"
+      ]
+    },
+    "StateImportStatuses": {
+      "Done": "done",
+      "Invalid": "invalid",
+      "SpaceInUse": "space_in_use",
+      "SpaceMismatch": "space_mismatch"
+    }
+  },
+  "objects": {
+    "AccountIdParams": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveAbortParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveActivateParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "providers": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveActivated": {
+      "providers": {
+        "shape": "array:object:AccountMoveActivation",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveActivation": {
+      "outcome": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "reason": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "state": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveChunk": {
+      "data": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sha256": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "total": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveHistoryGetParams": {
+      "cursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveHistoryPage": {
+      "page": {
+        "shape": "any",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveHoldParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "providers": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveProvider": {
+      "accountKey": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "connected": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "history": {
+        "shape": "object:MoveHistory",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "pieces": {
+        "shape": "array:object:MovePiece",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ready": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "state": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "stopped": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "unreleased": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "AccountMoveReadParams": {
+      "count": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "offset": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "piece": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveReleaseParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "providers": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveStageParams": {
+      "accountKey": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "piece": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sha256": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "upload": {
+        "shape": "object:UploadRef",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveStatus": {
+      "providers": {
+        "shape": "array:object:AccountMoveProvider",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveStatusParams": {
+      "moveId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "AccountMoveVerified": {
+      "differs": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "matches": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "object:AccountMoveProvider",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountMoveVerifyParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "expected": {
+        "shape": "map:int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "pieces": {
+        "shape": "array:object:MovePiece",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountOpParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountRestore": {
+      "conversations": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "explanation": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "refusal": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "skipped": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "AccountRevisions": {
+      "google": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "instagram": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "messenger": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "voice": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "AccountScope": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "scope": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AccountSignal": {
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "value": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "AttachmentBatchParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "uploads": {
+        "shape": "array:object:UploadRef",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AttachmentCaptionSupport": {
+      "maxLength": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "supported": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AttachmentFileParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "file": {
+        "shape": "object:AttachmentMeta",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AttachmentMeta": {
+      "durationSeconds": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "fileName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isVoiceNote": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "length": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "mimeType": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AttachmentSendParams": {
+      "caption": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "upload": {
+        "shape": "object:UploadRef",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "AvatarKeysParams": {
+      "nativeIds": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "BackendInfo": {
+      "hasEventEndpoint": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "version": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "CanSendBatchParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "files": {
+        "shape": "array:object:AttachmentMeta",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "CancelFrame": {
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "CaughtUpNotice": {
+      "announced": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ids": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatAccount": {
+      "bridgeId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "displayName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "network": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "status": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatCapabilities": {
+      "addMembers": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "delete": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "edit": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "maxTextLength": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "reaction": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "readReceipts": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "removeMembers": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "renameGroup": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "reply": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "typingNotifications": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "ChatIdParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatMessage": {
+      "attachments": {
+        "shape": "array:object:MessageAttachment",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "callKind": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "delivery": {
+        "shape": "object:MessageDelivery",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "editedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "encryptionSwitch": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isDeleted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isEncrypted": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "isHidden": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isOutgoing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "pendingId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "reactions": {
+        "shape": "array:object:MessageReaction",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "replyToId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "senderId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "senderName": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "sortKey": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "timestamp": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "transport": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "type": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "ChatMutationParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatParticipant": {
+      "avatarUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "displayName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isSelf": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "phone": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "username": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ChatSetParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "setting": {
+        "shape": "enum:ChatSetting",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "value": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatSettings": {
+      "canArchive": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "chat": {
+        "shape": "object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatSnooze": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profile": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "until": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatSummary": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "avatarColor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "avatarUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "capabilities": {
+        "shape": "object:ChatCapabilities",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "defaultMemberChatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "expectedTransport": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isArchived": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isCallHistory": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "isEncrypted": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "isMarkedUnread": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "isMuted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isPinned": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isReadOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isSpam": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "lastActivity": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "memberChatIds": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "mergedIntoChatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "mutedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "network": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "participantCount": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "participants": {
+        "shape": "array:object:ChatParticipant",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "preview": {
+        "shape": "object:ChatMessage",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "readUpTo": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "savedSwitch": {
+        "shape": "object:SavedEncryptionSwitch",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "serviceMute": {
+        "shape": "object:ServiceMute",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "snoozedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "title": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "type": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "unreadCount": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ChatsListParams": {
+      "olderThan": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ClientStateParams": {
+      "busy": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "linkPreviews": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "presence": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "privateReading": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ContactOptions": {
+      "canSearch": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "canStart": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "description": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "remoteSearch": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "ContactPerson": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "avatarUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "cannotMessage": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "email": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isSelf": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "phone": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "username": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "ContactsFindParams": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "query": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "DeleteParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "forEveryone": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "DeviceIdParams": {
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "DeviceRevoked": {
+      "revoked": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "Done": {},
+    "EditParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "originalText": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "EventFrame": {
+      "epoch": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "kind": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "payload": {
+        "shape": "any",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "seq": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "EventsSubscribeParams": {
+      "epoch": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "since": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "typing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "EventsSubscribed": {
+      "epoch": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "head": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "resync": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "FailureCode": {
+      "code": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "FindDirectParams": {
+      "contacts": {
+        "shape": "array:object:ContactPerson",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "FindDirectResult": {
+      "chats": {
+        "shape": "array:object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleIndexingParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "enabled": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleKnownChat": {
+      "group": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "participants": {
+        "shape": "array:object:GoogleKnownPerson",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleKnownPerson": {
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "nativeId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "self": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleMessagesAccountState": {
+      "defaultSmsLine": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "historyIndexing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "lastSignInFailure": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "pairingLost": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "signInExpired": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "signInHeld": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "signInSettling": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleProfileCookie": {
+      "domain": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "expires": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "hostOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "httpOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "path": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sameSite": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "secure": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "value": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleResetParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profile": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleSignInParams": {
+      "asNewDevice": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "cookies": {
+        "shape": "map:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profileCookies": {
+        "shape": "array:object:GoogleProfileCookie",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "GoogleSimChip": {
+      "color": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "label": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GoogleVoiceAccountState": {
+      "connected": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "conversationCount": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "number": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "state": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GroupCreateParams": {
+      "accountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "people": {
+        "shape": "array:object:ContactPerson",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "title": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GroupMemberParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "personId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GroupMembersParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "people": {
+        "shape": "array:object:ContactPerson",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GroupOptions": {
+      "allowed": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "maximum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "minimum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "nameAllowed": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "nameMaximum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "nameMinimum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "nameRequired": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "reason": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "GroupRenameParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "title": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "HeldHistory": {
+      "complete": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messages": {
+        "shape": "array:object:ChatMessage",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "HelloFrame": {
+      "app": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "client": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "error": {
+        "shape": "object:ProtocolError",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "minProtocol": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "protocol": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "server": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "HelperRestartParams": {
+      "force": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "scope": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "settle": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "signingIn": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "token": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "HelperRestartResult": {
+      "code": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "forced": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "outcome": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "token": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "waitedMs": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "HistoryHeldParams": {
+      "after": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "limit": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "HistoryWindowParams": {
+      "at": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "newer": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "older": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "HistoryWindowReply": {
+      "messages": {
+        "shape": "array:object:ChatMessage",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moreNewer": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moreOlder": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "refresh": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ServerDiagnostics": {
+      "helpers": {
+        "shape": "array:object:ServerHelper",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "holdings": {
+        "shape": "array:object:ServerHolding",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerHelper": {
+      "cpuMilliseconds": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "lastExit": {
+        "shape": "object:ServerHelperExit",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "processId": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "running": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "scope": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "startedAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "starts": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "workingSetBytes": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ServerHelperExit": {
+      "at": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "code": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "how": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerHolding": {
+      "bytes": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "count": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerIdentity": {
+      "googlePaired": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "localKey": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "savedScopes": {
+        "shape": "array:object:AccountScope",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerLimits": {
+      "addMaximum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "batchItemLimit": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "chromeOutOfDate": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "firesScheduled": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "googleAbsent": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "groupNameMaximum": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "hasLocalActionOptions": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "instagramAbsent": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "maxFirstMessageLength": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "unarchivesChats": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "voiceAbsent": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "ServerLogChunk": {
+      "exists": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "head": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "length": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "next": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerLogReadParams": {
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "offset": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "ServerShutdownResult": {
+      "outcome": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServerState": {
+      "google": {
+        "shape": "object:GoogleMessagesAccountState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "identity": {
+        "shape": "object:ServerIdentity",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "instagram": {
+        "shape": "object:InstagramAccountState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "limits": {
+        "shape": "object:ServerLimits",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messenger": {
+        "shape": "object:MessengerAccountState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "revisions": {
+        "shape": "object:AccountRevisions",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "scopes": {
+        "shape": "array:object:ScopeState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "typing": {
+        "shape": "object:TypingState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "voice": {
+        "shape": "array:object:GoogleVoiceAccountState",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "voiceKnownKeys": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "InstagramAccountState": {
+      "accountId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "accountName": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "connected": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "saved": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "InstagramConnectParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "cookies": {
+        "shape": "map:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "LinkPreviewsParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageIds": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MarkReadParams": {
+      "admitted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "explicit": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MediaChunk": {
+      "data": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "total": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MediaPrepareParams": {
+      "attachment": {
+        "shape": "object:MessageAttachment",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "limit": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "MediaPrepared": {
+      "bytes": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "fetched": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MediaReadParams": {
+      "attachment": {
+        "shape": "object:MessageAttachment",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "count": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "inline": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "offset": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "save": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "MessageActionOptions": {
+      "addReactions": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "canDeleteForEveryone": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "canDeleteForMe": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "canEdit": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "canReply": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "maxEditLength": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "removeReactions": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MessageAttachment": {
+      "availability": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "caption": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "description": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "durationSeconds": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "height": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "id": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "isGif": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isSticker": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isVoiceNote": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "link": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "mimeType": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "name": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "play": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "size": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "sourceUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "type": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "width": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "MessageDelivery": {
+      "deliveredParticipantCount": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "readMark": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "seen": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "seenAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "seenBy": {
+        "shape": "map:bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sendState": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "MessageIdParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MessageReaction": {
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "participantId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MessagesPageParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "olderThan": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "MessengerAccountState": {
+      "connected": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "encrypted": {
+        "shape": "enum:MessengerEncryption",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "encryptedEnabled": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "saved": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MessengerConnectParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "cookies": {
+        "shape": "map:string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "MoveHistory": {
+      "complete": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "pages": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "refused": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sections": {
+        "shape": "map:int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MoveHistoryPutParams": {
+      "data": {
+        "shape": "any",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "moveId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "page": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "provider": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MoveHistoryPutResult": {
+      "added": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "next": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "page": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "refused": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "repeated": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "skipped": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MovePiece": {
+      "bytes": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "sha256": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "OpStatus": {
+      "error": {
+        "shape": "object:ProtocolError",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "result": {
+        "shape": "any",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "state": {
+        "shape": "enum:OpState",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "OpStatusParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "OutboxDismissParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "operationId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "Page-ChatMessage": {
+      "hasMore": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isRefreshing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "items": {
+        "shape": "array:object:ChatMessage",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "newestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "oldestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "unavailableScopes": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "warning": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "Page-ChatSummary": {
+      "hasMore": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isRefreshing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "items": {
+        "shape": "array:object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "newestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "oldestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "unavailableScopes": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "warning": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "Page-SearchHit": {
+      "hasMore": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isRefreshing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "items": {
+        "shape": "array:object:SearchHit",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "newestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "oldestCursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "unavailableScopes": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "warning": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "PairClaimParams": {
+      "code": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "deviceName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "PairClaimed": {
+      "deviceId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "token": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "PairedDevice": {
+      "created": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "current": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "lastSeen": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "name": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "owner": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "PairingCodeIssued": {
+      "code": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "expiresSeconds": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ProgressPayload": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ProtocolError": {
+      "code": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "done": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "message": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "outcomeUnknown": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "transient": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "ReactParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "reaction": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "remove": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "RealtimeEvent": {
+      "chatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "clientLink": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "ids": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "isHistory": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "isNewMessage": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "kind": {
+        "shape": "enum:RealtimeKind",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "receiptOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "receivedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "scope": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "signInOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "RemoteSignInInput": {
+      "button": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "buttons": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "clickCount": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "deltaX": {
+        "shape": "float",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "deltaY": {
+        "shape": "float",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "height": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "key": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "kind": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "modifiers": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "text": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "type": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "width": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "x": {
+        "shape": "float",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "y": {
+        "shape": "float",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "RemoteSignInInputParams": {
+      "events": {
+        "shape": "array:object:RemoteSignInInput",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ReplyParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "RequestCardParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "linkPreviews": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "messageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "spam": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "RequestFrame": {
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "method": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "params": {
+        "shape": "any",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "ResponseFrame": {
+      "error": {
+        "shape": "object:ProtocolError",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "result": {
+        "shape": "any",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "SavedEncryptionSwitch": {
+      "at": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "encrypted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "savedThrough": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ScheduledAnswer": {
+      "id": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "message": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "status": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "object:ScheduledText",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ScheduledCommandParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ifRev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ScheduledCreateParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "due": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "replyPreview": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "replyToId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ScheduledText": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "due": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "replyPreview": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "replyToId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ScopeState": {
+      "canSave": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "configured": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "connected": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "drawsPhotosAtOnce": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "holdsPartialCopies": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "needsSignInOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "scope": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "windowReads": {
+        "shape": "enum:WindowReads",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "SearchFilters": {
+      "content": {
+        "shape": "enum:SearchContent",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "from": {
+        "shape": "dateonly",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "linkedChatIds": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "person": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "service": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "through": {
+        "shape": "dateonly",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SearchHit": {
+      "chat": {
+        "shape": "object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "message": {
+        "shape": "object:ChatMessage",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "SearchQueryParams": {
+      "cursor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "request": {
+        "shape": "object:SearchRequest",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "source": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SearchRequest": {
+      "chatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "filters": {
+        "shape": "object:SearchFilters",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "kind": {
+        "shape": "enum:SearchKind",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "query": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SendPermission": {
+      "allowed": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "caution": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "maxTextLength": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "pending": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "reason": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SendReceipt": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "pendingMessageId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "pendingMessageIds": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SendTextParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServiceMute": {
+      "until": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "SharedChange": {
+      "epoch": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rows": {
+        "shape": "array:object:SharedRow",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SharedPosition": {
+      "epoch": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SharedRow": {
+      "deleted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "size": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "value": {
+        "shape": "any",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SharedWrite": {
+      "ifRev": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "value": {
+        "shape": "any",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SharedWriteResult": {
+      "current": {
+        "shape": "object:SharedRow",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "status": {
+        "shape": "enum:SharedWriteStatus",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SimForParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SnoozeGetParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profile": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SnoozeSetParams": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profile": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "until": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "StartDirectParams": {
+      "allowInvite": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "contact": {
+        "shape": "object:ContactPerson",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StartWithMessageParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "contact": {
+        "shape": "object:ContactPerson",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StateGetParams": {
+      "keys": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StateGetResult": {
+      "rows": {
+        "shape": "array:object:SharedRow",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StateImportParams": {
+      "bundle": {
+        "shape": "object:UploadRef",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "resume": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "StateImportResult": {
+      "added": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "digest": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "epoch": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "perKind": {
+        "shape": "map:int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "refused": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "skipped": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "status": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "values": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "StatePutParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "epoch": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "writes": {
+        "shape": "array:object:SharedWrite",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StatePutResult": {
+      "results": {
+        "shape": "array:object:SharedWriteResult",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "StateSyncParams": {
+      "limit": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "since": {
+        "shape": "object:SharedPosition",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "snapshot": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "StateSyncResult": {
+      "epoch": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "more": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "reset": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rev": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "rows": {
+        "shape": "array:object:SharedRow",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "TypingParticipant": {
+      "displayName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "expiresAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "userId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "TypingSetParams": {
+      "admitted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isTyping": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "TypingState": {
+      "canReceive": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "canSend": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      }
+    },
+    "TypingUpdate": {
+      "chatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "participants": {
+        "shape": "array:object:TypingParticipant",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadBeginParams": {
+      "fileName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "length": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "mimeType": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadBegun": {
+      "uploadId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadChunkParams": {
+      "data": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "offset": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "uploadId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadEnded": {
+      "length": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "uploadId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadIdParams": {
+      "uploadId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadReceived": {
+      "received": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "UploadRef": {
+      "durationSeconds": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "fileName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "isVoiceNote": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "length": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "mimeType": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "uploadId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "VoiceAddParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "cookies": {
+        "shape": "map:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "profileId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "VoiceSignOutParams": {
+      "clientOpId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "WindowRefreshParams": {
+      "refresh": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "WindowRefreshed": {
+      "messages": {
+        "shape": "array:object:ChatMessage",
+        "notNull": true,
+        "hasDefault": false
+      }
+    }
+  },
+  "enums": {
+    "ChatSetting": [
+      "archived",
+      "markedUnread",
+      "muted",
+      "pinned",
+      "spam"
+    ],
+    "MessengerEncryption": [
+      "connecting",
+      "deviceGone",
+      "deviceMissing",
+      "down",
+      "off",
+      "ready",
+      "unknown"
+    ],
+    "OpState": [
+      "done",
+      "failed",
+      "running",
+      "unknown"
+    ],
+    "RealtimeKind": [
+      "authenticationRequired",
+      "chatChanged",
+      "chatDeleted",
+      "connected",
+      "disconnected",
+      "messageChanged",
+      "messageDeleted",
+      "resyncRequired"
+    ],
+    "SearchContent": [
+      "all",
+      "audio",
+      "calls",
+      "files",
+      "links",
+      "photos",
+      "videos",
+      "voicemail"
+    ],
+    "SearchKind": [
+      "conversations",
+      "messages",
+      "participants"
+    ],
+    "SharedWriteStatus": [
+      "conflict",
+      "refused",
+      "written"
+    ],
+    "WindowReads": [
+      "always",
+      "never",
+      "perChat"
+    ]
+  },
+  "rowObjects": {
+    "ChatCapabilities": {
+      "AddMembers": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Delete": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "Edit": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "MaxTextLength": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Reaction": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "ReadReceipts": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "RemoveMembers": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "RenameGroup": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Reply": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "TypingNotifications": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "ChatMessage": {
+      "Attachments": {
+        "shape": "array:object:MessageAttachment",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "CallKind": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Delivery": {
+        "shape": "object:MessageDelivery",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "EditedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "EncryptionSwitch": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsDeleted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsEncrypted": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "IsHidden": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsOutgoing": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "PendingId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Reactions": {
+        "shape": "array:object:MessageReaction",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ReplyToId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "SenderId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "SenderName": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "SortKey": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Text": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "Timestamp": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Transport": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Type": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "ChatParticipant": {
+      "AvatarUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "DisplayName": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsSelf": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Phone": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Username": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "ChatSummary": {
+      "AccountId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "AvatarColor": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "AvatarUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "Capabilities": {
+        "shape": "object:ChatCapabilities",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "DefaultMemberChatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "ExpectedTransport": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsArchived": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsCallHistory": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "IsEncrypted": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "IsMarkedUnread": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "IsMuted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsPinned": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsReadOnly": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsSpam": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "LastActivity": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "MemberChatIds": {
+        "shape": "array:string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "MergedIntoChatId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "MutedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Network": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ParticipantCount": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Participants": {
+        "shape": "array:object:ChatParticipant",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Preview": {
+        "shape": "object:ChatMessage",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "ReadUpTo": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SavedSwitch": {
+        "shape": "object:SavedEncryptionSwitch",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "ServiceMute": {
+        "shape": "object:ServiceMute",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SnoozedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Title": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Type": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "UnreadCount": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "EndedPin": {
+      "Reason": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Service": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "Envelope": {
+      "Value": {
+        "shape": "object:SavedMessage",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Version": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ManualSendingRoute": {
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ChosenAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MergedConversation": {
+      "Archived": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "MarkedUnread": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "Members": {
+        "shape": "array:object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Muted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "MutedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "PinEnded": {
+        "shape": "object:EndedPin",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Pinned": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "PinnedRoute": {
+        "shape": "object:PinnedSendingRoute",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SendingRoute": {
+        "shape": "object:ManualSendingRoute",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SnoozedUntil": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Title": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "MessageAttachment": {
+      "Availability": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Caption": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Description": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "DurationSeconds": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Height": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "IsGif": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsSticker": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "IsVoiceNote": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Link": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "MimeType": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "Name": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "Play": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "Size": {
+        "shape": "long",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "SourceUrl": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Type": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Width": {
+        "shape": "float",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "MessageDelivery": {
+      "DeliveredParticipantCount": {
+        "shape": "int",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "ReadMark": {
+        "shape": "array:string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Seen": {
+        "shape": "bool",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "SeenAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      },
+      "SeenBy": {
+        "shape": "map:bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "SendState": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "MessageReaction": {
+      "Key": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "ParticipantId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "PinnedSendingRoute": {
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "PinnedAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "SavedEncryptionSwitch": {
+      "At": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Encrypted": {
+        "shape": "bool",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "SavedThrough": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      }
+    },
+    "SavedMessage": {
+      "Chat": {
+        "shape": "object:ChatSummary",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Message": {
+        "shape": "object:ChatMessage",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "RaisedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "RemindAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "RemindedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SavedAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Scope": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ScheduledSend": {
+      "Attempt": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "CreatedAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Due": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Id": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Reason": {
+        "shape": "enum:ScheduledSendReason",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "ReplyPreview": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "ReplyToId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "Scope": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "SendingAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "State": {
+        "shape": "enum:ScheduledSendState",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "Text": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      }
+    },
+    "ServiceMute": {
+      "Key": {
+        "shape": "long",
+        "notNull": true,
+        "hasDefault": true
+      },
+      "Until": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "SharedUnsettledSend": {
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "CreatedAt": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "OperationId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "RecordedAt": {
+        "shape": "datetime",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "ScheduledId": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": true
+      },
+      "State": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Text": {
+        "shape": "string",
+        "notNull": false,
+        "hasDefault": false
+      }
+    },
+    "SnoozeEntry": {
+      "ChatId": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Profile": {
+        "shape": "string",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Until": {
+        "shape": "datetime",
+        "notNull": true,
+        "hasDefault": false
+      },
+      "Version": {
+        "shape": "int",
+        "notNull": true,
+        "hasDefault": false
+      }
+    }
+  },
+  "rowEnums": {
+    "ScheduledSendReason": [
+      "Account=5",
+      "Closed=1",
+      "Late=4",
+      "Moved=7",
+      "None=0",
+      "Offline=2",
+      "Refused=3",
+      "Scheduling=6",
+      "Unconfirmed=8"
+    ],
+    "ScheduledSendState": [
+      "NotSent=2",
+      "Sending=1",
+      "Waiting=0"
+    ]
+  }
+}

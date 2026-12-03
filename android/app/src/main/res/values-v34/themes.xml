@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Android 14 and later name the wallpaper's surface colours, which the app draws on (dynamicLightColorScheme): the launch screen
+         and the window behind the first frame take them too, so the splash fades into the app rather than flashing a fixed gray first. -->
+    <style name="Theme.MessageLink" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@android:color/system_surface_light</item>
+        <item name="android:windowSplashScreenBackground">@android:color/system_surface_light</item>
+    </style>
+</resources>

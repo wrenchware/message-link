@@ -1,0 +1,349 @@
+<UserControl
+    x:Class="MessageLink.App.SettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:MessageLink.App.Views">
+        <!-- Settings in pages: a list of pages beside the open one, or, when the window is narrow, the list
+             alone and then the page alone with a way back (SettingsView.xaml.cs). Every control keeps the name MainWindow finds it by. -->
+        <Grid x:Name="SettingsPane" Visibility="Visible" Background="{ThemeResource ShellSurfaceBrush}" SizeChanged="SettingsPane_SizeChanged">
+            <Grid.Resources>
+                <Style x:Key="SettingsCard" TargetType="Border">
+                    <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                    <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                    <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/><Setter Property="Padding" Value="16,14"/>
+                </Style>
+                <Style x:Key="SettingsLabel" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+                <Style x:Key="SettingsHeading" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="Margin" Value="4,16,0,4"/></Style>
+                <Style x:Key="SettingsDescription" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                <Style x:Key="SettingsOptionIcon" TargetType="FontIcon"><Setter Property="Width" Value="28"/><Setter Property="FontSize" Value="18"/><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <Style x:Key="SettingsPage" TargetType="StackPanel"><Setter Property="Spacing" Value="8"/><Setter Property="Visibility" Value="Collapsed"/></Style>
+                <!-- Every connected service is presented the same way: the service's own mark, its name, and the same
+                     three-word state in the same place. Only the marks differ, so the column can be read down. -->
+                <Style x:Key="ServiceMark" TargetType="Image"><Setter Property="Width" Value="36"/><Setter Property="Height" Value="36"/><Setter Property="Stretch" Value="Uniform"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <Style x:Key="ServiceName" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <Style x:Key="ServiceStatePill" TargetType="Border"><Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/><Setter Property="CornerRadius" Value="10"/><Setter Property="Padding" Value="9,3"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <Style x:Key="ServiceStateDot" TargetType="Ellipse"><Setter Property="Width" Value="8"/><Setter Property="Height" Value="8"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <Style x:Key="ServiceStateLabel" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="VerticalAlignment" Value="Center"/></Style>
+                <!-- A card that goes somewhere (Views.SettingsCards): all of it lights up and takes the click, with a chevron at its right, as a row in Windows' own Settings. It lies over the card's first line, out to the card's edges. -->
+                <Style x:Key="SettingsCardLink" TargetType="Button">
+                    <Setter Property="Margin" Value="-16,-14"/><Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="VerticalAlignment" Value="Stretch"/><Setter Property="CornerRadius" Value="7"/><Setter Property="UseSystemFocusVisuals" Value="True"/>
+                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                        <Grid x:Name="LinkRoot" Background="{ThemeResource SubtleFillColorTransparentBrush}" CornerRadius="{TemplateBinding CornerRadius}">
+                            <Grid.BackgroundTransition><BrushTransition Duration="0:0:0.083"/></Grid.BackgroundTransition>
+                            <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal"/>
+                                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="LinkRoot.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="LinkRoot.Background" Value="{ThemeResource SubtleFillColorTertiaryBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="LinkMark.Opacity" Value="0.4"/></VisualState.Setters></VisualState>
+                            </VisualStateGroup></VisualStateManager.VisualStateGroups>
+                            <ContentPresenter x:Name="LinkMark" Content="{TemplateBinding Content}" Margin="0,0,16,0" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        </Grid>
+                    </ControlTemplate></Setter.Value></Setter>
+                </Style>
+                <!-- The page's name in a screen's heading, which is the way back to it. -->
+                <Style x:Key="SettingsCrumb" TargetType="Button">
+                    <Setter Property="UseSystemFocusVisuals" Value="True"/>
+                    <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                        <ContentPresenter x:Name="CrumbText" Content="{TemplateBinding Content}" Background="Transparent" Foreground="{ThemeResource TextFillColorSecondaryBrush}">
+                            <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+                                <VisualState x:Name="Normal"/>
+                                <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="CrumbText.Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="CrumbText.Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}"/></VisualState.Setters></VisualState>
+                                <VisualState x:Name="Disabled"/>
+                            </VisualStateGroup></VisualStateManager.VisualStateGroups>
+                        </ContentPresenter>
+                    </ControlTemplate></Setter.Value></Setter>
+                </Style>
+            </Grid.Resources>
+            <Grid.KeyboardAccelerators>
+                <KeyboardAccelerator Key="Escape" Invoked="ScreenBack_Invoked"/>
+                <KeyboardAccelerator Key="Left" Modifiers="Menu" Invoked="ScreenBack_Invoked"/>
+            </Grid.KeyboardAccelerators>
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="SettingsNavColumn" Width="260"/><ColumnDefinition x:Name="SettingsPageColumn" Width="*"/></Grid.ColumnDefinitions>
+
+            <!-- The list of pages. -->
+            <Grid x:Name="SettingsNavPane" Padding="16,16,8,16" RowSpacing="12">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <Button Click="CloseSettings_Click" Style="{StaticResource RailButton}" Width="40" Height="40" Margin="-4,0,8,0" AutomationProperties.Name="Back to conversations" ToolTipService.ToolTip="Back to conversations"><FontIcon Glyph="&#xE72B;" FontSize="18"/></Button>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="Settings" Style="{StaticResource SubtitleTextBlockStyle}"/>
+                        <!-- Only "Connect an account to get started." while nothing is set up (MainWindow.UpdateSettingsHeader). -->
+                        <TextBlock x:Name="SettingsSubtitle" Visibility="Collapsed" Style="{StaticResource SettingsDescription}"/>
+                    </StackPanel>
+                </Grid>
+                <ListView x:Name="SettingsNav" Grid.Row="1" SelectionMode="Single" SelectionChanged="SettingsNav_SelectionChanged" IsItemClickEnabled="True" ItemClick="SettingsNav_ItemClick"
+                          AutomationProperties.Name="Settings pages" Padding="0" Margin="-4,0,0,0">
+                    <ListViewItem MinHeight="44" Tag="Accounts" AutomationProperties.Name="Connections"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE71B;" FontSize="16"/><TextBlock Text="Connections"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Notifications" AutomationProperties.Name="Notifications"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xEA8F;" FontSize="16"/><TextBlock Text="Notifications"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Conversations" AutomationProperties.Name="Messaging"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE8BD;" FontSize="16"/><TextBlock Text="Messaging"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Appearance" AutomationProperties.Name="Appearance"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE790;" FontSize="16"/><TextBlock Text="Appearance"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Windows" AutomationProperties.Name="Startup and tray"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE7F4;" FontSize="16"/><TextBlock Text="Startup and tray"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Data" AutomationProperties.Name="Storage and backup"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xEDA2;" FontSize="16"/><TextBlock Text="Storage and backup"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="Troubleshooting" AutomationProperties.Name="Troubleshooting"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE90F;" FontSize="16"/><TextBlock Text="Troubleshooting"/></StackPanel></ListViewItem>
+                    <ListViewItem MinHeight="44" Tag="About" AutomationProperties.Name="About"><StackPanel Orientation="Horizontal" Spacing="12"><FontIcon Glyph="&#xE946;" FontSize="16"/><TextBlock Text="About"/></StackPanel></ListViewItem>
+                </ListView>
+            </Grid>
+
+            <!-- The open page. -->
+            <Grid x:Name="SettingsPagePane" Grid.Column="1">
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                <Grid x:Name="SettingsPageHeading" Padding="24,18,24,16" MaxWidth="1048" HorizontalAlignment="Left">
+                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                    <!-- Only when the window is too narrow for the list beside the page: back to the list. -->
+                    <Button x:Name="SettingsPageBack" Click="SettingsPageBack_Click" Style="{StaticResource RailButton}" Width="40" Height="40" Margin="-4,0,8,0" Visibility="Collapsed" AutomationProperties.Name="Back to settings" ToolTipService.ToolTip="Back to settings"><FontIcon Glyph="&#xE72B;" FontSize="18"/></Button>
+                    <!-- On a screen within a page, the page's name and a chevron come first: Connections › Server. -->
+                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                        <Button x:Name="SettingsPageParent" Style="{StaticResource SettingsCrumb}" Visibility="Collapsed" Margin="0,0,10,0" VerticalAlignment="Center" Click="SettingsPageParent_Click"><TextBlock x:Name="SettingsPageParentTitle" Style="{StaticResource SubtitleTextBlockStyle}"/></Button>
+                        <FontIcon x:Name="SettingsPageCrumb" Grid.Column="1" Glyph="&#xE76C;" FontSize="12" Visibility="Collapsed" Margin="0,2,10,0" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock x:Name="SettingsPageTitle" Grid.Column="2" Style="{StaticResource SubtitleTextBlockStyle}" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.HeadingLevel="Level1"/>
+                    </Grid>
+                </Grid>
+                <ScrollViewer x:Name="SettingsScroll" Grid.Row="1" HorizontalScrollBarVisibility="Disabled">
+                    <!-- Every page as wide as the column allows, up to 760, from the left: sized to their content, pages of
+                         short cards would come out narrower than pages of long ones. -->
+                    <Grid x:Name="SettingsContent" Padding="24,0,24,36">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*" MaxWidth="1000"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+
+                        <StackPanel x:Name="PageAccounts" Style="{StaticResource SettingsPage}">
+                            <TextBlock Text="Server" Style="{StaticResource SettingsHeading}" AutomationProperties.HeadingLevel="Level2"/>
+                            <Border x:Name="ServerRow" Style="{StaticResource SettingsCard}">
+                                <Grid x:Name="ServerHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE968;" Width="36" FontSize="22" HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <!-- Room at the right for the card's chevron (Views.SettingsCards), here and in the line beside it. -->
+                                    <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <TextBlock Text="Message Link Server" Style="{StaticResource ServiceName}"/>
+                                        <TextBlock x:Name="ServerDescription" Text="Use your own Message Link Server." Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                    </StackPanel>
+                                    <!-- A PC that uses a server elsewhere: the same line as an account's (MainWindow.UpdateServerRow). -->
+                                    <StackPanel x:Name="ServerLine" Grid.Column="2" Visibility="Collapsed" Spacing="2" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,24,0"><TextBlock x:Name="ServerStatus" TextAlignment="Right" HorizontalAlignment="Right" TextWrapping="Wrap" MaxWidth="280" AutomationProperties.LiveSetting="Polite"/><StackPanel x:Name="ServerStateRow" Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right" Visibility="Collapsed"><Ellipse x:Name="ServerStateDot" Style="{StaticResource ServiceStateDot}" Visibility="Collapsed"/><TextBlock x:Name="ServerStateLabel" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></StackPanel></StackPanel>
+                                </Grid>
+                            </Border>
+                            <!-- Attached under the server's card, as Windows' own Settings attaches a row, while nothing reaches the server from anywhere
+                                 (MainWindow.ShowAnywhereRow); the cards' 8 px gap is taken back and the corners meet. -->
+                            <Border x:Name="ServerAnywhereRow" Style="{StaticResource SettingsCard}" Visibility="Collapsed" Margin="0,-8,0,0" CornerRadius="0,0,8,8" BorderThickness="1,0,1,1" Padding="16,10">
+                                <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="40"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <!-- Centred under the server's mark, smaller, so it reads as part of that card rather than an account of its own. -->
+                                    <FontIcon Glyph="&#xE774;" Width="36" FontSize="16" HorizontalAlignment="Left" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" AutomationProperties.AccessibilityView="Raw"/>
+                                    <TextBlock x:Name="ServerAnywhereTitle" Grid.Column="1" VerticalAlignment="Center" TextWrapping="Wrap" Style="{StaticResource BodyTextBlockStyle}"/>
+                                    <Button x:Name="ServerAnywhereSetUp" Grid.Column="2" VerticalAlignment="Center"/>
+                                    <Button x:Name="ServerAnywhereHide" Grid.Column="3" VerticalAlignment="Center"/>
+                                </Grid>
+                            </Border>
+
+                            <TextBlock Text="Accounts" Style="{StaticResource SettingsHeading}" AutomationProperties.HeadingLevel="Level2"/>
+                            <!-- Each service's first line: its mark, its name at its own width, and its accounts in the rest, one under another at the right (MainWindow.ServiceAccounts). -->
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="12">
+                                    <Grid x:Name="GoogleAccountsHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Image Source="ms-appx:///Assets/ServiceGoogleMessages.png" Style="{StaticResource ServiceMark}"/>
+                                        <TextBlock Grid.Column="1" Text="Google Messages" Style="{StaticResource ServiceName}"/>
+                                        <StackPanel x:Name="GoogleAccountsPanel" Grid.Column="2" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <!-- Only for a server that doesn't run Google Messages, which it says (MainWindow.ShowServerAbsences). -->
+                                    <TextBlock x:Name="GoogleCardText" Visibility="Collapsed" Style="{StaticResource SettingsDescription}"/>
+                                    <!-- Only while the phone says Google Messages is not its default SMS app; empty (and so collapsed) otherwise, including when that is not known. -->
+                                    <TextBlock x:Name="GoogleDefaultSmsLine" Style="{StaticResource SettingsDescription}" Foreground="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.LiveSetting="Polite"/>
+                                    <ProgressBar IsIndeterminate="{x:Bind Owner.Connection.IsBusy, Mode=OneWay}" Visibility="{Binding Connection.IsBusy, Mode=OneWay, Converter={StaticResource VisibleWhenTrue}}"/>
+                                    <!-- Only while paired and not connected: never paired, there is no connection to report on (MainWindow.UpdateSettingsStatus). -->
+                                    <TextBlock x:Name="GoogleStatusLine" Text="{x:Bind Owner.Connection.Status, Mode=OneWay}" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="12">
+                                    <Grid x:Name="MessengerAccountsHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Image Source="ms-appx:///Assets/ServiceMessenger.png" Style="{StaticResource ServiceMark}"/>
+                                        <TextBlock Grid.Column="1" Text="Messenger" Style="{StaticResource ServiceName}"/>
+                                        <StackPanel x:Name="MessengerAccountsPanel" Grid.Column="2" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <!-- Only while encrypted conversations are off or their connection is down (MainWindow.UpdateSettingsStatus). -->
+                                    <Border x:Name="MessengerEncryptedDivider" Height="1" Background="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                                    <StackPanel x:Name="MessengerEncryptedSection" Spacing="3">
+                                        <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <TextBlock Text="Encrypted conversations" VerticalAlignment="Center" Style="{StaticResource SettingsLabel}"/>
+                                            <!-- On is a state, not something to press. -->
+                                            <Border Grid.Column="1" x:Name="MessengerEncryptedPill" Style="{StaticResource ServiceStatePill}" Visibility="Collapsed"><StackPanel Orientation="Horizontal" Spacing="6"><Ellipse x:Name="MessengerEncryptedDot" Style="{StaticResource ServiceStateDot}"/><TextBlock x:Name="MessengerEncryptedLabel" Text="On" Style="{StaticResource ServiceStateLabel}"/></StackPanel></Border>
+                                        </Grid>
+                                        <TextBlock x:Name="MessengerEncryptedDescription" Style="{StaticResource SettingsDescription}"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="12">
+                                    <Grid x:Name="GoogleVoiceAccountsHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Image Source="ms-appx:///Assets/ServiceGoogleVoice.png" Style="{StaticResource ServiceMark}"/>
+                                        <TextBlock Grid.Column="1" Text="Google Voice" Style="{StaticResource ServiceName}"/>
+                                        <StackPanel x:Name="GoogleVoiceAccountsPanel" Grid.Column="2" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <!-- Only for a server that doesn't run Google Voice, which it says (MainWindow.ShowVoiceServerAbsence). -->
+                                    <TextBlock x:Name="GoogleVoiceStatus" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
+
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="12">
+                                    <Grid x:Name="InstagramAccountsHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Image Source="ms-appx:///Assets/ServiceInstagram.png" Style="{StaticResource ServiceMark}"/>
+                                        <TextBlock Grid.Column="1" Text="Instagram" Style="{StaticResource ServiceName}"/>
+                                        <StackPanel x:Name="InstagramAccountsPanel" Grid.Column="2" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                    <!-- Only for a server that doesn't run Instagram, which it says (MainWindow.ShowServerAbsences). -->
+                                    <TextBlock x:Name="InstagramStatus" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Hermes Agent (protocol 31), only where the host runs it: each profile is a conversation (MainWindow.Hermes.cs). -->
+                            <Border x:Name="HermesCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                                <StackPanel Spacing="12">
+                                    <Grid x:Name="HermesAccountsHeader" ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="36"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <views:ServiceBadge Network="Hermes" ShowBackground="False" Width="36" Height="36" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                                        <TextBlock Grid.Column="1" Text="Hermes" Style="{StaticResource ServiceName}"/>
+                                        <StackPanel x:Name="HermesAccountsPanel" Grid.Column="2" Spacing="8" VerticalAlignment="Center" HorizontalAlignment="Right"/>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+
+                            <!-- Add to contacts through the phone (protocol 29): only on a PC that uses a server (MainWindow.PhoneContacts.cs). -->
+                            <TextBlock x:Name="PhoneContactsHeading" Text="Contacts" Style="{StaticResource SettingsHeading}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed"/>
+                            <Border x:Name="PhoneContactsRow" Style="{StaticResource SettingsCard}" Visibility="Collapsed"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE77B;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Add to contacts" Style="{StaticResource SettingsLabel}"/><TextBlock x:Name="PhoneContactsStatus" Style="{StaticResource SettingsDescription}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/></StackPanel></Grid></Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageNotifications" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7ED;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Message notifications" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Show Windows notifications with quick reply. Message Link must be running." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="NotificationToggle" Grid.Column="2" IsOn="{x:Bind Owner.Notifications.Enabled, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center" Toggled="NotificationToggle_Toggled" AutomationProperties.Name="Message notifications"/></Grid>
+                                    <TextBlock x:Name="NotificationStatus" Margin="40,0,0,0" Text="{x:Bind Owner.Notifications.Status, Mode=OneWay}" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                    <TextBlock x:Name="SnoozeSummary" Margin="40,0,0,0" Style="{StaticResource SettingsDescription}"/>
+                                    <Grid x:Name="PauseRow" ColumnSpacing="12" Margin="40,0,0,0" Visibility="{x:Bind Owner.Notifications.IsPaused, Mode=OneWay, Converter={StaticResource VisibleWhenTrue}}"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Text="{x:Bind Owner.Notifications.PauseSummary, Mode=OneWay}" Style="{StaticResource SettingsDescription}" VerticalAlignment="Center"/><HyperlinkButton Grid.Column="1" Content="Resume" Padding="6,2" VerticalAlignment="Center" Click="ResumeNotifications_Click" AutomationProperties.Name="Resume notifications"/></Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE787;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Remind me about unread messages" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Repeat every 15 minutes until read, muted or snoozed. Stays quiet while you use Message Link or are away from your PC." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch Grid.Column="2" IsOn="{x:Bind Owner.Notifications.RepeatUnread, Mode=TwoWay}" IsEnabled="{x:Bind Owner.Notifications.Enabled, Mode=OneWay}" MinWidth="0" VerticalAlignment="Center" AutomationProperties.Name="Repeat unread notifications every 15 minutes"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE713;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Sounds and privacy" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Choose which services notify you, their sounds and how much a notification shows." Style="{StaticResource SettingsDescription}"/></StackPanel><Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" IsEnabled="{x:Bind Owner.Notifications.Enabled, Mode=OneWay}" Click="NotificationOptions_Click" AutomationProperties.Name="Sounds and privacy"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7E7;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Test notification" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Preview a notification and try its actions. The test stays on this PC and changes no conversations." Style="{StaticResource SettingsDescription}"/></StackPanel><Button x:Name="TestNotificationButton" Grid.Column="2" Content="Send test" Click="TestNotification_Click" VerticalAlignment="Center" AutomationProperties.Name="Send test notification"/></Grid>
+                                    <TextBlock x:Name="NotificationTestStatus" Margin="40,0,0,0" Text="{x:Bind Owner.Notifications.TestStatus, Mode=OneWay}" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageConversations" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7A7;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Undo send" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Hold messages for a few seconds so you can undo sending." Style="{StaticResource SettingsDescription}"/></StackPanel><ComboBox x:Name="UndoSendBox" Grid.Column="2" Width="150" VerticalAlignment="Center" SelectionChanged="UndoSendBox_SelectionChanged" AutomationProperties.Name="Undo send"><ComboBoxItem Content="Off"/><ComboBoxItem Content="5 seconds"/><ComboBoxItem Content="10 seconds"/></ComboBox></Grid></Border>
+                            <Border x:Name="TextingServiceRow" Style="{StaticResource SettingsCard}" Visibility="Collapsed"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE717;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="New texts" Style="{StaticResource SettingsLabel}"/><TextBlock Text="The service New chat uses for phone numbers when it searches all services." Style="{StaticResource SettingsDescription}"/></StackPanel><!-- Filled with the connected texting services (MainWindow.Settings.cs). --><ComboBox x:Name="TextingServiceBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="TextingServiceBox_SelectionChanged" AutomationProperties.Name="Service for new texts"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE890;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Private reading" Style="{StaticResource SettingsLabel}"/><TextBlock x:Name="PrivateReadingStatus" Text="Read without sending read receipts or typing indicators." Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></StackPanel><Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="PrivateReading_Click" AutomationProperties.Name="Private reading"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE8B9;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="GIF search" Style="{StaticResource SettingsLabel}"/><TextBlock x:Name="GiphyKeyStatus" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></StackPanel><Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="GiphyKey_Click" AutomationProperties.Name="GIF search"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageAppearance" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE793;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Theme" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Light, dark, or the same as Windows. A change applies when Message Link restarts." Style="{StaticResource SettingsDescription}"/></StackPanel><StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button x:Name="ThemeRestartButton" Content="Restart now" Visibility="Collapsed" Click="ThemeRestart_Click"/><ComboBox x:Name="AppThemeBox" Width="180" SelectionChanged="AppThemeBox_SelectionChanged" AutomationProperties.Name="Theme"><ComboBoxItem Content="Same as Windows" Tag="system"/><ComboBoxItem Content="Light" Tag="light"/><ComboBoxItem Content="Dark" Tag="dark"/></ComboBox></StackPanel></Grid></Border>
+                            <Border x:Name="DarkBackgroundCard" Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE771;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Background" Style="{StaticResource SettingsLabel}"/><TextBlock Text="The background color in dark mode." Style="{StaticResource SettingsDescription}"/></StackPanel><!-- Filled from DarkBackgrounds (MainWindow.Settings.cs). --><ComboBox x:Name="DarkBackgroundBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="DarkBackgroundBox_SelectionChanged" AutomationProperties.Name="Background color in dark mode"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE790;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Message colors" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Choose a color for your outgoing messages on each service." Style="{StaticResource SettingsDescription}"/></StackPanel><Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="BubbleColours_Click" AutomationProperties.Name="Message colors"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE77B;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Service icons" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Show the service icon on conversation photos." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="ServiceBadgeToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="ServiceBadgeToggle_Toggled" AutomationProperties.Name="Show service icons on conversation photos"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE718;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Freeze pinned conversations" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Keep pinned conversations at the top of the inbox while the rest of the list scrolls." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="FreezePinnedToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="FreezePinnedToggle_Toggled" AutomationProperties.Name="Freeze pinned conversations"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE774;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Link previews" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Show a picture and description for web links." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="LinkPreviewToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="LinkPreviewToggle_Toggled" AutomationProperties.Name="Load link previews"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE73E;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Delivery status as text" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Show Sent, Delivered and Read in words instead of icons." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="ReceiptsAsTextToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="ReceiptsAsTextToggle_Toggled" AutomationProperties.Name="Show delivery status as text"/></Grid></Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageWindows" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7C4;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Keep running when the window closes" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Stay in the system tray to receive messages and notifications. Choose Quit from the tray menu to exit." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="KeepInTrayToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="KeepInTrayToggle_Toggled" AutomationProperties.Name="Keep running when the window closes"/></Grid>
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Minimize to the system tray" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Hide the taskbar button when you minimize the window." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="MinimizeToTrayToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="MinimizeToTrayToggle_Toggled" AutomationProperties.Name="Minimize to the system tray"/></Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE8B9;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Photos in the taskbar menu" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Show contact photos beside conversations when you right-click Message Link on the taskbar." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="JumpListPhotosToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="JumpListPhotosToggle_Toggled" AutomationProperties.Name="Show contact photos in the taskbar menu"/></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid x:Name="StartWithWindowsRow" ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7E8;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Start with Windows" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Start in the system tray when you sign in to Windows. Conversations stay unread until you open Message Link." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="StartWithWindowsToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="StartWithWindowsToggle_Toggled" AutomationProperties.Name="Start Message Link with Windows, in the system tray"/></Grid>
+                                    <!-- The Run value is there, but Windows' Startup apps page has it turned off; only Windows can turn it back on. -->
+                                    <Grid x:Name="StartupDisabledRow" ColumnSpacing="12" Visibility="Collapsed" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><TextBlock Grid.Column="1" Text="Turned off in Windows startup apps." Style="{StaticResource SettingsDescription}" VerticalAlignment="Center"/><HyperlinkButton Grid.Column="2" Content="Open" Padding="6,2" VerticalAlignment="Center" Click="OpenStartupApps_Click" AutomationProperties.Name="Open Windows startup apps"/></Grid>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE765;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Global keyboard shortcut" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Open Message Link from any app." Style="{StaticResource SettingsDescription}"/></StackPanel><ComboBox x:Name="ShowShortcutBox" Grid.Column="2" Width="180" VerticalAlignment="Center" SelectionChanged="ShowShortcutBox_SelectionChanged" AutomationProperties.Name="Global keyboard shortcut from any app"><ComboBoxItem Content="Off"/><ComboBoxItem Content="Ctrl+Alt+M"/><ComboBoxItem Content="Win+Alt+M"/><ComboBoxItem Content="Ctrl+Alt+Shift+M"/></ComboBox></Grid>
+                                    <!-- Only when Windows refused the chord because another app holds it. The choice stays saved and is tried again at the next launch. -->
+                                    <Grid x:Name="ShowShortcutConflictRow" ColumnSpacing="12" Visibility="Collapsed"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><TextBlock x:Name="ShowShortcutConflict" Grid.Column="1" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageData" Style="{StaticResource SettingsPage}">
+                            <Border x:Name="BackupRow" Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE81C;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Backup and restore" Style="{StaticResource SettingsLabel}"/><TextBlock x:Name="BackupStatus" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></StackPanel><Button x:Name="BackupLink" Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="Backup_Click" AutomationProperties.Name="Backup and restore"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE7B8;" Style="{StaticResource SettingsOptionIcon}"/>
+                                    <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Storage" Style="{StaticResource SettingsLabel}"/><TextBlock Text="See disk usage and clear cached pictures and videos." Style="{StaticResource SettingsDescription}"/></StackPanel>
+                                    <Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="Storage_Click" AutomationProperties.Name="Storage on this PC"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button>
+                                </Grid>
+                            </Border>
+                            <!-- Only on a PC that uses a server elsewhere (MainWindow.UpdateServerStorageRow): the rest of what Message Link keeps is there, on its page. -->
+                            <Border x:Name="ServerStorageRow" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                                <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE968;" Style="{StaticResource SettingsOptionIcon}"/>
+                                    <StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Server storage" Style="{StaticResource SettingsLabel}"/><TextBlock Text="See what your Message Link Server keeps." Style="{StaticResource SettingsDescription}"/></StackPanel>
+                                    <Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="ServerStorage_Click" AutomationProperties.Name="Server storage. Opens your Message Link Server's page."><FontIcon Glyph="&#xE8A7;" FontSize="14"/></Button>
+                                </Grid>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE70F;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Saved drafts" Style="{StaticResource SettingsLabel}"/><TextBlock x:Name="SavedDraftsStatus" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite"/></StackPanel><Button x:Name="ClearSavedDraftsButton" Grid.Column="2" Content="Clear drafts…" Click="ClearSavedDrafts_Click" VerticalAlignment="Center" AutomationProperties.Name="Clear saved drafts"/></Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageTroubleshooting" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE9D9;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Diagnostic logs" Style="{StaticResource SettingsLabel}"/><TextBlock Text="View connection steps and errors. Logs exclude message content, contact details and sign-in information." Style="{StaticResource SettingsDescription}"/></StackPanel></Grid>
+                                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="40,0,0,0">
+                                        <Button x:Name="DiagnosticLogsButton" Content="View logs" Click="DiagnosticLogs_Click"/>
+                                        <Button x:Name="ExportLogsButton" Content="Export logs…" Click="ExportLogs_Click"/>
+                                    </StackPanel>
+                                    <TextBlock x:Name="ExportLogsStatus" Margin="40,0,0,0" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE95E;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3" Margin="0,0,12,0"><TextBlock Text="Connection health" Style="{StaticResource SettingsLabel}"/><TextBlock Text="See how each service stands and restart its connection." Style="{StaticResource SettingsDescription}"/></StackPanel><Button Grid.ColumnSpan="3" Style="{StaticResource SettingsCardLink}" Click="ConnectionHealth_Click" AutomationProperties.Name="Connection health"><FontIcon Glyph="&#xE76C;" FontSize="12"/></Button></Grid></Border>
+                            <Border Style="{StaticResource SettingsCard}"><Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE7C1;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Record diagnostics" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Save troubleshooting information while Message Link runs. Turn off to stop recording." Style="{StaticResource SettingsDescription}"/></StackPanel><ToggleSwitch x:Name="RecordDiagnosticsToggle" Grid.Column="2" MinWidth="0" VerticalAlignment="Center" Toggled="RecordDiagnostics_Toggled" AutomationProperties.Name="Record diagnostics"/></Grid></Border>
+                            <TextBlock x:Name="GoogleResetHeading" Text="Reset" Style="{StaticResource SettingsHeading}" AutomationProperties.HeadingLevel="Level2" Visibility="Collapsed"/>
+                            <Border x:Name="GoogleResetCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE777;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Reset Google Messages local data" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Use this if Google Messages conversations show the wrong person. Removes local pins, labels, drafts and cached pictures." Style="{StaticResource SettingsDescription}"/></StackPanel><Button x:Name="GoogleResetButton" Grid.Column="2" Content="Reset&#x2026;" Click="ResetGoogleData_Click" VerticalAlignment="Center" AutomationProperties.Name="Reset Google Messages local data"/></Grid>
+                                    <TextBlock x:Name="GoogleResetStatus" Margin="40,0,0,0" Style="{StaticResource SettingsDescription}" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <StackPanel x:Name="PageAbout" Style="{StaticResource SettingsPage}">
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE946;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Message Link" FontWeight="SemiBold"/><TextBlock Text="All your messages, linked." Style="{StaticResource SettingsDescription}"/></StackPanel><TextBlock x:Name="SettingsVersionText" Grid.Column="2" Style="{StaticResource SettingsDescription}" VerticalAlignment="Center" IsTextSelectionEnabled="True"/></Grid>
+                            </Border>
+                            <!-- A Microsoft Store update that has downloaded (MainWindow.StoreUpdates); it installs by itself once Message Link is in the tray and idle. -->
+                            <Border x:Name="UpdateCard" Style="{StaticResource SettingsCard}" Visibility="Collapsed">
+                                <StackPanel Spacing="10">
+                                    <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE895;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Update ready" Style="{StaticResource SettingsLabel}"/><TextBlock Text="A new version of Message Link is ready to install. It installs while Message Link is in the system tray, or now if you restart it." Style="{StaticResource SettingsDescription}"/></StackPanel><Button x:Name="RestartToUpdateButton" Grid.Column="2" Content="Restart to update" Click="RestartToUpdate_Click" VerticalAlignment="Center" Style="{StaticResource AccentButtonStyle}"/></Grid>
+                                    <TextBlock x:Name="UpdateStatus" Margin="40,0,0,0" Style="{StaticResource SettingsDescription}" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" Visibility="Collapsed"/>
+                                </StackPanel>
+                            </Border>
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE897;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Help" Style="{StaticResource SettingsLabel}"/><TextBlock Text="The full guide, and the tour from the first run." Style="{StaticResource SettingsDescription}"/></StackPanel><StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center"><Button Content="Take a tour" Click="TakeTour_Click"/><Button Content="Open guide" Click="HelpGuide_Click" Style="{StaticResource AccentButtonStyle}"/></StackPanel></Grid>
+                            </Border>
+                            <!-- The AGPL source offer: this version's source (Core SourceCode). -->
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xE943;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Licences and source code" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Parts of Message Link are open source under the GNU AGPL. Their source for this version is on GitHub." Style="{StaticResource SettingsDescription}"/></StackPanel><Button Grid.Column="2" Content="View source" Click="SourceCode_Click" VerticalAlignment="Center" AutomationProperties.Name="View the source code on GitHub"/></Grid>
+                            </Border>
+                            <!-- Optional tips: Message Link stays free everywhere. Store Policy 10.8.2 wants donations through a third-party processor with nothing unlocked, so the text says so. -->
+                            <Border Style="{StaticResource SettingsCard}">
+                                <Grid ColumnSpacing="12" Tag="SettingsRow" SizeChanged="SettingsRow_SizeChanged"><Grid.ColumnDefinitions><ColumnDefinition Width="28"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions><FontIcon Glyph="&#xEB51;" Style="{StaticResource SettingsOptionIcon}"/><StackPanel Grid.Column="1" Spacing="3"><TextBlock Text="Support Message Link" Style="{StaticResource SettingsLabel}"/><TextBlock Text="Message Link is free and has no ads. An optional donation helps pay for its development. Donations do not unlock features or benefits." Style="{StaticResource SettingsDescription}"/></StackPanel><Button Grid.Column="2" Content="Support on Ko-fi" Click="Support_Click" VerticalAlignment="Center" AutomationProperties.Name="Support Message Link on Ko-fi"/></Grid>
+                            </Border>
+                        </StackPanel>
+                    </Grid>
+                </ScrollViewer>
+            </Grid>
+        </Grid>
+</UserControl>

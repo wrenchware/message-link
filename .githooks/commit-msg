@@ -1,0 +1,3 @@
+#!/bin/sh
+# Refuses a commit message holding a word from the private list; see private-words.
+exec sh "$(dirname "$0")/private-words" message "$1"

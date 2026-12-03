@@ -1,0 +1,358 @@
+<Window x:Class="MessageLink.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:vm="using:MessageLink.Presentation.ViewModels"
+    xmlns:views="using:MessageLink.App.Views"
+    xmlns:converters="using:MessageLink.App.Converters" Title="Message Link">
+    <Grid x:Name="Root" Background="{ThemeResource ShellSurfaceBrush}" Loaded="Root_Loaded" SizeChanged="Root_SizeChanged">
+        <Grid.Resources>
+            <x:String x:Key="PaneContract">M10.8211 10.5H14.5C14.7761 10.5 15 10.2761 15 10C15 9.72386 14.7761 9.5 14.5 9.5H10.8211L11.8196 8.6263C12.0274 8.44445 12.0485 8.12857 11.8666 7.92075C11.6848 7.71294 11.3689 7.69188 11.1611 7.87372L9.1611 9.62372C9.0526 9.71866 8.99036 9.85583 8.99036 10C8.99036 10.1442 9.0526 10.2814 9.1611 10.3763L11.1611 12.1263C11.3689 12.3081 11.6848 12.2871 11.8666 12.0793C12.0485 11.8714 12.0274 11.5556 11.8196 11.3737L10.8211 10.5ZM4 4C2.89543 4 2 4.89543 2 6V14C2 15.1046 2.89543 16 4 16H16C17.1046 16 18 15.1046 18 14V6C18 4.89543 17.1046 4 16 4H4ZM3 6C3 5.44772 3.44772 5 4 5H7L7 15H4C3.44772 15 3 14.5523 3 14V6ZM8 15L8 5H16C16.5523 5 17 5.44772 17 6V14C17 14.5523 16.5523 15 16 15H8Z</x:String>
+            <x:String x:Key="PaneExpand">M13.179 10.5L12.1805 11.3737C11.9727 11.5556 11.9516 11.8714 12.1335 12.0793C12.3153 12.2871 12.6312 12.3081 12.839 12.1263L14.839 10.3763C14.9475 10.2814 15.0098 10.1442 15.0098 10C15.0098 9.85583 14.9475 9.71866 14.839 9.62372L12.839 7.87372C12.6312 7.69188 12.3153 7.71294 12.1335 7.92075C11.9516 8.12857 11.9727 8.44445 12.1805 8.62629L13.1791 9.50001L9.5 9.50001C9.22386 9.50001 9 9.72387 9 10C9 10.2762 9.22386 10.5 9.5 10.5L13.179 10.5ZM2 14C2 15.1046 2.89543 16 4 16H16C17.1046 16 18 15.1046 18 14V6C18 4.89543 17.1046 4 16 4H4C2.89543 4 2 4.89543 2 6V14ZM4 15C3.44771 15 3 14.5523 3 14L3 6C3 5.44772 3.44771 5 4 5H7L7 15H4ZM8 15L8 5L16 5C16.5523 5 17 5.44771 17 6L17 14C17 14.5523 16.5523 15 16 15L8 15Z</x:String>
+            <DataTemplate x:Key="CompactChatTemplate" x:DataType="vm:ChatItemViewModel">
+                <!-- 6 px all round inside the row card (RowSurface), so the avatar keeps the column it has in the full list and the card is square. -->
+                <Grid Background="Transparent" Padding="6" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ToolTipService.ToolTip="{x:Bind Title, Mode=OneWay}" ContextRequested="ChatRow_ContextRequested">
+                    <Grid Width="42" Height="42" HorizontalAlignment="Left">
+                        <views:ChatAvatar ChatId="{x:Bind AvatarChatId, Mode=OneWay}" OverrideId="{x:Bind AvatarOverrideId, Mode=OneWay}" DisplayName="{x:Bind Title, Mode=OneWay}" SourceUrl="{x:Bind Chat.AvatarUrl, Mode=OneWay}" AvatarColor="{x:Bind Chat.AvatarColor, Mode=OneWay}" Members="{x:Bind Chat.Participants, Mode=OneWay}" IsGroup="{x:Bind IsGroup, Mode=OneWay}" Width="42" Height="42"/>
+                        <views:ServiceBadge Network="{x:Bind Network, Mode=OneWay}" Visibility="{x:Bind ShowNetworkBadge, Mode=OneWay}" Width="18" Height="18" Margin="0,0,-3,-3" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                        <Ellipse Width="9" Height="9" Margin="0,-1,-1,0" HorizontalAlignment="Right" VerticalAlignment="Top" Fill="{ThemeResource AccentFillColorDefaultBrush}" Stroke="{ThemeResource ShellSurfaceBrush}" StrokeThickness="1.5" Visibility="{Binding HasUnread, Converter={StaticResource VisibleWhenTrue}}"/>
+                    </Grid>
+                </Grid>
+            </DataTemplate>
+            <!-- VisibleWhenTrue, ToolbarButton, RailButton and SendButton are in App.xaml (shared with conversation windows). -->
+            <converters:UnreadWeightConverter x:Key="UnreadWeight" />
+            <!-- Borderless text filters fill only on hover. -->
+            <Style x:Key="HeaderDropdown" TargetType="Button" BasedOn="{StaticResource ToolbarButton}">
+                <Setter Property="Width" Value="Auto"/><Setter Property="MinWidth" Value="32"/><Setter Property="Height" Value="28"/><Setter Property="Padding" Value="6,2"/>
+                <Setter Property="CornerRadius" Value="6"/><Setter Property="FontSize" Value="11"/>
+                <Setter Property="Foreground" Value="{ThemeResource ChromeTextBrush}"/>
+                <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Button">
+                    <Grid Background="Transparent">
+                        <VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+                            <VisualState x:Name="Normal"/>
+                            <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="FilterSurface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+                            <VisualState x:Name="Pressed"/>
+                            <VisualState x:Name="Disabled"/>
+                        </VisualStateGroup></VisualStateManager.VisualStateGroups>
+                        <Border x:Name="FilterSurface" Background="Transparent" CornerRadius="{TemplateBinding CornerRadius}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" Foreground="{TemplateBinding Foreground}" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                        </Border>
+                    </Grid>
+                </ControlTemplate></Setter.Value></Setter>
+            </Style>
+            <Style x:Key="HeaderDropdownActive" TargetType="Button" BasedOn="{StaticResource HeaderDropdown}">
+                <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/>
+            </Style>
+            <Style x:Key="PillButton" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                <Setter Property="CornerRadius" Value="14"/><Setter Property="Padding" Value="12,3,10,4"/><Setter Property="MinHeight" Value="28"/><Setter Property="FontSize" Value="12"/>
+                <Setter Property="Background" Value="Transparent"/><Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+            </Style>
+            <views:SearchRowTemplateSelector x:Key="SearchRowTemplates">
+                <views:SearchRowTemplateSelector.HeaderTemplate>
+                    <DataTemplate><TextBlock Text="{Binding Title}" Margin="6,10,0,2" FontSize="12" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/></DataTemplate>
+                </views:SearchRowTemplateSelector.HeaderTemplate>
+                <views:SearchRowTemplateSelector.InfoTemplate>
+                    <DataTemplate><TextBlock Text="{Binding Title}" Margin="6,6" FontSize="12" TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorTertiaryBrush}"/></DataTemplate>
+                </views:SearchRowTemplateSelector.InfoTemplate>
+                <views:SearchRowTemplateSelector.ResultTemplate>
+                    <DataTemplate>
+                        <Grid Padding="2,6" ColumnSpacing="10"><Grid.ColumnDefinitions><ColumnDefinition Width="32"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <views:ChatAvatar ChatId="{Binding AvatarChatId}" OverrideId="{Binding AvatarOverrideId}" DisplayName="{Binding Title}" SourceUrl="{Binding AvatarUrl}" AvatarColor="{Binding AvatarColor}" Width="32" Height="32" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Spacing="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                <views:SearchSnippetText Text="{Binding Detail}" Query="{Binding Query}" FontSize="12" Foreground="{ThemeResource PreviewTextBrush}"/>
+                            </StackPanel>
+                            <TextBlock Grid.Column="2" Text="{Binding Time}" FontSize="11" Margin="0,2,2,0" VerticalAlignment="Top" Foreground="{ThemeResource TimestampTextBrush}"/>
+                        </Grid>
+                    </DataTemplate>
+                </views:SearchRowTemplateSelector.ResultTemplate>
+            </views:SearchRowTemplateSelector>
+        </Grid.Resources>
+        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <TitleBar x:Name="AppTitleBar" Height="48" MinHeight="48">
+            <TitleBar.Resources>
+                <x:Double x:Key="TitleBarDeactivatedOpacity">1</x:Double>
+                <StaticResource x:Key="TitleBarDeactivatedForegroundBrush" ResourceKey="TextFillColorPrimaryBrush"/>
+                <StaticResource x:Key="TitleBarSubtitleDeactivatedForegroundBrush" ResourceKey="TextFillColorSecondaryBrush"/>
+                <!-- The whole title bar is disabled while the photo window is open; transparent toolbar buttons would
+                     otherwise turn into gray squares. -->
+                <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
+            </TitleBar.Resources>
+            <TitleBar.LeftHeader>
+                <Button x:Name="ThreadPaneToggle" Style="{StaticResource ToolbarButton}" Click="ThreadPaneToggle_Click" LayoutUpdated="ThreadPaneToggle_LayoutUpdated" AutomationProperties.Name="Collapse conversation list" ToolTipService.ToolTip="Collapse conversation list">
+                </Button>
+            </TitleBar.LeftHeader>
+            <TitleBar.Content>
+                <StackPanel x:Name="TitleSearchGroup" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                    <Button x:Name="NavigationBack" Style="{StaticResource ToolbarButton}" Width="28" Height="28" Padding="6" Click="NavigationBack_Click" IsEnabled="False" AutomationProperties.Name="Back" ToolTipService.ToolTip="Back (Alt+Left)">
+                        <FontIcon Glyph="&#xE76B;" FontSize="14"/>
+                    </Button>
+                    <Button x:Name="NavigationForward" Style="{StaticResource ToolbarButton}" Width="28" Height="28" Padding="6" Click="NavigationForward_Click" IsEnabled="False" AutomationProperties.Name="Forward" ToolTipService.ToolTip="Forward (Alt+Right)">
+                        <FontIcon Glyph="&#xE76C;" FontSize="14"/>
+                    </Button>
+                    <Button x:Name="TitleSearchIcon" Style="{StaticResource ToolbarButton}" Width="28" Height="28" Padding="6" Visibility="Collapsed" Click="TitleSearchIcon_Click" AutomationProperties.Name="Search" ToolTipService.ToolTip="Search (Ctrl+E)">
+                        <FontIcon Glyph="&#xE721;" FontSize="14"/>
+                    </Button>
+                <AutoSuggestBox x:Name="TitleSearch" CornerRadius="6" Width="520" MaxWidth="560" HorizontalAlignment="Stretch" LayoutUpdated="TitleSearch_LayoutUpdated" Loaded="TitleSearch_Loaded"
+                                PlaceholderText="Search (Ctrl+E)" QueryIcon="Find"
+                                QuerySubmitted="TitleSearch_Submitted" TextChanged="TitleSearch_Changed" UpdateTextOnSelect="False" MaxSuggestionListHeight="560" ItemTemplateSelector="{StaticResource SearchRowTemplates}"
+                                AutomationProperties.Name="Search" AutomationProperties.HelpText="Search loaded messages, conversations and contacts">
+                    <AutoSuggestBox.Resources><CornerRadius x:Key="ControlCornerRadius">6</CornerRadius><CornerRadius x:Key="OverlayCornerRadius">8</CornerRadius><Thickness x:Key="TextControlBorderThemeThickness">1</Thickness><SolidColorBrush x:Key="TextControlBackground" Color="{ThemeResource SearchSurfaceColor}"/><SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="{ThemeResource SearchSurfaceColor}"/><SolidColorBrush x:Key="TextControlBorderBrush" Color="{ThemeResource SearchOutlineColor}"/><SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{ThemeResource SearchPlaceholderColor}"/><Thickness x:Key="AutoSuggestListBorderThemeThickness">0</Thickness></AutoSuggestBox.Resources><AutoSuggestBox.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="E" Modifiers="Control" Invoked="SearchAccelerator_Invoked"/>
+                    </AutoSuggestBox.KeyboardAccelerators>
+                    <AutoSuggestBox.ItemContainerStyle><Style TargetType="ListViewItem"><Setter Property="IsEnabled" Value="{Binding IsSelectable}"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/></Style></AutoSuggestBox.ItemContainerStyle>
+                </AutoSuggestBox>
+                </StackPanel>
+            </TitleBar.Content>
+        </TitleBar>
+        <!-- Only in the welcome's sample conversations (MainWindow.Sample): what this is, and the way back to the welcome. -->
+        <InfoBar x:Name="SampleBanner" Grid.Row="1" Margin="12,0,12,10" IsOpen="False" IsClosable="False" Severity="Informational"
+                 Message="Sample conversations — nothing here is real, and nothing you write or do here is sent." AutomationProperties.Name="Sample conversations">
+            <InfoBar.ActionButton><Button Content="Leave sample" Click="LeaveSample_Click" HorizontalAlignment="Right" AutomationProperties.Name="Leave sample conversations"/></InfoBar.ActionButton>
+        </InfoBar>
+        <ContentControl x:Name="MessengerHost" Grid.Row="2" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" IsTabStop="False">
+        <Grid x:Name="Messenger">
+            <Grid.ColumnDefinitions><ColumnDefinition x:Name="ChatColumn" Width="340" /><ColumnDefinition x:Name="HistoryColumn" Width="*" /></Grid.ColumnDefinitions>
+            <Border x:Name="ConversationSurface" Grid.Column="1" Margin="0,0,12,12" CornerRadius="8" Background="{ThemeResource HistorySurfaceBrush}" IsHitTestVisible="False"/><views:ConversationDivider x:Name="ThreadDivider" Grid.Column="0" HorizontalAlignment="Right" Width="7" Canvas.ZIndex="5" DragDelta="ThreadDivider_DragDelta" KeyDown="ThreadDivider_KeyDown" IsTabStop="True" AutomationProperties.Name="Resize conversation list" AutomationProperties.HelpText="Drag to resize conversations; use Left or Right when focused">
+            </views:ConversationDivider>
+            <Border x:Name="ChatPane" Grid.Column="0" Margin="12,0,12,12" Background="Transparent">
+                <Grid RowSpacing="0">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="6"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Button x:Name="CompactHeaderMore" Style="{StaticResource ToolbarButton}" Width="40" Height="40" CornerRadius="20" Padding="0" Background="{ThemeResource SubtleFillColorSecondaryBrush}" Margin="13,16,0,8" HorizontalAlignment="Left" Click="CompactHeaderMore_Click" Visibility="Collapsed" AutomationProperties.Name="Conversation list options" ToolTipService.ToolTip="Conversation list options"><Grid Width="40" Height="40"><FontIcon Glyph="&#xE712;" FontSize="16"/><!-- In the first chosen label's colour while a label filter is on. --><Ellipse x:Name="CompactLabelDot" Width="8" Height="8" Margin="0,7,7,0" HorizontalAlignment="Right" VerticalAlignment="Top" Visibility="Collapsed"/></Grid></Button>
+                    <Button x:Name="CompactNotice" Grid.Row="1" Style="{StaticResource ToolbarButton}" Margin="4,0,0,6" HorizontalAlignment="Left" Click="CompactNotice_Click" Visibility="Collapsed" AutomationProperties.Name="Conversation list warnings"><FontIcon Glyph="&#xE7BA;" FontSize="16"/></Button>
+                    <!-- 6 px in on the right as on the left, so the header buttons' boxes end where the row cards do. -->
+                    <Grid x:Name="ExpandedChatHeader" Margin="12,20,6,8">
+                            <Grid x:Name="ScopePills" ColumnSpacing="4" RowSpacing="4" Margin="-6,0,0,0" SizeChanged="FilterHeader_SizeChanged" AutomationProperties.Name="Conversation views">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                                <Border x:Name="FilterGroupBorder" Background="Transparent" SizeChanged="FilterHeader_SizeChanged">
+                                <Grid x:Name="FilterSegments">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <Button x:Name="ViewPill" Style="{StaticResource HeaderDropdown}" VerticalAlignment="Center" SizeChanged="FilterHeader_SizeChanged" Click="ViewPill_Click" AutomationProperties.Name="Show all messages">
+                                    <Grid ColumnSpacing="4">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="8"/></Grid.ColumnDefinitions>
+                                        <!-- A label filter reads "Work", or "Unread · Work" beside a view, after its colour dots (MainWindow.ChatMenu,
+                                             UpdateScopePills); the name trims first and the dots stay. -->
+                                        <Grid>
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <TextBlock x:Name="ViewPillScope" Margin="0,0,4,0" FontSize="12" VerticalAlignment="Center" TextLineBounds="Tight" Visibility="Collapsed"/>
+                                            <StackPanel x:Name="ViewPillDots" Grid.Column="1" Margin="0,0,4,0" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center" Visibility="Collapsed"/>
+                                            <TextBlock x:Name="ViewPillText" Grid.Column="2" Text="Messages" FontSize="12" VerticalAlignment="Center" TextLineBounds="Tight" TextTrimming="CharacterEllipsis"/>
+                                        </Grid>
+                                        <FontIcon x:Name="ViewPillChevron" Grid.Column="1" FontFamily="Segoe Fluent Icons" Glyph="&#xE70D;" FontSize="8" VerticalAlignment="Center"/>
+                                    </Grid>
+                                </Button>
+                                <Grid Grid.Column="1" Width="1"/>
+                                <Button x:Name="SourcePill" Grid.Column="2" Style="{StaticResource HeaderDropdown}" VerticalAlignment="Center" SizeChanged="FilterHeader_SizeChanged" Click="FilterAccounts_Click" AutomationProperties.Name="Services">
+                                    <Grid ColumnSpacing="2">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="8"/></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="SourcePillCaption" Text="Services" FontSize="12" VerticalAlignment="Center" TextLineBounds="Tight" TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock x:Name="SourceSelectionCount" Grid.Column="1" FontSize="12" VerticalAlignment="Center" TextLineBounds="Tight" Visibility="Collapsed"/>
+                                        <FontIcon x:Name="SourcePillChevron" Grid.Column="2" FontFamily="Segoe Fluent Icons" Glyph="&#xE70D;" FontSize="8" VerticalAlignment="Center"/>
+                                        <TextBlock x:Name="SourcePillText" Text="Services (All)" Visibility="Collapsed"/>
+                                    </Grid>
+                                </Button>
+                                </Grid>
+                                </Border>
+                        <!-- The launch's still-loading dot (Views.StartupDot, MainWindow.StartupIndicator): in the gap the filters and the buttons leave, so it moves nothing. -->
+                        <views:StartupDot x:Name="StartupDot" Grid.Column="1"/>
+                        <StackPanel x:Name="ChatHeaderActions" Grid.Column="2" HorizontalAlignment="Right" Margin="6,0,0,0" VerticalAlignment="Center" Orientation="Horizontal" Spacing="2" SizeChanged="FilterHeader_SizeChanged">
+                            <Button x:Name="HeaderMoreButton" Click="HeaderMore_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" AutomationProperties.Name="More options" ToolTipService.ToolTip="More options"><FontIcon Glyph="&#xE712;" FontSize="16"/></Button>
+                            <Button x:Name="NewChatButton" Click="NewChat_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" AutomationProperties.Name="New chat" ToolTipService.ToolTip="New chat (Ctrl+N)"><FontIcon Glyph="&#xE932;" FontSize="16"/></Button>
+                        </StackPanel>
+                            </Grid>
+                    </Grid>
+                    <StackPanel x:Name="ChatNotices" Grid.Row="1" Spacing="4" Margin="0,0,0,6" Visibility="Collapsed">
+                        <!-- The last run of this build ended without its shutdown (MainWindow.FirstRun): opened before the window's first frame on the launch after, never later. -->
+                        <InfoBar x:Name="CrashNotice" IsOpen="False" IsClosable="True" Severity="Informational" Message="Message Link closed unexpectedly last time." CloseButtonClick="CrashNotice_CloseButtonClick"><InfoBar.ActionButton><Button x:Name="CrashNoticeSave" Content="Save logs" Click="CrashNoticeSave_Click" HorizontalAlignment="Left"/></InfoBar.ActionButton></InfoBar>
+                        <InfoBar x:Name="ChatListNotice" IsOpen="False" IsClosable="True" Severity="Warning"/><InfoBar x:Name="ConnectionNotice" IsOpen="False" IsClosable="False" Severity="Warning"/><!-- An action the user just took and that failed. Its own bar because ChatListNotice is rewritten by every chat-list change and would wipe it. --><InfoBar x:Name="ActionNotice" IsOpen="False" IsClosable="True" Severity="Warning"/><!-- A device asking to join the server: its own bar, with the way to the page, closed once the request is answered or gone (App.WatchJoinRequestsAsync). --><InfoBar x:Name="JoinNotice" IsOpen="False" IsClosable="True" Severity="Informational"><InfoBar.ActionButton><Button Content="Open server page" Click="JoinNoticePage_Click"/></InfoBar.ActionButton></InfoBar>
+                    </StackPanel>
+                    <ProgressBar Grid.Row="2" Height="2" Margin="12,0,8,4" IsIndeterminate="{x:Bind Chats.IsListLoading, Mode=OneWay}" Opacity="{Binding Chats.IsListLoading, Converter={StaticResource OpacityWhenTrue}}" IsHitTestVisible="False" AutomationProperties.Name="Loading conversations"><ProgressBar.OpacityTransition><ScalarTransition Duration="0:0:0.12"/></ProgressBar.OpacityTransition></ProgressBar>
+                    <StackPanel x:Name="EmptyChatView" Grid.Row="3" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="20" Spacing="10" Visibility="Collapsed" Canvas.ZIndex="1"><TextBlock x:Name="EmptyChatText" TextWrapping="Wrap" TextAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/><!-- Only while no service is set up (MainWindow.Notices, ChatListViewModel.EmptyState). --><Button x:Name="EmptyAddAccount" Content="Add an account" Style="{StaticResource AccentButtonStyle}" Click="AddAccount_Click" HorizontalAlignment="Center" Visibility="Collapsed"/><HyperlinkButton x:Name="EmptyClearFilters" Content="Clear filters" Click="ClearAllFilters_Click" HorizontalAlignment="Center" Visibility="Collapsed"/><HyperlinkButton Content="Load more conversations" Command="{x:Bind Chats.LoadMoreCommand}" HorizontalAlignment="Center" Visibility="{Binding Chats.HasMore, Converter={StaticResource VisibleWhenTrue}}"/></StackPanel><!-- Frozen pins (Settings, "Freeze pinned conversations"): the pinned rows in a list of their own above the one that scrolls, at most half the height (MainWindow.FrozenPins). The rows' look is shared, so it is set here for both lists. -->
+                    <Grid x:Name="ChatLists" Grid.Row="3" SizeChanged="ChatLists_SizeChanged"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                    <Grid.Resources><!-- The open conversation a step brighter than Windows' list selection, which is hover's shade and barely shows on this pane; white in light, as Teams draws it. --><ResourceDictionary><ResourceDictionary.ThemeDictionaries><ResourceDictionary x:Key="Default"><SolidColorBrush x:Key="ChatRowSelectedBrush" Color="#13FFFFFF"/><SolidColorBrush x:Key="ChatRowSelectedStrokeBrush" Color="Transparent"/></ResourceDictionary><ResourceDictionary x:Key="Light"><SolidColorBrush x:Key="ChatRowSelectedBrush" Color="#FFFFFF"/><SolidColorBrush x:Key="ChatRowSelectedStrokeBrush" Color="Transparent"/></ResourceDictionary><ResourceDictionary x:Key="HighContrast"><SolidColorBrush x:Key="ChatRowSelectedBrush" Color="Transparent"/><SolidColorBrush x:Key="ChatRowSelectedStrokeBrush" Color="{ThemeResource SystemColorHighlightColor}"/></ResourceDictionary></ResourceDictionary.ThemeDictionaries><CornerRadius x:Key="ListViewItemCornerRadius">0</CornerRadius><Thickness x:Key="ListViewItemMargin">0</Thickness><SolidColorBrush x:Key="ListViewItemSelectionIndicatorBrush" Color="Transparent"/><SolidColorBrush x:Key="ListViewItemSelectionIndicatorPointerOverBrush" Color="Transparent"/><SolidColorBrush x:Key="ListViewItemSelectionIndicatorPressedBrush" Color="Transparent"/></ResourceDictionary></Grid.Resources>
+                    <ListView x:Name="PinnedList" PreviewKeyDown="ChatLists_PreviewKeyDown" ItemsSource="{x:Bind Chats.FrozenChats}" SelectionMode="Single" SelectionChanged="PinnedList_SelectionChanged" AutomationProperties.Name="Pinned conversations" Visibility="Collapsed" ScrollViewer.VerticalScrollBarVisibility="Auto" Padding="0" Margin="0,0,-5,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" CanDragItems="True" AllowDrop="True" DragItemsStarting="ChatList_DragItemsStarting" DragItemsCompleted="ChatList_DragItemsCompleted" DragOver="ChatList_DragOver" DragLeave="ChatList_DragLeave" Drop="ChatList_Drop"><ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions></ListView>
+                    <ListView x:Name="ChatList" Grid.Row="1" PreviewKeyDown="ChatLists_PreviewKeyDown" ContainerContentChanging="ChatList_ContainerContentChanging" ItemsSource="{x:Bind Chats.Chats}" SelectionMode="Single" SelectionChanged="ChatList_SelectionChanged" AutomationProperties.Name="Conversations" Loaded="ChatList_Loaded" BringIntoViewRequested="ChatList_BringIntoViewRequested" PointerEntered="ChatList_PointerEntered" PointerExited="ChatList_PointerExited" ScrollViewer.VerticalScrollBarVisibility="Auto" Padding="0" Margin="0,0,-5,0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" CanDragItems="True" AllowDrop="True" DragItemsStarting="ChatList_DragItemsStarting" DragItemsCompleted="ChatList_DragItemsCompleted" DragOver="ChatList_DragOver" DragLeave="ChatList_DragLeave" Drop="ChatList_Drop">
+                        <ListView.ItemContainerTransitions><TransitionCollection/></ListView.ItemContainerTransitions><!-- CacheLength is 4.0 by default, which realises about four viewports of rows before anything is on screen, and every realised row reads and decodes an avatar: at launch, seventy-two decodes for a list showing about eighteen. --><ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel ItemsUpdatingScrollMode="KeepScrollOffset" CacheLength="1.0"/></ItemsPanelTemplate></ListView.ItemsPanel>
+                        <ListView.Footer>
+                            <HyperlinkButton x:Name="ThreadLoadMore" Content="Load more conversations" Command="{x:Bind Chats.LoadMoreCommand}" Margin="0,12" HorizontalAlignment="Center" Visibility="{Binding Chats.HasMore, Converter={StaticResource VisibleWhenTrue}}"/>
+                        </ListView.Footer>
+                        <ListView.ItemContainerStyle><Style TargetType="ListViewItem" BasedOn="{StaticResource DefaultListViewItemStyle}"><Setter Property="MinWidth" Value="0"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/><Setter Property="Padding" Value="0"/><Setter Property="CornerRadius" Value="0"/><Setter Property="Margin" Value="0"/>
+<Setter Property="Template"><Setter.Value><ControlTemplate TargetType="ListViewItem">
+<Grid Background="Transparent">
+<VisualStateManager.VisualStateGroups><VisualStateGroup x:Name="CommonStates">
+<VisualState x:Name="Normal"/><VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="RowSurface.Background" Value="{ThemeResource ListViewItemBackgroundPointerOver}"/></VisualState.Setters></VisualState>
+<VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="RowSurface.Background" Value="{ThemeResource ListViewItemBackgroundPressed}"/></VisualState.Setters></VisualState>
+<VisualState x:Name="Selected"><VisualState.Setters><Setter Target="RowSurface.Background" Value="{ThemeResource ChatRowSelectedBrush}"/><Setter Target="SelectedOutline.Opacity" Value="1"/></VisualState.Setters></VisualState>
+<VisualState x:Name="PointerOverSelected"><VisualState.Setters><Setter Target="RowSurface.Background" Value="{ThemeResource ChatRowSelectedBrush}"/><Setter Target="SelectedOutline.Opacity" Value="1"/></VisualState.Setters></VisualState>
+<VisualState x:Name="PressedSelected"><VisualState.Setters><Setter Target="RowSurface.Background" Value="{ThemeResource ChatRowSelectedBrush}"/><Setter Target="SelectedOutline.Opacity" Value="1"/></VisualState.Setters></VisualState>
+</VisualStateGroup></VisualStateManager.VisualStateGroups>
+<!-- Each row is its own card, 4 px from the next: its edge lines up with the view menu's own box above and the avatar with that menu's text, 6 px in. The list reaches 5 px into the gap before the divider and the card's right margin takes those 5 px back, which puts the scroll bar beside the cards rather than over them. -->
+<ContentPresenter x:Name="RowSurface" Margin="6,2,11,2" CornerRadius="8" Background="Transparent" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center"><ContentPresenter.BackgroundTransition><BrushTransition Duration="0:0:0.083"/></ContentPresenter.BackgroundTransition></ContentPresenter>
+<!-- High contrast marks the open conversation with an outline in the highlight colour; a highlight fill would sit under text drawn in the window text colour. Transparent in the other themes. -->
+<Border x:Name="SelectedOutline" Margin="6,2,11,2" CornerRadius="8" BorderThickness="2" BorderBrush="{ThemeResource ChatRowSelectedStrokeBrush}" Opacity="0" IsHitTestVisible="False"/>
+</Grid></ControlTemplate></Setter.Value></Setter></Style></ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:ChatItemViewModel">
+                                <Grid x:Name="ThreadRow" Background="Transparent" Padding="6,10,10,10" ColumnSpacing="12" AutomationProperties.Name="{x:Bind AccessibleName, Mode=OneWay}" ContextRequested="ChatRow_ContextRequested">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="42"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Grid Width="42" Height="42" VerticalAlignment="Center">
+                                    <views:ChatAvatar x:Name="ThreadAvatar" ChatId="{x:Bind AvatarChatId, Mode=OneWay}" OverrideId="{x:Bind AvatarOverrideId, Mode=OneWay}" DisplayName="{x:Bind Title, Mode=OneWay}" SourceUrl="{x:Bind Chat.AvatarUrl, Mode=OneWay}" AvatarColor="{x:Bind Chat.AvatarColor, Mode=OneWay}" Members="{x:Bind Chat.Participants, Mode=OneWay}" IsGroup="{x:Bind IsGroup, Mode=OneWay}" Width="42" Height="42" />
+                                    <!-- Small vector symbols retain their clarity at the current display scale. -->
+                                    <views:ServiceBadge Network="{x:Bind Network, Mode=OneWay}" Visibility="{x:Bind ShowNetworkBadge, Mode=OneWay}"
+                                                        Width="18" Height="18" Margin="0,0,-3,-3" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                                        ToolTipService.ToolTip="{x:Bind Network, Mode=OneWay}" AutomationProperties.Name="{x:Bind Network, Mode=OneWay}"/>
+                                    </Grid>
+                                    <!-- 2 px up: a line's box holds room above the capitals, so centred text sat 2 px below the avatar's middle. -->
+                                    <StackPanel x:Name="ThreadSummary" Grid.Column="1" Spacing="6" VerticalAlignment="Center" Margin="0,-2,0,2">
+                                        <!-- Name, icons, time: see ChatNameLine, which keeps the time whole and lets the name give way first. -->
+                                        <views:ChatNameLine Spacing="6">
+                                            <TextBlock Text="{x:Bind Title, Mode=OneWay}" Foreground="{ThemeResource NameTextBrush}" FontWeight="{Binding HasUnread, Converter={StaticResource UnreadWeight}}" TextTrimming="CharacterEllipsis"/>
+                                            <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE717;" FontSize="11" Foreground="{ThemeResource SystemFillColorCriticalBrush}" Visibility="{Binding IsMissedCall, Converter={StaticResource VisibleWhenTrue}}" ToolTipService.ToolTip="{x:Bind CallIndicatorLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind CallIndicatorLabel, Mode=OneWay}"/>
+                                                <FontIcon Glyph="&#xE717;" FontSize="11" Foreground="{ThemeResource MetadataTextBrush}" Visibility="{Binding IsOtherPhoneCall, Converter={StaticResource VisibleWhenTrue}}" ToolTipService.ToolTip="{x:Bind CallIndicatorLabel, Mode=OneWay}" AutomationProperties.Name="{x:Bind CallIndicatorLabel, Mode=OneWay}"/>
+                                                <Viewbox Width="13" Height="9" Visibility="{Binding IsVoicemail, Converter={StaticResource VisibleWhenTrue}}" ToolTipService.ToolTip="Voicemail" AutomationProperties.Name="Voicemail">
+                                                    <Path Width="16" Height="10" Data="M4,2 A3,3 0 1 0 4,8 A3,3 0 1 0 4,2 M12,2 A3,3 0 1 0 12,8 A3,3 0 1 0 12,2 M4,8 L12,8" Fill="Transparent" Stroke="{ThemeResource MetadataTextBrush}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                                </Viewbox>
+                                                <FontIcon Glyph="&#xE74F;" FontSize="10" Foreground="{ThemeResource MetadataTextBrush}" Visibility="{Binding Chat.IsMuted, Converter={StaticResource VisibleWhenTrue}}" ToolTipService.ToolTip="{Binding MuteText}"/><FontIcon Glyph="&#xE121;" FontSize="10" Foreground="{ThemeResource MetadataTextBrush}" Visibility="{Binding IsSnoozed, Converter={StaticResource VisibleWhenTrue}}" ToolTipService.ToolTip="{Binding State}"/>
+                                            </StackPanel>
+                                            <!-- Unread is brightness and weight, not colour or a dot: the name and the time Bold and the preview SemiBold, in the name's colour. -->
+                                            <!-- Top-aligned so the time's capitals start level with the name's. -->
+                                            <Grid x:Name="ThreadTimestamp" VerticalAlignment="Top" Margin="0,1,0,0">
+                                                <TextBlock Text="{x:Bind Time, Mode=OneWay}" FontSize="11" Foreground="{ThemeResource TimestampTextBrush}" Visibility="{Binding HasUnread, Converter={StaticResource VisibleWhenTrue}, ConverterParameter=Invert}" Opacity="{Binding IsLoading, Converter={StaticResource OpacityWhenTrue}, ConverterParameter=Invert}"><TextBlock.OpacityTransition><ScalarTransition Duration="0:0:0.1"/></TextBlock.OpacityTransition></TextBlock>
+                                                <TextBlock Text="{x:Bind Time, Mode=OneWay}" FontSize="11" FontWeight="Bold" Foreground="{ThemeResource NameTextBrush}" Visibility="{Binding HasUnread, Converter={StaticResource VisibleWhenTrue}}" Opacity="{Binding IsLoading, Converter={StaticResource OpacityWhenTrue}, ConverterParameter=Invert}"><TextBlock.OpacityTransition><ScalarTransition Duration="0:0:0.1"/></TextBlock.OpacityTransition></TextBlock>
+                                                <ProgressRing x:Name="ThreadLoadingRing" x:Load="{x:Bind HasLoaded, Mode=OneWay}" Width="12" Height="12" HorizontalAlignment="Right" IsActive="{x:Bind IsLoading, Mode=OneWay}" Opacity="{Binding IsLoading, Converter={StaticResource OpacityWhenTrue}}" IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw"><ProgressRing.OpacityTransition><ScalarTransition Duration="0:0:0.1"/></ProgressRing.OpacityTransition></ProgressRing>
+                                            </Grid>
+                                        </views:ChatNameLine>
+                                        <!-- The last message, "Draft:" and the unsent text, or who is typing: one 12 px line in every case (ChatRowPreviewLine). -->
+                                        <!-- Pinned and labels follow the preview as tinted pills. See ChatPreviewRow. -->
+                                        <views:ChatPreviewRow>
+                                            <views:ChatRowPreviewLine Preview="{x:Bind Preview, Mode=OneWay}" DraftPreview="{x:Bind DraftPreview, Mode=OneWay}" TypingText="{x:Bind TypingText, Mode=OneWay}" IsUnread="{x:Bind HasUnread, Mode=OneWay}"/>
+                                            <views:LabelPill Tint="True" Chip="{x:Bind FirstPill, Mode=OneWay}" Margin="8,0,0,0" Visibility="Collapsed"/>
+                                            <views:LabelPill Tint="True" Chip="{x:Bind SecondPill, Mode=OneWay}" Margin="4,0,0,0" Visibility="Collapsed"/>
+                                        </views:ChatPreviewRow>
+                                        <Grid Visibility="{x:Bind ShowNetworkWords, Mode=OneWay}">
+                                            <TextBlock Text="{x:Bind Network, Mode=OneWay}" FontSize="10" Foreground="{ThemeResource MetadataTextBrush}" TextTrimming="CharacterEllipsis"/>
+                                            
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+                    </Grid>
+                    <views:PinnedMoveStatus x:Name="PinMoveStatus" Grid.Row="3"/>
+                </Grid>
+            </Border>
+            <!-- The ConversationView for the selected chat is added here in code; New chat covers it. -->
+            <Grid x:Name="ConversationPane" Grid.Column="1">
+                <Border x:Name="NewChatHost" Canvas.ZIndex="10" Margin="0,0,12,12" CornerRadius="8" Background="{ThemeResource HistorySurfaceBrush}" Visibility="Collapsed"/>
+            </Grid>
+        </Grid>
+        </ContentControl>
+        <ContentControl x:Name="SettingsHost" Grid.Row="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
+        <!-- The first screen while nothing is set up (MainWindow.Welcome): what Message Link is, and the three ways in. In place of the
+             conversation list, as Settings is; it scrolls when the window is short, and centres otherwise. -->
+        <ScrollViewer x:Name="WelcomeHost" Grid.Row="2" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" SizeChanged="WelcomeHost_SizeChanged">
+            <Grid x:Name="WelcomeFrame" Padding="24,0,24,32">
+                <StackPanel x:Name="WelcomeContent" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="24">
+                    <StackPanel.Resources>
+                        <!-- A choice is a card that is a button: the whole of it answers the pointer and the keyboard, as Windows Settings' own do. -->
+                        <Style x:Key="WelcomeChoice" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                            <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                            <Setter Property="Padding" Value="16,14"/><Setter Property="CornerRadius" Value="8"/><Setter Property="MinHeight" Value="72"/>
+                            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                        </Style>
+                        <Style x:Key="WelcomeChoiceTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                        <Style x:Key="WelcomeChoiceText" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/>
+                        </Style>
+                        <Style x:Key="WelcomeChoiceIcon" TargetType="FontIcon"><Setter Property="FontSize" Value="22"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
+                    </StackPanel.Resources>
+                    <StackPanel Spacing="10" HorizontalAlignment="Center">
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="64" Height="64" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                        <TextBlock Text="Welcome to Message Link" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+                        <TextBlock Text="All your messages, linked."
+                                   Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <!-- What something asked for while nothing is set up says, here where it is seen (MainWindow.Notices, FirstUse.NoticeGoes). -->
+                    <InfoBar x:Name="WelcomeNotice" IsOpen="False" IsClosable="True" Severity="Informational" Visibility="Collapsed">
+                        <InfoBar.ActionButton><Button Content="Sign in on this PC" Click="WelcomeAccounts_Click" HorizontalAlignment="Left"/></InfoBar.ActionButton>
+                    </InfoBar>
+                    <StackPanel Spacing="8">
+                        <Button x:Name="WelcomeAccounts" Style="{StaticResource WelcomeChoice}" Click="WelcomeAccounts_Click" AutomationProperties.Name="Sign in on this PC">
+                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE716;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Sign in on this PC" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                    <TextBlock Text="This PC runs your Message Link Server. Connect your accounts on its page; add your phone or other PCs later." Style="{StaticResource WelcomeChoiceText}"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="WelcomeServer" Style="{StaticResource WelcomeChoice}" Click="WelcomeServer_Click" AutomationProperties.Name="Connect to a Message Link Server">
+                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE753;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Connect to a Message Link Server" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                    <TextBlock Text="Use the Message Link Server you already run. Your accounts and history are already set up there." Style="{StaticResource WelcomeChoiceText}"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
+                        <Button x:Name="WelcomeSample" Style="{StaticResource WelcomeChoice}" Click="WelcomeSample_Click" AutomationProperties.Name="Try sample conversations">
+                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                <FontIcon Glyph="&#xE8F2;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                    <TextBlock Text="Try sample conversations" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                    <TextBlock Text="Explore a demo with example conversations. Nothing is sent." Style="{StaticResource WelcomeChoiceText}"/>
+                                </StackPanel>
+                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            </Grid>
+                        </Button>
+                    </StackPanel>
+                    <Grid ColumnSpacing="8" HorizontalAlignment="Center">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <FontIcon Glyph="&#xE8EA;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <TextBlock Grid.Column="1" Text="Message Link is also available for Android, with a Message Link Server." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                        <HyperlinkButton x:Name="WelcomeWebsite" Grid.Column="2" Content="Learn more" Padding="4,2" FontSize="12" VerticalAlignment="Center" Click="WelcomeWebsite_Click"
+                                         AutomationProperties.Name="Learn more about Message Link on the website"/>
+                    </Grid>
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</Window>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+

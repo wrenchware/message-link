@@ -1,0 +1,456 @@
+<UserControl
+    x:Class="MessageLink.App.Views.SetupView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:MessageLink.App.Views">
+    <!-- The setup pages after the first sign-in (MainWindow.Setup), over the whole window as Windows' own setup is: one short step at a
+         time, a large picture of what it sets on the left and its choices on the right. -->
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <!-- The pictures' own surfaces, as resources so they follow the theme the pages preview (a brush looked up in code keeps the
+                 theme the app started with). The desktop behind them is a plain wallpaper of Windows' own blue. -->
+            <ResourceDictionary.ThemeDictionaries>
+                <ResourceDictionary x:Key="Default">
+                    <LinearGradientBrush x:Key="SetupDesktopBrush" StartPoint="0,0" EndPoint="0.6,1"><GradientStop Color="#1F3158" Offset="0"/><GradientStop Color="#0F1628" Offset="1"/></LinearGradientBrush>
+                    <SolidColorBrush x:Key="SetupTaskbarBrush" Color="#1C1C1C"/>
+                    <SolidColorBrush x:Key="SetupIncomingBrush" Color="#2E2E2E"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="Light">
+                    <LinearGradientBrush x:Key="SetupDesktopBrush" StartPoint="0,0" EndPoint="0.6,1"><GradientStop Color="#DCE7F8" Offset="0"/><GradientStop Color="#AFC6EC" Offset="1"/></LinearGradientBrush>
+                    <SolidColorBrush x:Key="SetupTaskbarBrush" Color="#EEEEEE"/>
+                    <SolidColorBrush x:Key="SetupIncomingBrush" Color="#FFFFFF"/>
+                </ResourceDictionary>
+                <ResourceDictionary x:Key="HighContrast">
+                    <SolidColorBrush x:Key="SetupDesktopBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="SetupTaskbarBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+                    <SolidColorBrush x:Key="SetupIncomingBrush" Color="{ThemeResource SystemColorWindowColor}"/>
+                </ResourceDictionary>
+            </ResourceDictionary.ThemeDictionaries>
+
+            <Style x:Key="SetupCard" TargetType="Border">
+                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                <Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="8"/>
+            </Style>
+            <Style x:Key="SetupRow" TargetType="Grid"><Setter Property="Padding" Value="16,12"/><Setter Property="ColumnSpacing" Value="12"/><Setter Property="MinHeight" Value="56"/></Style>
+            <Style x:Key="SetupDivider" TargetType="Border"><Setter Property="Height" Value="1"/><Setter Property="Background" Value="{ThemeResource DividerStrokeColorDefaultBrush}"/></Style>
+            <Style x:Key="SetupLabel" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="TextWrapping" Value="Wrap"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+            <Style x:Key="SetupDescription" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+            <Style x:Key="SetupParagraph" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+            <!-- Tailscale's admin console in the anywhere picture: its buttons and the menu under Machine settings. -->
+            <Style x:Key="SetupConsoleButton" TargetType="Border"><Setter Property="CornerRadius" Value="6"/><Setter Property="BorderThickness" Value="1"/><Setter Property="Padding" Value="10,5"/>
+                <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}"/><Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}"/></Style>
+            <Style x:Key="SetupConsoleItem" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}"><Setter Property="Padding" Value="10,4"/></Style>
+            <Style x:Key="SetupPictureLabel" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}"><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Center"/><Setter Property="TextWrapping" Value="Wrap"/></Style>
+            <!-- The look picture's list rows: a made-up person's face and two bars for the name and the last message. -->
+            <Style x:Key="SetupListRow" TargetType="Grid"><Setter Property="Height" Value="38"/><Setter Property="Padding" Value="6,0"/><Setter Property="ColumnSpacing" Value="8"/><Setter Property="CornerRadius" Value="5"/></Style>
+            <Style x:Key="SetupFace" TargetType="Grid"><Setter Property="Width" Value="26"/><Setter Property="Height" Value="26"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+            <Style x:Key="SetupInitials" TargetType="TextBlock"><Setter Property="FontSize" Value="10"/><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="White"/><Setter Property="HorizontalAlignment" Value="Center"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+            <Style x:Key="SetupFaceBadge" TargetType="views:ServiceBadge"><Setter Property="Width" Value="12"/><Setter Property="Height" Value="12"/><Setter Property="Margin" Value="0,0,-2,-2"/><Setter Property="HorizontalAlignment" Value="Right"/><Setter Property="VerticalAlignment" Value="Bottom"/></Style>
+            <Style x:Key="SetupNameBar" TargetType="Rectangle"><Setter Property="Height" Value="5"/><Setter Property="RadiusX" Value="2.5"/><Setter Property="RadiusY" Value="2.5"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Fill" Value="{ThemeResource TextFillColorTertiaryBrush}"/></Style>
+            <Style x:Key="SetupLineBar" TargetType="Rectangle"><Setter Property="Height" Value="4"/><Setter Property="RadiusX" Value="2"/><Setter Property="RadiusY" Value="2"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Fill" Value="{ThemeResource TextFillColorDisabledBrush}"/></Style>
+            <Style x:Key="SetupBubble" TargetType="Border"><Setter Property="Height" Value="15"/><Setter Property="CornerRadius" Value="7.5"/><Setter Property="HorizontalAlignment" Value="Left"/><Setter Property="Background" Value="{ThemeResource SetupIncomingBrush}"/></Style>
+            <Style x:Key="SetupTrayIcon" TargetType="Rectangle"><Setter Property="RadiusX" Value="3"/><Setter Property="RadiusY" Value="3"/><Setter Property="Fill" Value="{ThemeResource TextFillColorDisabledBrush}"/></Style>
+            <!-- A choice that is a picture: the whole card is the radio button, and the chosen one wears an accent ring and a check, as
+                 Windows Settings' own mode and theme pictures do. -->
+            <Style x:Key="SetupChoiceCard" TargetType="RadioButton">
+                <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="VerticalAlignment" Value="Stretch"/><Setter Property="Padding" Value="8"/>
+                <Setter Property="MinWidth" Value="0"/><Setter Property="UseSystemFocusVisuals" Value="True"/><Setter Property="FocusVisualMargin" Value="-3"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Grid x:Name="RootGrid" Background="Transparent" CornerRadius="8">
+                                <VisualStateManager.VisualStateGroups>
+                                    <VisualStateGroup x:Name="CommonStates">
+                                        <VisualState x:Name="Normal"/>
+                                        <VisualState x:Name="PointerOver"><VisualState.Setters><Setter Target="Card.Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Pressed"><VisualState.Setters><Setter Target="Card.Background" Value="{ThemeResource CardBackgroundFillColorSecondaryBrush}"/><Setter Target="Presenter.Opacity" Value="0.8"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Disabled"><VisualState.Setters><Setter Target="RootGrid.Opacity" Value="0.45"/></VisualState.Setters></VisualState>
+                                    </VisualStateGroup>
+                                    <VisualStateGroup x:Name="CheckStates">
+                                        <VisualState x:Name="Checked"><VisualState.Setters><Setter Target="Ring.Visibility" Value="Visible"/><Setter Target="Mark.Visibility" Value="Visible"/></VisualState.Setters></VisualState>
+                                        <VisualState x:Name="Unchecked"/>
+                                        <VisualState x:Name="Indeterminate"/>
+                                    </VisualStateGroup>
+                                </VisualStateManager.VisualStateGroups>
+                                <Border x:Name="Card" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                                        BorderThickness="1" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                    <ContentPresenter x:Name="Presenter" Content="{TemplateBinding Content}" ContentTemplate="{TemplateBinding ContentTemplate}"
+                                                      HorizontalContentAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalContentAlignment="Stretch"/>
+                                </Border>
+                                <!-- Drawn over the card's own edge, so choosing one moves nothing. -->
+                                <Border x:Name="Ring" Visibility="Collapsed" IsHitTestVisible="False" CornerRadius="8" BorderThickness="2" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                <Border x:Name="Mark" Visibility="Collapsed" IsHitTestVisible="False" Width="18" Height="18" CornerRadius="9" Margin="0,5,5,0"
+                                        HorizontalAlignment="Right" VerticalAlignment="Top" Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                    <FontIcon Glyph="&#xE73E;" FontSize="10" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                                </Border>
+                            </Grid>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid x:Name="Frame" Background="{ThemeResource ShellSurfaceBrush}">
+        <Grid.RowDefinitions><RowDefinition Height="48"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+        <!-- Row 0 is the window's title bar: left empty, so it still moves the window. -->
+
+        <!-- One block, centered in the window, as tall as the tallest step (Arrange), so the buttons never move between steps. Side by side
+             when the window is wide enough (Arrange: Wide), the picture on top otherwise. Placed from the viewport rather than by the
+             scroller's own alignment, which puts a step with a radio list off center. -->
+        <ScrollViewer x:Name="Scroller" Grid.Row="1" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" SizeChanged="Scroller_SizeChanged">
+            <Grid x:Name="Block" HorizontalAlignment="Left" VerticalAlignment="Top" Padding="24,12,24,24" ColumnSpacing="32">
+                <Grid.ColumnDefinitions><ColumnDefinition x:Name="PictureColumn" Width="5*"/><ColumnDefinition x:Name="ChoicesColumn" Width="6*"/></Grid.ColumnDefinitions>
+                <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+
+                <!-- The picture: decoration only, kept out of the accessibility tree (HideFromAutomation). -->
+                <Border x:Name="Picture" Grid.RowSpan="2" MinHeight="400" CornerRadius="8" BorderThickness="1"
+                        Background="{ThemeResource SetupDesktopBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" AutomationProperties.AccessibilityView="Raw">
+                    <Grid>
+                        <!-- How it looks: a small Message Link window in the theme picked, four made-up people on the four services in their
+                             usual order, as the sample inbox draws them (initials on its colors, Maya Chen with her photo). -->
+                        <Viewbox x:Name="LookPicture" Margin="28" Stretch="Uniform">
+                            <Grid Width="320" Height="226" CornerRadius="8" BorderThickness="1" Background="{ThemeResource ShellSurfaceBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                                <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions><RowDefinition Height="24"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                <Rectangle Grid.ColumnSpan="2" Width="80" Height="6" RadiusX="3" RadiusY="3" HorizontalAlignment="Center" VerticalAlignment="Center" Fill="{ThemeResource TextFillColorDisabledBrush}"/>
+                                <StackPanel Grid.Row="1" Padding="6,0,6,6" Spacing="2">
+                                    <Grid Style="{StaticResource SetupListRow}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource SetupFace}">
+                                            <Ellipse><Ellipse.Fill><ImageBrush x:Name="LookPhotoBrush" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                                            <views:ServiceBadge x:Name="BadgeGoogleMessages" Network="Google Messages" Style="{StaticResource SetupFaceBadge}"/>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center"><Rectangle Width="52" Style="{StaticResource SetupNameBar}"/><Rectangle Width="72" Style="{StaticResource SetupLineBar}"/></StackPanel>
+                                    </Grid>
+                                    <Grid Style="{StaticResource SetupListRow}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource SetupFace}">
+                                            <Ellipse Fill="#7359A5"/><TextBlock Text="LF" Style="{StaticResource SetupInitials}"/>
+                                            <views:ServiceBadge x:Name="BadgeMessenger" Network="Messenger" Style="{StaticResource SetupFaceBadge}"/>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center"><Rectangle Width="44" Style="{StaticResource SetupNameBar}"/><Rectangle Width="66" Style="{StaticResource SetupLineBar}"/></StackPanel>
+                                    </Grid>
+                                    <Grid Style="{StaticResource SetupListRow}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource SetupFace}">
+                                            <Ellipse Fill="#2E7D5B"/><TextBlock Text="D" Style="{StaticResource SetupInitials}"/>
+                                            <views:ServiceBadge x:Name="BadgeGoogleVoice" Network="Google Voice" Style="{StaticResource SetupFaceBadge}"/>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center"><Rectangle Width="30" Style="{StaticResource SetupNameBar}"/><Rectangle Width="70" Style="{StaticResource SetupLineBar}"/></StackPanel>
+                                    </Grid>
+                                    <Grid Style="{StaticResource SetupListRow}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                        <Grid Style="{StaticResource SetupFace}">
+                                            <Ellipse Fill="#B5562F"/><TextBlock Text="JR" Style="{StaticResource SetupInitials}"/>
+                                            <views:ServiceBadge x:Name="BadgeInstagram" Network="Instagram" Style="{StaticResource SetupFaceBadge}"/>
+                                        </Grid>
+                                        <StackPanel Grid.Column="1" Spacing="6" VerticalAlignment="Center"><Rectangle Width="56" Style="{StaticResource SetupNameBar}"/><Rectangle Width="60" Style="{StaticResource SetupLineBar}"/></StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                                <!-- The open conversation: two bubbles in, one sent in the accent color, one more in, and the composer. -->
+                                <Grid Grid.Row="1" Grid.Column="1" Margin="0,0,8,8" Padding="10" CornerRadius="6" RowSpacing="7" Background="{ThemeResource HistorySurfaceBrush}">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <Border Width="84" Style="{StaticResource SetupBubble}"/>
+                                    <Border Grid.Row="1" Width="56" Style="{StaticResource SetupBubble}"/>
+                                    <Border Grid.Row="2" Width="96" Style="{StaticResource SetupBubble}" HorizontalAlignment="Right" Background="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <Border Grid.Row="3" Width="70" Style="{StaticResource SetupBubble}"/>
+                                    <Border Grid.Row="4" Height="18" CornerRadius="9" BorderThickness="1" VerticalAlignment="Bottom"
+                                            Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}"/>
+                                </Grid>
+                            </Grid>
+                        </Viewbox>
+
+                        <!-- Notifications: the sample, low on a desktop above the taskbar's corner, where it will appear. -->
+                        <Grid x:Name="NotificationsPicture" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Viewbox StretchDirection="DownOnly" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="16,16,16,14">
+                                <!-- What a new message looks like with the choices beside it, in Windows' own notification layout and its words
+                                     (NotificationOptions.Shape). Made-up sender. -->
+                                <Border x:Name="Sample" Width="364" CornerRadius="8" BorderThickness="1"
+                                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                    <StackPanel Padding="16,12,16,16" Spacing="12">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" VerticalAlignment="Center"/>
+                                            <TextBlock Grid.Column="1" Text="Message Link" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
+                                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
+                                                <FontIcon Glyph="&#xE712;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <FontIcon Glyph="&#xE711;" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions><ColumnDefinition Width="48"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                            <Grid Width="48" Height="48" VerticalAlignment="Top">
+                                                <Grid x:Name="SamplePhoto">
+                                                    <Ellipse><Ellipse.Fill><ImageBrush x:Name="SamplePhotoBrush" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                                                </Grid>
+                                                <Image x:Name="SampleLogo" Source="ms-appx:///Assets/AppIcon.png" Width="48" Height="48" Visibility="Collapsed"/>
+                                            </Grid>
+                                            <StackPanel Grid.Column="1" Spacing="2">
+                                                <TextBlock x:Name="SampleTitle" Style="{StaticResource BodyStrongTextBlockStyle}" TextTrimming="CharacterEllipsis"/>
+                                                <TextBlock x:Name="SampleText" Style="{StaticResource BodyTextBlockStyle}" TextWrapping="Wrap" MaxLines="2"/>
+                                                <TextBlock Text="Messenger" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </StackPanel>
+                                        </Grid>
+                                        <Border Height="32" CornerRadius="4" BorderThickness="1" Padding="10,0" Background="{ThemeResource ControlFillColorDefaultBrush}" BorderBrush="{ThemeResource ControlStrokeColorDefaultBrush}">
+                                            <Grid>
+                                                <TextBlock Text="Reply…" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                                <FontIcon Glyph="&#xE724;" FontSize="14" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                            </Grid>
+                                        </Border>
+                                    </StackPanel>
+                                </Border>
+                            </Viewbox>
+                            <Border Grid.Row="1" Height="40" BorderThickness="0,1,0,0" Background="{ThemeResource SetupTaskbarBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                                <StackPanel Orientation="Horizontal" Spacing="12" Margin="0,0,14,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE70E;" FontSize="10" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" VerticalAlignment="Center"/>
+                                    <Rectangle Width="14" Height="14" Style="{StaticResource SetupTrayIcon}" VerticalAlignment="Center"/>
+                                    <Rectangle Width="14" Height="14" Style="{StaticResource SetupTrayIcon}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="9:41 AM" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Reach your server from anywhere: until this PC is signed in, how Tailscale connects it to the server; then
+                             where key expiry is turned off, Tailscale's admin console with the menu under Machine settings open on Disable key
+                             expiry, as the console shows it. -->
+                        <Grid x:Name="AnywherePicture" Visibility="Collapsed">
+                            <!-- How Tailscale works, plainly: this PC and the server connect to each other directly over WireGuard, encrypted end to
+                                 end (the accent line and its lock); Tailscale's servers only introduce them (the faint dashed lines), and anything they
+                                 relay stays encrypted. -->
+                            <Viewbox x:Name="AnywhereMap" Margin="28" Stretch="Uniform">
+                                <Canvas Width="320" Height="230">
+                                    <Line X1="160" Y1="64" X2="62" Y2="124" StrokeThickness="1.5" StrokeDashArray="3,3" Stroke="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    <Line X1="160" Y1="64" X2="258" Y2="124" StrokeThickness="1.5" StrokeDashArray="3,3" Stroke="{ThemeResource TextFillColorTertiaryBrush}"/>
+                                    <Border Canvas.Left="92" Canvas.Top="22" Width="136" Height="42" CornerRadius="21" BorderThickness="1"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                            <!-- Tailscale's nine-dot mark: the middle row and the bottom middle dot full, the rest faded. -->
+                                            <Grid Width="23" Height="23" VerticalAlignment="Center" RowSpacing="4" ColumnSpacing="4">
+                                                <Grid.RowDefinitions><RowDefinition/><RowDefinition/><RowDefinition/></Grid.RowDefinitions>
+                                                <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                                                <Ellipse Width="5" Height="5" Opacity="0.5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Column="1" Width="5" Height="5" Opacity="0.5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Column="2" Width="5" Height="5" Opacity="0.5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="1" Width="5" Height="5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="1" Grid.Column="1" Width="5" Height="5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="1" Grid.Column="2" Width="5" Height="5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="2" Width="5" Height="5" Opacity="0.5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="2" Grid.Column="1" Width="5" Height="5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                                <Ellipse Grid.Row="2" Grid.Column="2" Width="5" Height="5" Opacity="0.5" Fill="{ThemeResource TextFillColorPrimaryBrush}"/>
+                                            </Grid>
+                                            <TextBlock Text="Tailscale" Style="{StaticResource BodyStrongTextBlockStyle}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </Border>
+                                    <Line X1="74" Y1="150" X2="246" Y2="150" StrokeThickness="3" Stroke="{ThemeResource AccentFillColorDefaultBrush}"/>
+                                    <Border Canvas.Left="16" Canvas.Top="116" Width="68" Height="68" CornerRadius="34" BorderThickness="1"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                        <FontIcon Glyph="&#xE7F8;" FontSize="28"/>
+                                    </Border>
+                                    <Border Canvas.Left="236" Canvas.Top="116" Width="68" Height="68" CornerRadius="34" BorderThickness="1"
+                                            Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}">
+                                        <FontIcon Glyph="&#xE80F;" FontSize="28"/>
+                                    </Border>
+                                    <Border Canvas.Left="144" Canvas.Top="134" Width="32" Height="32" CornerRadius="16" Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                        <FontIcon Glyph="&#xE72E;" FontSize="14" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                                    </Border>
+                                    <TextBlock Canvas.Left="0" Canvas.Top="194" Width="100" Text="This PC" Style="{StaticResource SetupPictureLabel}"/>
+                                    <TextBlock Canvas.Left="220" Canvas.Top="194" Width="100" Text="Your server" Style="{StaticResource SetupPictureLabel}"/>
+                                    <TextBlock Canvas.Left="95" Canvas.Top="172" Width="130" Text="Direct · encrypted" Style="{StaticResource CaptionTextBlockStyle}" TextAlignment="Center"
+                                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Canvas>
+                            </Viewbox>
+                            <Viewbox x:Name="ExpiryPicture" Margin="28" Stretch="Uniform" Visibility="Collapsed">
+                                <Grid Width="320" Height="300" Padding="16" CornerRadius="8" BorderThickness="1" Background="{ThemeResource ShellSurfaceBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+                                    <StackPanel Spacing="7" VerticalAlignment="Center" HorizontalAlignment="Left">
+                                        <Rectangle Width="70" Height="7" Style="{StaticResource SetupNameBar}"/>
+                                        <Rectangle Width="44" Height="5" Style="{StaticResource SetupLineBar}"/>
+                                    </StackPanel>
+                                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Right">
+                                        <Border Style="{StaticResource SetupConsoleButton}"><TextBlock Text="Share…" Style="{StaticResource CaptionTextBlockStyle}"/></Border>
+                                        <Border Style="{StaticResource SetupConsoleButton}" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}">
+                                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                                <FontIcon Glyph="&#xE713;" FontSize="12" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Machine settings" Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Border>
+                                    </StackPanel>
+                                    <Border Grid.Row="1" Width="160" Margin="0,6,0,0" Padding="4" HorizontalAlignment="Right" VerticalAlignment="Top" CornerRadius="6" BorderThickness="1"
+                                            Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                        <StackPanel>
+                                            <TextBlock Text="Edit machine name…" Style="{StaticResource SetupConsoleItem}"/>
+                                            <TextBlock Text="Edit machine IPv4…" Style="{StaticResource SetupConsoleItem}"/>
+                                            <TextBlock Text="Share…" Style="{StaticResource SetupConsoleItem}"/>
+                                            <Border CornerRadius="4" BorderThickness="2" BorderBrush="{ThemeResource AccentFillColorDefaultBrush}" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                                <TextBlock Text="Disable key expiry" Style="{StaticResource SetupConsoleItem}" Padding="8,2" FontWeight="SemiBold"/>
+                                            </Border>
+                                            <TextBlock Text="View recent activity" Style="{StaticResource SetupConsoleItem}"/>
+                                            <Border Style="{StaticResource SetupDivider}" Margin="0,3"/>
+                                            <TextBlock Text="Edit route settings…" Style="{StaticResource SetupConsoleItem}"/>
+                                            <TextBlock Text="Edit ACL tags…" Style="{StaticResource SetupConsoleItem}"/>
+                                            <Border Style="{StaticResource SetupDivider}" Margin="0,3"/>
+                                            <TextBlock Text="Remove…" Style="{StaticResource SetupConsoleItem}" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
+                                        </StackPanel>
+                                    </Border>
+                                </Grid>
+                            </Viewbox>
+                        </Grid>
+
+                        <!-- Start with Windows: the taskbar's corner drawn larger, Message Link in the tray and a message arriving; both gone
+                             with the switch off. -->
+                        <Grid x:Name="StartupPicture" Visibility="Collapsed">
+                            <Grid.RowDefinitions><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Border x:Name="StartupToast" Width="230" Padding="12" Margin="16,16,16,16" HorizontalAlignment="Right" VerticalAlignment="Bottom" CornerRadius="8" BorderThickness="1"
+                                    Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                <Grid ColumnSpacing="12">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <Ellipse Width="30" Height="30" VerticalAlignment="Center"><Ellipse.Fill><ImageBrush x:Name="StartupPhotoBrush" Stretch="UniformToFill"/></Ellipse.Fill></Ellipse>
+                                    <StackPanel Grid.Column="1" Spacing="7" VerticalAlignment="Center">
+                                        <Rectangle Width="80" Height="6" RadiusX="3" RadiusY="3" HorizontalAlignment="Left" Fill="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                        <Rectangle Width="140" Height="5" RadiusX="2.5" RadiusY="2.5" HorizontalAlignment="Left" Fill="{ThemeResource TextFillColorDisabledBrush}"/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                            <Border Grid.Row="1" Height="56" BorderThickness="0,1,0,0" Background="{ThemeResource SetupTaskbarBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
+                                <StackPanel Orientation="Horizontal" Spacing="14" Margin="0,0,18,0" HorizontalAlignment="Right" VerticalAlignment="Center">
+                                    <FontIcon Glyph="&#xE70E;" FontSize="13" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                    <Border x:Name="StartupTrayIcon" Width="36" Height="36" CornerRadius="4" VerticalAlignment="Center" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
+                                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="22" Height="22"/>
+                                    </Border>
+                                    <Rectangle Width="20" Height="20" Style="{StaticResource SetupTrayIcon}" VerticalAlignment="Center"/>
+                                    <Rectangle Width="20" Height="20" Style="{StaticResource SetupTrayIcon}" VerticalAlignment="Center"/>
+                                    <TextBlock Text="9:41 AM" Style="{StaticResource BodyTextBlockStyle}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <!-- Support Message Link: the app's mark with a heart, as Settings' Support row wears one. -->
+                        <Grid x:Name="SupportPicture" Visibility="Collapsed">
+                            <Grid Width="132" Height="132" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Border Width="116" Height="116" CornerRadius="24" HorizontalAlignment="Left" VerticalAlignment="Top" BorderThickness="1"
+                                        Background="{ThemeResource SolidBackgroundFillColorTertiaryBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorFlyoutBrush}">
+                                    <Image Source="ms-appx:///Assets/AppIcon.png" Width="72" Height="72"/>
+                                </Border>
+                                <Border Width="44" Height="44" CornerRadius="22" HorizontalAlignment="Right" VerticalAlignment="Bottom" Background="{ThemeResource AccentFillColorDefaultBrush}">
+                                    <FontIcon Glyph="&#xEB52;" FontSize="20" Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"/>
+                                </Border>
+                            </Grid>
+                        </Grid>
+                    </Grid>
+                </Border>
+
+                <!-- The choices: the header line, the step's title, its choices, and every action in one row at the bottom. -->
+                <Grid x:Name="Choices" Grid.Column="1" Grid.RowSpan="2">
+                    <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                    <Grid ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="16" Height="16" VerticalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                        <TextBlock Grid.Column="1" Text="Set up Message Link" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="StepText" Grid.Column="2" Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <TextBlock x:Name="TitleText" Grid.Row="1" Margin="0,16,0,20" Style="{StaticResource TitleTextBlockStyle}" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+
+                    <Grid x:Name="PagesHost" Grid.Row="2" VerticalAlignment="Top">
+                        <!-- How it looks -->
+                        <StackPanel x:Name="LookPage" Spacing="16">
+                            <StackPanel Spacing="8">
+                                <TextBlock Text="Theme" Style="{StaticResource BodyStrongTextBlockStyle}"/>
+                                <Grid x:Name="ThemeChoices" ColumnSpacing="8" KeyDown="CardGroup_KeyDown" AutomationProperties.Name="Theme">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                                    <RadioButton x:Name="LightCard" GroupName="SetupTheme" Tag="light" Style="{StaticResource SetupChoiceCard}" Checked="ThemeCard_Checked" AutomationProperties.Name="Light">
+                                        <StackPanel Spacing="8"><Border x:Name="LightPicture" Height="52" CornerRadius="4"/><TextBlock Text="Light" Style="{StaticResource SetupPictureLabel}"/></StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="DarkCard" Grid.Column="1" GroupName="SetupTheme" Tag="dark" Style="{StaticResource SetupChoiceCard}" Checked="ThemeCard_Checked" AutomationProperties.Name="Dark">
+                                        <StackPanel Spacing="8"><Border x:Name="DarkPicture" Height="52" CornerRadius="4"/><TextBlock Text="Dark" Style="{StaticResource SetupPictureLabel}"/></StackPanel>
+                                    </RadioButton>
+                                    <RadioButton x:Name="SystemCard" Grid.Column="2" GroupName="SetupTheme" Tag="system" Style="{StaticResource SetupChoiceCard}" Checked="ThemeCard_Checked" AutomationProperties.Name="Same as Windows">
+                                        <StackPanel Spacing="8"><Border x:Name="SystemPicture" Height="52" CornerRadius="4"/><TextBlock Text="Same as Windows" Style="{StaticResource SetupPictureLabel}"/></StackPanel>
+                                    </RadioButton>
+                                </Grid>
+                            </StackPanel>
+                            <Border Style="{StaticResource SetupCard}">
+                                <Grid Style="{StaticResource SetupRow}">
+                                    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <StackPanel Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Service icons" Style="{StaticResource SetupLabel}"/>
+                                        <TextBlock Text="On conversation photos" Style="{StaticResource SetupDescription}"/>
+                                    </StackPanel>
+                                    <ToggleSwitch x:Name="ServiceIconsToggle" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" Toggled="ServiceIconsToggle_Toggled" AutomationProperties.Name="Service icons"/>
+                                </Grid>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Notifications -->
+                        <StackPanel x:Name="NotificationsPage" Visibility="Collapsed">
+                            <Border Style="{StaticResource SetupCard}">
+                                <StackPanel>
+                                    <Grid Style="{StaticResource SetupRow}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock Text="Message notifications" Style="{StaticResource SetupLabel}"/>
+                                        <ToggleSwitch x:Name="NotificationsToggle" Grid.Column="1" MinWidth="0" VerticalAlignment="Center" Toggled="NotificationsToggle_Toggled" AutomationProperties.Name="Message notifications"/>
+                                    </Grid>
+                                    <Border Style="{StaticResource SetupDivider}"/>
+                                    <!-- What a notification shows, as Windows' own notification settings list theirs: checkboxes under the switch. The
+                                         message and the photo come only with the name (NotificationDetail has no message without a sender). -->
+                                    <StackPanel Padding="16,6,16,8">
+                                        <CheckBox x:Name="NameCheck" Content="Show contact name" Click="NameCheck_Click"/>
+                                        <CheckBox x:Name="ContentCheck" Content="Show message content" Click="ContentCheck_Click"/>
+                                        <CheckBox x:Name="PhotoCheck" Content="Show contact photo" Click="PhotoCheck_Click"/>
+                                    </StackPanel>
+                                    <Border Style="{StaticResource SetupDivider}"/>
+                                    <Grid Style="{StaticResource SetupRow}">
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                        <TextBlock x:Name="SoundLabel" Text="Sound" Style="{StaticResource SetupLabel}"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <Button x:Name="PlayButton" Width="32" Height="32" Padding="0" Background="Transparent" BorderThickness="0" Click="PlayButton_Click"
+                                                    ToolTipService.ToolTip="Play sound" AutomationProperties.Name="Play sound"><FontIcon Glyph="&#xE768;" FontSize="14"/></Button>
+                                            <ComboBox x:Name="SoundBox" Width="178" SelectionChanged="SoundBox_SelectionChanged" PlaceholderText="Different for each service" AutomationProperties.Name="Sound"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+
+                        <!-- Reach your server from anywhere: drawn by ShowTailnet from where this PC's Tailscale stands, and drawn again as it changes. -->
+                        <StackPanel x:Name="AnywherePage" Spacing="12" Visibility="Collapsed"/>
+
+                        <!-- Start with Windows: one sentence and the switch, already on; written by Done. -->
+                        <StackPanel x:Name="StartupPage" Spacing="12" Visibility="Collapsed">
+                            <TextBlock Text="Message Link starts in the system tray, so new messages reach you before you open it." Style="{StaticResource BodyTextBlockStyle}"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"/>
+                            <ToggleSwitch x:Name="StartToggle" Toggled="StartToggle_Toggled" AutomationProperties.Name="Start with Windows"/>
+                        </StackPanel>
+
+                        <!-- Support Message Link: always the last step, with Settings' own words (About); the button opens Ko-fi and changes nothing. -->
+                        <StackPanel x:Name="SupportPage" Spacing="12" Visibility="Collapsed">
+                            <TextBlock Text="Message Link is free and has no ads. An optional donation helps pay for its development. Donations do not unlock features or benefits."
+                                       Style="{StaticResource SetupParagraph}"/>
+                            <Button x:Name="SupportButton" HorizontalAlignment="Left" Click="SupportButton_Click" AutomationProperties.Name="Support Message Link on Ko-fi">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <TextBlock Text="Support on Ko-fi" VerticalAlignment="Center"/>
+                                    <FontIcon Glyph="&#xE8A7;" FontSize="12" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- Every action in one row: Skip setup on the left (or, on the last step, what Done will do), Back and Next on the right. -->
+                    <Grid Grid.Row="3" Margin="0,24,0,0" ColumnSpacing="8">
+                        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                        <Button x:Name="SkipButton" Content="Skip setup" Padding="8,5" HorizontalAlignment="Left" Click="Skip_Click" Background="Transparent" BorderThickness="0"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}" ToolTipService.ToolTip="Skip setup (Esc)"/>
+                        <TextBlock x:Name="RestartNote" Text="Message Link restarts to apply the theme." Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,8,0" Visibility="Collapsed"/>
+                        <Button x:Name="BackButton" Grid.Column="1" Content="Back" MinWidth="96" Click="Back_Click"/>
+                        <Button x:Name="NextButton" Grid.Column="2" Content="Next" MinWidth="120" Style="{StaticResource AccentButtonStyle}" Click="Next_Click"/>
+                    </Grid>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

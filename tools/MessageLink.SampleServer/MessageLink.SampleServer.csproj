@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The sample-data server: the real network door, pairing and asking to join, dispatcher, journal, event log and shared
+       state, over made-up people on four made-up accounts instead of the providers. It never starts a helper, reads no session and reaches no
+       service, so the Android client is built and tried against it without touching anybody's real conversations. A developer tool: never
+       shipped, never in an image. Run it with tools\Start-SampleServer.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AssemblyName>messages-sample-server</AssemblyName>
+    <RootNamespace>MessageLink.SampleServer</RootNamespace>
+    <!-- The harness starts it in its own process (SampleServerChecks) as well as from its own folder. -->
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="MessageLink.ContractTests" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/MessageLink.Core/MessageLink.Core.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Protocol/MessageLink.Protocol.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Server/MessageLink.Server.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Server.Network/MessageLink.Server.Network.csproj" />
+  </ItemGroup>
+</Project>

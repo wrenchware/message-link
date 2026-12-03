@@ -1,0 +1,479 @@
+using System.Reflection;
+using Microsoft.Extensions.DependencyInjection;
+using MessageLink.App.Services;
+using MessageLink.App.Services.GoogleMessages;
+using MessageLink.App.Services.Instagram;
+using MessageLink.App.Services.Messenger;
+using MessageLink.Core.Services;
+using MessageLink.Server;
+using MessageLink.Server.Backup;
+using MessageLink.Presentation.Services;
+using MessageLink.Protocol;
+using MessageLink.Server.Windows;
+using MessageLink.Server.Linux;
+using MessageLink.WindowsPlatform;
+
+// The server composition (docs/GLOSSARY.md): both servers are built by ServerComposition.Compose, so the harness builds
+// both. The PC's with fake platform parts where Windows' own cannot run here (its protector, imaging, WebView2 and
+// snooze files), its own administration, logs and layout; the Linux image's through its real adapter. The composed
+// server is asked, never the startups' source read. Synthetic data roots; nothing is saved, so no restore step reaches
+// a helper, and none may start.
+internal static class ServerCompositionChecks
+{
+    public static async Task RunAsync()
+    {
+        Layout();
+        await ComposedAsync();
+        await StopCheckAsync();
+        await SlotsAsync();
+        await LoginLockAsync();
+        await StopWhileLockedAsync();
+        await SavedAccountAsync();
+    }
+
+    // A stop while the restore waits on a lock a removal holds ends the step there: the stop is not held up by the
+    // removal, and the slot answers skipped.
+    private static async Task StopWhileLockedAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                lock (lines) lines.Clear();
+                var gate = composed.LoginGate(RestoreOnce.Messenger);
+                await gate.WaitAsync();
+                try
+                {
+                    using var stop = new CancellationTokenSource();
+                    var restoring = composed.RestoreMessengerAndInstagramAsync(stop.Token);
+                    await Task.Delay(30);
+                    stop.Cancel();
+                    // Answered while the lock is still held.
+                    await restoring.WaitAsync(TimeSpan.FromSeconds(2));
+                    lock (lines) Check(lines.Contains("server restore provider=messenger outcome=stopped"), name + ": " + string.Join("|", lines));
+                    Check((await composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped,
+                        name + ": a client's restore was not answered skipped");
+                }
+                finally { gate.Release(); }
+                Check(gate.CurrentCount == 1, name + ": the stopped restore kept the lock");
+            }
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS On both servers a stop while the restore waits on a removal's lock ends that step at once, and a client's restore is answered skipped");
+    }
+
+    // With an account saved, the restore runs it (no helper can start here, so it fails), and a removal on the page
+    // signs it out and tells the server after letting the lock go. A synthetic session in the harness's data root, put
+    // back afterwards.
+    private static async Task SavedAccountAsync()
+    {
+        var sessionPath = MessengerBackend.SessionPath;
+        var before = File.Exists(sessionPath) ? File.ReadAllBytes(sessionPath) : null;
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines, restore: false);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                var messenger = composed.Services.GetRequiredService<MessengerBackend>();
+                var save = typeof(MessengerBackend).GetMethod("SaveSessionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                using (var session = System.Text.Json.JsonDocument.Parse("""{"cookies":{"c_user":"100000000000001","xs":"synthetic"}}"""))
+                    await (Task)save.Invoke(messenger, [session.RootElement.Clone()])!;
+                Check(composed.Services.GetRequiredService<IMessengerAccount>().State.Saved, name + ": the synthetic session was not saved");
+                lock (lines) lines.Clear();
+                await composed.RestoreMessengerAndInstagramAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+                lock (lines) Check(lines.Any(line => line.StartsWith("server restore provider=messenger outcome=", StringComparison.Ordinal))
+                    && !lines.Contains("server restore provider=messenger outcome=not_saved") && !lines.Contains("server restore provider=messenger outcome=stopped"),
+                    name + ": a saved account was not restored: " + string.Join("|", lines));
+                var gate = composed.LoginGate(RestoreOnce.Messenger);
+                var told = -1;
+                var ended = composed.Admin.Ended;
+                composed.Admin.Ended = (account, key) => { told = gate.CurrentCount; ended?.Invoke(account, key); };
+                Check((await composed.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null).WaitAsync(TimeSpan.FromSeconds(4))).Removed && !File.Exists(sessionPath),
+                    name + ": the saved account was not removed");
+                Check(told == 1 && gate.CurrentCount == 1, name + ": the host was told of the removal under the lock, or not told");
+                composed.Admin.Ended = ended;
+            }
+            Check(scratch.Spawned == 0, "a helper started");
+        }
+        finally
+        {
+            await scratch.DisposeAsync(windows, linux);
+            if (before is not null) File.WriteAllBytes(sessionPath, before);
+            else if (File.Exists(sessionPath)) File.Delete(sessionPath);
+        }
+        Console.WriteLine("PASS On both servers a saved account is restored under its lock, and its removal on the page signs it out and tells the host once the lock is let go");
+    }
+
+    // One layout for both servers: where the stores are opened is where the backup reads them, at the places each
+    // platform's existing data is in.
+    private static void Layout()
+    {
+        var root = Path.Combine("R", "data");
+        var windows = ServerLayout.Windows(root);
+        Check(windows.State == Path.Combine(root, "state.db") && windows.Media == Path.Combine(root, "media.db") && windows.Archive == Path.Combine(root, "archive.db")
+            && windows.SavedPhotos == Path.Combine(root, "saved-photos.db") && windows.ClientState == Path.Combine(root, "LastKnownClient-v1", "state.protected")
+            && windows.Shared == Path.Combine(root, "Server", SharedStateStore.FileName) && windows.Journal == Path.Combine(root, "Server", "journal.protected")
+            && windows.Uploads == Path.Combine(root, "Server", "uploads") && windows.History == Path.Combine(root, "Server", "history.db")
+            && windows.Keys == Path.Combine(root, "Server", "Keys") && windows.TlsKeySealed, "the PC's stores moved");
+        var linux = ServerLayout.Linux(root, "K");
+        Check(linux.History == Path.Combine(root, "history.db") && linux.Keys == "K" && !linux.TlsKeySealed && linux.State == windows.State && linux.Shared == windows.Shared
+            && linux.Journal == windows.Journal && linux.Uploads == windows.Uploads, "the Linux image's stores moved");
+        foreach (var layout in new[] { windows, linux })
+        {
+            var backup = layout.BackupPaths;
+            Check(backup.Data == layout.Root && backup.Keys == layout.Keys && backup.State == layout.State && backup.Shared == layout.Shared && backup.Space == layout.Space
+                && backup.History == layout.History && backup.Archive == layout.Archive && backup.Photos == layout.SavedPhotos && backup.TlsKeySealed == layout.TlsKeySealed,
+                "the backup reads a place the host does not keep");
+        }
+        Check(PcServerRestore.Paths(root) == windows.BackupPaths && new ServerBackupPaths(root, "K") is { History: var plain, State: var state } && plain == linux.History && state == linux.State,
+            "a restore names other places than the host");
+        Console.WriteLine("PASS Both servers keep their stores where one layout says, at the places each always used, and their backup and restore read and write those same places");
+    }
+
+    // Both servers built by the one composition: the same stores, backends, host ports and backup hookup, differing
+    // only in what the platform gives.
+    private static async Task ComposedAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                var options = composed.Options;
+                var services = composed.Services;
+                var layout = composed.Layout;
+                // The server's view of its clients serves client.state, and the routers' private reading, Instagram's
+                // poll and the keeper's busy read it.
+                var clientState = services.GetRequiredService<ServerClientState>();
+                Check(ReferenceEquals(options.ClientState, clientState) && ReferenceEquals(services.GetRequiredService<IClientBusy>(), clientState)
+                    && ReferenceEquals(services.GetRequiredService<IAppPresence>(), clientState) && Holds(clientState, layout.ClientState), name + ": client state");
+                Check(Holds(services.GetRequiredService<MessagingRouter>(), clientState.Reading) && Holds(services.GetRequiredService<TypingRouter>(), clientState.Reading)
+                    && ReferenceEquals(services.GetRequiredService<IChatReader>(), services.GetRequiredService<MessagingRouter>()), name + ": the routers do not read the host's private reading");
+                // The diagnostics, the incoming cards, the unarchive over the server's own state.db rows, the schedule
+                // and the saved photos are the server's.
+                Check(ReferenceEquals(options.Diagnostics, services.GetRequiredService<ServerDiagnosticsSource>())
+                    && ReferenceEquals(options.IncomingCards, services.GetRequiredService<IncomingCardRequester>())
+                    && options.IncomingUnarchive is { } unarchive && Holds(unarchive, services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey))
+                    && options.Scheduled is not null && ReferenceEquals(options.SavedPhotos, services.GetRequiredService<SavedPhotos>()), name + ": a host port is not the server's");
+                // One shared state: its rows serve the snoozes, private reading's defaults are given, and it is where
+                // the layout says.
+                Check(ReferenceEquals(options.SharedState, composed.Shared) && Holds(composed.Shared, layout.Shared) && Field<bool>(composed.Shared, "readingDefaults")
+                    && options.Snoozes is SharedChatSnoozes, name + ": the shared state");
+                // The journal, the uploads, the whole history and the list's revisions are in the layout's places.
+                Check(options.JournalStore is ProtectedFileJournalStore journal && Holds(journal, layout.Journal) && options.UploadFolder == layout.Uploads
+                    && options.WholeHistory is { } history && Holds(history, layout.History)
+                    && ReferenceEquals(options.ConversationSyncStore, services.GetRequiredService<IPrivateStateStore>()) && Holds(options.ConversationSyncStore!, layout.State)
+                    && composed.Host.Services.ConversationSync?.Persistent == true, name + ": a store is not where the layout says");
+                // Every service's feed under its own tag; Google's gated, and Voice's where it runs.
+                Check(options.ProviderFeed is GatedRealtimeFeed held && Typed<IRealtimeFeed>(held) is MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
+                    && Typed<Func<bool>>(composite)!(), name + ": the providers' feed is not held back, or leaves Google out when it starts");
+                // Google's feed, where it runs, behind a gate of its own that asks for a saved pairing each time it
+                // would run (FirstRunChecks, ServerLimitsChecks).
+                var google = Typed<GatedRealtimeFeed>((GatedRealtimeFeed)options.ProviderFeed);
+                Check(composed.FeedScopes.Contains(ProviderScopes.Google) == google is not null
+                    && (google is null || Typed<IRealtimeFeed>(google) == (object)composed.Services.GetRequiredService<GoogleMessagesBackend>()
+                        && Typed<Func<bool>>(google) is { } runs && RunsOnlyWhenPaired(runs)), name + ": Google's feed has no gate of its own, or runs unpaired");
+                // The backup reads the layout, and its status, key and imports are the server's.
+                Check(composed.Backup.Paths == layout.BackupPaths && ReferenceEquals(options.Backup, composed.Backup) && composed.Backup.CurrentKey is not null
+                    && composed.Backup.ImportBundle is not null, name + ": the backup");
+                // The administration is told of a removal; Messenger's and Instagram's ports are behind the lock the
+                // restore and a removal take.
+                Check(ReferenceEquals(options.Admin, composed.Admin) && composed.Admin.Ended == composed.Host.Services.AccountEnded, name + ": a removal is not told to the host");
+                // A Voice number's sign-out forgets what the host kept of it itself, before the number can be signed in
+                // again.
+                Check(options.VoiceAccounts.Forget is { } forget && forget("0123456789abcdef")().Wait(TimeSpan.FromSeconds(4)), name + ": a Voice sign-out forgets nothing");
+                Check(options.AccountLocks is { } locks && ReferenceEquals(locks(RestoreOnce.Messenger), composed.LoginGate(RestoreOnce.Messenger))
+                    && ReferenceEquals(locks(RestoreOnce.Instagram), composed.LoginGate(RestoreOnce.Instagram)) && !ReferenceEquals(locks(RestoreOnce.Messenger), locks(RestoreOnce.Instagram))
+                    && composed.Host.Services.MessengerAccount is LockedMessengerAccount && composed.Host.Services.InstagramAccount is LockedInstagramAccount, name + ": the ports are not behind the login lock");
+                Check(ReferenceEquals(options.Restores, composed.Restores) && ReferenceEquals(options.Accounts, services.GetRequiredService<ProviderAccounts>())
+                    && options.Hermes is not null, name + ": restores, accounts or Hermes");
+            }
+            // What each platform gives.
+            var w = windows.Options;
+            Check(FeedsAre(windows, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.VoicePrefix, ProviderScopes.Instagram, ProviderScopes.Hermes),
+                "the PC's feed: " + string.Join(",", windows.FeedScopes));
+            Check(w.Admin is WindowsServerAdmin && w.Version == Scratch.Version && w.HelperCells is MessengerSealedCells && w.KeptHistory is null && w.Unavailable is null
+                && w.RemoteSignIn is null && w.MetaRemoteSignIn is null && w.BrowserOutOfDate is null && windows.Restores.Owns(RestoreOnce.Google) && windows.Restores.Owns(RestoreOnce.Voice)
+                && windows.Services.GetService<IVideoFrameExtractor>() is not null && Holds(w.Logs!, ServerLogs.Paths(scratch.Windows).Values.First()), "the PC's parts");
+            var l = linux.Composed.Options;
+            Check(FeedsAre(linux.Composed, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), "the Linux feed: " + string.Join(",", linux.Composed.FeedScopes));
+            Check(l.Admin is LinuxServerAdmin && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
+                && l.RemoteSignIn is null && l.BrowserOutOfDate is null && linux.Composed.Restores.Owns(RestoreOnce.Messenger) && linux.Composed.Restores.Owns(RestoreOnce.Instagram) && !linux.Composed.Restores.Owns(RestoreOnce.Google)
+                && linux.Services.GetRequiredService<IPhotoReencoder>() is SkiaPhotoReencoder && linux.Services.GetRequiredService<IGoogleBrowser>() is UnavailableGoogleBrowser
+                && linux.Services.GetService<IVideoFrameExtractor>() is null
+                && Holds(linux.Composed.Shared, typeof(SealedChatSnoozeStore))
+                && Holds(l.Logs!, LinuxServerLogs.Paths(scratch.Linux, scratch.Keys!.HelperFolder).Values.First()), "the Linux parts");
+            // Each step of the start timed, in its order, once per server.
+            string[] steps = ["registrations", "container", "backends", "feed", "host"];
+            lock (lines)
+            {
+                var timed = lines.Where(line => line.StartsWith("server compose step=", StringComparison.Ordinal)).Select(line => line.Split(' ')[2]["step=".Length..])
+                    // The server's own steps (host.first_state, host.rest) are ProtocolServer's, timed within the
+                    // composition's last.
+                    .Where(step => !step.Contains('.')).ToArray();
+                Check(timed.SequenceEqual([.. steps, .. steps]), "the steps: " + string.Join(",", timed));
+            }
+            Check(scratch.Spawned == 0, "composing started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS The PC's server and the Linux image are built by one composition: the same stores where the layout says, host ports, feeds by tag, backup hookup and login locks, and only the platform's own parts differ");
+    }
+
+    // A restore step started after the stop has begun starts nothing, on both servers: the slots it never reached are
+    // answered skipped.
+    private static async Task StopCheckAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines);
+        try
+        {
+            using var stopped = new CancellationTokenSource();
+            stopped.Cancel();
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                lock (lines) lines.Clear();
+                var connects = 0;
+                await composed.RestoreMessengerAndInstagramAsync(stopped.Token).WaitAsync(TimeSpan.FromSeconds(2));
+                await composed.RestoreGoogleAsync(stopped.Token, () => { connects++; return null; }).WaitAsync(TimeSpan.FromSeconds(2));
+                await composed.RestoreVoiceAsync(stopped.Token).WaitAsync(TimeSpan.FromSeconds(2));
+                lock (lines)
+                    foreach (var provider in new[] { RestoreOnce.Messenger, RestoreOnce.Instagram, RestoreOnce.Google, ComposedServer.VoiceProvider })
+                        // Without the check, a provider with nothing saved would have said not_saved: the step ran.
+                        Check(lines.Count(line => line == $"server restore provider={provider} outcome=stopped") == 1 && !lines.Any(line => line.Contains("not_saved", StringComparison.Ordinal)),
+                            name + ": " + provider + " began after the stop: " + string.Join("|", lines));
+                Check(connects == 0, name + ": Google connected after the stop");
+                // The slots were never run, so a client waiting on one is answered by the end.
+                var waiting = composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true));
+                composed.EndRestores();
+                Check(waiting is not null && (await waiting.WaitAsync(TimeSpan.FromSeconds(2))).Skipped, name + ": a client's restore was left waiting");
+            }
+            Check(scratch.Spawned == 0, "a stopped restore started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS On both servers a restore step begun after the stop starts nothing and says stopped, and a client's restore is still answered");
+    }
+
+    // Each provider's step goes through the server's one slot for it, so a client's restore of it is answered with the
+    // server's own result, not skipped.
+    private static async Task SlotsAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                lock (lines) lines.Clear();
+                await composed.RestoreMessengerAndInstagramAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                // Nothing saved: Google is not connected, and Voice runs where the platform restores it (the Linux
+                // image without Google has no slot for it).
+                await composed.RestoreGoogleAsync(CancellationToken.None, () => null).WaitAsync(TimeSpan.FromSeconds(2));
+                if (composed.Restores.Owns(RestoreOnce.Voice)) await composed.RestoreVoiceAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                lock (lines)
+                    Check(lines.Contains("server restore provider=messenger outcome=not_saved") && lines.Contains("server restore provider=instagram outcome=not_saved")
+                        && lines.Contains("server restore provider=google outcome=not_saved"), name + ": " + string.Join("|", lines));
+                Check((await composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(1))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped
+                    && (await composed.Restores.Joined(RestoreOnce.Instagram, new AccountRestore(1))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped, name + ": Messenger's or Instagram's restore went round its slot");
+                if (name == "windows")
+                    Check(await composed.Restores.Joined(RestoreOnce.Google, "skipped")!.WaitAsync(TimeSpan.FromSeconds(2)) == "not_saved"
+                        && await composed.Restores.Joined<IReadOnlyList<string>>(RestoreOnce.Voice, ["skipped"])!.WaitAsync(TimeSpan.FromSeconds(2)) is { Count: 0 }, name + ": Google's or Voice's restore went round its slot");
+            }
+            Check(scratch.Spawned == 0, "the restore started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS On both servers each provider's restore step goes through the host's one slot for it, so a client's restore is answered with the host's own result");
+    }
+
+    // On both servers the start's restore of Messenger or Instagram and a removal of it on the server's page take the
+    // one lock: neither runs while the other holds it.
+    private static async Task LoginLockAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        // No restore slots, so each round runs the steps again rather than answering with the first round's result.
+        var (windows, linux) = scratch.Compose(lines, restore: false);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            {
+                Check(!composed.Services.GetRequiredService<IMessengerAccount>().State.Saved && !composed.Services.GetRequiredService<IInstagramAccount>().State.Saved,
+                    name + ": the harness's data root holds a saved session");
+                foreach (var (provider, page) in new[] { (RestoreOnce.Messenger, ServerAccountProviders.Messenger), (RestoreOnce.Instagram, ServerAccountProviders.Instagram) })
+                {
+                    lock (lines) lines.Clear();
+                    var gate = composed.LoginGate(provider);
+                    // A removal holds the lock: the restore waits for it.
+                    await gate.WaitAsync();
+                    var restoring = composed.RestoreMessengerAndInstagramAsync(CancellationToken.None);
+                    await Task.Delay(50);
+                    lock (lines) Check(!lines.Any(line => line.StartsWith($"server restore provider={provider} ", StringComparison.Ordinal)), name + ": the restore of " + provider + " went past a removal");
+                    // And a removal on the page waits for whoever holds it, here a restore in progress.
+                    var removing = composed.Admin.RemoveAccountAsync(page, null);
+                    await Task.Delay(30);
+                    Check(!removing.IsCompleted, name + ": the page's removal of " + provider + " went past the restore's lock");
+                    gate.Release();
+                    await restoring.WaitAsync(TimeSpan.FromSeconds(2));
+                    Check(!(await removing.WaitAsync(TimeSpan.FromSeconds(2))).Removed && gate.CurrentCount == 1, name + ": the lock was kept, or something was removed");
+                    lock (lines) Check(lines.Contains($"server restore provider={provider} outcome=not_saved"), name + ": " + string.Join("|", lines));
+                }
+                // The restore of one does not wait for the other's lock.
+                var held = composed.LoginGate(RestoreOnce.Messenger);
+                await held.WaitAsync();
+                try
+                {
+                    var removal = composed.Admin.RemoveAccountAsync(ServerAccountProviders.Instagram, null);
+                    Check(!(await removal.WaitAsync(TimeSpan.FromSeconds(2))).Removed, name + ": Instagram's removal waited on Messenger's lock");
+                }
+                finally { held.Release(); }
+            }
+            Check(scratch.Spawned == 0, "the restore started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS On both servers the start's restore of Messenger or Instagram and its removal on the server's page wait for each other, one provider's lock at a time");
+    }
+
+    // Two data roots, the PC's and the Linux image's, composed with no helper allowed to start.
+    private sealed class Scratch : IDisposable
+    {
+        public const string Version = "9.9.9";
+        private readonly Func<string, bool>? allowed = MessageLink.GoogleMessages.Spike.HelperConnection.Allowed;
+        private readonly Action? afterSpawn = MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn;
+        private int spawned;
+        public readonly string Windows = Temporary(), Linux = Temporary(), KeysRoot = Temporary();
+        public LinuxServerKeys? Keys;
+        public int Spawned => Volatile.Read(ref spawned);
+
+        public Scratch()
+        {
+            MessageLink.GoogleMessages.Spike.HelperConnection.Allowed = _ => false;
+            MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn = () => Interlocked.Increment(ref spawned);
+        }
+
+        public (ComposedServer Windows, LinuxServerStartup Linux) Compose(List<string> lines, bool restore = true)
+        {
+            void Log(string line) { lock (lines) lines.Add(line); }
+            var (keys, refusal) = LinuxServerKeys.Prepare(Linux, KeysRoot, _ => { });
+            Check(keys is not null, "keys: " + refusal);
+            Keys = keys;
+            // The PC's parts, where Windows' own cannot run here: a key file's protector for DPAPI, the Linux
+            // re-encoder for Windows imaging, a browser that says it cannot for WebView2, sealed snooze files for its
+            // protected ones. Its administration, helper cells, logs and layout are its own.
+            var protector = new FileKeyStateProtector(keys!.StateKey);
+            var platform = new ServerPlatform(protector, new SkiaPhotoReencoder(), new UnavailableGoogleBrowser(), new MessengerSealedCells(),
+                backends => WindowsServerAdmin.Over(backends, Version, Log), ServerFeeds.All, restore ? RestoreOnce.ForAll() : RestoreOnce.None,
+                new SealedChatSnoozeStore(Path.Combine(Windows, SealedChatSnoozeStore.FolderName), protector), new ServerLogFiles(ServerLogs.Paths(Windows)), Version, () => null, Log)
+            { VideoFrames = new NoFrames() };
+            var windows = ServerComposition.Compose(ServerLayout.Windows(Windows), platform);
+            return (windows, LinuxServerStartup.Compose(Linux, keys, Log, restore));
+        }
+
+        public async Task DisposeAsync(ComposedServer windows, LinuxServerStartup linux)
+        {
+            foreach (var composed in new[] { windows, linux.Composed })
+            {
+                composed.EndRestores();
+                composed.Host.Dispose();
+                await composed.Services.DisposeAsync();
+            }
+        }
+
+        public void Dispose()
+        {
+            MessageLink.GoogleMessages.Spike.HelperConnection.Allowed = allowed;
+            MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn = afterSpawn;
+            foreach (var folder in new[] { Windows, Linux, KeysRoot })
+                try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private sealed class NoFrames : IVideoFrameExtractor
+    {
+        public Task<byte[]?> ExtractJpegAsync(byte[] video, string mimeType, int longEdge, CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
+    }
+
+    // Whether the object keeps the value in one of its own fields (a constructor's parameter included): where a store
+    // was opened, what a router reads.
+    internal static bool Holds(object owner, object expected)
+    {
+        for (var type = owner.GetType(); type is not null; type = type.BaseType)
+            foreach (var field in type.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
+            {
+                var value = field.GetValue(owner);
+                if (ReferenceEquals(value, expected) || value is string text && expected is string wanted && text == wanted) return true;
+                if (expected is Type kind && kind.IsInstanceOfType(value)) return true;
+                if (value is System.Collections.IDictionary map && map.Values.Cast<object?>().Any(item => Equals(item, expected))) return true;
+                // What a closure the object keeps was given, alone or in a list (the snoozes' files, taken in by the
+                // shared state at its first use).
+                if (Closes(value, expected)) return true;
+                if (value is System.Collections.IEnumerable items and not string)
+                    foreach (var item in items)
+                        if (item is System.Runtime.CompilerServices.ITuple tuple && Enumerable.Range(0, tuple.Length).Any(index => Closes(tuple[index], expected))) return true;
+            }
+        return false;
+    }
+
+    private static bool Closes(object? value, object expected) =>
+        value is Delegate { Target: { } target } && target.GetType().IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)) && Holds(target, expected);
+
+    /// <summary> Whether the composed server's feed runs exactly these scopes, in this order, each from its own
+    /// service: Google's behind its gate over the backend, Voice's from its backend, and so on. Read from the
+    /// composite's own entries, not from what the composition says it made.
+    /// </summary>
+    internal static bool FeedsAre(ComposedServer composed, params string[] scopes)
+    {
+        var held = (GatedRealtimeFeed)composed.Options.ProviderFeed;
+        if (Typed<IRealtimeFeed>(held) is not MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
+            || Typed<(string Scope, IRealtimeFeed Feed)[]>(composite) is not { } entries) return false;
+        var services = composed.Services;
+        object Expected(string scope) => scope switch
+        {
+            ProviderScopes.Google => Typed<GatedRealtimeFeed>(held)!,
+            ProviderScopes.Messenger => services.GetRequiredService<MessengerBackend>(),
+            ProviderScopes.VoicePrefix => services.GetRequiredService<MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend>(),
+            ProviderScopes.Instagram => services.GetRequiredService<InstagramBackend>(),
+            ProviderScopes.Hermes => services.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>(),
+            _ => new object(),
+        };
+        return entries.Select(entry => entry.Scope).SequenceEqual(scopes) && composed.FeedScopes.SequenceEqual(scopes)
+            && entries.All(entry => ReferenceEquals(entry.Feed, Expected(entry.Scope)));
+    }
+
+    // Google's gate asks for a saved pairing each time: false with none, true once one is there (a stand-in file at the
+    // pairing's path, removed after).
+    private static bool RunsOnlyWhenPaired(Func<bool> runs)
+    {
+        var path = GoogleSessionProfile.SessionPath;
+        if (File.Exists(path)) throw new Exception("the harness's data root holds a Google pairing");
+        var unpaired = runs();
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [0]);
+        try { return !unpaired && runs(); }
+        finally { File.Delete(path); }
+    }
+
+    // The one field of exactly this type (a constructor's parameter included), or default.
+    private static T? Typed<T>(object owner) where T : class =>
+        owner.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).SingleOrDefault(field => field.FieldType == typeof(T))?.GetValue(owner) as T;
+
+    private static T Field<T>(object owner, string name) =>
+        (T)owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(owner)!;
+
+    private static string Temporary()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-composition-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        return root;
+    }
+
+    private static void Check(bool condition, string what = "", [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    { if (!condition) throw new Exception($"Server composition regression at ServerCompositionChecks.cs:{line}: {what}"); }
+}

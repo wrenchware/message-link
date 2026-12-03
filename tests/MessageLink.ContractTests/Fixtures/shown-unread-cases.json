@@ -1,0 +1,28 @@
+{
+  "about": "One conversation each, and how every list, count and badge shows it unread. Held by the PC's ShownUnread (ShownUnreadChecks) and the phone's (ShownUnreadTest), so the two never disagree. The newest activity is 12:00 unless a case says otherwise; mayNotify is the PC's alone.",
+  "cases": [
+    { "name": "unread", "chat": { "unreadCount": 3 }, "expect": { "count": 3, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "nothing unread", "chat": { "unreadCount": 0 }, "expect": { "count": 0, "marked": false, "counted": false, "mayNotify": false } },
+    { "name": "muted counts, never notifies", "chat": { "unreadCount": 2, "muted": true }, "expect": { "count": 2, "marked": false, "counted": true, "mayNotify": false } },
+    { "name": "archived counts, never notifies", "chat": { "unreadCount": 1, "archived": true }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": false } },
+    { "name": "spam is left out", "chat": { "unreadCount": 1, "spam": true }, "expect": { "count": 1, "marked": false, "counted": false, "mayNotify": false } },
+    { "name": "spam counted where the view counts everything", "chat": { "unreadCount": 1, "spam": true }, "countsSpam": true, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": false } },
+    { "name": "marked unread, nothing else", "chat": { "markedUnread": true }, "expect": { "count": 1, "marked": true, "counted": true, "mayNotify": false } },
+    { "name": "marked unread with messages", "chat": { "unreadCount": 4, "markedUnread": true }, "expect": { "count": 4, "marked": true, "counted": true, "mayNotify": true } },
+    { "name": "muted and marked", "chat": { "markedUnread": true, "muted": true }, "expect": { "count": 1, "marked": true, "counted": true, "mayNotify": false } },
+    { "name": "read here through the newest", "chat": { "unreadCount": 2 }, "readHere": "2026-11-29T12:00:00Z", "expect": { "count": 0, "marked": false, "counted": false, "mayNotify": false } },
+    { "name": "read here before the newest", "chat": { "unreadCount": 2 }, "readHere": "2026-11-29T11:00:00Z", "expect": { "count": 2, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "read here, activity not known", "chat": { "unreadCount": 2, "lastActivity": null }, "readHere": "2026-11-29T12:00:00Z", "expect": { "count": 2, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "read here, still marked unread", "chat": { "unreadCount": 2, "markedUnread": true }, "readHere": "2026-11-29T13:00:00Z", "expect": { "count": 1, "marked": true, "counted": true, "mayNotify": false } },
+    { "name": "read locally through the newest", "chat": { "unreadCount": 2 }, "readLocally": "2026-11-29T12:00:00Z", "expect": { "count": 0, "marked": false, "counted": false, "mayNotify": false } },
+    { "name": "read locally before the newest", "chat": { "unreadCount": 2 }, "readLocally": "2026-11-29T11:59:59Z", "expect": { "count": 2, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "newest is the owner's own, the service still unread", "chat": { "unreadCount": 1, "outgoingLast": true }, "expect": { "count": 0, "marked": false, "counted": false, "mayNotify": true } },
+    { "name": "merged member, its merge muted", "chat": { "unreadCount": 1 }, "parent": { "muted": true }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": false } },
+    { "name": "merged member, its merge archived", "chat": { "unreadCount": 1 }, "parent": { "archived": true }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": false } },
+    { "name": "merged member muted alone, its merge not", "chat": { "unreadCount": 1, "muted": true }, "parent": { "muted": false }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "call answered", "chat": { "unreadCount": 1, "call": "incoming" }, "expect": { "count": 1, "marked": false, "counted": false, "mayNotify": true } },
+    { "name": "call made", "chat": { "unreadCount": 1, "call": "outgoing" }, "countsSpam": true, "expect": { "count": 1, "marked": false, "counted": false, "mayNotify": true } },
+    { "name": "call missed", "chat": { "unreadCount": 1, "call": "missed" }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": true } },
+    { "name": "voicemail", "chat": { "unreadCount": 1, "call": "voicemail" }, "expect": { "count": 1, "marked": false, "counted": true, "mayNotify": true } }
+  ]
+}

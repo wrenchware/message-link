@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Docker · Message Link</title>
+<meta name="description" content="Run Message Link Server with Docker Compose on any Docker host: folders, compose file, settings, the setup code and updates.">
+<link rel="icon" href="../assets/icon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="../assets/icon-192.png">
+<link rel="stylesheet" href="../assets/site.css">
+</head>
+<body>
+<aside class="side">
+  <a class="brand" href="../"><img src="../assets/icon-64.png" alt="" width="40" height="40">Message Link</a>
+  <nav aria-label="Site">
+    <a href="../"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 10.5 12 3.5l8.5 7V20a.5.5 0 0 1-.5.5h-5v-6h-6v6H4a.5.5 0 0 1-.5-.5z"/></svg><span>Overview</span></a>
+    <a href="../setup/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="m15.2 8.8-2 4.4-4.4 2 2-4.4z"/></svg><span>Get started</span></a>
+    <a href="../downloads/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0-4-4m4 4 4-4M4.5 19.5h15"/></svg><span>Downloads</span></a>
+    <p class="grp">Apps</p>
+    <a href="../windows/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="13" y="3.5" width="7.5" height="7.5" rx="1"/><rect x="3.5" y="13" width="7.5" height="7.5" rx="1"/><rect x="13" y="13" width="7.5" height="7.5" rx="1"/></svg><span>Windows</span></a>
+    <a href="../android/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6.5" y="3" width="11" height="18" rx="2"/><path d="M11 17.5h2"/></svg><span>Android</span></a>
+    <p class="grp">Server</p>
+    <a href="../unraid/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7.5 7.5h.01M7.5 16.5h.01"/></svg><span>Unraid</span></a>
+    <a href="../proxmox/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 20.5 8 12 12.5 3.5 8z"/><path d="m3.5 12 8.5 4.5 8.5-4.5"/><path d="m3.5 16 8.5 4.5 8.5-4.5"/></svg><span>Proxmox</span></a>
+    <a href="../docker/" class="here" aria-current="page"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4" width="17" height="5" rx="1"/><path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4"/></svg><span>Docker</span></a>
+    <a href="../linux/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="m7.5 9.5 3 2.5-3 2.5M12.5 15h4"/></svg><span>Linux</span></a>
+    <p class="grp">Remote and push</p>
+    <a href="../tailscale/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.3 2.4 3.5 5.3 3.5 8.5s-1.2 6.1-3.5 8.5c-2.3-2.4-3.5-5.3-3.5-8.5S9.7 5.9 12 3.5z"/></svg><span>Tailscale</span></a>
+    <a href="../firebase/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9a6 6 0 0 1 12 0c0 6 2.5 8 2.5 8h-17S6 15 6 9"/><path d="M10 20.5a2.2 2.2 0 0 0 4 0"/></svg><span>Notifications</span></a>
+    <a class="end" href="../security/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="1.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/></svg><span>Security</span></a>
+    <a href="../privacy/"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5 19.5 6v5.5c0 4.5-3.2 7.7-7.5 9-4.3-1.3-7.5-4.5-7.5-9V6z"/></svg><span>Privacy policy</span></a>
+  </nav>
+</aside>
+
+<div class="pane">
+<header class="top"><p><span class="here">Docker</span></p></header>
+
+<main>
+  <h1 class="with-logo"><span class="logo"><img src="../assets/logos/docker.svg" alt="" width="26" height="26"></span>Message Link Server with Docker</h1>
+  <p class="lead">Docker Compose on any 64-bit x86 Linux computer that runs Docker.</p>
+
+  <p>There is one image with Chrome for Google Messages, Messenger, Google Voice and Instagram. Use <code>latest</code>; <code>latest-google</code> remains an alias for existing installs. Allow about 4 GB of memory.</p>
+
+  <h2>Install</h2>
+  <ol class="steps">
+    <li>
+      <p><strong>Make its data folder</strong>, owned by the server's own account, 2787. The examples use <code>/opt/messages-server</code>; any folder works. You can choose a network share for backups on the server's page after installation.</p>
+<pre><code>sudo mkdir -p /opt/messages-server/data
+sudo chown 2787:2787 /opt/messages-server/data
+sudo chmod 700 /opt/messages-server/data</code></pre>
+    </li>
+    <li>
+      <p><strong>Make the keys volume.</strong> It holds the keys the data is sealed with, and lives inside Docker's own storage, away from your folders.</p>
+<pre><code>docker volume create messages-server-keys
+docker run --rm --user 0:0 --network none --entrypoint /bin/sh \
+  -v messages-server-keys:/keys ghcr.io/wrenchware/messages-server:latest \
+  -c "chown -R 2787:2787 /keys &amp;&amp; chmod 700 /keys"</code></pre>
+    </li>
+    <li>
+      <p><strong>Save this as <code>compose.yaml</code></strong> in <code>/opt/messages-server</code>:</p>
+<pre><code>name: messages-server
+services:
+  messages-server:
+    image: ghcr.io/wrenchware/messages-server:latest
+    container_name: messages-server
+    user: "2787:2787"
+    init: true
+    environment:
+      MESSAGES_DATA: /data
+      MESSAGES_KEYS: /keys
+      MESSAGES_RESTORE: "1"
+      MESSAGES_ADMIN_PASSWORD: "${MESSAGES_ADMIN_PASSWORD:-}"
+      MESSAGES_TAILNET: "${MESSAGES_TAILNET:-0}"
+      MESSAGES_TAILNET_AUTHKEY: "${MESSAGES_TAILNET_AUTHKEY:-}"
+      TZ: "${TZ:-Etc/UTC}"
+    ports:
+      - "${MESSAGES_BIND_IP:-0.0.0.0}:${MESSAGES_PORT:-8787}:8787"
+    volumes:
+      - "${MESSAGES_APPDATA}:/data"
+      - "messages-server-keys:/keys"
+    restart: unless-stopped
+    stop_grace_period: 60s
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 4g
+    memswap_limit: 4g
+    pids_limit: 2048
+volumes:
+  messages-server-keys:
+    name: messages-server-keys
+    external: true</code></pre>
+    </li>
+    <li>
+      <p><strong>Save its settings as <code>.env</code></strong> beside it, with your own address and time zone:</p>
+<pre><code>MESSAGES_APPDATA=/opt/messages-server/data
+MESSAGES_BIND_IP=192.168.1.20
+MESSAGES_TAILNET=1
+TZ=America/Chicago</code></pre>
+      <dl class="fields">
+        <div><dt><code>MESSAGES_BIND_IP</code></dt><dd>The computer's address on your home network. Without it the port is published on every network the computer has, a VPN's included.</dd></div>
+        <div><dt><code>MESSAGES_TAILNET</code></dt><dd>1 puts the server on your Tailscale network, so your phone reaches it from anywhere. The page signs it in.</dd></div>
+        <div><dt><code>MESSAGES_TAILNET_AUTHKEY</code></dt><dd>Optional. A Tailscale auth key, for a computer you won't open a browser for. See <a href="../tailscale/#auth-key">Tailscale</a>.</dd></div>
+        <div><dt><code>MESSAGES_ADMIN_PASSWORD</code></dt><dd>Optional. The server page's password, if you'd rather set it here than on the page.</dd></div>
+        <div><dt><code>MESSAGES_PORT</code></dt><dd>The port on this computer, 8787 by default.</dd></div>
+      </dl>
+    </li>
+    <li>
+      <p><strong>Start it and get the setup code:</strong></p>
+<pre><code>cd /opt/messages-server
+docker compose up -d
+docker compose logs messages-server | grep -iE "setup code|page certificate"</code></pre>
+    </li>
+    <li><p><strong>Open the page</strong>, <code>https://&lt;this computer&gt;:8787/</code>, from a browser at home, and follow the <a href="#first-run">first run</a>.</p></li>
+  </ol>
+
+  <h3 id="google">Browser sign-in</h3>
+  <p>The image includes Chrome. The current deployment settings enable its sign-in browser for all four services:</p>
+<pre><code>      MESSAGES_GOOGLE: "1"
+      MESSAGES_GOOGLE_CHROME: "1"
+      MESSAGES_CHROMIUM_HEADED: "1"
+      MESSAGES_NETWORK_ISOLATED: "1"
+      MESSAGES_CHROMIUM_NO_SANDBOX: "1"</code></pre>
+  <p>The last one runs Chrome without its own sandbox, because a container with every capability dropped can't give Chrome one. The managed browser is restricted to the supported services' sign-in pages.</p>
+
+  <h2 id="first-run">On the server's page</h2>
+  <ol class="steps">
+    <li>Before you accept the certificate warning, check that the certificate's SHA-256 fingerprint in the browser matches the <code>page certificate</code> line in the server's log. The server made its own certificate, so only that line can show the page is yours.</li>
+    <li>Enter the setup code, then choose the page's password.</li>
+    <li>If you have a backup, choose <strong>Restore from a backup</strong> on the first setup screen, before connecting accounts. Stop the old server first.</li>
+    <li>Connect your accounts: <strong>Connect…</strong> beside each service.</li>
+    <li>Sign the server in to <a href="../tailscale/">Tailscale</a>, and disable its key expiry.</li>
+    <li>Set up <a href="../firebase/">notifications</a>. A phone needs them before it can join.</li>
+    <li>Add your phone: scan the code from your own server's page, check the server shown, then choose <strong>Join</strong>. Send a test notification once the phone is joined.</li>
+    <li>Add a PC, then choose where backups go and their password.</li>
+  </ol>
+  <p>Anyone with the page's password can manage the server. Joined phones and PCs read and send messages. To pick setup up later, choose <strong>Continue setup</strong> on the Overview. <a href="../setup/#first-run">More about the first run</a>.</p>
+
+  <h2>Afterwards</h2>
+  <dl class="fields">
+    <div><dt>Update</dt><dd><code>docker compose pull &amp;&amp; docker compose up -d</code>. The server comes back with the same sign-ins and devices.</dd></div>
+    <div><dt>Stop</dt><dd><code>docker compose down</code>. It waits up to 60 seconds so pending sends finish.</dd></div>
+    <div><dt>Read the log</dt><dd><code>docker compose logs -f messages-server</code></dd></div>
+  </dl>
+
+  <h2>Where things live</h2>
+  <dl class="fields">
+    <div><dt>Keys</dt><dd>The <code>messages-server-keys</code> volume. Without it the data can't be read. It also holds the server's Tailscale identity.</dd></div>
+    <div><dt>Data</dt><dd>Your data folder. Everything secret in it is sealed with the keys.</dd></div>
+    <div><dt>Backups</dt><dd>Choose a network share on the server's page, with no Docker folder mapping. For local backups, create a separate host folder owned by 2787, map it to <code>/backups</code>, then select that path on the page. A backup holds your history and the server's identity, never a service sign-in. <a href="../setup/#backups">Learn more</a>.</dd></div>
+  </dl>
+</main>
+
+<footer>
+  <p>Message Link is made by Wrenchware and is not affiliated with or endorsed by Google or Meta. No ads, no analytics, and this site sets no cookies. Message Link is free; you can <a href="https://ko-fi.com/wrenchware">support it on Ko-fi</a>.</p>
+</footer>
+</div>
+</body>
+</html>

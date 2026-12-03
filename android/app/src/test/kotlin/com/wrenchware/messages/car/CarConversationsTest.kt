@@ -1,0 +1,119 @@
+package com.wrenchware.messages.car
+
+import com.wrenchware.messages.live.KeptConversation
+import com.wrenchware.messages.live.MergeEdits
+import com.wrenchware.messages.live.OfflineInbox
+import com.wrenchware.messages.live.PreferenceRows
+import com.wrenchware.messages.live.Remembered
+import com.wrenchware.messages.protocol.ChatMessage
+import com.wrenchware.messages.protocol.ChatSummary
+import com.wrenchware.messages.protocol.SharedKeys
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.*
+import org.junit.Test
+import java.time.Instant
+
+class CarConversationsTest {
+    private fun at(minute: Long) = Instant.parse("2026-10-19T12:00:00Z").plusSeconds(minute * 60)
+    private fun message(chat: String, id: String, minute: Long, outgoing: Boolean = false) =
+        ChatMessage(id = id, chatId = chat, text = id, timestamp = at(minute), isOutgoing = outgoing)
+    private fun chat(id: String, minute: Long, unread: Int = 0, outgoing: Boolean = false) =
+        ChatSummary(id = id, title = id, network = "Google Messages", unreadCount = unread, lastActivity = at(minute), preview = message(id, "$id-last", minute, outgoing))
+
+    @Test fun newestFirstLimitedAndHidingArchivedSpamAndReadOnly() {
+        val kept = Remembered(listOf(
+            chat("gmessages:a", 1), chat("gmessages:b", 5), chat("gmessages:c", 3),
+            chat("gmessages:archived", 9).copy(isArchived = true), chat("gmessages:spam", 8).copy(isSpam = true),
+            chat("gmessages:readonly", 7).copy(isReadOnly = true), chat("gmessages:empty", 6).copy(preview = null),
+        ))
+        assertEquals(listOf("gmessages:b", "gmessages:c"), CarConversations.pick(OfflineInbox(kept), limit = 2).map { it.chat.id })
+    }
+
+    @Test fun keptMessagesComeOldestFirstWithTheNewerPreviewAfterThemAndAtMostFive() {
+        val kept = Remembered(listOf(chat("gmessages:a", 20, unread = 1)))
+        val older = (1L..7L).map { message("gmessages:a", "m$it", it) }
+        val picked = CarConversations.pick(OfflineInbox(kept)) { KeptConversation(older.reversed()) }.single()
+        assertEquals(listOf("m4", "m5", "m6", "m7", "gmessages:a-last"), picked.messages.map { it.id })
+        assertTrue(picked.unread)
+        // Without a kept conversation, its newest message alone.
+        assertEquals(listOf("gmessages:a-last"), CarConversations.pick(OfflineInbox(kept)).single().messages.map { it.id })
+    }
+
+    @Test fun theListsLineFollowsTheThreadsRule() {
+        val older = listOf(message("gmessages:a", "m1", 1), message("gmessages:a", "m2", 2).copy(sortKey = "5"))
+        // A stand-in (the service's own wording, such as "Sent a photo") is never drawn as a message.
+        val standIn = Remembered(listOf(chat("gmessages:a", 3).copy(preview = message("gmessages:a", "google-direct:preview:a", 3))))
+        assertEquals(listOf("m1", "m2"), CarConversations.pick(OfflineInbox(standIn)) { KeptConversation(older) }.single().messages.map { it.id })
+        // At the same minute as the newest kept message, only a line after it by sort key.
+        val before = Remembered(listOf(chat("gmessages:a", 2).copy(preview = message("gmessages:a", "line", 2).copy(sortKey = "4"))))
+        assertEquals(listOf("m1", "m2"), CarConversations.pick(OfflineInbox(before)) { KeptConversation(older) }.single().messages.map { it.id })
+        val after = Remembered(listOf(chat("gmessages:a", 2).copy(preview = message("gmessages:a", "line", 2).copy(sortKey = "6"))))
+        assertEquals(listOf("m1", "m2", "line"), CarConversations.pick(OfflineInbox(after)) { KeptConversation(older) }.single().messages.map { it.id })
+    }
+
+    @Test fun ownNewestMessageIsNotUnread() {
+        val kept = Remembered(listOf(chat("gmessages:a", 2, unread = 3, outgoing = true)))
+        assertFalse(CarConversations.pick(OfflineInbox(kept)).single().unread)
+    }
+
+    private val profile = SharedKeys.profileOf("car-space")!!
+
+    @Test fun markedUnreadCountsAsThePhonesListDoesUntilReadInTheCar() {
+        // The service's own mark, and the PC's MarkedUnread row.
+        val service = chat("gmessages:a", 2).copy(isMarkedUnread = true)
+        val device = chat("gmessages:b", 1)
+        val kept = Remembered(listOf(service, device), shared = mapOf(PreferenceRows.key(profile, device.id, "MarkedUnread") to PreferenceRows.on()), profile = profile)
+        assertEquals(listOf(true, true), CarConversations.pick(OfflineInbox(kept)).map { it.unread })
+        // Read in the car: read there until something newer arrives, though the mark itself stays for the phone and PC.
+        val readInCar = mapOf(service.id to at(2))
+        assertEquals(listOf(false, true), CarConversations.pick(OfflineInbox(kept), readHere = readInCar).map { it.unread })
+        val newer = kept.copy(chats = listOf(chat("gmessages:a", 3).copy(isMarkedUnread = true), device))
+        assertTrue(CarConversations.pick(OfflineInbox(newer), readHere = readInCar).first().unread)
+    }
+
+    @Test fun theCarsOwnReadCoversTheServicesCount() {
+        val kept = Remembered(listOf(chat("gmessages:a", 2, unread = 2)))
+        assertFalse(CarConversations.pick(OfflineInbox(kept), readHere = mapOf("gmessages:a" to at(2))).single().unread)
+        assertTrue(CarConversations.pick(OfflineInbox(kept), readHere = mapOf("gmessages:a" to at(1))).single().unread)
+    }
+
+    @Test fun archivedHereIsLeftOutUntilSomethingArrivesAfterIt() {
+        val instagram = chat("instagram:a", 5).copy(network = "Instagram")
+        val archived = mapOf(PreferenceRows.key(profile, instagram.id, "Archived") to PreferenceRows.on(at = at(6).toEpochMilli()))
+        val kept = Remembered(listOf(instagram, chat("gmessages:b", 1)), shared = archived, profile = profile)
+        assertEquals(listOf("gmessages:b"), CarConversations.pick(OfflineInbox(kept)).map { it.chat.id })
+        val wrote = kept.copy(chats = listOf(chat("instagram:a", 7).copy(network = "Instagram"), chat("gmessages:b", 1)))
+        assertEquals(listOf("instagram:a", "gmessages:b"), CarConversations.pick(OfflineInbox(wrote)).map { it.chat.id })
+        // Only a service that cannot archive itself has an archive here: Google Messages' row is the PC's own business.
+        val google = Remembered(listOf(chat("gmessages:c", 5)), shared = mapOf(PreferenceRows.key(profile, "gmessages:c", "Archived") to PreferenceRows.on(at = at(6).toEpochMilli())), profile = profile)
+        assertEquals(1, CarConversations.pick(OfflineInbox(google)).size)
+    }
+
+    @Test fun aMergeMarkedUnreadShowsOnItsNewestMember() {
+        val older = chat("gmessages:a", 1)
+        val newest = chat("instagram:a", 3).copy(network = "Instagram")
+        val key = SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow)
+        val merge = MergeEdits.create(null, "merged:a", "A", listOf(older, newest).map(MergeEdits::snapshot))
+        val marked = MergeEdits.set(merge, "merged:a", mapOf("MarkedUnread" to JsonPrimitive(true)), at(4))
+        val kept = Remembered(listOf(older, newest), shared = mapOf(key to marked), profile = profile)
+        val shown = CarConversations.pick(OfflineInbox(kept)).single()
+        assertEquals("instagram:a", shown.chat.id)
+        assertTrue(shown.unread)
+        assertFalse(CarConversations.pick(OfflineInbox(kept), readHere = mapOf(newest.id to at(3))).single().unread)
+        assertFalse(CarConversations.pick(OfflineInbox(kept.copy(shared = mapOf(key to merge)))).single().unread)
+    }
+
+    @Test fun aConversationInTwoMergesStaysOutWhereEitherLeavesItOut() {
+        // Merge rows from two devices can name the same member: an archived merge keeps it out, and so does a merge where another member is newer.
+        val a = chat("gmessages:a", 3, unread = 1)
+        val b = chat("gmessages:b", 1)
+        val c = chat("gmessages:c", 2)
+        val key = SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow)
+        val archived = MergeEdits.set(MergeEdits.create(null, "merged:ab", "AB", listOf(a, b).map(MergeEdits::snapshot)), "merged:ab", mapOf("Archived" to JsonPrimitive(true)), at(4))
+        val both = kotlinx.serialization.json.JsonArray((archived as kotlinx.serialization.json.JsonArray) +
+            (MergeEdits.create(null, "merged:ac", "AC", listOf(a, c).map(MergeEdits::snapshot)) as kotlinx.serialization.json.JsonArray))
+        val kept = Remembered(listOf(a, b, c), shared = mapOf(key to both), profile = profile)
+        assertEquals(2, OfflineInbox(kept).mergeRows.size)
+        assertEquals(emptyList<String>(), CarConversations.pick(OfflineInbox(kept)).map { it.chat.id })
+    }
+}

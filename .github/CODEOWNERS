@@ -1,0 +1,7 @@
+# Changes to what builds, signs, publishes or guards the repository need the maintainer's review (the main branch's
+# ruleset requires code owner review).
+/.github/ @wrenchware
+/.githooks/ @wrenchware
+/.claude/ @wrenchware
+/tools/hooks/ @wrenchware
+/docker/**/release/ @wrenchware

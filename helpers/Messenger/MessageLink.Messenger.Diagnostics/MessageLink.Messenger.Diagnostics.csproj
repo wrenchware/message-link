@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.22621.0</TargetFramework><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings></PropertyGroup>
+  <ItemGroup><ProjectReference Include="../../../src/MessageLink.Core/MessageLink.Core.csproj" /></ItemGroup>
+  <ItemGroup><Compile Include="../../../src/MessageLink.Windows/WindowsStateProtector.cs" Link="WindowsStateProtector.cs" /><Compile Include="../../../src/MessageLink.Backends/Services/AppPaths.cs" Link="AppPaths.cs" /></ItemGroup>
+  <!-- The app's own helper transport, compiled in from the Backends project. -->
+  <ItemGroup>
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperConnection.cs" Link="HelperConnection.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperErrorCodes.cs" Link="HelperErrorCodes.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperCallGate.cs" Link="HelperCallGate.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperRequests.cs" Link="HelperRequests.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperMethods.cs" Link="HelperMethods.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperJob.cs" Link="HelperJob.cs" />
+  </ItemGroup>
+</Project>

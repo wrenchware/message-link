@@ -1,0 +1,130 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><TargetFramework>net10.0</TargetFramework><OutputType>Exe</OutputType>
+    <!-- One output folder whatever the platform: built alone with -p:Platform=x64 the harness otherwise landed in
+         bin/x64/Debug, and a no-build run went on running the stale copy in bin/Debug. -->
+    <AppendPlatformToOutputPath>false</AppendPlatformToOutputPath></PropertyGroup>
+  <ItemGroup>
+    <!-- The container the window's local composition registers is built here, as the app builds its own (ProtocolLocalChecks). -->
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.15" />
+    <!-- The Linux host's photo re-encoder runs here on Windows (PhotoReencoderChecks), on the same Skia as there. The macOS native is left out,
+         and the Windows natives' symbols (about 290 MB) are dropped below. -->
+    <PackageReference Include="SkiaSharp" Version="4.158.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.macOS" Version="4.158.0" ExcludeAssets="all" />
+    <!-- A QR reader (Apache-2.0), here only: the server's own codes (QrCode) are read back as a phone would. Nothing ships with it. -->
+    <PackageReference Include="ZXing.Net" Version="0.16.11" />
+    <ProjectReference Include="../../src/MessageLink.Backends/MessageLink.Backends.csproj" />
+    <!-- The windowless client the window and mlink share: the replica, the stores over it and its links to the server. -->
+    <ProjectReference Include="../../src/MessageLink.Client/MessageLink.Client.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Presentation/MessageLink.Presentation.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Protocol/MessageLink.Protocol.csproj" />
+    <ProjectReference Include="../../src/MessageLink.Server/MessageLink.Server.csproj" />
+    <!-- The network host runs here on 127.0.0.1; this is why the harness, and only it besides the Linux server, loads ASP.NET Core. -->
+    <ProjectReference Include="../../src/MessageLink.Server.Network/MessageLink.Server.Network.csproj" />
+    <ProjectReference Include="..\..\src\MessageLink.Storage\MessageLink.Storage.csproj" />
+    <!-- The sample-data server the Android client is built against, started here on 127.0.0.1 (SampleServerChecks). -->
+    <ProjectReference Include="../../tools/MessageLink.SampleServer/MessageLink.SampleServer.csproj" />
+    <!-- mlink, the terminal client: its public types are checked here (MlinkTerminalChecks, MlinkConnectionChecks, MlinkSessionChecks). -->
+    <ProjectReference Include="../../src/MessageLink.Terminal/MessageLink.Terminal.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- ASP.NET Core's framework carries System.Diagnostics.EventLog, which the suites' `using System.Diagnostics` would make ambiguous with the host's. -->
+    <Using Include="MessageLink.Protocol.EventLog" Alias="EventLog" />
+  </ItemGroup>
+  <!-- What stays in the app is linked: the Windows-facing files, and the few that only they and the harness use. -->
+  <ItemGroup>
+    <Compile Include="../../src/MessageLink.App/Services/AppPresence.cs" Link="AppPresence.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ShownJumpList.cs" Link="ShownJumpList.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/AppBusy.cs" Link="AppBusy.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/EmoticonReplacement.cs" Link="EmoticonReplacement.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/NotificationActivationArguments.cs" Link="NotificationActivationArguments.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/NotificationRecordSweep.cs" Link="NotificationRecordSweep.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/AppPreferences.cs" Link="AppPreferences.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/WindowCommands.cs" Link="WindowCommands.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/WindowMessages.cs" Link="WindowMessages.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ConversationWindowLayouts.cs" Link="ConversationWindowLayouts.cs" />
+    <Compile Include="../../src/MessageLink.App/Probes/HistoryProbeCases.cs" Link="HistoryProbeCases.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ShellLayoutStore.cs" Link="ShellLayoutStore.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/PictureFolders.cs" Link="PictureFolders.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/RunMarker.cs" Link="RunMarker.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/SessionEnd.cs" Link="SessionEnd.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/StartupRegistration.cs" Link="StartupRegistration.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ServerStartup.cs" Link="ServerStartup.cs" />
+    <!-- The record a new copy writes when it joins a server elsewhere. -->
+    <Compile Include="../../src/MessageLink.App/Services/OwnServerSwitch.cs" Link="OwnServerSwitch.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/GlobalHotkey.cs" Link="GlobalHotkey.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/TrayIcon.cs" Link="TrayIcon.cs" />
+    <!-- The probes' lookup of and messages to a launched copy's windows, checked here against windows of the harness's own (TrayChecks). -->
+    <Compile Include="../../tools/ProbeWindow.cs" Link="ProbeWindow.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/DiagnosticLogs.cs" Link="DiagnosticLogs.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ServerLogCopies.cs" Link="ServerLogCopies.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/StorageUsage.cs" Link="StorageUsage.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/NotificationRegistration.cs" Link="NotificationRegistration.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/GoogleSignInNotices.cs" Link="GoogleSignInNotices.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/FirstUse.cs" Link="FirstUse.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/SetupChoices.cs" Link="SetupChoices.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/SampleMode.cs" Link="SampleMode.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/TempLeftovers.cs" Link="TempLeftovers.cs" />
+    <!-- The sample conversations' composition, its invented inbox and stand-ins, built and walked here (SampleCompositionChecks). -->
+    <Compile Include="../../src/MessageLink.App/SampleConversations.cs" Link="SampleConversations.cs" />
+    <Compile Include="../../src/MessageLink.App/SampleConversations.Ports.cs" Link="SampleConversations.Ports.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/WindowFit.cs" Link="WindowFit.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/HelperStatusWords.cs" Link="HelperStatusWords.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/MediaViewerFailure.cs" Link="MediaViewerFailure.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/PhoneContacts.cs" Link="PhoneContacts.cs" />
+    <!-- The one Windows API (crypt32) that Messenger's kept history needs, so it is the Windows library's and not the harness's; linked, as a net10.0 project cannot reference a Windows one. -->
+    <Compile Include="../../src/MessageLink.Windows/MessengerSealedCells.cs" Link="MessengerSealedCells.cs" />
+    <!-- The window's client of the server (MESSAGELINK_PROTOCOL=local) is plain C# on purpose, so that its composition runs here against a host over a real pipe.
+         ProtocolSeams.Local.cs, which makes the link from this run's own choice, is the one file of the type left out: the checks make their own links. -->
+    <Compile Include="../../src/MessageLink.App/Services/ProtocolMode.cs" Link="ProtocolMode.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/LocalLink.cs" Link="LocalLink.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/RemoteServer.cs" Link="RemoteServer.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/SavedServer.cs" Link="SavedServer.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ServerProcess.cs" Link="ServerProcess.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ProcessParents.cs" Link="ProcessParents.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ProtocolSeams.cs" Link="ProtocolSeams.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ClientVideoStills.cs" Link="ClientVideoStills.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ClientPortRegistrations.cs" Link="ClientPortRegistrations.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/WindowClient.cs" Link="WindowClient.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ClientStateWiring.cs" Link="ClientStateWiring.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/UserPresence.cs" Link="UserPresence.cs" />
+    <!-- The Server screen's decisions and words: plain C# on purpose, so they run here against a host. -->
+    <Compile Include="../../src/MessageLink.App/Services/Move/*.cs" LinkBase="Move" />
+    <Compile Include="../../src/MessageLink.App/Services/Tailnet/*.cs" LinkBase="Tailnet" />
+    <!-- How this PC stands with its server, its own place and the Debug preview's: windowless, so the window's decisions are checked here (ServerStandingChecks). -->
+    <Compile Include="../../src/MessageLink.App/Services/ServerStanding*.cs" LinkBase="Standing" />
+    <!-- The server's arguments are plain C#, so they are checked here; the server itself is a Windows program the harness cannot start. -->
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerOptions.cs" Link="ServerOptions.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerPreferences.cs" Link="ServerPreferences.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerSignInHost.cs" Link="ServerSignInHost.cs" />
+    <!-- The browser library's thread queue and synchronization context are plain C#; the rest of that library is Windows-only. -->
+    <Compile Include="../../src/MessageLink.Windows/IStaQueue.cs" Link="IStaQueue.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerPipe.cs" Link="ServerPipe.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerShutdown.cs" Link="ServerShutdown.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/OwnerWatch.cs" Link="OwnerWatch.cs" />
+    <!-- The Windows server's network, administration, logs and the PC backup's handover: plain C#, run here over a scratch root. -->
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerNetwork.cs" Link="ServerNetwork.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/WindowsServerAdmin.cs" Link="WindowsServerAdmin.cs" />
+    <Compile Include="../../src/MessageLink.Server.Windows/ServerLogs.cs" Link="ServerLogs.cs" />
+    <!-- The Linux host's keys, refusals, options and composition are plain C#, so they run here on Windows (LinuxServerChecks). -->
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerKeys.cs" Link="Linux/LinuxServerKeys.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/UnavailableProviders.cs" Link="Linux/UnavailableProviders.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerOptions.cs" Link="Linux/LinuxServerOptions.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/SpaceReset.cs" Link="Linux/SpaceReset.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerLogs.cs" Link="Linux/LinuxServerLogs.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerAdmin.cs" Link="Linux/LinuxServerAdmin.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.cs" Link="Linux/LinuxServerStartup.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.Accounts.cs" Link="Linux/LinuxServerStartup.Accounts.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.Google.cs" Link="Linux/LinuxServerStartup.Google.cs" />
+    <!-- Google's renewal browser on Linux, driven here against FakeChromium; nothing in it is Linux-only but the launcher's shell. -->
+    <Compile Include="../../src/MessageLink.Server.Linux/GoogleBrowser/*.cs" LinkBase="Linux/GoogleBrowser" />
+    <Compile Include="../../src/MessageLink.Server.Linux/GoogleBrowser/Chrome/*.cs" LinkBase="Linux/GoogleBrowser/Chrome" />
+    <Compile Include="../../src/MessageLink.Server.Linux/SealedChatSnoozeStore.cs" Link="Linux/SealedChatSnoozeStore.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/SkiaPhotoReencoder.cs" Link="Linux/SkiaPhotoReencoder.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/TailnetDoor.cs" Link="Linux/TailnetDoor.cs" />
+  </ItemGroup>
+  <Target Name="DropSkiaNativeSymbols" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <RuntimeTargetsCopyLocalItems Remove="@(RuntimeTargetsCopyLocalItems)" Condition="'%(RuntimeTargetsCopyLocalItems.NuGetPackageId)' == 'SkiaSharp.NativeAssets.Win32' And '%(RuntimeTargetsCopyLocalItems.Extension)' == '.pdb'" />
+    </ItemGroup>
+  </Target>
+</Project>

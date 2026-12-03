@@ -1,0 +1,54 @@
+#!/bin/sh
+# Refuses a commit holding a word from the maintainer's private list. The repository is public, and a pushed word stays
+# exposed after deletion. Called by pre-commit (`staged`: each staged file's name and content) and
+# commit-msg (`message <file>`).
+#
+# The list is <main checkout>/private/blocked-words.txt, gitignored: one word or phrase per line, matched without case
+# anywhere in the text; # starts a comment line. A clone without the list checks nothing. Output names files and line
+# numbers, never the words, since it lands in terminals and logs. To find one: git grep -n -i -F -f <the list>.
+
+common=$(git rev-parse --path-format=absolute --git-common-dir) || exit 1
+list="$(dirname "$common")/private/blocked-words.txt"
+[ -f "$list" ] || exit 0
+patterns="$common/private-words.patterns"
+# A blank pattern would match every line, so only lines holding a word count.
+tr -d '\r' < "$list" | grep -v '^[[:space:]]*#' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' | grep . > "$patterns"
+[ -s "$patterns" ] || exit 0
+
+# Prints up to five line numbers of standard input holding a word; -I passes over binary content.
+lines() { grep -I -n -i -F -f "$patterns" | cut -d: -f1 | head -5 | tr '\n' ' '; }
+
+found=0
+case "$1" in
+    staged)
+        # Added, copied, modified and renamed files; a deletion removes words rather than adding them.
+        names=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR) || exit 1
+        while IFS= read -r path; do
+            [ -n "$path" ] || continue
+            if printf '%s\n' "$path" | grep -q -i -F -f "$patterns"; then
+                echo "private words: the file name $path holds a word from private/blocked-words.txt." >&2
+                found=1
+            fi
+            at=$(git show ":$path" | lines)
+            if [ -n "$at" ]; then
+                echo "private words: $path, line(s) $at" >&2
+                found=1
+            fi
+        done <<EOF
+$names
+EOF
+        ;;
+    message)
+        # Git drops # lines from an edited message, so they never reach the commit.
+        at=$(grep -v '^#' "$2" | lines)
+        if [ -n "$at" ]; then
+            echo "private words: the commit message, line(s) $at" >&2
+            found=1
+        fi
+        ;;
+esac
+
+if [ "$found" = 1 ]; then
+    echo "Refused: the repository is public. Move the maintainer's own setup to a gitignored file, or reword it." >&2
+fi
+exit $found

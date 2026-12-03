@@ -1,0 +1,14 @@
+up-3 cold: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+up-3 untold: kept@2=yes kept@3=no kept@7=no preferences=rows fires=no discard=refused reading=unknown
+up-3 told: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+up-3 settled: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=files | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+up-3 warm: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=files | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+up-3 again untold: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=files
+up-3 again settled: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=files | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1
+down-3 cold: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+down-3 untold: kept@2=yes kept@3=yes kept@7=no preferences=files fires=no discard=refused reading=unknown
+down-3 told: kept@2=yes kept@3=yes kept@7=no preferences=rows fires=no discard=refused reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+down-3 settled: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+down-3 warm: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+down-3 again untold: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files
+down-3 again settled: kept@2=yes kept@3=no kept@7=no preferences=files fires=no discard=refused reading=files | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1

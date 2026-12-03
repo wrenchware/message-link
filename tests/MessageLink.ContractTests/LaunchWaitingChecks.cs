@@ -181,7 +181,7 @@ internal static class LaunchWaitingChecks
             && google.Contains("NotConnectedYet() => new(BackendFailure.NotReady,", StringComparison.Ordinal)
             && !google.Contains("if (!connected || helper is not { } connection) return;", StringComparison.Ordinal));
         var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
-        Check(instagram.Contains("InstagramWaiting.Waits(helper is not null, reconnectComing, closing, RefusedWith())", StringComparison.Ordinal)
+        Check(instagram.Contains("InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, RefusedWith())", StringComparison.Ordinal)
             && !instagram.Contains("static BackendException NotConnected()", StringComparison.Ordinal));
         Console.WriteLine("PASS Google's avatars and link cards and Instagram's reads say waiting, not failed, before they connect");
     }

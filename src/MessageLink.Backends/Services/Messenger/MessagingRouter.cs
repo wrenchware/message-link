@@ -195,11 +195,13 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     }
 
     // Reads a service took and then did not keep (ReadDrift): seen in the conversations passing back through here, told
-    // once more.
+    // once more. Whether one held is the conversation's service's to say, and asking here again is the usual way.
     private ReadDrift? drift;
-    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () => new ReadDrift(TellReadAsync, GetChatAsync,
-        (chatId, messageId) => Owner(chatId) is MessageLink.App.Services.Instagram.InstagramBackend instagram ? instagram.ReadKept(chatId, messageId) : null,
-        AppLog.Write));
+    internal ReadDrift Drift => LazyInitializer.EnsureInitialized(ref drift, () =>
+    {
+        var askedAgain = new ReadAskedAgain(GetChatAsync);
+        return new ReadDrift(TellReadAsync, chatId => owners.ServiceOf(chatId).ReadKept ?? askedAgain, AppLog.Write);
+    });
 
     private ChatSummary Observed(ChatSummary chat) { Drift.Observe(chat); return chat; }
 

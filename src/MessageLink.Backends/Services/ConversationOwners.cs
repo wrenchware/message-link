@@ -55,11 +55,14 @@ internal sealed class ConversationOwners
         // Every read is a request on the real account; Instagram announces only what arrives, and a poll names only the
         // newest of what arrived since the last. It alone keeps some messages in part: the list's words for a photo or
         // a share.
-        var instagramService = new ConversationService(ServiceTags.Instagram, id => Accounts?.Instagram(id) ?? instagram,
-            id => Accounts?.Instagram(id) ?? instagram, () => Accounts?.Instagrams ?? [instagram], InstagramIdentity.OwnsMedia)
+        InstagramBackend InstagramAccount(string id) => Accounts?.Instagram(id) ?? instagram;
+        var instagramService = new ConversationService(ServiceTags.Instagram, InstagramAccount, InstagramAccount, () => Accounts?.Instagrams ?? [instagram],
+            InstagramIdentity.OwnsMedia)
         {
             SendsTyping = true,
             HoldsPartialCopies = true,
+            // Asking a conversation again is a request to Instagram: the account judges its own reads from memory.
+            ReadKept = new InstagramReadKept((chatId, messageId) => InstagramAccount(chatId).ReadMarks.Kept(chatId, messageId)),
             // Kept by the picture's and the clip's own ids, which name the same one in every helper session
             // (Instagram's urls expire): each one read again is a request of the real account. Never warmed ahead, for
             // the same reason.
@@ -142,6 +145,9 @@ internal sealed class ConversationService(ServiceTag tag, Func<string, IConversa
     /// <summary>Whether its read markers reach a service, so they pass PrivateReadingGate first and ReadDrift
     /// after.</summary>
     public bool TellsReads { get; init; } = true;
+    /// <summary>How ReadDrift learns whether a read the service took held; null where the router asks the conversation
+    /// again (ReadAskedAgain).</summary>
+    public IReadKept? ReadKept { get; init; }
     public bool HoldsPartialCopies { get; init; }
     /// <summary>Whether this account's typing is told to the other end.</summary>
     public bool SendsTyping { get; init; }

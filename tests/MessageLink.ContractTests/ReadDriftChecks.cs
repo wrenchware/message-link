@@ -14,9 +14,7 @@ internal static class ReadDriftChecks
     {
         var grace = ReadDrift.Grace;
         var trust = ChatListViewModel.ReadTrustGrace;
-        var patience = ReadDrift.InstagramPatience;
         ReadDrift.Grace = TimeSpan.FromMilliseconds(150);
-        ReadDrift.InstagramPatience = TimeSpan.FromMilliseconds(600);
         ChatListViewModel.ReadTrustGrace = TimeSpan.FromMilliseconds(150);
         try
         {
@@ -29,7 +27,7 @@ internal static class ReadDriftChecks
             // lists at once.
             using (var ui = new UiThread()) await ui.InvokeAsync(ListShowsServiceAfterGraceAsync);
         }
-        finally { ReadDrift.Grace = grace; ReadDrift.InstagramPatience = patience; ChatListViewModel.ReadTrustGrace = trust; }
+        finally { ReadDrift.Grace = grace; ChatListViewModel.ReadTrustGrace = trust; }
     }
 
     private static async Task RevertedReadIsToldOnceAsync()
@@ -37,8 +35,11 @@ internal static class ReadDriftChecks
         var lines = new List<string>();
         var sent = new List<(string Chat, string Message)>();
         ReadDrift? drift = null;
-        drift = new ReadDrift((chat, message, _) => { sent.Add((chat, message)); drift!.Accepted(chat, message); return Task.FromResult(true); }, null, (_, _) => null, lines.Add);
         var chat = Chat("messenger:1", 0, 0);
+        // Asked again, the service still says unread, and its answer passes back through the drift check as the router's
+        // does.
+        drift = new ReadDrift((chat, message, _) => { sent.Add((chat, message)); drift!.Accepted(chat, message); return Task.FromResult(true); },
+            AskedAgain(_ => { drift!.Observe(chat with { UnreadCount = 1 }); return chat with { UnreadCount = 1 }; }), lines.Add);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
@@ -62,7 +63,7 @@ internal static class ReadDriftChecks
     {
         var lines = new List<string>();
         var sent = 0;
-        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, null, (_, _) => null, lines.Add);
+        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, AskedAgain(_ => throw new InvalidOperationException()), lines.Add);
         var chat = Chat("google-direct:2", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
@@ -91,7 +92,7 @@ internal static class ReadDriftChecks
         var asked = 0;
         ReadDrift? drift = null;
         drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); },
-            (_, _) => { asked++; drift!.Observe(later); return Task.FromResult(later); }, (_, _) => null, lines.Add);
+            AskedAgain(_ => { asked++; drift!.Observe(later); return later; }), lines.Add);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
         // The service's unread trails the read it took: asked again once the grace is over, and by then it says read.
@@ -114,9 +115,13 @@ internal static class ReadDriftChecks
         var lines = new List<string>();
         var sent = 0;
         var asked = 0;
-        // What Instagram's own list reads begun after the read said of it (InstagramReadsTaken.Kept).
+        // What Instagram's own sweeps begun after the read said of it (InstagramReadMarker.Kept).
         bool? kept = null;
-        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); }, (_, _) => { asked++; throw new InvalidOperationException(); }, (_, _) => kept, lines.Add);
+        var patience = TimeSpan.FromMilliseconds(600);
+        var instagram = new MessageLink.App.Services.Instagram.InstagramReadKept((_, _) => kept, patience);
+        var others = new ReadAskedAgain((_, _) => { asked++; throw new InvalidOperationException(); });
+        var drift = new ReadDrift((_, _, _) => { sent++; return Task.FromResult(true); },
+            id => id.StartsWith("instagram:", StringComparison.Ordinal) ? instagram : others, lines.Add);
         var chat = Chat("instagram:acct:chat:3", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
@@ -141,13 +146,23 @@ internal static class ReadDriftChecks
         drift.Observe(other with { UnreadCount = 1 });
         await Task.Delay(50);
         Check(sent == 1 && lines.Count == 1);
+        // A copy still unread passing through after the grace is never Instagram's word on the read: it can come from a
+        // list read begun before the read landed.
+        var late = Chat("instagram:acct:chat:10", 0, 0);
+        kept = null;
+        drift.Observe(late);
+        drift.Accepted(late.Id, late.Preview!.Id);
+        await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
+        drift.Observe(late with { UnreadCount = 1 });
+        await Task.Delay(50);
+        Check(sent == 1 && lines.Count == 1);
         // Never judged: asked of memory until the patience runs out, then let go without a resend.
         var quiet = Chat("instagram:acct:chat:9", 0, 0);
         kept = null;
         drift.Observe(quiet);
         drift.Accepted(quiet.Id, quiet.Preview!.Id);
         drift.Observe(quiet with { UnreadCount = 1 });
-        await Task.Delay(ReadDrift.Grace + ReadDrift.InstagramPatience + ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
+        await Task.Delay(ReadDrift.Grace + patience + ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         kept = false;
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         Check(sent == 1 && lines.Count == 1);
@@ -158,7 +173,8 @@ internal static class ReadDriftChecks
     {
         var lines = new List<string>();
         var failing = true;
-        var drift = new ReadDrift((_, _, _) => failing ? throw new InvalidOperationException("mark_read_failed") : Task.FromResult(false), null, (_, _) => null, lines.Add);
+        var drift = new ReadDrift((_, _, _) => failing ? throw new InvalidOperationException("mark_read_failed") : Task.FromResult(false),
+            AskedAgain(_ => throw new InvalidOperationException()), lines.Add);
         var a = Chat("messenger:4", 0, 0);
         var b = Chat("messenger:5", 0, 0);
         foreach (var chat in new[] { a, b }) { drift.Observe(chat); drift.Accepted(chat.Id, chat.Preview!.Id); }
@@ -200,6 +216,13 @@ internal static class ReadDriftChecks
         await Task.Delay(ChatListViewModel.ReadTrustGrace + TimeSpan.FromMilliseconds(150));
         Check(notKept.Count == 0 && chats.UnreadChatCount == 1);
         Console.WriteLine("PASS The list shows a read at once and the service's own answer once the read's grace is over");
+    }
+
+    // Every conversation asked again of the router, as Messenger's, Google Messages' and Voice's are.
+    private static Func<string, IReadKept> AskedAgain(Func<string, ChatSummary> reread)
+    {
+        var asked = new ReadAskedAgain((id, _) => Task.FromResult(reread(id)));
+        return _ => asked;
     }
 
     private static async Task Until(Func<bool> condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

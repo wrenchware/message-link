@@ -1494,6 +1494,7 @@ await Suite.Run(GoogleRepairChecks.RunAsync);
 await Suite.Run(GoogleRemoveChecks.RunAsync);
 await Suite.Run(FirstRunChecks.RunAsync);
 await Suite.Run(InstagramPollChecks.RunAsync);
+await Suite.Run(InstagramReadMarkerChecks.RunAsync);
 await Suite.Run(InstagramRestoreChecks.RunAsync);
 await Suite.Run(InstagramSendSafetyChecks.RunAsync);
 await Suite.Run(LaunchRestoreChecks.RunAsync);

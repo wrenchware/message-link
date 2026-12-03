@@ -61,6 +61,11 @@ order.
   reach. Opening a conversation shows its cached copy at once and asks the server only for what changed since that
   revision. `KeptConversation` keeps the earlier name, "kept copy", because the shape of the saved copies is derived
   from that class.
+- **Instagram read marker** (`InstagramReadMarker` in Backends) is one Instagram account's rule for marking a
+  conversation read: whether a read is sent at all (inbox only, not held back after a failure), at which Instagram item
+  and time, and whether Instagram kept a read it took. It turns a list row's preview id and the app's message ids into
+  Instagram's. The backend only sends what it plans and reports how that went; read drift asks it, never Instagram,
+  whether a read held.
 - **Kept store** is a Messenger account's `messages.db`: the Messenger helper's own store of the messages it has
   received and their conversations, with each message body sealed. It belongs to Message Link, not to the library, so
   it can hold markers of its own, such as `vacuum_owed`. It is also called retained or kept history. Unlike the device

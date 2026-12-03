@@ -65,6 +65,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         Slot = accountSlot ?? ProviderAccountSlot.Legacy;
         newestReads = new(knowledge);
+        ReadMarks = new(knowledge);
         presence = appPresence;
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
@@ -665,12 +666,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // find out what changed elsewhere. A refresh that fails says so, where any other read of the list is
                 // answered with the one already held. Most polls read the first page alone, which is where a
                 // conversation with a new message rises to; a read or a change further down waits for the sweep.
-                var began = readsTaken.BeginList();
+                var began = ReadMarks.BeginList(read);
                 var fresh = await ReadChatsAsync(started, true, read == InstagramPollRead.Sweep ? "all" : "first", cancellationToken);
-                // Only a sweep is Instagram's own answer for every conversation from after it began: a first-page read
-                // gives the rest from the helper's copy, and any other list read may be that copy from before a read
-                // landed.
-                if (read == InstagramPollRead.Sweep) readsTaken.Listed(began, fresh);
+                // Only the poll's own list reads judge a read Instagram took: any other may be the helper's copy from
+                // before the read landed.
+                ReadMarks.Listed(began, known, fresh);
                 if (read == InstagramPollRead.Sweep) schedule.Swept();
                 if (failures > 0) InstagramLog.Write($"instagram poll recovered after={failures}");
                 failures = 0;
@@ -1142,14 +1142,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         knowledge.Answer(chatId, messageId).Copy is { } copy && copy.ChatId == chatId;
 
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) =>
-        Task.FromResult(IsConnected && identity is { } known && known.Owns(chatId)
-            && InstagramMarkRead.Allowed(chats.FirstOrDefault(item => item.Id == known.NativeChat(chatId))));
+        Task.FromResult(IsConnected && identity is { } known && ReadMarks.Offered(known, chats, chatId));
 
     /// <summary>Tells Instagram this account has read the conversation as far as a message.</summary>
     /// <remarks>
-    /// Never a spam conversation: those are Instagram's hidden message requests, and its own apps do not tell a sender
-    /// their request was seen until it is accepted. Such a conversation therefore stays unread here after it is opened,
-    /// because whether it is unread is Instagram's answer and nothing here changes it.
+    /// When, at which item, and whether at all are <see cref="InstagramReadMarker"/>'s: here the read is planned, sent
+    /// and its outcome recorded. A spam conversation therefore stays unread here after it is opened, because whether it
+    /// is unread is Instagram's answer and nothing here changes it.
     /// </remarks>
     public async Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
     {
@@ -1157,57 +1156,39 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // never tell Instagram again, so it would stay unread on Instagram's own apps. The view's own quiet catch keeps
         // the error from the person, and the conversation stays unread here, which is what Instagram says.
         if (identity is not { } known || helper is not { } started || !IsConnected) throw NotConnected("read");
-        var native = known.NativeChat(chatId);
-        var chat = chats.FirstOrDefault(item => item.Id == native);
-        // A conversation can become a request after CanMarkReadAsync offered it. The read is still not made, and said
-        // so: answered as done, the view would show the conversation read here while Instagram keeps it unread.
-        if (!InstagramMarkRead.Allowed(chat))
+        var plan = ReadMarks.Plan(started, known, chats, chatId, messageId, DateTimeOffset.UtcNow);
+        if (plan is not InstagramReadPlan.Send read)
         {
-            InstagramLog.Write(InstagramLog.MarkReadSkipped(native, chat!.Folder));
-            throw Refused("Instagram doesn't mark message requests as read.");
-        }
-        // Instagram wants the message's own time alongside its id, as upstream sends it.
-        var point = InstagramMarkRead.Point(knowledge, started, known, messageId, chat);
-        if (point.At <= 0) throw Refused("Instagram can't mark this as read yet.");
-        // A failed read is tried again on the next look at the conversation, and at most once every RetryAfterFailure
-        // for one conversation: a refusing or throttled Instagram is never asked faster than that.
-        if (readFailures.HoldsBack(native, DateTimeOffset.UtcNow))
-        {
-            InstagramLog.Write(InstagramLog.MarkReadFailed(native, "held_back"));
-            throw Refused("Instagram refused this read a moment ago.");
+            var refusal = (InstagramReadPlan.Refusal)plan;
+            if (refusal.Line is { } line) InstagramLog.Write(line);
+            throw Refused(refusal.Sentence);
         }
         JsonElement result;
-        try { result = await started.CallAsync("ui.markRead", new { chatId = native, messageId = point.MessageId, at = point.At }, cancellationToken); }
+        try { result = await started.CallAsync("ui.markRead", new { chatId = read.Thread, messageId = read.Item, at = read.At }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
         // Read state is not worth an error in front of the user, and never worth an automatic retry.
         catch (Exception failure)
         {
-            readFailures.Failed(native, DateTimeOffset.UtcNow);
+            ReadMarks.Failed(read, DateTimeOffset.UtcNow);
             // The helper's failure code, which MarkReadFailed reduces to a fixed word; any other exception is only
             // "other".
             var code = failure is InvalidOperationException ? failure.Message : "other";
-            InstagramLog.Write(InstagramLog.MarkReadFailed(native, code));
+            InstagramLog.Write(InstagramLog.MarkReadFailed(read.Thread, code));
             throw Refused("Instagram did not take this read.");
         }
         finally { Announced(chatId); }
-        readFailures.Succeeded(native);
-        readsTaken.Took(native, messageId, point.At);
+        ReadMarks.Took(read);
         chatsReadAt = DateTimeOffset.MinValue;
         // Whether Instagram accepted the id and time it was given, and which time that was: the measurement that says
         // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short
         // is how far the watermark Instagram recorded falls short of the conversation's activity time; lifted, how far
         // past the message asked for the read went.
         long? shortMs = result.ValueKind == JsonValueKind.Object && result.TryGetProperty("watermarkShortMs", out var gap) && gap.TryGetInt64(out var ms) ? ms : null;
-        InstagramLog.Write(InstagramLog.MarkRead(native, Flag(result, "validated"), Flag(result, "answered"), point.Source, shortMs, point.LiftedMs));
+        InstagramLog.Write(InstagramLog.MarkRead(read.Thread, Flag(result, "validated"), Flag(result, "answered"), read.Source, shortMs, read.LiftedMs));
     }
 
-    private readonly InstagramReadFailures readFailures = new();
-    private readonly InstagramReadsTaken readsTaken = new();
-
-    /// <summary>Whether Instagram kept the read it took of the conversation at the message, from the poll's sweeps only
-    /// (<see cref="InstagramReadsTaken.Kept"/>); null until one begun after it answered.</summary>
-    internal bool? ReadKept(string chatId, string messageId) =>
-        identity is { } known && known.Owns(chatId) ? readsTaken.Kept(known.NativeChat(chatId), messageId) : null;
+    /// <summary>When this account's reads are sent, at which item, and whether Instagram kept them.</summary>
+    internal InstagramReadMarker ReadMarks { get; }
 
     private static bool Flag(JsonElement result, string name) =>
         result.ValueKind == JsonValueKind.Object && result.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.True;
@@ -1255,7 +1236,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             identity = null;
             AccountName = null;
             chats = [];
-            readsTaken.Clear();
+            ReadMarks.SignedOut();
             newestReads.Clear();
             knowledge.SignedOut();
             restored = false;

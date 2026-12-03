@@ -347,16 +347,18 @@ internal static class HelperRestartChecks
     // Instagram's Restart closes the helper off and then resumes. A resume that throws before its start closes anything
     // (an account check, the helper file gone, a held refusal) must not leave the closed-off helper in place, refusing
     // every call while Settings says reconnecting. It is closed, the wait for a reconnect is let go, and a helper put
-    // in place meanwhile is left alone. The helpers are stand-ins that answer only their hello.
+    // in place meanwhile is left alone: one started during the resume, and one started while the restart saved and read
+    // the session for the helper it began with, before any seal, which that restart neither seals nor closes (it answers
+    // busy and hands its attempt back). The helpers are stand-ins that answer only their hello.
     private static async Task InstagramResumeFailsAsync()
     {
-        foreach (var replaced in new[] { false, true })
+        foreach (var replaced in new[] { "none", "resume", "preflight" })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-instagram-restart-" + Guid.NewGuid().ToString("N"));
             HelperConnection? replacement = null, running = null;
             try
             {
-                var protector = new TestKit.XorProtector();
+                var protector = new Reading();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
                 using var backend = new InstagramBackend(protector, new Present(), store);
@@ -364,22 +366,27 @@ internal static class HelperRestartChecks
                 backend.Helper.Launcher = helpers;
                 var live = HelperConnection.LiveCount;
                 running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                // The restart's own read of the saved session, before it seals anything.
+                if (replaced == "preflight") protector.Reads = async () => replacement = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
                 var abandoned = 0;
                 backend.ReconnectAbandoned += (_, _) => abandoned++;
                 backend.ValidateAccount = async (_, token) =>
                 {
-                    if (replaced) replacement = await backend.Helper.StartAsync("instagram:", null, default, token);
+                    if (replaced == "resume") replacement = await backend.Helper.StartAsync("instagram:", null, default, token);
                     throw new InvalidOperationException("account_check");
                 };
                 var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
-                Check(code is not null && abandoned == 1);
-                if (replaced)
+                if (replaced == "preflight")
+                    Check(code == HelperRestarts.Busy && abandoned == 0 && backend.Helper.IsCurrent(replacement!) && !helpers.Started[0].HasExited
+                        && !helpers.Started[1].HasExited && HelperConnection.LiveCount == live + 2 && backend.RestartRefusal() is null);
+                else Check(code is not null && abandoned == 1);
+                if (replaced == "resume")
                 {
                     // Neither was closed by the failed restart: the replacement is the one in use, and the closed-off
                     // one is its start's to close.
                     Check(backend.Helper.IsCurrent(replacement!) && !helpers.Started[0].HasExited && HelperConnection.LiveCount == live + 2);
                 }
-                else Check(backend.Helper.Current is null && helpers.Started[0].HasExited && HelperConnection.LiveCount == live && backend.RestartRefusal() != "reconnecting");
+                else if (replaced == "none") Check(backend.Helper.Current is null && helpers.Started[0].HasExited && HelperConnection.LiveCount == live && backend.RestartRefusal() != "reconnecting");
             }
             finally
             {
@@ -466,6 +473,19 @@ internal static class HelperRestartChecks
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
         Console.WriteLine("PASS Instagram refuses a read of a conversation that became a request after it was offered, without asking Instagram");
+    }
+
+    // The harness's protector, which runs Reads once, at the next unseal, before it answers.
+    private sealed class Reading : IStateProtector
+    {
+        private readonly TestKit.XorProtector inner = new();
+        public Func<Task>? Reads { get; set; }
+        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
+        public async Task<byte[]> UnprotectAsync(byte[] value)
+        {
+            if (Reads is { } reads) { Reads = null; await reads(); }
+            return await inner.UnprotectAsync(value);
+        }
     }
 
     private sealed class Present : IAppPresence

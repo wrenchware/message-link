@@ -55,6 +55,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     private volatile HelperConnection? current;
     private volatile HelperState state;
     private volatile HelperClosing closing;
+    // Counts every change to the current helper or its state, under the lock: a restart that has to put things back
+    // does so only when nothing moved meanwhile.
+    private long moves;
     // A slot no backend serves (a Voice account's: its restart is the key's) restarts nothing.
     private Func<string?> refusal = () => "not_started";
     private Func<bool, string?, Task<string?>> restart = (_, _) => Task.FromResult<string?>("not_started");
@@ -130,7 +133,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         // Typing has its own event, so the frequent counts frames are not cloned for it.
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(data); };
         if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
-        lock (sync) current = started;
+        lock (sync) { current = started; moves++; }
         Changed?.Invoke();
     }
 
@@ -163,6 +166,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         {
             if (!ReferenceEquals(current, started)) return false;
             state = HelperState.Ready;
+            moves++;
             return true;
         }
     }
@@ -171,7 +175,11 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// Only a ready helper goes down: a restart keeps its own state.</summary>
     public void MarkDown()
     {
-        lock (sync) if (state == HelperState.Ready) state = HelperState.Down;
+        lock (sync)
+        {
+            moves++;
+            if (state == HelperState.Ready) state = HelperState.Down;
+        }
     }
 
     /// <summary>Lets the current helper go, for its owner to close: returns it, or null when there was none.</summary>
@@ -183,6 +191,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
             released = current;
             if (released is null) return null;
             current = null;
+            moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
         }
         Changed?.Invoke();
@@ -197,6 +206,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         {
             if (!ReferenceEquals(current, expected)) return false;
             current = null;
+            moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
         }
         Changed?.Invoke();
@@ -241,23 +251,41 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// caller took for the restart, and the answer is <see cref="Busy"/>. Otherwise <paramref name="replace"/> puts
     /// another helper in place of the sealed one (or of none) and answers null once connected or a fixed code. When it
     /// failed with the sealed helper still current, that helper is closed by <paramref name="closeSealed"/> rather than
-    /// left refusing every call; a service without one replaces it at its next connect.
+    /// left refusing every call; a service without one replaces it at its next connect. A caller that read or saved
+    /// something for one helper first (<paramref name="preparedFor"/>) gets <see cref="Busy"/>, with nothing sealed or
+    /// closed, when another is current by then: a start came in meanwhile, and the next try prepares for that one.
     /// </summary>
     public async Task<string?> ReplaceAsync(bool force, string? through, Func<HelperConnection?, Task<string?>> replace,
-        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null)
+        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null, HelperPreparedFor? preparedFor = null)
     {
         HelperConnection? sealedHelper;
-        HelperState was;
+        HelperState was = HelperState.Down;
+        long movesBefore = 0;
+        var changed = false;
         lock (sync)
         {
             sealedHelper = current;
-            was = state;
-            state = HelperState.Restarting;
+            if (preparedFor is { } prepared && !ReferenceEquals(sealedHelper, prepared.Helper)) changed = true;
+            else
+            {
+                was = state;
+                state = HelperState.Restarting;
+                movesBefore = ++moves;
+            }
+        }
+        if (changed)
+        {
+            refused?.Invoke();
+            return Busy;
         }
         if (sealedHelper is not null && !(force ? through is null || sealedHelper.SealThrough(through) : sealedHelper.SealIfIdle()))
         {
-            lock (sync) if (state == HelperState.Restarting) state = was;
             refused?.Invoke();
+            // Put back only what this restart changed: a helper that stopped, was let go or went quiet meanwhile keeps
+            // what that change gave it, never a ready state with no helper behind it.
+            lock (sync)
+                if (state == HelperState.Restarting)
+                    state = moves == movesBefore && ReferenceEquals(current, sealedHelper) ? was : HelperState.Down;
             return Busy;
         }
         string? code;
@@ -284,6 +312,10 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
 /// current), and its end (always, with the helper that ended).</summary>
 internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<JsonElement>? Typing = null,
     Action<HelperConnection>? Stopped = null);
+
+/// <summary>The helper a restart's caller prepared for (its session saved from it, its successor's session read), or
+/// none when there was no helper.</summary>
+internal readonly record struct HelperPreparedFor(HelperConnection? Helper);
 
 /// <summary>Where a helper's process comes from: the executable beside the application, or a stand-in.</summary>
 internal interface IHelperLauncher

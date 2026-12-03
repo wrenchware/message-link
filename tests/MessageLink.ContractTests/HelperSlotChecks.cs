@@ -21,6 +21,7 @@ internal static class HelperSlotChecks
         await EventsWhileCurrentAsync();
         await StatesAsync();
         await SealsAsync();
+        await RollbackAsync();
         await ReplacesAsync();
         await VoiceAccountAsync();
         await LineLimitsAsync();
@@ -185,6 +186,48 @@ internal static class HelperSlotChecks
         foreach (var send in new[] { first, second }) try { await send; } catch (Exception) { }
         await helper.DisposeAsync();
         Console.WriteLine("PASS A restart seals a helper only with no send in flight, or past exactly the sends its mark names, and otherwise rolls back with nothing changed");
+    }
+
+    // A refused seal puts back only what the restart changed. A helper let go, or gone quiet, between the refusal and
+    // the putting back keeps the state that change gave it: never ready with no helper behind it. A restart prepared
+    // for one helper seals and closes nothing when another is current by then, and hands back what it took.
+    private static async Task RollbackAsync()
+    {
+        var helpers = new FakeHelper(async (method, _, token) =>
+        {
+            if (method == "ui.sendText") await Task.Delay(Timeout.Infinite, token);
+            return method == "hello" ? new { protocol = 4 } : new { };
+        });
+        var slot = Messenger(helpers);
+        var helper = await slot.StartAsync("messenger:", null, default, None);
+        var send = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
+        for (var i = 0; i < 200 && slot.MutationsInFlight == 0; i++) await Task.Delay(5);
+        var replaced = 0;
+        Task<string?> Replace(HelperConnection? _) { replaced++; return Task.FromResult<string?>(null); }
+
+        // Gone quiet meanwhile: down, still current.
+        Check(slot.MarkReady(helper));
+        Check(await slot.ReplaceAsync(false, null, Replace, refused: slot.MarkDown) == HelperSlot.Busy);
+        Check(slot.State == HelperState.Down && slot.IsCurrent(helper), "a helper that went quiet during a refused seal was put back ready");
+        // Let go meanwhile: down, and no helper.
+        Check(slot.MarkReady(helper));
+        Check(await slot.ReplaceAsync(false, null, Replace, refused: () => slot.Release()) == HelperSlot.Busy);
+        Check(slot.State == HelperState.Down && slot.Current is null && !slot.IsReady, "a helper let go during a refused seal left the slot ready");
+
+        // Prepared for another helper than the current one: nothing sealed, nothing replaced, the attempt handed back.
+        var other = await slot.StartAsync("messenger:", null, default, None);
+        Check(slot.MarkReady(other));
+        var handedBack = 0;
+        Check(await slot.ReplaceAsync(false, null, Replace, _ => { Check(false, "a helper this restart never prepared for was closed"); return Task.CompletedTask; },
+            () => handedBack++, new HelperPreparedFor(helper)) == HelperSlot.Busy);
+        Check(replaced == 0 && handedBack == 1 && slot.IsReady && slot.IsCurrent(other));
+        await other.CallAsync("ui.chats", null, None);
+        // Prepared for it, the same restart goes ahead.
+        Check(await slot.ReplaceAsync(false, null, Replace, preparedFor: new HelperPreparedFor(other)) is null && replaced == 1);
+        await helper.DisposeAsync();
+        await other.DisposeAsync();
+        try { await send; } catch (Exception) { }
+        Console.WriteLine("PASS A refused seal puts back only what the restart changed, and a restart prepared for another helper seals and closes nothing");
     }
 
     // The replacement: a new helper made ready ends the restart; one that failed with the sealed helper still current

@@ -79,7 +79,10 @@ internal sealed partial class InstagramBackend
                     InstagramLog.Write($"instagram helper restart failed code={code}");
                     return code;
                 }
-            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); });
+            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); },
+                // The session was saved from, and probed for, this helper: a start that put another in place meanwhile
+                // is that start's, and this restart stops nothing and hands its attempt back.
+                preparedFor: new(current));
         }
         finally { if (resumed && !IsConnected) ExpectReconnect(false); }
     }

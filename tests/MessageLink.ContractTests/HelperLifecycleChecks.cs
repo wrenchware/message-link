@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.App.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // How helpers end: the kill-on-close job, the bounded close, the count of contact-visible calls shutdown waits for,
 // and the crash record written before the process can end. The stand-in children are Windows' own ping and findstr,
@@ -166,9 +166,9 @@ internal static class HelperLifecycleChecks
         foreach (var file in new[] { "GoogleMessages/GoogleMessagesBackend.cs", "GoogleMessages/GoogleMessagesBackend.Authentication.cs", "GoogleVoice/GoogleVoiceAccounts.cs", "Messenger/MessengerBackend.cs", "Instagram/InstagramBackend.cs" })
         {
             var text = File.ReadAllText(Path.Combine(root, "src", "MessageLink.Backends", "Services", file.Replace('/', Path.DirectorySeparatorChar)));
-            Check(text.Split("await Helpers.StartAsync(").Length + text.Split("await owner.Helpers.StartAsync(").Length - 2 == 1);
+            Check(text.Split("await Helper.StartAsync(").Length + text.Split("await Helper.LaunchAsync(").Length - 2 == 1);
         }
-        // ...and the supervisor's launcher alone starts one: nothing else in the backends asks for a process.
+        // ...and the helper slot's launcher alone starts one: nothing else in the backends asks for a process.
         Check(backends.Where(file => File.ReadAllText(file).Contains("HelperConnection.StartAsync(", StringComparison.Ordinal)).Select(Path.GetFileName).Order()
             .SequenceEqual(["HelperProcesses.cs"]));
         Console.WriteLine("PASS A helper's process starts off the calling thread, the connection is built back on it, and a shutdown during the start ends the process");

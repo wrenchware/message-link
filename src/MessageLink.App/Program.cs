@@ -167,7 +167,7 @@ public static class Program
         // What earlier samples left in the temporary folder: never one still running, nor this run's own (SampleMode). App logs the count.
         SampleMode.SweepLeftovers();
         // Every helper this run starts is told the folder rather than working it out (HelperConnection.DataRoot).
-        MessageLink.GoogleMessages.Spike.HelperConnection.DataRoot = AppPaths.DataRoot;
+        MessageLink.App.Services.Helpers.HelperConnection.DataRoot = AppPaths.DataRoot;
         // A reset or a restore chosen on this PC's own server's page, applied with the data lock held and before anything opens the folder (PcServerRestore).
         if (!NoServer && !ApplyServerRestore()) return 0;
         // Which server this run is a client of is settled here, with the folder settled and before anything can start a helper or a server (ProtocolMode):

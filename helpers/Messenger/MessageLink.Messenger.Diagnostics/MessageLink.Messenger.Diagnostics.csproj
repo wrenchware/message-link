@@ -4,12 +4,12 @@
   <ItemGroup><Compile Include="../../../src/MessageLink.Windows/WindowsStateProtector.cs" Link="WindowsStateProtector.cs" /><Compile Include="../../../src/MessageLink.Backends/Services/AppPaths.cs" Link="AppPaths.cs" /></ItemGroup>
   <!-- The app's own helper transport, compiled in from the Backends project. -->
   <ItemGroup>
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperConnection.cs" Link="HelperConnection.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperLineReader.cs" Link="HelperLineReader.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperErrorCodes.cs" Link="HelperErrorCodes.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperCallGate.cs" Link="HelperCallGate.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperRequests.cs" Link="HelperRequests.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperMethods.cs" Link="HelperMethods.cs" />
-    <Compile Include="../../../src/MessageLink.Backends/Services/GoogleMessages/HelperJob.cs" Link="HelperJob.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperConnection.cs" Link="HelperConnection.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperLineReader.cs" Link="HelperLineReader.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperErrorCodes.cs" Link="HelperErrorCodes.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperCallGate.cs" Link="HelperCallGate.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperRequests.cs" Link="HelperRequests.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperMethods.cs" Link="HelperMethods.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperJob.cs" Link="HelperJob.cs" />
   </ItemGroup>
 </Project>

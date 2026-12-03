@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.Instagram;

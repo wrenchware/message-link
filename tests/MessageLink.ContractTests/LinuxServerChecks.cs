@@ -6,7 +6,7 @@ using MessageLink.App.Services;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Protocol;
 using MessageLink.Server.Linux;
 
@@ -786,8 +786,8 @@ internal static class LinuxServerChecks
         // Google keeper is never started.
         Check(!startup.Contains(".Start(", StringComparison.Ordinal));
         // Off Windows each helper is started from the one long-lived thread and told whose death to follow.
-        var job = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "GoogleMessages", "HelperJob.cs"));
-        var connection = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "GoogleMessages", "HelperConnection.cs"));
+        var job = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Helpers", "HelperJob.cs"));
+        var connection = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Helpers", "HelperConnection.cs"));
         Check(connection.Contains("HelperJob.Start(StartInfo(executable, arguments, dataRoot))", StringComparison.Ordinal) && !Regex.IsMatch(connection, "Process\\.Start\\(")
             && connection.Contains("MESSAGES_HELPER_PARENT_PID", StringComparison.Ordinal) && job.Contains("IsBackground = true", StringComparison.Ordinal));
         var watch = File.ReadAllText(Path.Combine(RepositoryRoot(), "helpers", "Messenger", "helper", "parentwatch_linux.go"));

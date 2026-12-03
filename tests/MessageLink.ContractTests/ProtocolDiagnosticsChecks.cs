@@ -3,7 +3,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using MessageLink.App.Services;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 

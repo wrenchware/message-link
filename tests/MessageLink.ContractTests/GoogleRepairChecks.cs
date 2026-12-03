@@ -47,7 +47,7 @@ internal static class GoogleRepairChecks
         var repo = FindRepository();
         var backend = File.ReadAllText(Path.Combine(repo, "src", "MessageLink.Backends", "Services", "GoogleMessages", "GoogleMessagesBackend.Authentication.cs"));
         var page = File.ReadAllText(Path.Combine(repo, "src", "MessageLink.Server.Windows", "WindowsServerStartup.Accounts.cs"));
-        var gate = backend.IndexOf("await gate.WaitAsync(token);", StringComparison.Ordinal);
+        var gate = backend.IndexOf("await Helper.EnterAsync(token);", StringComparison.Ordinal);
         Check(gate > 0 && backend.IndexOf("GoogleSignInPlan.Fresh(", StringComparison.Ordinal) > gate, "the backend chooses after waiting its turn");
         Check(page.Contains("pairIfRenewalCannot: true", StringComparison.Ordinal) && !page.Contains("PairingLost", StringComparison.Ordinal),
             "the Windows page asks for a watched sign-in and decides nothing itself");

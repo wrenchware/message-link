@@ -5,7 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.Tailnet;
 

@@ -1,4 +1,4 @@
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // What the transport does with each helper method, in one place so the two columns can't drift apart: a method missing
 // from one would wait behind background reads, or go uncounted. A method not listed is a background read: no priority,

@@ -99,7 +99,7 @@ internal sealed partial class GoogleMessagesBackend
     private void MarkPairingLost(string reason)
     {
         if (!signIn.LosePairing()) return;
-        authenticationRequired = true; connected = false;
+        authenticationRequired = true; Helper.MarkDown();
         lock (typingLock) typing.Clear();
         GoogleMessagesLog.Write($"pairing lost reason={reason}");
         Publish(new(RealtimeKind.AuthenticationRequired));
@@ -117,7 +117,7 @@ internal sealed partial class GoogleMessagesBackend
         // Said as that, so no renewal is tried and the keeper is never woken.
         if (qrSession) { MarkPairingLost("qr_" + GoogleReconnect.Code(reason)); return; }
         if (!signIn.Expire(DateTimeOffset.UtcNow, SignInRefused is not null, out var held, presumed)) return;
-        authenticationRequired = true; connected = false;
+        authenticationRequired = true; Helper.MarkDown();
         lock (typingLock) typing.Clear();
         var age = Files.Clock.AgeMinutes(DateTimeOffset.UtcNow);
         GoogleMessagesLog.Write($"sign_in expired reason={reason} notice={(held ? "held" : "shown")} age_min={age?.ToString() ?? "unknown"}");
@@ -182,18 +182,18 @@ internal sealed partial class GoogleMessagesBackend
     // starts a new one.
     private async Task RetireRefusedHelperAsync()
     {
-        await gate.WaitAsync();
+        await Helper.EnterAsync();
         try
         {
             if (helper is not { } refused || !authenticationRequired || connected) return;
             if (latestSession is { } last) await PersistSessionAsync(refused, last, "retired");
-            helper = null;
+            Helper.Release();
             latestSession = null;
             await refused.DisposeAsync();
             GoogleMessagesLog.Write("helper retired reason=refused");
         }
         catch (Exception failure) { GoogleMessagesLog.Write($"helper retire=failed reason={GoogleMessagesLog.Reason(failure)}"); }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
     }
 
     // Google's logout marker: reconnect, and doubt the pairing only if it comes again
@@ -207,7 +207,7 @@ internal sealed partial class GoogleMessagesBackend
         if (GoogleReconnect.LogoutConfirmed(lastLogoutMarker, now)) { MarkSignInExpired("logged_out_twice"); return; }
         lastLogoutMarker = now;
         GoogleMessagesLog.Write("logout marker action=reconnect");
-        connected = false;
+        Helper.MarkDown();
         Publish(new(RealtimeKind.Disconnected));
     }
 

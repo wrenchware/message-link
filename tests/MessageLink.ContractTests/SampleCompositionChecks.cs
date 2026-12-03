@@ -6,7 +6,7 @@ using MessageLink.App.Services;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // The sample conversations' composition (HostingMode.Sample): the welcome's "Try sample conversations", the development
 // previews and the shell navigation probe have no server, and nothing in their container may be a provider, a router or

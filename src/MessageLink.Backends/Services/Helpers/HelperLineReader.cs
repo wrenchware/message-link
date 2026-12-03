@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // A helper's output read as UTF-8 lines, split as StreamReader.ReadLineAsync splits them (\n, \r or \r\n; a last line
 // with no end; null at the end of the stream; a character cut off by the end as a replacement character), but never

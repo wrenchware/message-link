@@ -8,7 +8,7 @@ using MessageLink.Client;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Server;
 using MessageLink.Presentation.Services;
 using MessageLink.Protocol;

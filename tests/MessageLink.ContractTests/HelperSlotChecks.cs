@@ -1,0 +1,493 @@
+using System.Text;
+using System.Text.Json;
+using MessageLink.App.Services;
+using MessageLink.App.Services.GoogleVoice;
+using MessageLink.App.Services.Helpers;
+
+// A service's helper slot (HelperSlot), checked once for every backend: a helper started with its scope, adopted and
+// greeted, and refused in the service's own words when its hello names another protocol, before anything else is asked
+// of it; its events heard only while it is current, its end always; one state at a time (down, ready, restarting) apart
+// from the closing latch; and a restart's seal-then-replace, which seals only with no send in flight or past exactly
+// the sends a mark names, rolls back when it may not, and closes a sealed helper a failed replacement left in place.
+// Over a stand-in helper (FakeHelper): no process, session or account is involved, and the numbers and cookies are
+// synthetic. Then the helper line reader under the connection.
+internal static class HelperSlotChecks
+{
+    private static readonly CancellationToken None = CancellationToken.None;
+
+    public static async Task RunAsync()
+    {
+        await GreetsAsync();
+        await EventsWhileCurrentAsync();
+        await StatesAsync();
+        await SealsAsync();
+        await ReplacesAsync();
+        await VoiceAccountAsync();
+        await LineLimitsAsync();
+        await FullReadReplyAsync();
+        await CutOffErrorAsync();
+        await LineCapacityAsync();
+        await LineSplitsAsync();
+    }
+
+    private static Func<string, JsonElement, CancellationToken, Task<object?>> Hello(object? said) => (method, _, _) =>
+        method == "hello" ? Task.FromResult(said) : Task.FromResult<object?>(new { });
+
+    private static HelperSlot Messenger(FakeHelper helpers) =>
+        helpers.Slot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
+
+    private static async Task GreetsAsync()
+    {
+        var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+        var slot = Messenger(helpers);
+        var changed = 0;
+        slot.Changed += () => changed++;
+        var started = await slot.StartAsync("messenger:", null, default, None);
+        await using (started)
+        {
+            // Started with its scope, put in place, greeted, and nothing else asked; not ready until the backend says
+            // so.
+            Check(started.Scope == "messenger:" && slot.Installed && slot.IsCurrent(started) && changed == 1);
+            Check(helpers.Started.Single().Asked.SequenceEqual(["hello"]) && slot.State == HelperState.Down && !slot.IsReady);
+        }
+        // A renewal's helper is nobody's in Connection health: it has no scope, and it is not the slot's.
+        await using (var renewal = await slot.LaunchAsync(null, null, None)) Check(renewal.Scope is null && !slot.IsCurrent(renewal));
+        helpers.IsInstalled = false;
+        Check(!slot.Installed);
+
+        // Another protocol, none, or no hello an object: the service's own refusal, and nothing more is asked. The
+        // helper stays current for the backend's cleanup to close.
+        foreach (var said in new object?[] { new { protocol = 3 }, new { version = 4 }, new { protocol = "4" }, 4, null })
+        {
+            var other = new FakeHelper(Hello(said));
+            var refusing = other.Slot("instagram", "instagram-helper", 2, () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, "out of date"), "--app");
+            try { await refusing.StartAsync("instagram:", null, default, None); Check(false, "a hello naming another protocol was accepted: " + JsonSerializer.Serialize(said)); }
+            catch (MessageLink.Core.Backend.BackendException refused) { Check(refused.Message == "out of date"); }
+            Check(other.Started.Single().Asked.SequenceEqual(["hello"]) && refusing.Current is { } kept);
+            await refusing.Release()!.DisposeAsync();
+        }
+        Console.WriteLine("PASS A helper starts with its scope, is put in place and greeted; one whose hello names another protocol is refused in its service's words before anything else is asked");
+    }
+
+    // A helper's events reach the backend only while it is the current one; its end always does, with the helper that
+    // ended, for the backend to ask whether it was its current one.
+    private static async Task EventsWhileCurrentAsync()
+    {
+        var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+        var slot = Messenger(helpers);
+        var heard = new List<string>();
+        var ended = new List<HelperConnection>();
+        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        HelperEvents Events() => new(Received: (from, kind, _) => { lock (heard) heard.Add(kind + (slot.IsCurrent(from) ? "" : "-stale")); },
+            Typing: _ => { lock (heard) heard.Add("typed"); },
+            Stopped: helper => { lock (ended) ended.Add(helper); stopped.TrySetResult(); });
+        var first = await slot.StartAsync("messenger:", null, Events(), None);
+        var second = await slot.StartAsync("messenger:", null, Events(), None);
+        Check(slot.IsCurrent(second) && !slot.IsCurrent(first));
+        helpers.Started[0].Emit("changed", new { });
+        helpers.Started[0].Emit("typing", new { });
+        helpers.Started[1].Emit("changed", new { });
+        helpers.Started[1].Emit("typing", new { });
+        for (var i = 0; i < 200 && heard.Count < 3; i++) await Task.Delay(5);
+        await Task.Delay(50);
+        // A typing frame is heard twice from the current helper, as typing and as an event; never from the other.
+        lock (heard) Check(heard.SequenceEqual(["changed", "typed", "typing"]), string.Join(",", heard));
+        // The replaced helper's end is heard too; it is not the current one, so Release(expected) leaves the slot
+        // alone.
+        await first.DisposeAsync();
+        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        lock (ended) Check(ended.Single() == first && !slot.Release(first) && slot.IsCurrent(second));
+        Check(slot.Release(second) && slot.Current is null);
+        await second.DisposeAsync();
+        Console.WriteLine("PASS A helper's events reach its backend only while it is the current one, and its end always does, with the helper that ended");
+    }
+
+    // One state at a time: down until the backend marks the current helper ready, down again when it is let go or goes
+    // quiet, and never ready for a helper that is not the current one. Closing is a latch beside it: a closing service
+    // still answers on its ready helper until its close lets the helper go, a start somebody asked for opens it again,
+    // and for good is for good.
+    private static async Task StatesAsync()
+    {
+        var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+        var slot = Messenger(helpers);
+        var changed = 0;
+        slot.Changed += () => changed++;
+        var started = await slot.StartAsync("messenger:", null, default, None);
+        var other = await helpers.StartAsync("messenger-helper", null, null, None);
+        Check(!slot.MarkReady(other) && slot.State == HelperState.Down);
+        Check(slot.MarkReady(started) && slot.IsReady);
+        slot.MarkDown();
+        Check(slot.State == HelperState.Down && slot.MarkReady(started));
+        slot.BeginClosing();
+        Check(slot.IsClosing && !slot.IsClosed && slot.IsReady, "closing put a ready helper down before its close");
+        Check(slot.Reopen() && !slot.IsClosing);
+        Check(changed == 1 && slot.Release() == started && slot.State == HelperState.Down && slot.Current is null && changed == 2);
+        Check(slot.Release() is null && changed == 2);
+        Check(slot.CloseForGood() && !slot.CloseForGood() && slot.IsClosed && slot.IsClosing && !slot.Reopen() && slot.IsClosed);
+        await started.DisposeAsync();
+        await other.DisposeAsync();
+
+        // The lock a connect holds while it replaces the helper.
+        var locked = Messenger(helpers);
+        Check(!locked.Entered && locked.TryEnter() && locked.Entered && !locked.TryEnter() && !await locked.TryEnterAsync(TimeSpan.FromMilliseconds(20)));
+        locked.Leave();
+        Check(!locked.Entered);
+        Console.WriteLine("PASS A helper slot is down until its current helper is marked ready, down again once it is let go, never ready for another helper, and closing is a latch beside that state");
+    }
+
+    private static async Task SealsAsync()
+    {
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var helpers = new FakeHelper(async (method, _, token) =>
+        {
+            if (method == "ui.sendText") await gate.Task.WaitAsync(token);
+            return method == "hello" ? new { protocol = 4 } : new { };
+        });
+        var slot = Messenger(helpers);
+        IHelperRestartTarget target = slot;
+        // No helper, no sends and no mark.
+        Check(target.MutationsInFlight == 0 && target.Mark is null);
+        var helper = await slot.StartAsync("messenger:", null, default, None);
+        slot.MarkReady(helper);
+        Check(target.MutationsInFlight == 0 && target.Mark is not null);
+        var replaced = 0;
+        var refused = 0;
+        Task<string?> Replace(HelperConnection? _) { replaced++; return Task.FromResult<string?>(null); }
+
+        var first = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
+        for (var i = 0; i < 200 && target.MutationsInFlight == 0; i++) await Task.Delay(5);
+        var mark = target.Mark;
+        Check(target.MutationsInFlight == 1 && mark is not null);
+        // Unforced, never under a send; everything goes back as it was: still ready, still taking calls, and what the
+        // caller took for the restart is handed back.
+        Check(await slot.ReplaceAsync(false, null, Replace, refused: () => refused++) == HelperSlot.Busy && replaced == 0 && refused == 1);
+        Check(slot.IsReady && slot.IsCurrent(helper), "a refused seal did not roll back");
+        await helper.CallAsync("ui.chats", null, None);
+        // A yes covers the sends it was asked about, not one that began after.
+        var second = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
+        for (var i = 0; i < 200 && target.MutationsInFlight < 2; i++) await Task.Delay(5);
+        Check(target.Mark != mark && await slot.ReplaceAsync(true, mark, Replace, refused: () => refused++) == HelperSlot.Busy && replaced == 0 && refused == 2 && slot.IsReady);
+        // Under the mark of exactly the sends in flight: sealed, and replaced.
+        var asked = 0;
+        Check(await slot.ReplaceAsync(true, target.Mark, sealedHelper =>
+        {
+            asked = helpers.Started.Single().Asked.Count;
+            // Closed off while it is replaced: not ready, and refusing a call before it is written.
+            Check(slot.State == HelperState.Restarting && !slot.IsReady && sealedHelper == helper);
+            return Replace(sealedHelper);
+        }) is null && replaced == 1);
+        try { await helper.CallAsync("ui.chats", null, None); Check(false, "a sealed helper took a call"); }
+        catch (Exception) { }
+        Check(helpers.Started.Single().Asked.Count == asked);
+        // A replacement that made nothing ready leaves the slot down.
+        Check(slot.State == HelperState.Down);
+        gate.SetResult();
+        foreach (var send in new[] { first, second }) try { await send; } catch (Exception) { }
+        await helper.DisposeAsync();
+        Console.WriteLine("PASS A restart seals a helper only with no send in flight, or past exactly the sends its mark names, and otherwise rolls back with nothing changed");
+    }
+
+    // The replacement: a new helper made ready ends the restart; one that failed with the sealed helper still current
+    // has it closed by the service's own close, one put in place meanwhile is left alone, and a service without a close
+    // keeps it for its next connect. The slot answers Connection health's Restart with the backend's own refusal and
+    // restart.
+    private static async Task ReplacesAsync()
+    {
+        var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+        var slot = Messenger(helpers);
+        var old = await slot.StartAsync("messenger:", null, default, None);
+        slot.MarkReady(old);
+        HelperConnection? fresh = null;
+        Check(await slot.ReplaceAsync(false, null, async sealedHelper =>
+        {
+            Check(slot.Release() == sealedHelper && slot.State == HelperState.Restarting, "letting the sealed helper go ended the restart");
+            await sealedHelper!.DisposeAsync();
+            fresh = await slot.StartAsync("messenger:", null, default, None);
+            Check(slot.State == HelperState.Restarting);
+            slot.MarkReady(fresh);
+            return null;
+        }) is null && slot.IsReady && slot.IsCurrent(fresh!));
+
+        // Failed with the sealed helper still current: closed by the service's close.
+        var closed = new List<HelperConnection>();
+        Task Close(HelperConnection sealedHelper) { closed.Add(sealedHelper); slot.Release(sealedHelper); return sealedHelper.DisposeAsync().AsTask(); }
+        var current = fresh!;
+        Check(await slot.ReplaceAsync(false, null, _ => Task.FromResult<string?>("saved_session_unreadable"), Close) == "saved_session_unreadable");
+        Check(closed.SequenceEqual([current]) && slot.Current is null && slot.State == HelperState.Down);
+        // Failed with another put in place meanwhile: that one is left alone.
+        var sealedOne = await slot.StartAsync("messenger:", null, default, None);
+        HelperConnection? meanwhile = null;
+        Check(await slot.ReplaceAsync(false, null, async _ => { meanwhile = await slot.StartAsync("messenger:", null, default, None); return "account_moved_away"; }, Close) == "account_moved_away");
+        Check(closed.Count == 1 && slot.IsCurrent(meanwhile!));
+        // Failed with no close of the service's own: kept, sealed, for the next connect to replace.
+        Check(await slot.ReplaceAsync(false, null, _ => Task.FromResult<string?>("not_connected")) == "not_connected" && slot.IsCurrent(meanwhile!) && slot.State == HelperState.Down);
+        await sealedOne.DisposeAsync();
+        await meanwhile!.DisposeAsync();
+
+        // Connection health's Restart is the slot, answered with the backend's own words.
+        var restarts = new List<(bool, string?)>();
+        slot.Serve(() => "signing_in", (force, through) => { restarts.Add((force, through)); return Task.FromResult<string?>(null); });
+        IHelperRestartTarget target = slot;
+        Check(target.Name == "messenger" && target.Refusal() == "signing_in" && await target.RestartAsync(true, "7") is null && restarts.SequenceEqual([(true, (string?)"7")]));
+        Console.WriteLine("PASS A restart's replacement ends it once a new helper is ready; a failure closes the sealed helper only while it is still current and the service closes it, and the slot answers Restart with the backend's own refusal and restart");
+    }
+
+    // A whole Voice account start through its slot, as a restore makes it: the account's scope before login, the hello
+    // checked, then login and connect; a helper that speaks another protocol is never handed the cookies. A restart
+    // lets its helper go only once it is sealed.
+    private static async Task VoiceAccountAsync()
+    {
+        const string key = "0123456789abcdef";
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var helpers = new FakeHelper(async (method, _, token) =>
+        {
+            if (method == "ui.sendText") await gate.Task.WaitAsync(token);
+            return method switch
+            {
+                "hello" => new { protocol = 1 },
+                "login" => new { number = "+15550100", attempt = "saved" },
+                "ui.chats" => Array.Empty<object>(),
+                _ => new { },
+            };
+        });
+        var protector = new TestKit.XorProtector();
+        await using (var owner = new GoogleVoiceAccounts(null!, protector) { Launcher = helpers })
+        {
+            await using var account = new GoogleVoiceAccount(owner, null);
+            await account.StartAsync(new() { ["SID"] = "synthetic" }, key, None);
+            var helper = helpers.Started.Single();
+            Check(account.IsConnected && helper.Asked.SequenceEqual(["hello", "login", "connect", "ui.chats"]) && account.ConversationCount == 0, string.Join(",", helper.Asked));
+            Check(HelperConnection.Snapshot().Any(status => status.Scope == $"gvoice:{key}:" && status.Name == "gvoice-helper"));
+            // Connection health's Restart: not while a send is in flight on it, and then the helper is let go.
+            Task<string?> LetGo(HelperConnection? sealedHelper) => account.LetGoForRestartAsync(sealedHelper!).ContinueWith(_ => (string?)null);
+            var send = account.CallAsync("ui.sendText", new { text = "synthetic" }, None);
+            for (var i = 0; i < 200 && account.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            Check(await account.Helper.ReplaceAsync(false, null, LetGo) == HelperSlot.Busy && account.IsConnected);
+            gate.SetResult();
+            try { await send; } catch (Exception) { }
+            // The answer reaches the caller before the count of sends in flight is taken down, on its own continuation.
+            for (var i = 0; i < 200 && account.Helper.MutationsInFlight > 0; i++) await Task.Delay(5);
+            Check(await account.Helper.ReplaceAsync(false, null, LetGo) is null && !account.IsConnected && account.Helper.Current is null && account.HelperStopped && helper.HasExited);
+        }
+
+        var other = new FakeHelper(Hello(new { protocol = 2 }));
+        await using (var owner = new GoogleVoiceAccounts(null!, protector) { Launcher = other })
+        {
+            await using var account = new GoogleVoiceAccount(owner, null);
+            try { await account.StartAsync(new() { ["SID"] = "synthetic" }, key, None); Check(false, "a helper of another protocol was signed in"); }
+            catch (InvalidOperationException refused) { Check(refused.Message == "unsupported_protocol"); }
+            Check(other.Started.Single().Asked.SequenceEqual(["hello"]) && !account.IsConnected);
+        }
+        Console.WriteLine("PASS A Voice account starts through its slot with its scope before login, a helper of another protocol is never handed its cookies, and a restart lets its helper go only once it is sealed");
+    }
+
+    // A complete reply whose bytes fill whole reads but decode to fewer characters (é is two bytes) arrives while the
+    // helper, its output still open, waits for the next request.
+    private static async Task FullReadReplyAsync()
+    {
+        foreach (var size in new[] { 4096, 8192 })
+        {
+            string? text = null;
+            var process = new AnsweringProcess(id =>
+            {
+                var head = $"{{\"id\":{id},\"result\":\"";
+                const string tail = "\"}\n";
+                var room = size - head.Length - tail.Length;
+                text = (room % 2 == 1 ? "a" : "") + new string('é', room / 2);
+                var bytes = Encoding.UTF8.GetBytes(head + text + tail);
+                Check(bytes.Length == size, $"a reply of {bytes.Length} bytes, not {size}");
+                return bytes;
+            });
+            await using var connection = HelperConnection.Over(process, "reply-helper");
+            var reply = connection.CallAsync("ui.chats", null, None);
+            Check(await Task.WhenAny(reply, Task.Delay(TimeSpan.FromSeconds(2))) == reply, $"a {size}-byte reply did not arrive while the helper waited");
+            Check((await reply).GetString() == text, "the reply's text came back changed");
+        }
+        Console.WriteLine("PASS A helper's reply that fills whole reads with multi-byte characters arrives while its output stays open");
+    }
+
+    // A last stderr line cut off inside a character keeps the replacement character, as StreamReader.ReadLineAsync gave
+    // it.
+    private static async Task CutOffErrorAsync()
+    {
+        var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var said = new LineProcess(new SyntheticStream(0, 0, [], open.Task), new SyntheticStream(0, 0, [.. "boom "u8, 0xC3], open.Task));
+        await using var connection = HelperConnection.Over(said, "line-helper");
+        var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        connection.Disconnected += () => gone.TrySetResult();
+        open.SetResult();
+        await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        Check(connection.LastError == "the helper closed its output: boom �", "the cut-off character's replacement was lost: " + connection.LastError?.Replace('�', '?'));
+        Console.WriteLine("PASS A helper's last stderr line cut off inside a character ends in a replacement character");
+    }
+
+    // After one valid line of nearly 8 MB the reader keeps nothing of its size: what it holds goes with the line.
+    private static async Task LineCapacityAsync()
+    {
+        const int Line = 8 * 1024 * 1024 - 1;
+        var lines = new HelperLineReader(new SyntheticStream(Line, (byte)'a', "\n"u8.ToArray(), Task.CompletedTask), 8 * 1024 * 1024, skipRest: false);
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        var length = await LengthOfNextAsync(lines);
+        var kept = GC.GetTotalMemory(forceFullCollection: true) - before;
+        GC.KeepAlive(lines);
+        Check(length == Line && kept < 4L << 20, $"kept {kept} bytes after a line of {length} characters");
+        Console.WriteLine("PASS A helper line reader keeps nothing of a long line's size once the line is read");
+    }
+
+    private static async Task<int> LengthOfNextAsync(HelperLineReader lines) => (await lines.ReadLineAsync(None))!.Length;
+
+    // Lines end as StreamReader.ReadLineAsync ends them, wherever the pipe's reads fall: \n, \r, or \r\n split across
+    // two reads; an empty line; a character split across reads; a last line with no end, then nothing.
+    private static async Task LineSplitsAsync()
+    {
+        var pipe = new FakePipe();
+        // é is C3 A9 in UTF-8.
+        foreach (var chunk in new[] { "a\r"u8.ToArray(), "\nb\rc\n\nx"u8.ToArray(),[0xC3], [0xA9], "y\r\nlast"u8.ToArray() }) pipe.Send(chunk);
+        pipe.End();
+        var lines = new HelperLineReader(pipe, 100, skipRest: false);
+        var read = new List<string?>();
+        for (var i = 0; i < 7; i++) read.Add(await lines.ReadLineAsync(None));
+        Check(read.SequenceEqual(["a", "b", "c", "", "xéy", "last", null]), string.Join(" / ", read));
+        Console.WriteLine("PASS A helper's lines end at \\n, \\r and \\r\\n wherever its reads fall, and a character split across reads stays whole");
+    }
+
+    // A helper whose output is a pipe that stays open: each request is answered on it by reply(id), and it ends only
+    // when the connection closes the helper's input.
+    private sealed class AnsweringProcess : IHelperProcess
+    {
+        private readonly FakePipe output = new();
+        private readonly TaskCompletionSource ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private readonly Func<long, byte[]> reply;
+
+        public AnsweringProcess(Func<long, byte[]> reply)
+        {
+            this.reply = reply;
+            Input = new Requests(this);
+        }
+
+        public TextWriter Input { get; }
+        public Stream Output => output;
+        public Stream Errors => Stream.Null;
+        public bool HasExited => ended.Task.IsCompleted;
+        public int Id => 0;
+        public DateTime ExitTime => DateTime.Now;
+        public int ExitCode => 0;
+        public void Kill() => End();
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => ended.Task.WaitAsync(cancellationToken);
+        public void Dispose() => End();
+
+        private void End()
+        {
+            output.End();
+            ended.TrySetResult();
+        }
+
+        private sealed class Requests(AnsweringProcess process) : TextWriter
+        {
+            public override Encoding Encoding => Encoding.UTF8;
+            public override Task WriteLineAsync(ReadOnlyMemory<char> buffer, CancellationToken cancellationToken = default)
+            {
+                using var request = JsonDocument.Parse(buffer.ToString());
+                process.output.Send(process.reply(request.RootElement.GetProperty("id").GetInt64()));
+                return Task.CompletedTask;
+            }
+            public override Task FlushAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+            protected override void Dispose(bool disposing) { if (disposing) process.End(); base.Dispose(disposing); }
+        }
+    }
+
+    // A helper's line is bounded as it is read, not after: a 64 MB stdout line with no end fails the connection having
+    // read little past the 8 MB limit, and a 64 MB stderr line keeps its first 200 characters without holding the rest.
+    private static async Task LineLimitsAsync()
+    {
+        const long Huge = 64L << 20;
+        var open = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var output = new SyntheticStream(Huge, (byte)'a', [], open.Task);
+        var failed = new LineProcess(output, Stream.Null);
+        await using (var connection = HelperConnection.Over(failed, "line-helper"))
+        {
+            var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            connection.Disconnected += () => gone.TrySetResult();
+            open.SetResult();
+            await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(connection.LastError == "the connection to the helper failed (IOException)", connection.LastError);
+            // One byte a character: the limit is 8 M characters, so more than 8 MB is read, and not much more.
+            Check(output.Given > 8L << 20 && output.Given < 12L << 20, $"read {output.Given} bytes of a line past the 8 MB limit");
+        }
+
+        var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var errors = new SyntheticStream(Huge, (byte)'b', "\nwhy it stopped\n"u8.ToArray(), opened.Task);
+        var allocated = GC.GetTotalAllocatedBytes(precise: true);
+        var said = new LineProcess(Stream.Null, errors);
+        await using (var connection = HelperConnection.Over(said, "line-helper"))
+        {
+            var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            connection.Disconnected += () => gone.TrySetResult();
+            opened.SetResult();
+            await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(connection.LastError == "the helper closed its output: " + new string('b', 200) + " | why it stopped", "stderr's lines were not kept as the first 200 characters of each");
+        }
+        allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;
+        Check(errors.Given == Huge + 16 && allocated < 16L << 20, $"allocated {allocated} bytes reading a 64 MB stderr line");
+        Console.WriteLine("PASS A helper's stdout line past 8 MB fails the connection without reading the rest, and a long stderr line keeps its first 200 characters without being held whole");
+    }
+
+    // A helper whose two streams are given and which has already stopped: nothing is waited for on close.
+    private sealed class LineProcess(Stream output, Stream errors) : IHelperProcess
+    {
+        public TextWriter Input { get; } = TextWriter.Null;
+        public Stream Output => output;
+        public Stream Errors => errors;
+        public bool HasExited => true;
+        public int Id => 0;
+        public DateTime ExitTime => DateTime.Now;
+        public int ExitCode => 0;
+        public void Kill() { }
+        public Task WaitForExitAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
+    // <paramref name="length"/> bytes of <paramref name="fill"/>, then <paramref name="tail"/>, made as they are read
+    // and counted, so a 64 MB line costs nothing until someone holds it.
+    private sealed class SyntheticStream(long length, byte fill, byte[] tail, Task open) : Stream
+    {
+        public long Given { get; private set; }
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            await open.WaitAsync(cancellationToken);
+            return Read(buffer.Span);
+        }
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) => ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+        public override int Read(Span<byte> buffer)
+        {
+            var n = 0;
+            if (Given < length)
+            {
+                n = (int)Math.Min(buffer.Length, length - Given);
+                buffer[..n].Fill(fill);
+            }
+            else if (Given - length < tail.Length)
+            {
+                n = (int)Math.Min(buffer.Length, tail.Length - (Given - length));
+                tail.AsSpan((int)(Given - length), n).CopyTo(buffer);
+            }
+            Given += n;
+            return n;
+        }
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => Given; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+    }
+
+    private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!value) throw new Exception($"Assertion failed at HelperSlotChecks.cs:{line}{(what is null ? "" : " " + what)}");
+    }
+}

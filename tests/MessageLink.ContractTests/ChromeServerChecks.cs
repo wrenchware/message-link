@@ -196,7 +196,7 @@ internal static class ChromeServerChecks
             var okOptions = options with { ChromePolicyGiven = policy, NetworkIsolated = true };
             var built = new ChromeBuild("154.0.8037.99", DateTimeOffset.UtcNow.AddDays(-3), "image");
             var prepared = LinuxGoogle.PrepareChrome(okOptions, keys, lines.Add, () => "/usr/bin/Xvfb", () => ["lo", "eth0"], new FakeChromeLauncher(), new FakeXConnector(new FakeXServer()), new ScriptedCookies(), new FakeEncoder(), built);
-            if (File.Exists(MessageLink.GoogleMessages.Spike.HelperExecutables.PathFor(LinuxGoogle.Helper)))
+            if (File.Exists(MessageLink.App.Services.Helpers.HelperExecutables.PathFor(LinuxGoogle.Helper)))
                 Check(prepared is { Chrome: { SignInOffered: true } } && lines.Any(line => line.StartsWith("server google enabled browser=chrome", StringComparison.Ordinal)) && lines.Any(line => line.StartsWith("server google chrome version=154.0.8037.99 age_days=3", StringComparison.Ordinal)));
             else Check(prepared is null && lines.Contains("server google refused reason=no_helper"));
             lines.Clear();

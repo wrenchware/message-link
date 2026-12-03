@@ -345,8 +345,8 @@ internal static class ServerCompositionChecks
     private sealed class Scratch : IDisposable
     {
         public const string Version = "9.9.9";
-        private readonly Func<string, bool>? allowed = MessageLink.GoogleMessages.Spike.HelperConnection.Allowed;
-        private readonly Action? afterSpawn = MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn;
+        private readonly Func<string, bool>? allowed = MessageLink.App.Services.Helpers.HelperConnection.Allowed;
+        private readonly Action? afterSpawn = MessageLink.App.Services.Helpers.HelperConnection.AfterSpawn;
         private int spawned;
         public readonly string Windows = Temporary(), Linux = Temporary(), KeysRoot = Temporary();
         public LinuxServerKeys? Keys;
@@ -354,8 +354,8 @@ internal static class ServerCompositionChecks
 
         public Scratch()
         {
-            MessageLink.GoogleMessages.Spike.HelperConnection.Allowed = _ => false;
-            MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn = () => Interlocked.Increment(ref spawned);
+            MessageLink.App.Services.Helpers.HelperConnection.Allowed = _ => false;
+            MessageLink.App.Services.Helpers.HelperConnection.AfterSpawn = () => Interlocked.Increment(ref spawned);
         }
 
         public (ComposedServer Windows, LinuxServerStartup Linux) Compose(List<string> lines, bool restore = true)
@@ -388,8 +388,8 @@ internal static class ServerCompositionChecks
 
         public void Dispose()
         {
-            MessageLink.GoogleMessages.Spike.HelperConnection.Allowed = allowed;
-            MessageLink.GoogleMessages.Spike.HelperConnection.AfterSpawn = afterSpawn;
+            MessageLink.App.Services.Helpers.HelperConnection.Allowed = allowed;
+            MessageLink.App.Services.Helpers.HelperConnection.AfterSpawn = afterSpawn;
             foreach (var folder in new[] { Windows, Linux, KeysRoot })
                 try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }

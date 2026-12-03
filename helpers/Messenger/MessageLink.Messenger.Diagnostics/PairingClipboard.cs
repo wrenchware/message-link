@@ -1,6 +1,6 @@
 using System.Runtime.InteropServices;
 
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.Messenger.Spike;
 
 internal static class PairingClipboard
 {

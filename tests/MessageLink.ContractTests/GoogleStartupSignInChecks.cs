@@ -1,6 +1,6 @@
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.Core.Backend;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // A Google Messages sign-in Google refuses at launch, after hours with the app closed. The refusal comes back from
 // connect as a bare authentication_required; it is the same expiry a refused poll is mid-session (not pairing as a new
@@ -64,7 +64,7 @@ internal static class GoogleStartupSignInChecks
         Check(backend.Contains("case GoogleConnectRefusal.PairingLost: MarkPairingLost(\"connect\");", StringComparison.Ordinal));
         // A missing session file throws before the helper is started, so it never reaches the refusal mapping.
         var missing = backend.IndexOf("if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired", StringComparison.Ordinal);
-        Check(missing > 0 && missing < backend.IndexOf("helper = await Helpers.StartAsync(", StringComparison.Ordinal));
+        Check(missing > 0 && missing < backend.IndexOf("var owner = await Helper.StartAsync(", StringComparison.Ordinal));
         var reconnect = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Reconnect.cs");
         var mark = reconnect.IndexOf("private void MarkSignInExpired", StringComparison.Ordinal);
         var body = reconnect[mark..reconnect.IndexOf("internal bool EndSignInRecovery", mark, StringComparison.Ordinal)];

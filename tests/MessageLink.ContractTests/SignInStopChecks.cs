@@ -46,7 +46,7 @@ internal static class SignInStopChecks
                 _ => Task.FromResult<object?>(new { }),
             });
             var browser = new VoiceAccountsRig.VoiceBrowser();
-            await using var accounts = new GoogleVoiceAccounts(browser, protector) { Helpers = helpers.Supervisor("gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol")) };
+            await using var accounts = new GoogleVoiceAccounts(browser, protector) { Launcher = helpers };
             var backend = new GoogleVoiceBackend(accounts, null!);
             var heard = new ConcurrentQueue<RealtimeEvent>();
             using var stop = new CancellationTokenSource();
@@ -97,7 +97,7 @@ internal static class SignInStopChecks
                 _ => Task.FromResult<object?>(new { }),
             });
             using var messenger = new MessengerBackend(protector, new ProviderAccountSlot(null, root))
-            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero, SessionReadRetry = TimeSpan.FromMilliseconds(10), Helpers = helpers.Supervisor("messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol")) };
+            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero, SessionReadRetry = TimeSpan.FromMilliseconds(10), Helper = { Launcher = helpers } };
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var heard = new ConcurrentQueue<RealtimeEvent>();

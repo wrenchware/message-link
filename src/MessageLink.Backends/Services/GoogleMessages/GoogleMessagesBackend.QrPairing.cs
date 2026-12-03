@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -23,17 +23,17 @@ internal sealed partial class GoogleMessagesBackend
         BeginSignIn();
         try
         {
-            await gate.WaitAsync(CancellationToken.None);
+            await Helper.EnterAsync(CancellationToken.None);
             try
             {
-                connected = false;
+                Helper.MarkDown();
                 LastSignInFailure = null;
                 var saved = Files.SessionSaved;
                 byte[]? replaced = saved ? await File.ReadAllBytesAsync(Files.SessionFile) : null;
                 // Detached before it is disposed, so the old helper's end cannot mark the new connection down or write
                 // its session over the new one.
                 var previous = helper;
-                helper = null;
+                Helper.Release();
                 latestSession = null;
                 if (previous is not null) await previous.DisposeAsync();
                 while (realtime.Reader.TryRead(out _)) { }
@@ -53,7 +53,7 @@ internal sealed partial class GoogleMessagesBackend
                 ForgetDefaultSms(); ForgetSims();
                 GoogleMessagesLog.Write($"sign_in saved minted=none mode=qr replaced={(saved ? "yes" : "no")}");
             }
-            finally { gate.Release(); }
+            finally { Helper.Leave(); }
         }
         finally { signingIn = false; }
     }

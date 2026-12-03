@@ -1,4 +1,4 @@
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // Serializes only complete pipe frames, with user actions ahead of queued background writes.
 // Replies are matched independently and never hold this gate.

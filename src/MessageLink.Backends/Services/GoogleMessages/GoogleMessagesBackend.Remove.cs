@@ -35,7 +35,7 @@ internal sealed partial class GoogleMessagesBackend
         try { attempt?.Cancel(); } catch (ObjectDisposedException) { }
         string outcome;
         string? profile;
-        await gate.WaitAsync(token);
+        await Helper.EnterAsync(token);
         try
         {
             if (!Files.SessionSaved && helper is null) { GoogleMessagesLog.Write("remove outcome=none"); return Removal.None; }
@@ -46,9 +46,9 @@ internal sealed partial class GoogleMessagesBackend
             outcome = await AskPhoneToUnpairAsync();
             // Detached before it is disposed, so its end cannot mark anything down or write its session back.
             var previous = helper;
-            helper = null;
+            Helper.Release();
             latestSession = null;
-            connected = false;
+            Helper.MarkDown();
             if (previous is not null) await previous.DisposeAsync();
             while (realtime.Reader.TryRead(out _)) { }
             // Under the session writes' own lock: a save the old helper started has passed its last check before its
@@ -68,7 +68,7 @@ internal sealed partial class GoogleMessagesBackend
             ForgetDefaultSms(); ForgetSims();
             GoogleMessagesLog.Write($"remove outcome=removed phone={outcome}");
         }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         // The search archive and what is held in memory, as Troubleshooting's reset clears them; with no pairing
         // nothing reads them again.
         if (profile is not null)

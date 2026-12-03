@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using MessageLink.Core.Services;
 using MessageLink.App.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 // For someone who has never seen the app: windows that fit their display, the one-time note about the tray, the setup

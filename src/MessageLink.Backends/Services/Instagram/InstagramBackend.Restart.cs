@@ -1,3 +1,5 @@
+using MessageLink.App.Services.Helpers;
+
 namespace MessageLink.App.Services.Instagram;
 
 // Connection health's Restart. It is the recovery a helper that stopped by itself gets — the saved session resumed, as
@@ -8,15 +10,8 @@ internal sealed partial class InstagramBackend
     // Why the last start failed, when only the user can change that answer. Cleared by a connection that succeeds.
     private volatile string? startRefused;
 
-    /// <summary>How this backend starts and greets its helper, which it runs in app mode (--app); a stand-in in the
-    /// harness.</summary>
-    internal HelperSupervisor Helpers { get; init; } = new("instagram-helper", 2,
-        () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
-
-    /// <summary>Connection health's Restart for this account. A sign-in the caller says it is running refuses it as the
-    /// backend's own state does.</summary>
-    internal IHelperRestartTarget RestartTarget(bool signingIn) =>
-        HelperSupervisor.Target("instagram", () => helper, () => signingIn ? "signing_in" : RestartRefusal(), RestartAsync);
+    /// <summary>This backend's helper: the one current now, its state, and Connection health's Restart of it.</summary>
+    internal HelperSlot Helper { get; }
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may. Takes nothing from the
     /// budget.</summary>
@@ -57,62 +52,54 @@ internal sealed partial class InstagramBackend
                 return "saved_session_" + (problem ?? "unreadable");
             }
             System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
-            // Not ready before it is closed off, so a send from here on waits for the new helper ("reconnecting")
-            // instead of reaching one that refuses it unwritten and reads as a send whose outcome is unknown.
-            var wasReady = ready;
-            ready = false;
-            if (!HelperSupervisor.Seal(current, force, through))
-            {
-                ready = wasReady;
-                lock (recovery) recovery.Refund();
-                return HelperRestarts.Busy;
-            }
         }
-        ExpectReconnect(true);
-        InstagramLog.Write($"instagram helper restart by=user attempt={used} forced={force}");
+        var resumed = false;
         try
         {
-            // automatic: a close somebody asked for (signing out, quitting) still wins over this.
-            var shown = await ResumeAsync(automatic: true);
-            if (shown < 0)
-            {
-                // It changed between the look above and the resume. The closed-off helper is closed rather than left
-                // behind.
-                if (current is not null) await CloseSealedAsync(current);
-                return "saved_session_" + (SavedSessionProblem ?? "unreadable");
-            }
-            InstagramLog.Write($"instagram helper restarted conversations={shown}");
-            return null;
-        }
-        catch (Exception failure)
-        {
-            var code = InstagramConnectionFailure.Code(failure);
-            InstagramLog.Write($"instagram helper restart failed code={code}");
             // A resume that failed before its start closed anything (the helper file gone, an account check, a held
-            // refusal) left the closed-off helper in place, refusing every call while Settings said reconnecting.
-            // Closed only if it is still the current one.
-            if (current is not null) try { await CloseSealedAsync(current); } catch (Exception) { }
-            return code;
+            // refusal) leaves the closed-off helper current: it is closed rather than left refusing every call while
+            // Settings says reconnecting.
+            return await Helper.ReplaceAsync(force, through, async _ =>
+            {
+                resumed = true;
+                ExpectReconnect(true);
+                InstagramLog.Write($"instagram helper restart by=user attempt={used} forced={force}");
+                try
+                {
+                    // automatic: a close somebody asked for (signing out, quitting) still wins over this.
+                    var shown = await ResumeAsync(automatic: true);
+                    // It changed between the look above and the resume.
+                    if (shown < 0) return "saved_session_" + (SavedSessionProblem ?? "unreadable");
+                    InstagramLog.Write($"instagram helper restarted conversations={shown}");
+                    return null;
+                }
+                catch (Exception failure)
+                {
+                    var code = InstagramConnectionFailure.Code(failure);
+                    InstagramLog.Write($"instagram helper restart failed code={code}");
+                    return code;
+                }
+            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); });
         }
-        finally { if (!IsConnected) ExpectReconnect(false); }
+        finally { if (resumed && !IsConnected) ExpectReconnect(false); }
     }
 
     // The closed-off helper of a restart whose resume gave up before starting anything: closed as a start would close
     // it, and only if it is still the current one, so a start that came in meanwhile is left alone.
-    private async Task CloseSealedAsync(object sealedHelper)
+    private async Task CloseSealedAsync(HelperConnection sealedHelper)
     {
-        await gate.WaitAsync();
-        try { if (ReferenceEquals(helper, sealedHelper)) await CloseCoreAsync(); }
-        finally { gate.Release(); }
+        await Helper.EnterAsync();
+        try { if (Helper.IsCurrent(sealedHelper)) await CloseCoreAsync(); }
+        finally { Helper.Leave(); }
     }
 
     private string? Refusal()
     {
-        if (!store.HasSession) return "not_signed_in";
-        if (disposed || closing) return "closing";
+        if (!store.HasSession) return HelperSlot.NotSignedIn;
+        if (Helper.IsClosing) return HelperSlot.Closing;
         // A start already under way: a sign-in, the launch restore, a Reconnect or a recovery.
-        if (gate.CurrentCount == 0) return HelperRestarts.Busy;
-        if (helper is null && reconnectComing) return "reconnecting";
+        if (Helper.Entered) return HelperSlot.Busy;
+        if (helper is null && reconnectComing) return HelperSlot.Reconnecting;
         return null;
     }
 

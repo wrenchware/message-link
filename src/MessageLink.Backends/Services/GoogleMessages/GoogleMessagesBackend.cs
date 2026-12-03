@@ -6,7 +6,7 @@ using System.Threading.Channels;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -17,7 +17,6 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     internal GoogleSessionProfile Files { get; } = tokens as GoogleSessionProfile ?? new(protector, accountSlot);
     internal GoogleAccountModels Models { get; } = new((accountSlot ?? ProviderAccountSlot.Legacy).Ids);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
-    private readonly SemaphoreSlim gate = new(1);
     private readonly ConcurrentDictionary<string, GoogleChat> chats = new();
     private readonly ConcurrentDictionary<string, GoogleMessage> messages = new();
     internal int HeldMessages => messages.Count;
@@ -25,10 +24,12 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private readonly DirectTypingState typing = new();
     private readonly HashSet<string> typingChats = [];
     private readonly object typingLock = new();
-    private HelperConnection? helper;
-    private volatile bool connected;
+    // The helper calls go to now, and whether it is connected: the slot holds both.
+    private HelperConnection? helper => Helper.Current;
+    private bool connected => Helper.IsReady;
     private volatile bool authenticationRequired;
-    private bool stopping;
+    // Put down for good: the host is stopping.
+    private bool stopping => Helper.IsClosed;
     public bool CanReceive => connected;
     internal async Task<JsonElement> AvatarCallAsync(string nativeChat,CancellationToken token)
     {
@@ -117,7 +118,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         if (connected) return;
         ThrowIfNotSetUp();
         ThrowIfNotConnectable();
-        await gate.WaitAsync(token);
+        await Helper.EnterAsync(token);
         var held = true;
         try
         {
@@ -129,7 +130,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (!stopping && Files.SessionSaved && PresumeExpired()) throw GoogleReadFailure.Renewing();
             held = false;
         }
-        finally { if (held) gate.Release(); }
+        finally { if (held) Helper.Leave(); }
         using var current = CancellationTokenSource.CreateLinkedTokenSource(token);
         attempt = current;
         try
@@ -139,42 +140,37 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired,"Pair your Google Messages account to connect.");
             var oldHelper = helper;
             if (oldHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(oldHelper,lastKnown,"replaced");
-            helper = null;
+            Helper.Release();
             latestSession = null;
             if (oldHelper is not null) await oldHelper.DisposeAsync();
             // The old pump is now finished. In particular, a queued Disconnected or
             // AuthenticationRequired must not arrive after the new Connected event:
             // SyncViewModel would remain offline even with a healthy new connection.
             while (realtime.Reader.TryRead(out _)) { }
-            helper = await Helpers.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, current.Token);
-            var owner = helper;
-            helper.Received += (kind, data) =>
+            var owner = await Helper.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, new(Received: (from, kind, data) =>
             {
-                if (!ReferenceEquals(helper, owner)) return;
                 if (kind == "session")
                 {
                     var snapshot=new SessionSnapshot(data.Clone());
                     latestSession=snapshot;
-                    if (connected) _=PersistSessionAsync(owner,snapshot,"update");
+                    if (connected) _=PersistSessionAsync(from,snapshot,"update");
                     return;
                 }
                 Receive(kind, data);
-            };
-            helper.Disconnected += () => { if (!ReferenceEquals(helper, owner)) return; GoogleMessagesLog.Write("helper stopped"); connected=false; lock(typingLock) typing.Clear(); Publish(new(RealtimeKind.Disconnected)); };
-            await Helpers.GreetAsync(helper, current.Token);
-            GoogleMessagesLog.Write($"helper hello protocol={Helpers.Protocol}");
+            }, Stopped: stopped => { if (!Helper.IsCurrent(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Helper.MarkDown(); lock(typingLock) typing.Clear(); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
+            GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
-            try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await helper.CallAsync("connect",auth.RootElement,current.Token); }
+            try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await owner.CallAsync("connect",auth.RootElement,current.Token); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
             // Connect starts the library's listener asynchronously. Verify an authenticated
             // read before reporting Connected; a running helper alone does not prove login.
-            await helper.CallAsync("ui.chatList", new { count = 1 }, current.Token);
+            await owner.CallAsync("ui.chatList", new { count = 1 }, current.Token);
             Interlocked.Increment(ref connectionNumber);
             headsAtConnect.Clear(); freshFrom.Clear();
             // A new helper session has handed nothing out yet (nothing is read before this): what the last one named
             // says nothing about whether a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Models.Qualify(""));
-            connected = true;
+            Helper.MarkReady(owner);
             authenticationRequired = false;
             renewalFailure = null;
             NoteConnected();
@@ -188,7 +184,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         catch (OperationCanceledException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         catch (InvalidOperationException ex)
         {
-            connected=false;
+            Helper.MarkDown();
             switch (GoogleSignInState.ConnectRefusal(ex.Message))
             {
                 case GoogleConnectRefusal.PairingLost: MarkPairingLost("connect"); throw GoogleReadFailure.Map("pairing_lost");
@@ -206,8 +202,8 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         // A helper Windows would not start (no existence check here) is said as that, not as a phone problem; its
         // number is in the line above as reason=win32_<n>.
-        catch (Exception failure) { connected=false; GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? "Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
-        finally { if (ReferenceEquals(attempt, current)) attempt = null; gate.Release(); }
+        catch (Exception failure) { Helper.MarkDown(); GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? "Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
+        finally { if (ReferenceEquals(attempt, current)) attempt = null; Helper.Leave(); }
     }
     private void Receive(string kind, JsonElement value)
     {
@@ -237,7 +233,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 // with nothing arriving. A reconnect lets the connect's own refusal say which it was.
                 else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost)
                 {
-                    connected=false;
+                    Helper.MarkDown();
                     lock(typingLock) typing.Clear();
                     GoogleMessagesLog.Write("listen failed action=reconnect");
                     Publish(new(RealtimeKind.Disconnected));
@@ -367,7 +363,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 if (!ReferenceEquals(owner,helper)) throw GoogleReadFailure.Map("connection_closed");
                 // A single failed operation is not proof that saved credentials are dead.
                 // Reconnect validates them with config + an authenticated chat read.
-                connected = false;
+                Helper.MarkDown();
                 // Once Google refused the sign-in, that refusal is what the notice says, or holds back while the window
                 // renews it; "disconnected" on top would replace the one or show under the other.
                 if (!signIn.SignInExpired) Publish(new(RealtimeKind.Disconnected));
@@ -490,17 +486,17 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // never Google.
             catch(BackendException ex) when(ex.Failure == BackendFailure.AuthenticationRequired)
             {
-                connected=false; lock(typingLock) typing.Clear();
+                Helper.MarkDown(); lock(typingLock) typing.Clear();
                 if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await receive(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
             }
-            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); connected=false; lock(typingLock) typing.Clear(); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
+            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); Helper.MarkDown(); lock(typingLock) typing.Clear(); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
             // Not before the pause after a failed attempt, which a call in the meantime would only be refused.
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }
     }
     public async Task StopAsync()
     {
-        stopping=true;
+        Helper.CloseForGood();
         // A connect holds the lock for its whole attempt, up to three helper calls of minutes each; waited out, it
         // would make every quit during a reconnect run past the shutdown bound and have its helper killed without a
         // last snapshot.
@@ -508,7 +504,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         try { ending?.Cancel(); } catch (ObjectDisposedException) { }
         GoogleMessagesLog.Write($"stopping connect={(ending is null ? "none" : "cancelled")}");
         await StopHistoryIndexingAsync();
-        await gate.WaitAsync();
+        await Helper.EnterAsync();
         try
         {
             if(helper is null) return;
@@ -522,12 +518,12 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 await PersistSessionAsync(helper,snapshot,"snapshot");
             }
             catch(Exception) { }
-            await helper.DisposeAsync(); helper=null; connected=false;
+            await helper.DisposeAsync(); Helper.Release();
             GoogleMessagesLog.Write("stopped");
         }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
     }
-    public void Dispose() { connected=false; }
+    public void Dispose() { Helper.MarkDown(); }
 }
 
 

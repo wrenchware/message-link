@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleMessages;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -22,7 +23,16 @@ internal static class GooglePlaceholderChecks
         if (!value) throw new Exception($"Assertion failed at GooglePlaceholderChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
+    // The helpers that make each backend connected, closed once every check has run.
+    private static readonly List<HelperConnection> StandIns = [];
+
     public static async Task RunAsync()
+    {
+        try { await RunChecksAsync(); }
+        finally { foreach (var standIn in StandIns) await standIn.DisposeAsync(); StandIns.Clear(); }
+    }
+
+    private static async Task RunChecksAsync()
     {
         var folder = Path.Combine(HarnessIsolation.DataRoot, "google-placeholder-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -237,7 +247,12 @@ internal static class GooglePlaceholderChecks
     private static GoogleMessagesBackend NewBackend(GoogleArchive archive, IAccessTokenStore? tokens = null)
     {
         var backend = new GoogleMessagesBackend(archive, tokens ?? new NoTokens(), new PrivateState(new MemoryStore(), new NoTokens()), new Protector());
-        typeof(GoogleMessagesBackend).GetField("connected", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(backend, true);
+        // Connected as a connect leaves it: a current helper, marked ready. The stand-in refuses whatever it is asked,
+        // so a send that went ahead fails as some other failure than the refusal these checks look for.
+        var standIn = HelperConnection.Over(new FakeHelperProcess((_, _, _) => throw new InvalidOperationException("unexpected_response")), "gmessages-helper");
+        StandIns.Add(standIn);
+        backend.Helper.Adopt(standIn, default);
+        Check(backend.Helper.MarkReady(standIn), "the stand-in did not connect the backend");
         return backend;
     }
 

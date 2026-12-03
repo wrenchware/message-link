@@ -36,16 +36,6 @@ internal interface IHelperRestartTarget
     Task<string?> RestartAsync(bool force, string? through = null);
 }
 
-internal sealed class HelperRestartTarget(string name, Func<string?> refusal, Func<int> mutations, Func<string?> mark, Func<bool, string?, Task<string?>> restart)
-    : IHelperRestartTarget
-{
-    public string Name => name;
-    public string? Refusal() => refusal();
-    public int MutationsInFlight => mutations();
-    public string? Mark => mark();
-    public Task<string?> RestartAsync(bool force, string? through = null) => restart(force, through);
-}
-
 internal enum HelperRestartStep { Waiting, Asking, Restarting }
 
 /// <summary>
@@ -79,15 +69,18 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
     /// send has begun since the settle. Its force is the person's yes to <c>asking</c>, and counts only with that
     /// answer's token: it stops the helper under those sends and no others. A send that began after the question makes
     /// the answer <c>asking</c> again, with a new token; with none left in flight a yes is an ordinary restart.
+    /// A sign-in under way (<paramref name="signingIn"/>: the caller's own, or Google's invisible refresh) refuses it
+    /// as <c>signing_in</c> wherever the helper's own refusal is asked.
     /// </summary>
-    public async Task<HelperRestartResult> RunAsync(string scope, IHelperRestartTarget target, bool settle, bool force, string? token)
+    public async Task<HelperRestartResult> RunAsync(string scope, IHelperRestartTarget target, bool settle, bool force, string? token, Func<bool>? signingIn = null)
     {
         lock (running)
             if (!running.Add(scope)) return Finish(target, new("refused", "already_restarting", 0));
+        string? Refusal() => signingIn?.Invoke() == true ? "signing_in" : target.Refusal();
         var began = time.GetTimestamp();
         try
         {
-            if (Safe(target.Refusal) is { } refused) return Finish(target, new("refused", refused, 0));
+            if (Safe(Refusal) is { } refused) return Finish(target, new("refused", refused, 0));
             if (settle)
             {
                 while (target.MutationsInFlight > 0)
@@ -97,7 +90,7 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
                 }
                 // Anything could have changed while it waited, such as a helper that stopped and is already
                 // reconnecting by itself.
-                if (Safe(target.Refusal) is { } later) return Finish(target, new("refused", later, Waited(began)));
+                if (Safe(Refusal) is { } later) return Finish(target, new("refused", later, Waited(began)));
                 return Finish(target, new("settled", null, Waited(began)));
             }
             for (var busy = 0; ; busy++)
@@ -120,7 +113,7 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
                     // A send that began since the look above (the provider could not stop the helper under it) is
                     // answered by the look at the top of the next round. Busy with none in flight is something else
                     // holding the helper, such as a connect starting.
-                    if (target.MutationsInFlight == 0 && Safe(target.Refusal) is { } holding) return Finish(target, new("refused", holding, 0));
+                    if (target.MutationsInFlight == 0 && Safe(Refusal) is { } holding) return Finish(target, new("refused", holding, 0));
                     await Task.Delay(Poll, time);
                     continue;
                 }

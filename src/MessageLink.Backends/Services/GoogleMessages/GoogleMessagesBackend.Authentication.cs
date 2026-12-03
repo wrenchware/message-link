@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -43,11 +43,11 @@ internal sealed partial class GoogleMessagesBackend
         BeginSignIn();
         try
         {
-            await gate.WaitAsync(token);
+            await Helper.EnterAsync(token);
             var renewing = false;
             try
             {
-                connected = false;
+                Helper.MarkDown();
                 LastSignInFailure = null;
                 var saved = Files.SessionSaved;
                 // A QR pairing has no sign-in to renew, so a Google-account sign-in over it is a new pairing.
@@ -61,10 +61,10 @@ internal sealed partial class GoogleMessagesBackend
                 // connection was down) is saved first, as ConnectAsync does when it replaces one.
                 var previousHelper = helper;
                 if (previousHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(previousHelper,lastKnown,"replaced");
-                helper = null;
+                Helper.Release();
                 if (previousHelper is not null) await previousHelper.DisposeAsync();
                 while (realtime.Reader.TryRead(out _)) { }
-                await using var renewal = await Helpers.StartAsync(null, Slot.HelperEnvironment, token);
+                await using var renewal = await Helper.LaunchAsync(null, Slot.HelperEnvironment, token);
                 JsonElement result;
                 // Whether Google issued new sign-in cookies, which is what restarts its two-hour clock
                 // (GoogleSignInClock).
@@ -135,7 +135,7 @@ internal sealed partial class GoogleMessagesBackend
                 throw SignInFailure(ex.Message);
             }
             catch (Exception failure) { GoogleMessagesLog.Write($"sign_in failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
-            finally { gate.Release(); }
+            finally { Helper.Leave(); }
         }
         finally { signingIn = false; }
     }

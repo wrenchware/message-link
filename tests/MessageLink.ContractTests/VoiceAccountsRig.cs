@@ -59,7 +59,7 @@ internal sealed class VoiceAccountsRig : IAsyncDisposable
                 default: return new { };
             }
         });
-        Accounts = new(Browser, Protector) { Helpers = Helpers.Supervisor("gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol")) };
+        Accounts = new(Browser, Protector) { Launcher = Helpers };
         Accounts.Forget = key => async () => { if (Forgetting is { } held) await held(key); lock (Ended) Ended.Add("voice:" + key); };
         Port = new GoogleVoiceAccountsPort(Accounts);
         feed = new GoogleVoiceBackend(Accounts, null!).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, stop.Token);

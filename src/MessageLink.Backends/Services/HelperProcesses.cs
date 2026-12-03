@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services;
 
@@ -13,15 +14,15 @@ internal static class HelperProcesses
     public static readonly string[] Names = ["gmessages-helper", "messenger-helper", "gvoice-helper", "instagram-helper", "tailnet-helper"];
 
     /// <summary>Helpers started as processes beside the application: every backend's launcher outside the harness
-    /// (HelperSupervisor).</summary>
+    /// (HelperSlot).</summary>
     internal static readonly IHelperLauncher Launcher = new ProcessLauncher();
 
     private sealed class ProcessLauncher : IHelperLauncher
     {
-        public bool Installed(string executable) => File.Exists(MessageLink.GoogleMessages.Spike.HelperExecutables.PathFor(executable));
-        public Task<MessageLink.GoogleMessages.Spike.HelperConnection> StartAsync(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment,
+        public bool Installed(string executable) => File.Exists(HelperExecutables.PathFor(executable));
+        public Task<HelperConnection> StartAsync(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment,
             CancellationToken cancellationToken) =>
-            MessageLink.GoogleMessages.Spike.HelperConnection.StartAsync(MessageLink.GoogleMessages.Spike.HelperExecutables.PathFor(executable), arguments, cancellationToken, environment);
+            HelperConnection.StartAsync(HelperExecutables.PathFor(executable), arguments, cancellationToken, environment);
     }
 
     // Each helper found: the index of its name, whether it started before the cutoff, its process id and start time.

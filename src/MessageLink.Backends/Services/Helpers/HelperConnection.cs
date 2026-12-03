@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // Where a helper executable is: beside the application, with the platform's executable suffix.
 internal static class HelperExecutables

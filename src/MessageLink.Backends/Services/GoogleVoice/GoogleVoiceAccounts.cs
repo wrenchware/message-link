@@ -4,7 +4,7 @@ using System.Text.Json;
 using MessageLink.App;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.GoogleVoice;
@@ -736,13 +736,13 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     private readonly GoogleVoiceAccounts owner;
     private readonly LatestGenerationWriter<Dictionary<string, string>> cookieWriter;
     private readonly CancellationTokenSource lifetime = new();
-    private int disposed;
-    private HelperConnection? helper;
+    // The helper calls go to now, as the slot holds it.
+    private HelperConnection? helper => Helper.Current;
     public string Key { get; private set; } = "";
     public string? Number { get; private set; }
     public string State { get; private set; } = "Connecting…";
     public int? ConversationCount { get; private set; }
-    public bool IsConnected { get; private set; }
+    public bool IsConnected => Helper.IsReady;
     public string? ProfileId { get; }
     private readonly object madeSync = new();
     private DateTimeOffset? signInMadeAt;
@@ -750,7 +750,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     public DateTimeOffset? SignInMadeAt { get { lock (madeSync) return signInMadeAt; } internal set { lock (madeSync) signInMadeAt = value; } }
     internal CancellationToken RecoveryToken => lifetime.Token;
     internal RecoveryOwnership Recovery { get; } = new();
-    internal bool IsDisposed => Volatile.Read(ref disposed) != 0;
+    internal bool IsDisposed => Helper.IsClosed;
     // Its helper ended by itself (not by a sign-out, a replacement or shutdown).
     internal bool HelperStopped { get; private set; }
 
@@ -758,30 +758,32 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     {
         this.owner = owner;
         ProfileId = profileId;
+        // Its own helper, started from the owner's launcher. Connection health's Restart names the account by its key
+        // and reaches whichever account holds it now (GoogleVoiceAccounts.RestartTarget), so this slot serves no
+        // restart itself.
+        Helper = new("gvoice", "gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol")) { Launcher = owner.Launcher };
         cookieWriter = new(SaveRenewedAsync, cookies => cookies.Clear());
     }
 
     public async Task<string> StartAsync(Dictionary<string, string> cookies, string? knownKey, CancellationToken cancellationToken)
     {
-        if (!owner.Helpers.Installed) throw new InvalidOperationException("helper_missing");
+        if (!Helper.Installed) throw new InvalidOperationException("helper_missing");
         // A saved account's key is known before login, so a restore or restart that fails at login still shows in
         // Connection health as a helper that stopped. A new sign-in has no key until login names the number.
-        var started = await owner.Helpers.StartAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, "") : null, null, cancellationToken);
+        var started = await Helper.LaunchAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, "") : null, null, cancellationToken);
         GoogleVoiceLog.Write("helper starting");
-        helper = started;
-        started.Received += (kind, data) => { if (ReferenceEquals(helper, started)) OnEvent(kind, data); };
         // A helper that ends by itself (a crash, or HelperRequests ending one whose reply was overdue) is started
         // again. Signing out, replacing and shutting down clear helper before it ends, so they never get here.
-        started.Disconnected += () =>
+        Helper.Adopt(started, new(Received: OnEvent, Stopped: stopped =>
         {
-            if (!ReferenceEquals(helper, started)) return;
+            if (!Helper.IsCurrent(stopped)) return;
             HelperStopped = true;
             GoogleVoiceLog.Write($"helper stopped account={GoogleVoiceLog.Tag(Key)}");
-            IsConnected = false;
+            Helper.MarkDown();
             State = owner.Restart(this, "helper_stopped") ? "Reconnecting…" : "Disconnected";
             owner.NotifyChanged();
-        };
-        await owner.Helpers.GreetAsync(started, cancellationToken);
+        }));
+        await Helper.GreetAsync(started, cancellationToken);
         GoogleVoiceLog.Write("helper hello ok");
         var login = await started.CallAsync("login", new { cookies }, cancellationToken);
         // Google accepted the account but it has no Voice number: told apart from a failed login, which reads as a
@@ -799,7 +801,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         GoogleVoiceLog.Write($"login ok account={GoogleVoiceLog.Tag(Key)} attempt={(login.TryGetProperty("attempt", out var attempt) ? attempt.GetString() : "unknown")}");
         await started.CallAsync("connect", null, cancellationToken);
         GoogleVoiceLog.Write($"connect ok account={GoogleVoiceLog.Tag(Key)}");
-        IsConnected = true;
+        Helper.MarkReady(started);
         State = "Connected";
         await RefreshCountAsync(cancellationToken);
         return Number;
@@ -842,7 +844,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         owner.NotifyChanged();
     }
 
-    private void OnEvent(string kind, JsonElement data)
+    private void OnEvent(HelperConnection from, string kind, JsonElement data)
     {
         switch (kind)
         {
@@ -860,7 +862,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
                 break;
             case "disconnected":
                 GoogleVoiceLog.Write($"event disconnected account={GoogleVoiceLog.Tag(Key)}");
-                IsConnected = false;
+                Helper.MarkDown();
                 // The helper gave up on realtime after repeated failures. A recovered read or a renewed sign-in can
                 // still bring it back by itself, which the restart checks for before it replaces the helper.
                 var final = data.TryGetProperty("final", out var ended) && ended.ValueKind == JsonValueKind.True;
@@ -869,7 +871,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
                 break;
             case "connected":
                 GoogleVoiceLog.Write($"event connected account={GoogleVoiceLog.Tag(Key)}");
-                IsConnected = true; State = "Connected"; owner.NotifyChanged();
+                Helper.MarkReady(from); State = "Connected"; owner.NotifyChanged();
                 break;
             case "changed":
                 owner.NotifyConversations(this, data);
@@ -884,38 +886,32 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         finally { cookies.Clear(); }
     }
 
-    internal void ShowRecovering() { IsConnected = false; State = "Reconnecting…"; owner.NotifyChanged(); }
-    internal void RequireSignIn() { NeedsSignIn = true; IsConnected = false; State = "Sign in again"; owner.NotifyChanged(); }
+    internal void ShowRecovering() { Helper.MarkDown(); State = "Reconnecting…"; owner.NotifyChanged(); }
+    internal void RequireSignIn() { NeedsSignIn = true; Helper.MarkDown(); State = "Sign in again"; owner.NotifyChanged(); }
     // Google refused the session and the browser could not renew it: only signing in again helps.
     internal bool NeedsSignIn { get; private set; }
 
-    // The helper running for this account now, for Connection health's Restart (GoogleVoiceAccounts.RestartTarget).
-    internal HelperConnection? Helper => helper;
+    /// <summary>This account's helper: the one running for it now, whether it is connected, and whether the account is
+    /// gone.</summary>
+    internal HelperSlot Helper { get; }
 
-    // For a restart somebody asked for: the helper is let go as one that stopped by itself would leave the account —
-    // detached, so its events and its end are ignored as a replaced helper's are, and marked stopped, so the
-    // replacement is listed under this account from the start. Unless forced, only while no send is under way on it;
-    // forced with a mark, only while none has begun since the mark was read; false, with nothing changed, otherwise.
-    internal async Task<bool> StopForRestartAsync(bool force, string? through = null)
+    // For a restart somebody asked for, once its helper is sealed (GoogleVoiceAccounts.RestartAsync): the helper is let
+    // go as one that stopped by itself would leave the account — detached, so its events and its end are ignored as a
+    // replaced helper's are, and marked stopped, so the replacement is listed under this account from the start.
+    internal async Task LetGoForRestartAsync(HelperConnection sealedHelper)
     {
-        if (helper is not { } started) return true;
-        if (!HelperSupervisor.Seal(started, force, through)) return false;
-        helper = null;
+        if (!Helper.Release(sealedHelper)) return;
         HelperStopped = true;
-        IsConnected = false;
         State = "Reconnecting…";
         owner.NotifyChanged();
-        await started.DisposeAsync();
-        return true;
+        await sealedHelper.DisposeAsync();
     }
 
     public async ValueTask DisposeAsync()
     {
-        if (Interlocked.Exchange(ref disposed, 1) != 0) return;
+        if (!Helper.CloseForGood()) return;
         lifetime.Cancel();
-        var started = helper;
-        helper = null;
-        IsConnected = false;
+        var started = Helper.Release();
         if (started is not null) await started.DisposeAsync();
         await cookieWriter.Completion;
         lifetime.Dispose();

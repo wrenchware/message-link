@@ -3,7 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services;
 

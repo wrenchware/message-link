@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // Each instance belongs to one process generation. Abandoned calls retain their slot until their reply
 // arrives or the transport deadline expires; cancellation never hands their answer to another caller.

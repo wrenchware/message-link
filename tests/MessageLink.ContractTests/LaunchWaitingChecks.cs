@@ -7,7 +7,7 @@ using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // Launch-time handling: a service still connecting is waited for, never taken as a failure or an answer, and what was
 // asked of it a few seconds too early is asked again once it has connected. Synthetic ids and bytes only.

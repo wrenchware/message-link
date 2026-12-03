@@ -84,13 +84,13 @@ internal static class ServerAdminReviewChecks
         var protector = new TestKit.XorProtector();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var backend = new MessengerBackend(protector);
-        var backendGate = (SemaphoreSlim)typeof(MessengerBackend).GetField("gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(backend)!;
-        Check(!File.Exists(MessageLink.GoogleMessages.Spike.HelperExecutables.PathFor("messenger-helper")), "a provider helper could start in this test");
+        var backendGate = backend.Helper;
+        Check(!File.Exists(MessageLink.App.Services.Helpers.HelperExecutables.PathFor("messenger-helper")), "a provider helper could start in this test");
         try
         {
             File.WriteAllBytes(path, await protector.ProtectAsync("""{"cookies":{"c_user":"synthetic-a","xs":"synthetic"}}"""u8.ToArray()));
             var earlier = ((MessengerSavedSession.Usable)await backend.ReadSavedSessionAsync()).Cookies;
-            await backendGate.WaitAsync();
+            await backendGate.EnterAsync();
             var waiting = backend.ConnectAsync(earlier, adoptLegacy: true);
             byte[] replacement;
             try
@@ -101,7 +101,7 @@ internal static class ServerAdminReviewChecks
                 replacement = await protector.ProtectAsync("""{"cookies":null}"""u8.ToArray());
                 File.WriteAllBytes(path, replacement);
             }
-            finally { backendGate.Release(); }
+            finally { backendGate.Leave(); }
             var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => waiting.WaitAsync(Bound));
             Check(refused.Message == MessengerFailure.SessionUnusable && File.ReadAllBytes(path).AsSpan().SequenceEqual(replacement), "connect reused cookies from before the replacement");
             Console.WriteLine("PASS A queued saved-session connect rereads and uses the replacement under the backend lock; an existing unusable replacement cannot reconnect the earlier account");
@@ -147,7 +147,7 @@ internal static class ServerAdminReviewChecks
         {
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes(first));
             using var backend = new InstagramBackend(protector, new Presence(), store);
-            var backendGate = (SemaphoreSlim)typeof(InstagramBackend).GetField("gate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(backend)!;
+            var backendGate = backend.Helper;
             protector.Pause = true;
             // This login only writes the synthetic envelope, as a helper's successful login does. It starts no process
             // and reaches no service.
@@ -166,7 +166,7 @@ internal static class ServerAdminReviewChecks
 
             async Task ReplaceAsync()
             {
-                var acquired = backendGate.WaitAsync();
+                var acquired = backendGate.EnterAsync();
                 // A replacement blocked by the resume lets that resume finish first. If it acquired the lock, complete
                 // replacement before the paused old read returns.
                 if (!acquired.IsCompletedSuccessfully) protector.Continue.TrySetResult();
@@ -176,7 +176,7 @@ internal static class ServerAdminReviewChecks
                     await store.ForgetAsync(firstKey);
                     await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes(replacement));
                 }
-                finally { backendGate.Release(); protector.Continue.TrySetResult(); }
+                finally { backendGate.Leave(); protector.Continue.TrySetResult(); }
             }
         }
         finally { protector.Continue.TrySetResult(); try { Directory.Delete(root, true); } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { } }

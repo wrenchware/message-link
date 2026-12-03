@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text.Json;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // A Messenger helper's lifecycle, run with every harness: a call cancelled mid-answer leaves its
 // helper running and the next call its own answer, a dying helper's last words are kept as its reason, and a busy

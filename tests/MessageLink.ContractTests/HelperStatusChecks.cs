@@ -1,4 +1,4 @@
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // Connection health's helper lines come from the app's own registry: each service's helper by the scope it serves, how
 // many times it started this session and how the last one ended. The stand-in helpers are Windows' own findstr (stops
@@ -81,17 +81,17 @@ internal static class HelperStatusChecks
     {
         var root = RepositoryRoot();
         string Source(string path) => File.ReadAllText(Path.Combine(root, path));
-        Check(Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs").Contains("helper = await Helpers.StartAsync(Models.Qualify(\"\"), Slot.HelperEnvironment, current.Token);", StringComparison.Ordinal));
-        Check(Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs").Contains("var started = await Helpers.StartAsync(Models.Qualify(\"\"), Slot.HelperEnvironment, cancellationToken);", StringComparison.Ordinal));
-        Check(Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs").Contains("var started = await Helpers.StartAsync(Slot.Ids.Qualify(\"instagram:\"), Slot.HelperEnvironment, cancellationToken);", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs").Contains("var owner = await Helper.StartAsync(Models.Qualify(\"\"), Slot.HelperEnvironment, new(Received:", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs").Contains("var started = await Helper.LaunchAsync(Models.Qualify(\"\"), Slot.HelperEnvironment, cancellationToken);", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs").Contains("var started = await Helper.LaunchAsync(Slot.Ids.Qualify(\"instagram:\"), Slot.HelperEnvironment, cancellationToken);", StringComparison.Ordinal));
         var voice = Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.cs");
         // A saved account is scoped before login, so a restore that fails at login is listed as stopped; a new sign-in,
         // or a replacement for a helper still running, once login names the account.
-        Check(voice.Contains("var started = await owner.Helpers.StartAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, \"\") : null, null, cancellationToken);", StringComparison.Ordinal));
+        Check(voice.Contains("var started = await Helper.LaunchAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, \"\") : null, null, cancellationToken);", StringComparison.Ordinal));
         Check(voice.Contains("recoveryOf is null || recoveryOf.HelperStopped ? expectedKey : null", StringComparison.Ordinal));
         Check(voice.Contains("started.Scope ??= GoogleVoiceModels.Qualify(Key, \"\");", StringComparison.Ordinal));
         Check(Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs") is var renewal && !renewal.Contains(".Scope =", StringComparison.Ordinal)
-            && renewal.Contains("await Helpers.StartAsync(null, Slot.HelperEnvironment, token)", StringComparison.Ordinal));
+            && renewal.Contains("await Helper.LaunchAsync(null, Slot.HelperEnvironment, token)", StringComparison.Ordinal));
         Console.WriteLine("PASS Google Messages, Messenger, Instagram and each Voice account give their helper its scope; a renewal helper stays unlisted");
     }
 

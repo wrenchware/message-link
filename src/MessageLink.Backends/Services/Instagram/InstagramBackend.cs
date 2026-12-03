@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using MessageLink.App.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -29,21 +29,16 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private static readonly TimeSpan ListFreshness = TimeSpan.FromSeconds(3);
 
-    private readonly SemaphoreSlim gate = new(1, 1);
     private readonly InstagramSessionStore store;
     // Bounded and dropping the oldest; a drop reaches the reader as a resync.
     private readonly RealtimeBuffer realtime = new(256, line => InstagramLog.Write("instagram " + line));
 
-    private HelperConnection? helper;
+    // The helper calls go to now, as the slot holds it.
+    private HelperConnection? helper => Helper.Current;
     private InstagramIdentity? identity;
     private InstagramChat[] chats = [];
     private DateTimeOffset chatsReadAt;
     private bool restored;
-    private volatile bool ready;
-    // Set when the app puts Instagram down on purpose — signing out or quitting — so a deliberate close does not look
-    // like a helper that fell over. Only a start the user asked for clears it; an automatic one refuses to run.
-    private volatile bool closing;
-    private volatile bool disposed;
     // Whether something will reconnect Instagram without the user: the launch restore while it runs, or a recovery
     // scheduled after a helper stopped. True from the start when a session is saved, so a conversation opened at launch
     // says "reconnecting" from the first moment rather than "not connected" and then "reconnecting".
@@ -68,6 +63,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         ReadMarks = new(knowledge);
         presence = appPresence;
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
+        // Run in app mode (--app); its default mode contacts nothing.
+        Helper = new("instagram", "instagram-helper", 2,
+            () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
+        Helper.Serve(RestartRefusal, RestartAsync);
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
         // but a new sign-in.
         LoadGuard();
@@ -106,7 +105,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// </summary>
     internal string? SavedSessionProblem { get; private set; }
 
-    public bool IsConnected => ready && helper is not null && identity is not null;
+    public bool IsConnected => Helper.IsReady && identity is not null;
 
     /// The account this session is signed in as, named by <see cref="InstagramAccount"/>. Null until a session
     /// starts, and null rather than a guess where Instagram named neither.
@@ -146,10 +145,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // The login hook lets the offline contracts use a store-only login in place of a provider executable.
     internal async Task<int> ResumeAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic, CancellationToken cancellationToken = default)
     {
-        await gate.WaitAsync(cancellationToken);
+        await Helper.EnterAsync(cancellationToken);
         int shown;
         try { shown = await ResumeLockedAsync(start, automatic, cancellationToken); }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
         return shown;
     }
@@ -221,10 +220,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     private async Task<int> StartAsync(object login, bool automatic, CancellationToken cancellationToken)
     {
-        await gate.WaitAsync(cancellationToken);
+        await Helper.EnterAsync(cancellationToken);
         int shown;
         try { shown = await StartLockedAsync(login, automatic, cancellationToken); }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         return shown;
     }
@@ -240,7 +239,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (key is null && input.TryGetProperty("session", out var saved) && saved.TryGetProperty("accountKey", out var account)) key = account.GetString();
             await validate(key, cancellationToken);
         }
-        if (!Helpers.Installed)
+        if (!Helper.Installed)
         {
             InstagramLog.Write($"instagram connect start_failed reason={HelperStartFailure.Missing} win32=none");
             throw new BackendException(BackendFailure.Unavailable, HelperStartFailure.MissingSentence);
@@ -260,25 +259,21 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             var previousAccount = identity?.AccountKey;
             // A close asked for while this waited for the gate wins. Only a start somebody asked for clears it, since
             // signing in again after signing out is exactly that; a restore or a recovery never does.
-            if (disposed || automatic && closing) throw new OperationCanceledException("Instagram is closing.");
-            closing = false;
+            if (Helper.IsClosed || automatic && Helper.IsClosing) throw new OperationCanceledException("Instagram is closing.");
+            Helper.Reopen();
             var clock = System.Diagnostics.Stopwatch.StartNew();
-            var started = await Helpers.StartAsync(Slot.Ids.Qualify("instagram:"), Slot.HelperEnvironment, cancellationToken);
-            started.Disconnected += () => Stopped(started);
-            started.Received += (kind, data) => { if (kind == "counts" && ReferenceEquals(helper, started)) ObserveRealtime(data); };
-            // Typing has its own event, so the frequent counts frames are not cloned for it.
-            started.Typing += data => { if (ReferenceEquals(helper, started)) ReceiveTyping(data); };
+            var started = await Helper.LaunchAsync(Slot.Ids.Qualify("instagram:"), Slot.HelperEnvironment, cancellationToken);
             lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
-            helper = started;
+            Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping, Stopped: Stopped));
             // The helper took time to start, and the server may have held this account (or the app closed it)
             // meanwhile: a close that came then found no helper to close. Asked again now that there is one, and still
             // under this lock, so a hold's close cannot be followed by a login. The helper is put down here without a
             // word to the service.
             if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            if (disposed || closing) throw new OperationCanceledException("Instagram is closing.");
+            if (Helper.IsClosing) throw new OperationCanceledException("Instagram is closing.");
             // A new helper session has handed nothing out yet: what the last one named does not say a picture is gone.
             MessageLink.Presentation.Services.MediaNews.Forget(Slot.Ids.Qualify("instagram:"));
-            await Helpers.GreetAsync(started, cancellationToken);
+            await Helper.GreetAsync(started, cancellationToken);
             var helloMs = clock.ElapsedMilliseconds;
             var signedIn = await started.CallAsync("login", login, cancellationToken);
             startResumed = signedIn.ValueKind == JsonValueKind.Object && signedIn.TryGetProperty("resumed", out var resumed)
@@ -318,7 +313,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
             // say.
             reconnectComing = false;
-            ready = true;
+            Helper.MarkReady(started);
             WaitEnded("connected");
             realtime.Writer.TryWrite(new(RealtimeKind.Connected, ReceivedAt: DateTimeOffset.UtcNow));
             InstagramLog.Write($"instagram connect resumed={startResumed} hello_ms={helloMs} login_ms={loginMs - helloMs} " +
@@ -716,7 +711,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                     if (!ReferenceEquals(helper, started)) continue;
                     refused = code;
                     Hold(code);
-                    ready = false;
+                    Helper.MarkDown();
                     failures = 0;
                     InstagramLog.Write($"instagram poll stopped code={code}");
                     realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired, ReceivedAt: DateTimeOffset.UtcNow));
@@ -788,8 +783,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // silently, until the next launch or a Reconnect by hand.
     private void Stopped(HelperConnection stopped)
     {
-        if (!ReferenceEquals(Interlocked.CompareExchange(ref helper, null, stopped), stopped)) return;
-        ready = false;
+        if (!Helper.Release(stopped)) return;
         ForgetTyping();
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
         var since = readySince;
@@ -800,7 +794,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // A session Instagram refused, by the poll or on the realtime connection, is the user's to sign in again.
         var refusedWith = refused ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
         string? declined;
-        lock (recovery) declined = recovery.Refuse(reached, uptime, closing, refusedWith);
+        lock (recovery) declined = recovery.Refuse(reached, uptime, Helper.IsClosing, refusedWith);
         // How it ended in fixed words only: the helper's standard error is runtime output that can quote anything.
         InstagramLog.Write(InstagramLog.HelperStopped(uptime, reached, stopped.LastError, declined));
         if (declined is null) { reconnectComing = true; _ = RecoverAsync(); }
@@ -819,13 +813,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             lock (recovery) attempt = recovery.Take();
             if (attempt == 0) break;
             await Task.Delay(InstagramRecovery.Delay(attempt));
-            if (closing || disposed) return;
-            if (helper is not null || gate.CurrentCount == 0)
+            if (Helper.IsClosing) return;
+            if (helper is not null || Helper.Entered)
             {
                 InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
                 // That start decides it. Once it is over, a start that failed leaves nothing else reconnecting.
-                await gate.WaitAsync();
-                gate.Release();
+                await Helper.EnterAsync();
+                Helper.Leave();
                 if (!IsConnected) ExpectReconnect(false);
                 return;
             }
@@ -990,7 +984,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private bool Reconnecting(out SendPermission permission)
     {
         permission = new(false, "Instagram is reconnecting.", null, Pending: true);
-        return helper is not null || reconnectComing && !closing;
+        return helper is not null || reconnectComing && !Helper.IsClosing;
     }
 
     // The helper's maxSendLength (send.go), which it holds a send, a reply, a first message and an edit to in UTF-8
@@ -1208,7 +1202,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // tries again. Only a session Instagram refused, or nothing left to reconnect it, is the user's to act on.
     private BackendException NotConnected(string kind = "other")
     {
-        if (!InstagramWaiting.Waits(helper is not null, reconnectComing, closing, RefusedWith()))
+        if (!InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, RefusedWith()))
             return new(BackendFailure.AuthenticationRequired, "Instagram is not connected. Sign in to Instagram in Settings.");
         if (waits.Answered(kind) is { } first) InstagramLog.Write(first);
         return new(BackendFailure.NotReady, "Instagram is reconnecting.");
@@ -1228,7 +1222,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         await CloseAsync(keepSession: false);
         // Wait out any start that was already past its own check, and close what it opened, so nothing signs this
         // account back in after its session is gone.
-        await gate.WaitAsync();
+        await Helper.EnterAsync();
         try
         {
             await CloseCoreAsync();
@@ -1253,7 +1247,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // The release on the disk before the sign-out is done: a restart or another backend after it reads no hold.
             await GuardWrittenAsync();
         }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -1273,7 +1267,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     private async Task CloseAsync(bool keepSession)
     {
-        closing = true;
+        Helper.BeginClosing();
         reconnectComing = false;
         WaitEnded("closing");
         if (keepSession && IsConnected && helper is { } current)
@@ -1286,8 +1280,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     private async Task CloseCoreAsync()
     {
-        ready = false;
-        if (Interlocked.Exchange(ref helper, null) is not { } running) return;
+        if (Helper.Release() is not { } running) return;
         ForgetTyping();
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
         try { await running.DisposeAsync(); } catch (Exception) { }
@@ -1296,7 +1289,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// <summary>The service provider's asynchronous disposal: the same bounded close as quitting.</summary>
     public async ValueTask DisposeAsync()
     {
-        disposed = true;
+        Helper.CloseForGood();
         await CloseAsync(keepSession: true);
     }
 
@@ -1306,9 +1299,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// </summary>
     public void Dispose()
     {
-        disposed = true;
-        closing = true;
-        ready = false;
-        if (Interlocked.Exchange(ref helper, null) is { } started) _ = started.DisposeAsync().AsTask();
+        Helper.CloseForGood();
+        if (Helper.Release() is { } started) _ = started.DisposeAsync().AsTask();
     }
 }

@@ -1,0 +1,293 @@
+using System.Text.Json;
+
+namespace MessageLink.App.Services.Helpers;
+
+/// <summary>Where a service's current helper stands. One state at a time; <see cref="HelperSlot"/> makes every
+/// move.</summary>
+internal enum HelperState
+{
+    /// <summary>Nothing takes calls: no helper yet, one still starting, or one that stopped and is held until a connect
+    /// replaces it.</summary>
+    Down,
+    /// <summary>The current helper takes calls.</summary>
+    Ready,
+    /// <summary>A restart has closed the helper off and is putting another in its place. Nothing new goes to the old
+    /// one, so a send waits for, or is refused until, its replacement rather than reaching a helper that drops it
+    /// unwritten.</summary>
+    Restarting,
+}
+
+/// <summary>
+/// Whether the service is being put down on purpose, apart from its helper's state: a closing service still answers
+/// on a ready helper until its close lets the helper go, and only refuses to start or recover one.
+/// </summary>
+internal enum HelperClosing
+{
+    Open,
+    /// <summary>A sign-out, a quit or a hold: only a start somebody asked for opens it again, never a
+    /// recovery.</summary>
+    Closing,
+    /// <summary>For good: the backend disposed, or its host stopping.</summary>
+    Closed,
+}
+
+/// <summary>
+/// One service's helper as its backend holds it: which helper is current, the lock a connect holds while it replaces
+/// one, the state that helper is in (<see cref="HelperState"/>) and whether the service is being put down
+/// (<see cref="HelperClosing"/>), how a helper comes to be running (started with its scope, its events adopted,
+/// greeted), and a restart's seal-then-replace. The backend supplies what only it knows: whether it may restart now, in
+/// its own words and order made from this slot's, and its restart, which reads its saved session and connects from it.
+/// </summary>
+/// <remarks>
+/// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
+/// read from whichever helper is current. Each Voice account has a slot of its own (GoogleVoiceAccount).
+/// </remarks>
+internal sealed class HelperSlot(string name, string executable, int protocol, Func<Exception> outOfDate, string? arguments = null) : IHelperRestartTarget
+{
+    // The refusals every service gives in these words (HelperRestarts.Describe words them for a person).
+    public const string NotSignedIn = "not_signed_in";
+    public const string Closing = "closing";
+    public const string Busy = HelperRestarts.Busy;
+    public const string Reconnecting = "reconnecting";
+
+    private readonly object sync = new();
+    private readonly SemaphoreSlim startLock = new(1, 1);
+    private volatile HelperConnection? current;
+    private volatile HelperState state;
+    private volatile HelperClosing closing;
+    // A slot no backend serves (a Voice account's: its restart is the key's) restarts nothing.
+    private Func<string?> refusal = () => "not_started";
+    private Func<bool, string?, Task<string?>> restart = (_, _) => Task.FromResult<string?>("not_started");
+
+    /// <summary>Where its helpers come from: the executable beside the application, or the harness's
+    /// stand-in.</summary>
+    public IHelperLauncher Launcher { get; set; } = HelperProcesses.Launcher;
+    /// <summary>The fixed word the restart log names this helper by: google_messages, messenger, instagram or
+    /// gvoice.</summary>
+    public string Name => name;
+    /// <summary>The protocol this build speaks with the helper, as its hello says it.</summary>
+    public int Protocol => protocol;
+    /// <summary>Whether the helper is installed where it is started from.</summary>
+    public bool Installed => Launcher.Installed(executable);
+
+    /// <summary>The helper calls go to now, or null.</summary>
+    public HelperConnection? Current => current;
+    public HelperState State => state;
+    public bool IsReady => state == HelperState.Ready;
+    public bool IsRestarting => state == HelperState.Restarting;
+    /// <summary>Put down on purpose, for now or for good.</summary>
+    public bool IsClosing => closing != HelperClosing.Open;
+    public bool IsClosed => closing == HelperClosing.Closed;
+    public bool IsCurrent(HelperConnection helper) => ReferenceEquals(current, helper);
+
+    /// <summary>
+    /// Raised after the current helper changed: one put in place, or the one there let go (closed, stopped, replaced).
+    /// Raised on the thread that made the change, outside the slot's lock.
+    /// </summary>
+    public event Action? Changed;
+
+    /// <summary>The backend's part of Connection health's Restart: why it may not run now, and the restart itself.
+    /// Given once, as the backend is built.</summary>
+    public void Serve(Func<string?> refusal, Func<bool, string?, Task<string?>> restart)
+    {
+        this.refusal = refusal;
+        this.restart = restart;
+    }
+
+    // The lock a connect holds while it replaces the helper, and a restart while it decides to.
+
+    public Task EnterAsync(CancellationToken cancellationToken = default) => startLock.WaitAsync(cancellationToken);
+    public Task<bool> TryEnterAsync(TimeSpan patience) => startLock.WaitAsync(patience);
+    public bool TryEnter() => startLock.Wait(0);
+    public void Leave() => startLock.Release();
+    /// <summary>Whether a connect (or anything else that replaces the helper) holds the lock now.</summary>
+    public bool Entered => startLock.CurrentCount == 0;
+
+    /// <summary>
+    /// Starts a helper with the connection scope it serves, adopts it as the current one with its events, and greets
+    /// it. A hello that names another protocol, or none, is refused in the service's words before anything else is
+    /// asked of it, and the helper stays current for the caller's cleanup to close. A backend with checks of its own
+    /// between the adoption and the hello makes the three steps itself.
+    /// </summary>
+    public async Task<HelperConnection> StartAsync(string? scope, IReadOnlyDictionary<string, string>? environment, HelperEvents events,
+        CancellationToken cancellationToken)
+    {
+        var started = await LaunchAsync(scope, environment, cancellationToken);
+        Adopt(started, events);
+        await GreetAsync(started, cancellationToken);
+        return started;
+    }
+
+    /// <summary>
+    /// Puts a started helper in place as the current one. Its events reach the backend only while it is current, and
+    /// its end always does: whether that end is the current helper's is the backend's to ask
+    /// (<see cref="Release(HelperConnection)"/>, or <see cref="IsCurrent"/> for a service that holds a stopped helper
+    /// until it is replaced).
+    /// </summary>
+    public void Adopt(HelperConnection started, HelperEvents events)
+    {
+        if (events.Received is { } received) started.Received += (kind, data) => { if (IsCurrent(started)) received(started, kind, data); };
+        // Typing has its own event, so the frequent counts frames are not cloned for it.
+        if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(data); };
+        if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
+        lock (sync) current = started;
+        Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Starts a helper that is nobody's current one (a renewal's), with the connection scope it serves when it has one:
+    /// only a scoped helper is a service's own in Connection health (HelperConnection.Scope). Nothing has been said to
+    /// it yet.
+    /// </summary>
+    public async Task<HelperConnection> LaunchAsync(string? scope, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
+    {
+        var started = await Launcher.StartAsync(executable, arguments, environment, cancellationToken);
+        if (scope is not null) started.Scope = scope;
+        return started;
+    }
+
+    /// <summary>The helper's hello. One that names another protocol, or none, is refused in the service's
+    /// words.</summary>
+    public async Task GreetAsync(HelperConnection helper, CancellationToken cancellationToken)
+    {
+        var hello = await helper.CallAsync("hello", null, cancellationToken);
+        if (hello.ValueKind != JsonValueKind.Object || !hello.TryGetProperty("protocol", out var spoken)
+            || spoken.ValueKind != JsonValueKind.Number || !spoken.TryGetInt32(out var said) || said != protocol) throw outOfDate();
+    }
+
+    /// <summary>The started helper is ready for calls: true when it is still the current one. A restart's replacement
+    /// ends the restart this way.</summary>
+    public bool MarkReady(HelperConnection started)
+    {
+        lock (sync)
+        {
+            if (!ReferenceEquals(current, started)) return false;
+            state = HelperState.Ready;
+            return true;
+        }
+    }
+
+    /// <summary>The current helper stops taking calls (it stopped answering, the service refused it) while it is kept.
+    /// Only a ready helper goes down: a restart keeps its own state.</summary>
+    public void MarkDown()
+    {
+        lock (sync) if (state == HelperState.Ready) state = HelperState.Down;
+    }
+
+    /// <summary>Lets the current helper go, for its owner to close: returns it, or null when there was none.</summary>
+    public HelperConnection? Release()
+    {
+        HelperConnection? released;
+        lock (sync)
+        {
+            released = current;
+            if (released is null) return null;
+            current = null;
+            if (state == HelperState.Ready) state = HelperState.Down;
+        }
+        Changed?.Invoke();
+        return released;
+    }
+
+    /// <summary>Lets <paramref name="expected"/> go only while it is the current helper, checked and cleared in one
+    /// step: a replacement put in place meanwhile is never cleared as the one that stopped.</summary>
+    public bool Release(HelperConnection expected)
+    {
+        lock (sync)
+        {
+            if (!ReferenceEquals(current, expected)) return false;
+            current = null;
+            if (state == HelperState.Ready) state = HelperState.Down;
+        }
+        Changed?.Invoke();
+        return true;
+    }
+
+    /// <summary>Put down on purpose: automatic starts and recoveries are refused until <see cref="Reopen"/>.</summary>
+    public void BeginClosing()
+    {
+        lock (sync) if (closing == HelperClosing.Open) closing = HelperClosing.Closing;
+    }
+
+    /// <summary>A start somebody asked for opens a closing slot again; false, with nothing changed, once it is closed
+    /// for good.</summary>
+    public bool Reopen()
+    {
+        lock (sync)
+        {
+            if (closing == HelperClosing.Closed) return false;
+            closing = HelperClosing.Open;
+            return true;
+        }
+    }
+
+    /// <summary>Put down for good: nothing opens it again. True for the call that did it, false once it already
+    /// was.</summary>
+    public bool CloseForGood()
+    {
+        lock (sync)
+        {
+            if (closing == HelperClosing.Closed) return false;
+            closing = HelperClosing.Closed;
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Seal-then-replace, a restart's middle. The current helper is closed off first
+    /// (<see cref="HelperState.Restarting"/>), then sealed. Unforced, only while no call someone else would see is
+    /// under way; forced with a mark, only while none has begun since the mark was read; forced alone, whatever is in
+    /// flight. When it may not be sealed everything goes back as it was, <paramref name="refused"/> hands back what the
+    /// caller took for the restart, and the answer is <see cref="Busy"/>. Otherwise <paramref name="replace"/> puts
+    /// another helper in place of the sealed one (or of none) and answers null once connected or a fixed code. When it
+    /// failed with the sealed helper still current, that helper is closed by <paramref name="closeSealed"/> rather than
+    /// left refusing every call; a service without one replaces it at its next connect.
+    /// </summary>
+    public async Task<string?> ReplaceAsync(bool force, string? through, Func<HelperConnection?, Task<string?>> replace,
+        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null)
+    {
+        HelperConnection? sealedHelper;
+        HelperState was;
+        lock (sync)
+        {
+            sealedHelper = current;
+            was = state;
+            state = HelperState.Restarting;
+        }
+        if (sealedHelper is not null && !(force ? through is null || sealedHelper.SealThrough(through) : sealedHelper.SealIfIdle()))
+        {
+            lock (sync) if (state == HelperState.Restarting) state = was;
+            refused?.Invoke();
+            return Busy;
+        }
+        string? code;
+        try { code = await replace(sealedHelper); }
+        finally
+        {
+            lock (sync) if (state == HelperState.Restarting) state = HelperState.Down;
+        }
+        if (code is not null && sealedHelper is not null && closeSealed is not null && IsCurrent(sealedHelper))
+            try { await closeSealed(sealedHelper); } catch (Exception) { }
+        return code;
+    }
+
+    string? IHelperRestartTarget.Refusal() => refusal();
+    /// <summary>Contact-visible calls on the current helper still waiting for their answer.</summary>
+    public int MutationsInFlight => current?.OwnMutationsInFlight ?? 0;
+    /// <summary>Which helper is current and how many contact-visible calls have begun on it
+    /// (HelperConnection.OwnMutationMark).</summary>
+    public string? Mark => current?.OwnMutationMark;
+    public Task<string?> RestartAsync(bool force, string? through = null) => restart(force, through);
+}
+
+/// <summary>What a backend hears from its current helper: its events, with the helper they came from (only while it is
+/// current), and its end (always, with the helper that ended).</summary>
+internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<JsonElement>? Typing = null,
+    Action<HelperConnection>? Stopped = null);
+
+/// <summary>Where a helper's process comes from: the executable beside the application, or a stand-in.</summary>
+internal interface IHelperLauncher
+{
+    bool Installed(string executable);
+    Task<HelperConnection> StartAsync(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken);
+}

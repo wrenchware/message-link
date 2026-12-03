@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using MessageLink.App.Services;
 using MessageLink.WindowsPlatform;
-using MessageLink.GoogleMessages.Spike; // PairingClipboard and the helper transport
+using MessageLink.App.Services.Helpers; // the helper transport
 using MessageLink.Messenger.Spike;
 
 // Messenger connection spike: proves login, the event socket and session reuse without printing account content.

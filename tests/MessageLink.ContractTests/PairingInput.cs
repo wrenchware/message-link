@@ -1,8 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
 
-namespace MessageLink.GoogleMessages.Spike;
-
 internal static class PairingInput
 {
     public static Dictionary<string, string> Parse(string input)

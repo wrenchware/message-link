@@ -4,7 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using MessageLink.App.Services;
 using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Protocol;
 using MessageLink.Server.Linux;
 using MessageLink.Storage;
@@ -31,7 +31,7 @@ internal static class LinuxInstagramChecks
         foreach (var name in new[] { "gmessages-helper", "gvoice-helper", "Instagram-helper", "instagram-helper.exe", "instagram", "" })
             Check(!UnavailableProviders.Runs(name), name + " may start");
         Check(UnavailableProviders.InstagramHelper == "instagram-helper"
-            && File.ReadAllText(Path.Combine(Backends(), "Services", "Instagram", "InstagramBackend.Restart.cs")).Contains("new(\"instagram-helper\", 2,", StringComparison.Ordinal),
+            && File.ReadAllText(Path.Combine(Backends(), "Services", "Instagram", "InstagramBackend.cs")).Contains("new(\"instagram\", \"instagram-helper\", 2,", StringComparison.Ordinal),
             "the rule and the backend name the Instagram helper differently");
         Console.WriteLine("PASS messages-server may start Messenger's and Instagram's helpers and no other, by the exact file name the Instagram backend starts");
     }
@@ -183,7 +183,7 @@ internal static class LinuxInstagramChecks
         // The backend starts its helper only through HelperConnection (so through the rule), and Instagram's pacing is
         // the backends' own, untouched here.
         var backend = Directory.EnumerateFiles(Path.Combine(Backends(), "Services", "Instagram"), "*.cs").Select(File.ReadAllText).ToList();
-        Check(backend.All(text => !Regex.IsMatch(text, "Process\\.Start\\(|new Process\\(|ProcessStartInfo")) && backend.Any(text => text.Contains("new(\"instagram-helper\", 2,", StringComparison.Ordinal)) && backend.Any(text => text.Contains("await Helpers.StartAsync(", StringComparison.Ordinal)),
+        Check(backend.All(text => !Regex.IsMatch(text, "Process\\.Start\\(|new Process\\(|ProcessStartInfo")) && backend.Any(text => text.Contains("new(\"instagram\", \"instagram-helper\", 2,", StringComparison.Ordinal)) && backend.Any(text => text.Contains("await Helper.LaunchAsync(", StringComparison.Ordinal)),
             "the Instagram backend starts a process another way");
         Check(Directory.EnumerateFiles(folder, "*.cs").Select(File.ReadAllText).All(text => !Regex.IsMatch(text, "InstagramRestore\\.RetryDelay|InstagramPollSchedule|RemoteContactSearch|IAppPresence\\s*\\{")),
             "the Linux host changes Instagram's pacing");

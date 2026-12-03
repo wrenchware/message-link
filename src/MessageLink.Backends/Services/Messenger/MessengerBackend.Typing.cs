@@ -14,7 +14,7 @@ internal sealed partial class MessengerBackend : ITypingService
     private readonly object typingLock = new();
     private readonly Dictionary<string, Dictionary<string, DateTimeOffset>> typingNow = [];
     private readonly OutgoingTyping typingStops = new(TypingIdle);
-    private MessageLink.GoogleMessages.Spike.HelperConnection? typingHelper; // whose starts typingStops holds
+    private MessageLink.App.Services.Helpers.HelperConnection? typingHelper; // whose starts typingStops holds
 
     // Connected, not merely a helper: Adopt puts one in place before its login, which typing has nothing to go out on.
     public bool CanReceive => IsConnected;
@@ -92,7 +92,7 @@ internal sealed partial class MessengerBackend : ITypingService
     }
 
     // Not tied to the conversation window: one closed mid-sentence still tells the other end the typing stopped.
-    private async Task StopWhenIdleAsync(MessageLink.GoogleMessages.Spike.HelperConnection started, string chatId)
+    private async Task StopWhenIdleAsync(MessageLink.App.Services.Helpers.HelperConnection started, string chatId)
     {
         while (true)
         {
@@ -114,7 +114,7 @@ internal sealed partial class MessengerBackend : ITypingService
 
     // A start that finds the pipe busy is skipped: the next edit brings another. A stop is not, because nothing brings
     // another, and a skipped one leaves the other person watching dots until Facebook times them out.
-    private async Task SendTypingAsync(MessageLink.GoogleMessages.Spike.HelperConnection started, string chatId, bool typing)
+    private async Task SendTypingAsync(MessageLink.App.Services.Helpers.HelperConnection started, string chatId, bool typing)
     {
         try
         {

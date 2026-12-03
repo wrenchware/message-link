@@ -2,9 +2,9 @@ using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.App.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
-// A helper with no process behind it (HelperSupervisor's launcher seam): the connection is a real HelperConnection,
+// A helper with no process behind it (HelperSlot's launcher seam): the connection is a real HelperConnection,
 // with its requests, mutations, seal, registry and close, and the other end of its pipes is a handler here that answers
 // each method. A handler that throws answers with the exception's message as the helper's error code. Nothing here
 // starts a process.
@@ -14,10 +14,10 @@ internal sealed class FakeHelper(Func<string, JsonElement, CancellationToken, Ta
     public bool IsInstalled { get; set; } = true;
     public IReadOnlyList<FakeHelperProcess> Started { get { lock (started) return [.. started]; } }
 
-    /// <summary>A supervisor whose helpers are these: the service's executable name, protocol and refusal as the
+    /// <summary>A helper slot whose helpers are these: the service's name, executable, protocol and refusal as the
     /// backend has them.</summary>
-    public HelperSupervisor Supervisor(string executable, int protocol, Func<Exception> outOfDate, string? arguments = null) =>
-        new(executable, protocol, outOfDate, arguments, this);
+    public HelperSlot Slot(string name, string executable, int protocol, Func<Exception> outOfDate, string? arguments = null) =>
+        new(name, executable, protocol, outOfDate, arguments) { Launcher = this };
 
     public bool Installed(string executable) => IsInstalled;
 

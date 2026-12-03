@@ -5,7 +5,7 @@ using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Server;
 using MessageLink.Protocol;
 using MessageLink.Server.Linux;

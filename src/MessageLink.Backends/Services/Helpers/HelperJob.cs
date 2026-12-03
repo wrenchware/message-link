@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.Win32.SafeHandles;
 
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // Ties every helper process to this one. Windows ends every process in a kill-on-close job the moment the last handle
 // to the job closes, and this process holds the only handle, so however it ends — a normal exit, a crash, a fail-fast,

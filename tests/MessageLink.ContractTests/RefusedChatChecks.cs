@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using MessageLink.App.Services;
@@ -6,7 +5,7 @@ using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Server;
 using MessageLink.Storage;
 using Microsoft.Data.Sqlite;
@@ -216,7 +215,7 @@ internal static class RefusedChatChecks
             try
             {
                 messenger.Adopt(connection);
-                typeof(MessengerBackend).GetField("ready", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(messenger, true);
+                messenger.Helper.MarkReady(connection);
                 var failure = await FailureAsync(() => messenger.GetChatAsync("messenger:77"));
                 Check(failure is BackendException { Failure: BackendFailure.Unavailable } && failure is NoSuchChatException == refused,
                     $"{code}: {failure?.GetType().Name}");

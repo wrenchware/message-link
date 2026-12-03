@@ -2,7 +2,7 @@ using System.Text;
 using System.Text.Json;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.Messenger;
@@ -20,11 +20,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private const int Chunk = 192 * 1024;
     private const int Limit = 25 * 1024 * 1024;
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
-    private readonly SemaphoreSlim gate = new(1);
-    private HelperConnection? helper;
-    private volatile bool ready;
+    // The helper calls go to now, as the slot holds it.
+    private HelperConnection? helper => Helper.Current;
     private MessengerChat[] chats = [];
-    public bool IsConnected => helper is not null && ready;
+    public bool IsConnected => Helper.IsReady;
     // Raised after connecting or signing out so the chat list can reload.
     public event EventHandler? ChatsChanged;
     // What Messenger has changed since the app last looked, for the realtime feed. Bounded and dropping: a backlog
@@ -152,13 +151,13 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private async Task<int> ConnectCoreAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy, bool automatic, int stoppedGeneration = 0)
     {
-        await gate.WaitAsync(cancellationToken);
+        await Helper.EnterAsync(cancellationToken);
         try
         {
             if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             // An automatic reconnect (the recovery after a helper stopped) never reopens a close it did not make: a
             // shutdown that came while it waited stands.
-            if (automatic && closing) return -1;
+            if (automatic && Helper.IsClosing) return -1;
             // Nor replaces a helper started since the one it recovers stopped (a Connect from Settings, another
             // recovery): its close took the healthy connection down, and a send in flight lost its answer.
             if (automatic && Volatile.Read(ref helperGeneration) != stoppedGeneration)
@@ -167,10 +166,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 return -1;
             }
             // An explicit connect can reopen a signed-out backend. An automatic history restart cannot.
-            closing = false;
+            if (!Helper.Reopen()) throw new ObjectDisposedException(nameof(MessengerBackend));
             await ConnectLockedAsync(cookies, cancellationToken, adoptLegacy);
         }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         AnnounceConnected();
         return chats.Length;
     }
@@ -211,16 +210,16 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task ConnectHelperLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy)
     {
         if (ValidateAccount is { } validate) await validate(CookieIdentity(cookies), cancellationToken);
-        if (!Helpers.Installed) throw new InvalidOperationException("helper_missing");
+        if (!Helper.Installed) throw new InvalidOperationException("helper_missing");
         try
         {
             await CloseAsync();
-            if (closing) throw new OperationCanceledException("Messenger is closing.");
-            var started = await Helpers.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, cancellationToken);
+            if (Helper.IsClosing) throw new OperationCanceledException("Messenger is closing.");
+            var started = await Helper.LaunchAsync(Models.Qualify(""), Slot.HelperEnvironment, cancellationToken);
             Adopt(started);
             void StillOpen()
             {
-                if (closing || !ReferenceEquals(helper, started)) throw new OperationCanceledException("Messenger is closing.");
+                if (Helper.IsClosing || !Helper.IsCurrent(started)) throw new OperationCanceledException("Messenger is closing.");
             }
             // Shutdown deliberately bypasses the gate, so it can close a connect still waiting on Facebook. A hold that
             // came while the helper started recorded itself first and then shut down: asked again here, now that there
@@ -241,7 +240,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 MessengerLog.Write($"connect step={what} ms={step.ElapsedMilliseconds}");
                 step.Restart();
             }
-            await Helpers.GreetAsync(started, cancellationToken);
+            await Helper.GreetAsync(started, cancellationToken);
             Took("hello");
             await started.CallAsync("login", new { cookies, platform = "facebook", adoptLegacy }, cancellationToken);
             Took("login");
@@ -258,8 +257,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             Took("saveChats");
             await RestoreEncryptedAsync(started, cancellationToken);
             Took("restoreEncrypted");
-            ready = !closing && ReferenceEquals(helper, started);
-            if (ready) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);
+            if (!Helper.IsClosing && Helper.MarkReady(started)) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);
         }
         // Windows refused to start the helper (blocked, or gone since the check above). Said by its fixed code, which
         // the restore treats as definite and Settings explains; the exception's own message names the path.
@@ -278,7 +276,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private void AnnounceConnected()
     {
-        if (closing || !ready) return;
+        if (Helper.IsClosing || !Helper.IsReady) return;
         realtime.Writer.TryWrite(new(RealtimeKind.Connected));
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         // The saved inbox is available before the helper finishes restoring encrypted history and media. A user can
@@ -471,8 +469,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async Task SignOutAsync()
     {
-        closing = true;
-        await gate.WaitAsync();
+        Helper.BeginClosing();
+        await Helper.EnterAsync();
         try
         {
             await CloseAsync();
@@ -481,16 +479,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             try { if (File.Exists(SessionFile)) File.Delete(SessionFile); } catch (Exception) { }
             try { if (File.Exists(ChatsPath)) File.Delete(ChatsPath); } catch (Exception) { }
         }
-        finally { gate.Release(); }
+        finally { Helper.Leave(); }
         ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    // Call with the gate held.
+    // Call with the helper slot's lock held.
     private async Task CloseAsync()
     {
-        ready = false;
         // Connect calls this before opening its first helper. There is no lost connection in that case.
-        if (Interlocked.Exchange(ref helper, null) is not { } started) return;
+        if (Helper.Release() is not { } started) return;
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
         started.Received -= OnHelperEvent;
         try { await started.DisposeAsync(); } catch (Exception) { }
@@ -503,9 +500,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // ever ready has earned nothing back: measured from the last connect instead, every stop during a connect would
     // reset the budget, and recovery would sign in to Facebook afresh every few seconds without end.
     private long readyAtTicks;
-    // Set when the app is putting the backend down on purpose, so a deliberate close does not look like a helper that
-    // fell over and start reconnecting behind it.
-    private volatile bool closing;
     // Moves each time a helper is put in place; a recovery carries the one its stopped helper had.
     private int helperGeneration;
     internal int HelperGeneration => Volatile.Read(ref helperGeneration);
@@ -515,31 +509,27 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Runs inside a stop the backend took as its current helper's, for the checks to put a replacement in place there.
     internal Action? StopTaken { get; set; }
 
-    // Puts a started helper in place (the gate held). Its stop carries the generation it was given here: read when the
-    // stop arrived, a replacement put in place meanwhile would lend the recovery its own, and the recovery would close
-    // it.
+    // Puts a started helper in place (the slot's lock held). Its stop carries the generation it was given here: read
+    // when the stop arrived, a replacement put in place meanwhile would lend the recovery its own, and the recovery
+    // would close it.
     internal void Adopt(HelperConnection started)
     {
         var generation = Interlocked.Increment(ref helperGeneration);
-        started.Received += (kind, data) =>
+        Interlocked.Exchange(ref readyAtTicks, 0);
+        Helper.Adopt(started, new(Received: (_, kind, data) =>
         {
-            if (!ReferenceEquals(helper, started)) return;
             if (kind == "failed") SocketFailed(started);
             else if (kind == "history_stalled") HistoryStalled(started);
             else OnHelperEvent(kind, data);
-        };
-        started.Disconnected += () => HelperStopped(started, generation);
-        Interlocked.Exchange(ref readyAtTicks, 0);
-        helper = started;
+        }, Stopped: stopped => HelperStopped(stopped, generation)));
     }
 
     private void HelperStopped(HelperConnection stopped, int generation)
     {
         // Checked and cleared in one step: a replacement put in place between the two would be cleared as the stopped
         // one.
-        if (!ReferenceEquals(Interlocked.CompareExchange(ref helper, null, stopped), stopped)) return;
+        if (!Helper.Release(stopped)) return;
         StopTaken?.Invoke();
-        ready = false;
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
         stopped.Received -= OnHelperEvent;
         // A helper that stops takes everything it knew with it, pictures included: the ids the app still holds mean
@@ -551,7 +541,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // those attempts — resetting it on each successful connect would let a helper that dies repeatedly sign in
         // forever.
         if (MessengerFailure.EarnsRecoveryBack(Interlocked.Read(ref readyAtTicks), now)) Interlocked.Exchange(ref restarts, 0);
-        if (closing) return;
+        if (Helper.IsClosing) return;
         Recovery = RecoverAsync(generation);
     }
 
@@ -562,9 +552,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // is queued by Facebook for the device, and the kept history comes back with the next login.
     private void SocketFailed(HelperConnection started)
     {
-        if (closing || !ReferenceEquals(helper, started)) return;
+        if (Helper.IsClosing || !ReferenceEquals(helper, started)) return;
         MessengerLog.Write("socket failed permanently");
-        ready = false;
+        Helper.MarkDown();
         // Not awaited: this runs on the connection's own pump, and disposing waits for that pump to finish. helper is
         // left pointing at it so HelperStopped recognises the stop and recovers.
         _ = Task.Run(async () => { try { await started.DisposeAsync(); } catch (Exception) { } });
@@ -580,7 +570,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         try
         {
             await Task.Delay(RecoveryStep * attempt);
-            if (closing) return;
+            if (Helper.IsClosing) return;
             // The saved session is read under the connect's lock, which says why none could be used (session_gone,
             // session_unusable) in the failure below.
             if (await ConnectCoreAsync([], CancellationToken.None, adoptLegacy: true, automatic: true, stoppedGeneration) < 0) return;
@@ -882,7 +872,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // A helper still starting, or a saved session that is about to reconnect, is worth waiting for: its readiness event
     // repairs what failed. Signed out, closing or after recovery has given up, the user has to act instead.
     private MessageLink.Core.Backend.BackendException NotConnected(string message) =>
-        helper is not null || SessionSaved && !closing && restarts <= 3
+        helper is not null || SessionSaved && !Helper.IsClosing && restarts <= 3
             ? new(MessageLink.Core.Backend.BackendFailure.NotReady, "Messenger is reconnecting.")
             : new(MessageLink.Core.Backend.BackendFailure.Unavailable, message);
 
@@ -1129,7 +1119,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             var result = await started.CallAsync("ui.message",
                 new { chatId = Models.Native(chatId), id = Models.Native(messageId) }, linked.Token, skipIfBusy: true);
             // A skipped call comes back as {"skipped":true} rather than throwing, and is a miss, not an empty message.
-            if (MessageLink.GoogleMessages.Spike.HelperRequests.IsSkipped(result)) return null;
+            if (MessageLink.App.Services.Helpers.HelperRequests.IsSkipped(result)) return null;
             return result.ValueKind == JsonValueKind.Object && result.Deserialize<MessengerMessage>(Json) is { } message ? Models.Map(message) : null;
         }
         catch (Exception) { return null; }
@@ -1141,7 +1131,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     {
         // A restart in progress (Connection health): the composer waits for the new helper rather than sending to the
         // old.
-        if (restarting) return Task.FromResult(new SendPermission(false, "Messenger is reconnecting…", Pending: true));
+        if (Helper.IsRestarting) return Task.FromResult(new SendPermission(false, "Messenger is reconnecting…", Pending: true));
         if (helper is null)
             return Task.FromResult(NotConnected("").Failure == MessageLink.Core.Backend.BackendFailure.NotReady
                 ? new SendPermission(false, "Waiting for Messenger to connect…", Pending: true)
@@ -1351,18 +1341,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async ValueTask DisposeAsync()
     {
-        closing = true;
-        await gate.WaitAsync();
+        Helper.CloseForGood();
+        await Helper.EnterAsync();
         try { await CloseAsync(); }
-        finally { gate.Release(); gate.Dispose(); }
+        finally { Helper.Leave(); }
     }
 
     // The service provider disposes synchronously at shutdown. Closing the pipe ends the helper process, so the
     // remaining teardown does not need to be waited for.
     public void Dispose()
     {
-        closing = true;
-        var started = Interlocked.Exchange(ref helper, null);
+        Helper.BeginClosing();
+        var started = Helper.Release();
         if (started is not null) _ = started.DisposeAsync().AsTask();
     }
 }

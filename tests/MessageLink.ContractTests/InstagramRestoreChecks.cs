@@ -3,7 +3,7 @@ using System.Text;
 using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Storage;
 
 // How Instagram comes back: what a failed connection is called and whether it is asked again, what a refused action

@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.App.Services.Messenger;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // Entirely synthetic: the production request tracker represents a send in flight, and the fake clock advances only
 // when recovery waits. No helper process, saved session, account, or conversation is opened.
@@ -145,13 +145,13 @@ internal static class MessengerHistoryRecoveryChecks
         var backend = File.ReadAllText(Path.Combine(root, "src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs"));
         var restart = File.ReadAllText(Path.Combine(root, "src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs"));
         var binding = backend.IndexOf("else if (kind == \"history_stalled\") HistoryStalled(started);", StringComparison.Ordinal);
-        Check(binding > 0 && backend[..binding].LastIndexOf("if (!ReferenceEquals(helper, started)) return;", StringComparison.Ordinal) > 0);
-        Check(restart.Contains("() => !closing && !recovering && ReferenceEquals(helper, started)", StringComparison.Ordinal));
+        Check(binding > 0 && backend[..binding].LastIndexOf("Helper.Adopt(started, new(Received: (_, kind, data) =>", StringComparison.Ordinal) > 0);
+        Check(restart.Contains("() => !Helper.IsClosing && !recovering && ReferenceEquals(helper, started)", StringComparison.Ordinal));
         Check(restart.Contains("RestartSavedAsync(force: false, expected: started)", StringComparison.Ordinal));
-        var entered = restart.IndexOf("await gate.WaitAsync(0)", StringComparison.Ordinal);
-        var sealedAt = restart.IndexOf("HelperSupervisor.Seal(current, force, through)", StringComparison.Ordinal);
+        var entered = restart.IndexOf("if (!Helper.TryEnter())", StringComparison.Ordinal);
+        var sealedAt = restart.IndexOf("Helper.ReplaceAsync(force, through,", StringComparison.Ordinal);
         var connected = restart.IndexOf("await ConnectLockedAsync(cookies, adoptLegacy: true)", StringComparison.Ordinal);
-        var released = restart.IndexOf("gate.Release()", StringComparison.Ordinal);
+        var released = restart.IndexOf("Helper.Leave()", StringComparison.Ordinal);
         var announced = restart.IndexOf("AnnounceConnected();", StringComparison.Ordinal);
         Check(entered >= 0 && entered < sealedAt && sealedAt < connected && connected < released && released < announced);
         // Both regular connect and recovery keep the same notifications which invalidate the open conversation page.
@@ -160,8 +160,8 @@ internal static class MessengerHistoryRecoveryChecks
         Check(announceBody.Contains("RealtimeKind.ChatChanged", StringComparison.Ordinal));
         Check(announceBody.Contains("chats.Select(chat => Models.Qualify(chat.Id)).ToArray()", StringComparison.Ordinal));
         Check(backend.Contains("MediaNews.Forget(Models.Qualify(\"\"))", StringComparison.Ordinal));
-        Check(backend.Contains("if (closing || !ReferenceEquals(helper, started)) throw new OperationCanceledException", StringComparison.Ordinal));
-        Check(backend.Contains("ready = !closing && ReferenceEquals(helper, started);", StringComparison.Ordinal));
+        Check(backend.Contains("if (Helper.IsClosing || !Helper.IsCurrent(started)) throw new OperationCanceledException", StringComparison.Ordinal));
+        Check(backend.Contains("if (!Helper.IsClosing && Helper.MarkReady(started))", StringComparison.Ordinal));
         Check(restart.Contains("reason=history_stalled forced=false", StringComparison.Ordinal));
         Console.WriteLine("PASS Messenger binds a stall to its exact helper, seals and reconnects under one gate, and refreshes media and conversation pages after recovery");
     }

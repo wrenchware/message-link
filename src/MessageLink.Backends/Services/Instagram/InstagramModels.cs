@@ -544,7 +544,7 @@ internal static class InstagramPollFailure
 
     /// <summary>The helper's fixed code, or one fixed word for a failure that carried none.</summary>
     public static string Code(Exception failure) =>
-        failure is InvalidOperationException && MessageLink.GoogleMessages.Spike.HelperErrorCodes.IsKnown(failure.Message)
+        failure is InvalidOperationException && MessageLink.App.Services.Helpers.HelperErrorCodes.IsKnown(failure.Message)
             ? failure.Message : "helper_failed";
 
     /// <summary>

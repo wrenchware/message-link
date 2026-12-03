@@ -174,7 +174,7 @@ public partial class App : Application
         // Everything before this point: Windows starting the process, the runtime and WinUI loading, and the App
         // constructor. The log only begins here, so this is the part no step below can name.
         MessageLink.App.Services.AppLog.Write($"launch step=process ms={(long)MessageLink.Presentation.Services.ProgressIndicator.SinceLaunch.TotalMilliseconds}");
-        MessageLink.GoogleMessages.Spike.HelperConnection.Trace = MessageLink.App.Services.AppLog.Write;
+        MessageLink.App.Services.Helpers.HelperConnection.Trace = MessageLink.App.Services.AppLog.Write;
         // Which data folder this run uses and how Program.Main chose it (AppPaths.Settle): already, new or isolated.
         if (MessageLink.App.Services.AppPaths.Settled is { } dataFolder) MessageLink.App.Services.AppLog.Write(dataFolder.LogLine);
         _ = LogLaunchEvidenceAsync();

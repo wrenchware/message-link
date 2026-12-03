@@ -1,4 +1,4 @@
-namespace MessageLink.GoogleMessages.Spike;
+namespace MessageLink.App.Services.Helpers;
 
 // Fixed cross-boundary vocabulary: known provider refusals must not become generic, uncertain transport failures.
 // Every entry is a string literal in one of this app's own helpers, never upstream text. A code missing here reaches

@@ -1000,8 +1000,8 @@ await Test("Turning diagnostics off stops every log writing, and turning it back
 await Test("Messenger helper failures keep their fixed codes and definite refusals stay retry-safe", () =>
 {
     foreach (var code in new[] { "e2ee_offline", "upload_failed", "reply_unavailable", "reaction_unavailable", "read_only" })
-        Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.Sanitize(code) == code && !MessageLink.App.Services.Messenger.MessengerFailure.IsUnknown(code));
-    Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.Sanitize("private upstream text") == "Helper request failed.");
+        Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code) == code && !MessageLink.App.Services.Messenger.MessengerFailure.IsUnknown(code));
+    Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize("private upstream text") == "Helper request failed.");
     Check(MessageLink.App.Services.Messenger.MessengerFailure.IsUnknown("send_failed"));
     return Task.CompletedTask;
 });
@@ -1013,13 +1013,13 @@ await Test("Every fixed helper code the app matches crosses the pipe intact, and
                  "identity_mismatch", "session_failed", "internal_error", "invalid_response", "resnapshot_required",
                  "invalid_cookies", "pairing_lost", "delete_everyone_unsupported", "start_uncertain",
                  "update_unconfirmed", "pair_refused_3_32", "pair_no_devices", "pair_start_google_5" })
-        Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.Sanitize(code) == code);
+        Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code) == code);
     foreach (var text in new[] { "pair_x; private 12345678", "pair_refused_3_32_7", "Pair_no_devices", "", "pair_" + new string('a', 40) })
-        Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.Sanitize(text) == "Helper request failed.");
-    Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.Sanitize(null) == "Helper request failed.");
+        Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(text) == "Helper request failed.");
+    Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(null) == "Helper request failed.");
     // The pipe's pairing shape and the app's pairing explanations must agree on what a pairing code is.
     foreach (var code in new[] { "pair_refused_3_32", "pair_no_devices", "pair_start_google_5", "pair_x; private", "pair_refused_3_32_7" })
-        Check(MessageLink.GoogleMessages.Spike.HelperErrorCodes.IsKnown(code) ==
+        Check(MessageLink.App.Services.Helpers.HelperErrorCodes.IsKnown(code) ==
               MessageLink.App.Services.GoogleMessages.GooglePairingFailure.IsCode(code));
     return Task.CompletedTask;
 });
@@ -1397,13 +1397,13 @@ await Test("Direct typing isolates chats and participants, stops and expires", (
 await Test("Pairing parser reads cookies without executing copied shell text", () =>
 {
     const string cookie = "SID=a; HSID=b; SSID=c; OSID=d; APISID=e; SAPISID=f==";
-    var parsed = MessageLink.GoogleMessages.Spike.PairingInput.Parse("curl 'https://messages.google.com/web/config' -b '" + cookie + "' --data-raw '$(do-not-run)' ; echo ignored");
+    var parsed = PairingInput.Parse("curl 'https://messages.google.com/web/config' -b '" + cookie + "' --data-raw '$(do-not-run)' ; echo ignored");
     Check(parsed.Count == 6 && parsed["SAPISID"] == "f==");
-    Check(MessageLink.GoogleMessages.Spike.PairingInput.Parse("curl 'https://messages.google.com/web/config' -H 'Cookie: " + cookie + "'").Count == 6);
-    Check(MessageLink.GoogleMessages.Spike.PairingInput.Parse(System.Text.Json.JsonSerializer.Serialize(parsed)).Count == 6);
+    Check(PairingInput.Parse("curl 'https://messages.google.com/web/config' -H 'Cookie: " + cookie + "'").Count == 6);
+    Check(PairingInput.Parse(System.Text.Json.JsonSerializer.Serialize(parsed)).Count == 6);
     foreach (var input in new[] { "secret-private-invalid", "{}", "curl 'https://example.com' -b '" + cookie + "'", "curl 'https://messages.google.com/web/config' -b '" + cookie + "; SID=duplicate'" })
     {
-        try { MessageLink.GoogleMessages.Spike.PairingInput.Parse(input); Check(false); }
+        try { PairingInput.Parse(input); Check(false); }
         catch (InvalidOperationException ex) { Check(!ex.Message.Contains("secret-private-invalid")); }
     }
     return Task.CompletedTask;
@@ -1708,7 +1708,7 @@ await Suite.Run(QuietCallChecks.RunAsync);
 await Suite.Run(ShownUnreadChecks.RunAsync);
 await Suite.Run(SharedFileChecks.RunAsync);
 await Suite.Run(HelperRestartChecks.RunAsync);
-await Suite.Run(HelperSupervisorChecks.RunAsync);
+await Suite.Run(HelperSlotChecks.RunAsync);
 await Suite.Run(SignInStopChecks.RunAsync);
 await Suite.Run(VoiceSignOutChecks.RunAsync);
 await Suite.Run(VoiceSignInRenewalChecks.RunAsync);

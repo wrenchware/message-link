@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
 using MessageLink.App.Services;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 // Visible product names follow Message Link; earlier names remain only for migration and stable internal identifiers.
@@ -196,7 +196,7 @@ internal static class MessagesNameChecks
         // Every helper the app starts goes through HelperConnection, which passes the folder Program.Main gave it. The
         // only other process the app starts is itself again, which must not be given it (AppPaths would take it as
         // isolation).
-        var connection = Source(@"src\MessageLink.Backends\Services\GoogleMessages\HelperConnection.cs");
+        var connection = Source(@"src\MessageLink.Backends\Services\Helpers\HelperConnection.cs");
         Check(connection.Contains("var dataRoot = DataRoot;", StringComparison.Ordinal) &&
             connection.Contains("HelperJob.Start(StartInfo(executable, arguments, dataRoot))", StringComparison.Ordinal) &&
             connection.Contains("start.Environment[\"MESSAGELINK_DATA_ROOT\"] = dataRoot;", StringComparison.Ordinal));
@@ -231,7 +231,7 @@ internal static class MessagesNameChecks
             && starts.Any(start => start.StartsWith(programStart, StringComparison.Ordinal)) && starts.Any(start => start == stopStart) && starts.Contains(toolStopStart));
         var launches = AppSources()
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(file) != "HelperConnection.cs")
-            .Sum(file => File.ReadLines(file).Count(line => line.Contains("new HelperConnection(", StringComparison.Ordinal) || line.Contains("HelperConnection.StartAsync(", StringComparison.Ordinal) || line.Contains("Helpers.StartAsync(", StringComparison.Ordinal)));
+            .Sum(file => File.ReadLines(file).Count(line => line.Contains("new HelperConnection(", StringComparison.Ordinal) || line.Contains("HelperConnection.StartAsync(", StringComparison.Ordinal) || line.Contains("Helper.StartAsync(", StringComparison.Ordinal) || line.Contains("Helper.LaunchAsync(", StringComparison.Ordinal)));
         Check(launches >= 5);
         Check(Source(@"helpers\Messenger\MessageLink.Messenger.Diagnostics\Program.cs").Contains("HelperConnection.DataRoot = AppPaths.DataRoot;", StringComparison.Ordinal));
         Console.WriteLine("PASS Every helper is started with the app's data folder in its own environment, and the app's own process never is");

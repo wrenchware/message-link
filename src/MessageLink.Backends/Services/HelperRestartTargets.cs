@@ -3,21 +3,22 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
 
-// Each service's own restore path behind one shape, for Connection health's Restart. A sign-in the caller says it is
-// running (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own state
-// does; Google's invisible refresh is the account's keeper's, asked here.
+// Each service's helper slot, for Connection health's Restart, with who is signing in to it. A sign-in the caller says
+// it is running (Messenger's or Instagram's Connect, adding a Voice account) refuses it the same way the backend's own
+// state does; Google's invisible refresh is the account's keeper's, asked here.
 internal static class HelperRestartTargets
 {
     // firstGoogle: whether this host runs its first Google Messages account (a Linux image without its own browser
     // doesn't; its added accounts still restart).
-    public static IHelperRestartTarget? For(ConnectionScope scope, ProviderAccounts accounts, GoogleVoiceAccounts voice, bool signingIn, bool firstGoogle)
+    public static (IHelperRestartTarget Target, Func<bool> SigningIn)? For(ConnectionScope scope, ProviderAccounts accounts, GoogleVoiceAccounts voice, bool signingIn, bool firstGoogle)
     {
-        if (scope.Service == ServiceTags.GoogleVoice) return voice.RestartTarget(scope.Account!, signingIn);
+        if (scope.Service == ServiceTags.GoogleVoice) return (voice.RestartTarget(scope.Account!), () => signingIn);
         if (scope is { Account: null } && scope.Service == ServiceTags.GoogleMessages && !firstGoogle) return null;
         if (accounts.Of(scope) is not { } account) return null;
-        if (account.Google is { } google) return google.RestartTarget(() => account.Keeper!.Recovering);
-        if (account.Messenger is { } messenger) return messenger.RestartTarget(signingIn);
-        return account.Instagram?.RestartTarget(signingIn);
+        if (account.Google is { } google) return (google.Helper, () => account.Keeper!.Recovering);
+        if (account.Messenger is { } messenger) return (messenger.Helper, () => signingIn);
+        if (account.Instagram is { } instagram) return (instagram.Helper, () => signingIn);
+        return null;
     }
 }
 
@@ -42,7 +43,7 @@ internal sealed class ServerHelperRestarter(ProviderAccounts accounts, GoogleVoi
             ? HelperRestartTargets.For(parsed, accounts, voice, signingIn, firstGoogle) : null;
         // A scope no helper serves, an account no longer here, or Google's first account on a server that doesn't run
         // it: said as the refusals the window already words.
-        if (target is null) return new("refused", HelperRestartScope.Service(scope) is null ? "unknown_scope" : "not_started", 0);
-        return await restarts.RunAsync(scope, target, settle, force, token).ConfigureAwait(false);
+        if (target is not { } found) return new("refused", HelperRestartScope.Service(scope) is null ? "unknown_scope" : "not_started", 0);
+        return await restarts.RunAsync(scope, found.Target, settle, force, token, found.SigningIn).ConfigureAwait(false);
     }
 }

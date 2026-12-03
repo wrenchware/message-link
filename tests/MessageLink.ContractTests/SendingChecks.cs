@@ -384,7 +384,7 @@ internal static class SendingChecks
         });
         await Test("Helper calls: user actions wait ahead of background reads and a cancelled wait never blocks the queue", async () =>
         {
-            var gate = new MessageLink.GoogleMessages.Spike.HelperCallGate();
+            var gate = new MessageLink.App.Services.Helpers.HelperCallGate();
             await gate.EnterAsync(false, default);
             var order = new List<string>();
             var background = gate.EnterAsync(false, default).ContinueWith(_ => { lock (order) order.Add("background"); }, TaskScheduler.Default);

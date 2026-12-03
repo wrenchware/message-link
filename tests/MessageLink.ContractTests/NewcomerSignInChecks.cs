@@ -3,7 +3,7 @@ using MessageLink.Core.Services;
 using MessageLink.App.Services;
 using MessageLink.App.Services.Instagram;
 using MessageLink.App.Services.Messenger;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Instagram.Spike;
 
 // Sign-in and connection wording for someone who has never seen the app, and Messenger's encrypted conversations

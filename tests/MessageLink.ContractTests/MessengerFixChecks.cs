@@ -1,5 +1,5 @@
 using MessageLink.App.Services.Messenger;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 internal static class MessengerFixChecks
 {
@@ -84,34 +84,30 @@ internal static class MessengerFixChecks
         Check(!backend.Contains("connectedAt", StringComparison.Ordinal)
             && backend.Contains("MessengerFailure.EarnsRecoveryBack(Interlocked.Read(ref readyAtTicks), now)", StringComparison.Ordinal)
             && backend.IndexOf("Interlocked.Exchange(ref readyAtTicks, 0);", StringComparison.Ordinal) is var cleared and >= 0
-            && cleared < backend.IndexOf("helper = started;", StringComparison.Ordinal)
-            && backend.Contains("if (ready) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);", StringComparison.Ordinal)
+            && cleared < backend.IndexOf("Helper.Adopt(started, new(Received:", StringComparison.Ordinal)
+            && backend.Contains("if (!Helper.IsClosing && Helper.MarkReady(started)) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);", StringComparison.Ordinal)
             && backend.Contains("StoppedLine(now - stopped.StartedAt", StringComparison.Ordinal));
         Console.WriteLine("PASS Messenger's recovery gets its attempts back only from a helper that was ready for two minutes, never from one that died connecting");
 
         await RecoveryAfterReconnectAsync();
         await StopRacingReplacementAsync();
         await TypingWaitsForReadyAsync();
+        await RestartFailureClosesSealedAsync();
     }
 
     // Typing is not available as soon as a helper is put in place, before its login: like Instagram's, it waits for
-    // the connection. The helper is a copy of findstr that never answers.
+    // the connection. The helper is a stand-in that never answers.
     private static async Task TypingWaitsForReadyAsync()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.WriteLine("PASS Messenger's typing is available only once its helper is connected (Windows only: skipped)");
-            return;
-        }
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-typing-" + Guid.NewGuid().ToString("N"));
         HelperConnection? adopted = null;
         try
         {
             using var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
-            adopted = new HelperConnection(Path.Combine(Environment.SystemDirectory, "findstr.exe"), "x");
+            adopted = Silent();
             messenger.Adopt(adopted);
             Check(!messenger.CanSend && !messenger.CanReceive);
-            typeof(MessengerBackend).GetField("ready", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.SetValue(messenger, true);
+            Check(messenger.Helper.MarkReady(adopted));
             Check(messenger.CanSend && messenger.CanReceive);
         }
         finally
@@ -124,17 +120,10 @@ internal static class MessengerFixChecks
 
     // A helper's stop and a replacement put in place at the same moment. Taken as the current helper's once the
     // replacement arrives, the stop would clear the replacement and recover under its generation, and the recovery
-    // would go on to close the healthy helper. The helpers are copies of findstr that never answer; StopTaken puts
-    // the replacement in place inside the real stop.
+    // would go on to close the healthy helper. The helpers are stand-ins that never answer; StopTaken puts the
+    // replacement in place inside the real stop.
     private static async Task StopRacingReplacementAsync()
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            Console.WriteLine("PASS Messenger's late stop leaves a helper put in place meanwhile alone (Windows only: skipped)");
-            return;
-        }
-        var stand = Path.Combine(Environment.SystemDirectory, "findstr.exe");
-        var field = typeof(MessengerBackend).GetField("helper", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-stop-" + Guid.NewGuid().ToString("N"));
         HelperConnection? stopped = null, replacement = null;
         try
@@ -146,15 +135,15 @@ internal static class MessengerFixChecks
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var reached = 0;
             messenger.ValidateAccount = (_, _) => { Interlocked.Increment(ref reached); throw new InvalidOperationException("stop_here"); };
-            stopped = new HelperConnection(stand, "x");
+            stopped = Silent();
             messenger.Adopt(stopped);
-            replacement = new HelperConnection(stand, "x");
+            replacement = Silent();
             messenger.StopTaken = () => { messenger.StopTaken = null; messenger.Adopt(replacement); };
             // Ending its input ends the stand-in, and its pump announces the stop before the close returns.
             await stopped.DisposeAsync();
             await messenger.Recovery.WaitAsync(TimeSpan.FromSeconds(4));
             Check(messenger.StopTaken is null);
-            Check(ReferenceEquals(field.GetValue(messenger), replacement));
+            Check(messenger.Helper.IsCurrent(replacement));
             Check(Volatile.Read(ref reached) == 0);
         }
         finally
@@ -164,6 +153,38 @@ internal static class MessengerFixChecks
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
         Console.WriteLine("PASS Messenger's late stop leaves a helper put in place meanwhile alone and recovers no further than the gate");
+    }
+
+    // A restart whose connect fails before it closed the old helper (here an account check that refuses) closes the
+    // sealed helper rather than leaving it in place refusing every call, and the restart is over. The helpers are
+    // stand-ins; none is started.
+    private static async Task RestartFailureClosesSealedAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-restart-" + Guid.NewGuid().ToString("N"));
+        HelperConnection? sealedHelper = null;
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
+            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
+            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero, Helper = { Launcher = helpers } };
+            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+            messenger.ValidateAccount = (_, _) => throw new InvalidOperationException("stop_here");
+            var live = HelperConnection.LiveCount;
+            sealedHelper = Silent();
+            messenger.Adopt(sealedHelper);
+            Check(messenger.Helper.MarkReady(sealedHelper));
+            var code = await messenger.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+            Check(code is not null && messenger.Helper.Current is null && messenger.Helper.State == HelperState.Down);
+            Check(HelperConnection.LiveCount == live && helpers.Started.Count == 0 && messenger.RestartRefusal() is null);
+        }
+        finally
+        {
+            if (sealedHelper is not null) await sealedHelper.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Messenger's restart closes its sealed helper when the connect fails before closing it, and the restart is over");
     }
 
     // A recovery waits a few seconds before reconnecting. A Connect that succeeds in that time would be closed again by
@@ -200,6 +221,10 @@ internal static class MessengerFixChecks
     }
 
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));
+
+    // A Messenger helper with no process behind it that never answers what it is asked.
+    private static HelperConnection Silent() =>
+        HelperConnection.Over(new FakeHelperProcess((_, _, token) => new TaskCompletionSource<object?>().Task.WaitAsync(token)), "messenger-helper");
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

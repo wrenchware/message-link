@@ -2,7 +2,7 @@ using System.Text.Json;
 using MessageLink.App;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 
 // Google refuses every Google-account sign-in this app makes about two hours after it was made (Google Messages and
 // Google Voice alike, eleven times in a row), and the helper's cookie renewal never moved that clock while its log said
@@ -335,7 +335,7 @@ internal static class GoogleSignInLifetimeChecks
     {
         var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
         var presume = backend.IndexOf("PresumeExpired()) throw GoogleReadFailure.Renewing();", StringComparison.Ordinal);
-        Check(presume > 0 && presume < backend.IndexOf("helper = await Helpers.StartAsync(", StringComparison.Ordinal));
+        Check(presume > 0 && presume < backend.IndexOf("var owner = await Helper.StartAsync(", StringComparison.Ordinal));
         Check(backend.Contains("else if (state==\"listen_failed\" && !signIn.SignInExpired && !signIn.PairingLost)", StringComparison.Ordinal));
 
         var authentication = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs");

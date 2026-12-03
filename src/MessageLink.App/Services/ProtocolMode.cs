@@ -1,5 +1,5 @@
 using MessageLink.Client;
-using MessageLink.GoogleMessages.Spike;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Server;
 using MessageLink.Protocol;
 

@@ -117,16 +117,17 @@ internal sealed class ServerScreen
     public void Leave() => leaving.Cancel();
 
     /// <summary>
-    /// Whether this PC reaches the server now, in the words and colours of an account's row, and by which route (<c>home</c> or <c>tailnet</c>, when there was a choice);
-    /// null when it isn't a client of one.
+    /// Where this PC's connection to the server stands, in the words and colours of an account's row, and by which route (<c>home</c> or <c>tailnet</c>, when
+    /// there was a choice); null when it isn't a client of one.
     /// </summary>
-    public void ShowState(bool? connected, string? route = null)
+    public void ShowState(MessageLink.Protocol.ServerConnectionState? state, string? route = null)
     {
-        if (pairCard is not null) pairCard.Visibility = connected == true ? Visibility.Collapsed : Visibility.Visible;
+        if (pairCard is not null) pairCard.Visibility = state is { IsConnected: true } ? Visibility.Collapsed : Visibility.Visible;
         if (stateRow is null || stateWord is null || stateDot is null) return;
-        stateRow.Visibility = connected is null ? Visibility.Collapsed : Visibility.Visible;
-        if (connected is not { } now) return;
-        stateWord.Text = Services.Tailnet.TailnetCard.StateWords(now, route);
+        stateRow.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
+        if (state is null) return;
+        var now = state.IsConnected;
+        stateWord.Text = Services.Tailnet.TailnetCard.StateWords(state, route);
         stateDot.Visibility = now ? Visibility.Collapsed : Visibility.Visible;
         if (now) stateWord.ClearValue(TextBlock.ForegroundProperty);
         else

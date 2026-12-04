@@ -154,6 +154,35 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// <summary>There is a connection that has finished its hello and not ended.</summary>
     public bool IsConnected => link is { Closed: false, Greeting.Task.IsCompletedSuccessfully: true };
 
+    private ServerConnectionState connection = ServerConnectionState.Connecting;
+
+    /// <summary>Where the connection to the server stands, the one notion the window draws: connecting, connected at
+    /// <see cref="Version"/>, waiting to try again after a loss, or turned away and why.</summary>
+    public ServerConnectionState Connection => Volatile.Read(ref connection);
+
+    /// <summary>The connection moved to another <see cref="Connection"/> state, a connection ending included. Raised on
+    /// the thread that saw it; a listener queues what it does and must not wait on this client.</summary>
+    public event EventHandler<ServerConnectionState>? ConnectionChanged;
+
+    private readonly object connectionGate = new();
+    // Which side a version refusal found behind, set by the reader as it refuses the greeting.
+    private ServerRefusal? versionBehind;
+
+    // Moves the state if what it is about still holds when it is set (a connection still the current one and up, or
+    // gone), so a reader that saw an old connection end, or a greeting that raced its connection's end, can't leave the
+    // state saying the opposite of the connection. Told outside the gate; a listener reads Connection afresh.
+    private void Become(ServerConnectionState next, Func<bool>? stillHolds = null)
+    {
+        bool changed;
+        lock (connectionGate)
+        {
+            if (stillHolds?.Invoke() == false) return;
+            changed = Interlocked.Exchange(ref connection, next) != next;
+        }
+        if (!changed) return;
+        try { ConnectionChanged?.Invoke(this, next); } catch (Exception) { /* a listener that fails must not fail the connection */ }
+    }
+
     /// <summary>A connection was made after an earlier one was lost, before anything is asked about the operations that
     /// were outstanding.</summary>
     public event EventHandler? Reconnected;
@@ -204,6 +233,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
             Interlocked.Increment(ref linkNumber);
             link = only;
             await HandshakeAsync(only, null).ConfigureAwait(false);
+            Become(ServerConnectionState.ConnectedAt(Version ?? protocol), () => !only.Closed && ReferenceEquals(link, only));
             Raise(Connected);
             return only;
         }
@@ -256,6 +286,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
             // Ended between its greeting and here: not a connection to call on.
             if (opened.Closed) throw Lost();
             // Once a call made from a listener goes through this connection.
+            Become(ServerConnectionState.ConnectedAt(Version ?? protocol), () => !opened.Closed && ReferenceEquals(link, opened));
             Raise(Connected);
             return opened;
         }
@@ -263,6 +294,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         {
             opened?.Channel.Close();
             if (ex is BackendException { Failure: BackendFailure.InvalidResponse, Message: VersionSentence } refused) refusal = refused;
+            if (!stopping) Become(ServerConnectionState.AfterFailure(ex, refusal is not null ? versionBehind : null), () => link is not { Closed: false });
             if (ex is BackendException) throw;
             // Still a connection that is not there to every caller; only the background attempts are paced apart for it
             // (ReconnectAsync).
@@ -796,6 +828,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         {
             // Nothing is connected through a server that cannot be reached.
             cache?.MarkLost();
+            Become(ServerConnectionState.WaitingToRetry, () => ReferenceEquals(link, on));
             StartReconnecting();
         }
     }
@@ -1073,6 +1106,10 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
                 if (hello.Error is not null || hello.Protocol < minProtocol || hello.Protocol > protocol
                     || RequiredServerApp is { } required && !string.Equals(hello.App, required, StringComparison.Ordinal))
                 {
+                    // Which side is behind: a server older than this client can talk to, or one that turned away a client this old
+                    // (its error, or a version above this client's); another install's server is replaced, as an older one would be.
+                    versionBehind = hello.Protocol < minProtocol ? ServerRefusal.ServerOutdated
+                        : hello.Error is not null || hello.Protocol > protocol ? ServerRefusal.AppOutdated : ServerRefusal.ServerOutdated;
                     log?.Invoke("protocol refused reason=version");
                     on.Greeting.TrySetException(new BackendException(BackendFailure.InvalidResponse, VersionSentence));
                 }

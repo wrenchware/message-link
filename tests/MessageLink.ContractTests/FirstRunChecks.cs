@@ -155,7 +155,7 @@ internal static class FirstRunChecks
         Check(sync.ConnectionState == SyncState.Disconnected && sync.Warning == "Disconnected. Settings → Connections shows which service.");
         backend.Waiting["messenger:"] = true;
         feed.Emit(new(RealtimeKind.AuthenticationRequired, Scope: "messenger:"));
-        await Until(() => sync.ConnectionState == SyncState.AuthenticationRequired);
+        await Until(() => sync.Warning == "A service needs you to sign in again: Settings → Connections.");
         Check(sync.NeedsSignIn("messenger:") && sync.Warning == "A service needs you to sign in again: Settings → Connections.");
         // The stream's own failure names no service, and always counts.
         feed.Emit(new(RealtimeKind.Disconnected));

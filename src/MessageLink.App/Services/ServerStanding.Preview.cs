@@ -29,7 +29,8 @@ internal sealed class PreviewServerPlace(string? state, ServerPlaceHooks hooks) 
 
     public override Task<ServerReading> ReadAsync() => Task.FromResult(new ServerReading(View, null));
 
-    public override bool? Connected => state is { } drawn ? drawn == "connected" : base.Connected;
+    public override ServerConnectionState? Connection => state is { } drawn
+        ? drawn == "connected" ? ServerConnectionState.ConnectedAt(ProtocolVersion.Current) : ServerConnectionState.WaitingToRetry : base.Connection;
     public override string? Route => null;
 
     public override bool TailnetAllowed => true;

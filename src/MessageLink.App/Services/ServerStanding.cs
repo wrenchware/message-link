@@ -29,8 +29,8 @@ internal sealed class ServerStanding(IServerPlace place, Action<string> log) : I
     /// <summary>Direct or relayed, while the connection goes through Tailscale; null until the node has said.</summary>
     public string? Path { get; private set; }
 
-    /// <summary>Whether this PC reaches the server it uses; null when it isn't a client of a server elsewhere.</summary>
-    public bool? Connected => place.Connected;
+    /// <summary>Where this PC's connection to the server it uses stands; null when it isn't a client of a server elsewhere.</summary>
+    public ServerConnectionState? Connection => place.Connection;
 
     /// <summary>The route the connection to the server went over (home, the Tailscale app, this PC's node); null when there is none.</summary>
     public string? Route => place.Route;
@@ -69,12 +69,12 @@ internal sealed class ServerStanding(IServerPlace place, Action<string> log) : I
     {
         var saved = Settings is { Problem: null };
         if (place.Node is not { } node) return TailnetCard.Off(saved);
-        var connection = TailnetCard.ConnectionWords(Connected == true, Route, Path);
+        var connection = TailnetCard.ConnectionWords(Connection is { IsConnected: true }, Route, Path);
         return new TailnetCard(node.Phase, node.Status, saved, place.Finding, place.FoundName, place.ServerAccount ?? pasted?.TailscaleUser, connection, node.Unreadable);
     }
 
     /// <summary>The state line under the card of a server elsewhere.</summary>
-    public string RowWords(bool connected) => TailnetCard.RowWords(connected, Route, Path, place.Node?.Phase ?? TailnetPhase.Off, place.Finding);
+    public string RowWords(ServerConnectionState state) => TailnetCard.RowWords(state, Route, Path, place.Node?.Phase ?? TailnetPhase.Off, place.Finding);
 
     /// <summary>
     /// "Reach your server from anywhere" under the card of a server elsewhere (<paramref name="remote"/>, the card showing), until Tailscale is set up or the row is
@@ -212,7 +212,7 @@ internal interface IServerPlace
 {
     ProtocolChoice Mode { get; }
     Task<ServerReading> ReadAsync();
-    bool? Connected { get; }
+    ServerConnectionState? Connection { get; }
     string? Route { get; }
     bool JoinedThroughTailscale { get; }
 

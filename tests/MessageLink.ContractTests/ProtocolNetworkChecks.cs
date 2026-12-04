@@ -1480,7 +1480,7 @@ internal static class ProtocolNetworkChecks
             (TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(40)));
         link.Begin();
         await link.Ready.WaitAsync(Patience);
-        Check(link.Failure == "unreachable" && !link.OwnsServer && link.ServerExit is null && lines.Has("^server start ms=\\d+ outcome=unreachable remote=yes$"), string.Join("|", lines.All()));
+        Check(link.Failure == LinkFailure.Unreachable && !link.OwnsServer && link.ServerExit is null && lines.Has("^server start ms=\\d+ outcome=unreachable remote=yes$"), string.Join("|", lines.All()));
         Console.WriteLine("PASS A remote link whose server is not there starts nothing, says outcome=unreachable and lets the launch stop waiting");
     }
 

@@ -700,25 +700,50 @@ internal static class PcTailnetChecks
             && TailnetCard.ConnectionWords(true, "home", "direct") == ServerWords.TailscaleAtHome && TailnetCard.ConnectionWords(true, "tailnet", "direct") == ServerWords.TailscaleDirect
             && TailnetCard.ConnectionWords(true, "tailnet", "relayed") == ServerWords.TailscaleRelayed && TailnetCard.ConnectionWords(true, "tailnet", null) == ServerWords.ConnectedThroughTailscale
             && TailnetCard.ConnectionWords(true, RemoteServer.RouteTailscaleApp, "relayed") == ServerWords.ConnectedThroughTailscale);
-        Check(TailnetCard.StateWords(true, "tailnet") == "Connected through Tailscale" && TailnetCard.StateWords(true, "home") == "Connected at home"
-            && TailnetCard.StateWords(true, RemoteServer.RouteTailscaleApp) == "Connected through Tailscale"
-            && TailnetCard.StateWords(true, null) == ServerWords.StateConnected && TailnetCard.StateWords(false, "tailnet") == ServerWords.StateNotConnected);
+        var up = ServerConnectionState.ConnectedAt(ProtocolVersion.Current);
+        Check(TailnetCard.StateWords(up, "tailnet") == "Connected through Tailscale" && TailnetCard.StateWords(up, "home") == "Connected at home"
+            && TailnetCard.StateWords(up, RemoteServer.RouteTailscaleApp) == "Connected through Tailscale"
+            && TailnetCard.StateWords(up, null) == ServerWords.StateConnected);
+        // Not connected, why: connecting at first, an update, signing in again (a token or a certificate turned away), or a server out of reach.
+        Check(TailnetCard.StateWords(ServerConnectionState.Connecting, "tailnet") == ServerWords.StateConnecting
+            && TailnetCard.StateWords(ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), null) == ServerWords.StateNeedsUpdate
+            && TailnetCard.StateWords(ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken), null) == ServerWords.StateSignInAgain
+            && TailnetCard.StateWords(ServerConnectionState.RefusedFor(ServerRefusal.Certificate), null) == ServerWords.StateSetUpAgain
+            && TailnetCard.StateWords(ServerConnectionState.RefusedFor(ServerRefusal.AppOutdated), null) == ServerWords.StateUpdateApp
+            && TailnetCard.StateWords(ServerConnectionState.WaitingToRetry, "home") == ServerWords.StateUnreachable);
+        Check(TailnetCard.RowWords(ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), null, null, TailnetPhase.NeedsLogin, TailnetFind.Found) == ServerWords.RowNeedsUpdate
+            && TailnetCard.RowWords(ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken), null, null, TailnetPhase.Off, TailnetFind.Found) == ServerWords.RowServerSignInAgain
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Off, TailnetFind.Found) == ServerWords.RowUnreachable
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.NeedsLogin, TailnetFind.Found) == ServerWords.RowSignInAgain
+            && TailnetCard.RowWords(ServerConnectionState.Connecting, null, null, TailnetPhase.Off, TailnetFind.Found) == ServerWords.StateConnecting);
+        // The window's notice: none while connected or connecting; otherwise what to do.
+        Check(ServerWords.BannerFor(up) is null && ServerWords.BannerFor(ServerConnectionState.Connecting) is null
+            && ServerWords.BannerFor(ServerConnectionState.WaitingToRetry) == ServerWords.BannerUnreachable
+            && ServerWords.BannerFor(ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated)) == ServerWords.BannerNeedsUpdate
+            && ServerWords.BannerFor(ServerConnectionState.RefusedFor(ServerRefusal.Certificate)) == ServerWords.BannerSetUpAgain
+            && ServerWords.BannerFor(ServerConnectionState.RefusedFor(ServerRefusal.AppOutdated)) == ServerWords.BannerUpdateApp
+            && ServerWords.BannerFor(ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken)) == ServerWords.BannerSignInAgain);
+        // Each state says the same thing in all three places: one decision (ServerWords.NotConnected), each state its own words.
+        var downs = new[] { ServerConnectionState.WaitingToRetry, ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), ServerConnectionState.RefusedFor(ServerRefusal.AppOutdated),
+            ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken), ServerConnectionState.RefusedFor(ServerRefusal.Certificate) };
+        Check(downs.Select(state => TailnetCard.StateWords(state, null)).Distinct().Count() == downs.Length
+            && downs.All(state => TailnetCard.RowWords(state, null, null, TailnetPhase.Off, TailnetFind.Found) == "Not connected · " + TailnetCard.StateWords(state, null)), "the row and the screen disagree");
         // Connections' state line: the network that carries the connection, only the relay named of Tailscale's two
         // paths, and what the node waits for when not connected; a node that is off or starting, or running with the
         // server found, adds nothing.
-        Check(TailnetCard.RowWords(true, null, null, TailnetPhase.Off, TailnetFind.Idle) == "Connected · Local network"
-            && TailnetCard.RowWords(true, RemoteServer.RouteHome, "relayed", TailnetPhase.Running, TailnetFind.Found) == ServerWords.RowLocalNetwork
-            && TailnetCard.RowWords(true, RemoteServer.RouteTailnet, "direct", TailnetPhase.Running, TailnetFind.Found) == "Connected · Tailscale"
-            && TailnetCard.RowWords(true, RemoteServer.RouteTailnet, null, TailnetPhase.Running, TailnetFind.Found) == ServerWords.RowTailscale
-            && TailnetCard.RowWords(true, RemoteServer.RouteTailnet, "relayed", TailnetPhase.Running, TailnetFind.Found) == "Connected · Tailscale relay"
-            && TailnetCard.RowWords(true, RemoteServer.RouteTailscaleApp, "relayed", TailnetPhase.Off, TailnetFind.Idle) == ServerWords.RowTailscale, "the connected words");
-        Check(TailnetCard.RowWords(false, null, null, TailnetPhase.Off, TailnetFind.Idle) == ServerWords.StateNotConnected
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.Starting, TailnetFind.Idle) == ServerWords.StateNotConnected
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.NeedsLogin, TailnetFind.Idle) == "Not connected · Sign in to Tailscale"
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.NeedsApproval, TailnetFind.Idle) == ServerWords.RowApprove
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.Locked, TailnetFind.Idle) == ServerWords.RowSignForLock
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.Running, TailnetFind.NotFound) == ServerWords.RowServerNotOnTailscale
-            && TailnetCard.RowWords(false, null, null, TailnetPhase.Running, TailnetFind.Found) == ServerWords.StateNotConnected, "the not-connected words");
+        Check(TailnetCard.RowWords(up, null, null, TailnetPhase.Off, TailnetFind.Idle) == "Connected · Local network"
+            && TailnetCard.RowWords(up, RemoteServer.RouteHome, "relayed", TailnetPhase.Running, TailnetFind.Found) == ServerWords.RowLocalNetwork
+            && TailnetCard.RowWords(up, RemoteServer.RouteTailnet, "direct", TailnetPhase.Running, TailnetFind.Found) == "Connected · Tailscale"
+            && TailnetCard.RowWords(up, RemoteServer.RouteTailnet, null, TailnetPhase.Running, TailnetFind.Found) == ServerWords.RowTailscale
+            && TailnetCard.RowWords(up, RemoteServer.RouteTailnet, "relayed", TailnetPhase.Running, TailnetFind.Found) == "Connected · Tailscale relay"
+            && TailnetCard.RowWords(up, RemoteServer.RouteTailscaleApp, "relayed", TailnetPhase.Off, TailnetFind.Idle) == ServerWords.RowTailscale, "the connected words");
+        Check(TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Off, TailnetFind.Idle) == ServerWords.RowUnreachable
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Starting, TailnetFind.Idle) == ServerWords.RowUnreachable
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.NeedsLogin, TailnetFind.Idle) == "Not connected · Sign in to Tailscale"
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.NeedsApproval, TailnetFind.Idle) == ServerWords.RowApprove
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Locked, TailnetFind.Idle) == ServerWords.RowSignForLock
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Running, TailnetFind.NotFound) == ServerWords.RowServerNotOnTailscale
+            && TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, null, null, TailnetPhase.Running, TailnetFind.Found) == ServerWords.RowUnreachable, "the not-connected words");
         // "Reach your server from anywhere" shows only until Tailscale is set up, and never once hidden, where it isn't
         // allowed, or for a server a Tailscale app reaches.
         Check(TailnetCard.AnywhereOffered(false, true, null, false, null) && TailnetCard.AnywhereOffered(false, true, TailnetPhase.Off, true, RemoteServer.RouteHome)

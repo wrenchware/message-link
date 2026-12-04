@@ -29,7 +29,7 @@ public sealed partial class MainWindow
         var standing = new ServerStanding(ServerPlace(new ServerPlaceHooks
         {
             Protector = () => ServerProtector,
-            ClientConnected = () => (UsesRemoteServer ? App.Ports.Seams : null)?.Client.IsConnected,
+            ClientConnection = () => (UsesRemoteServer ? App.Ports.Seams : null)?.Client.Connection,
             Launch = async page => await Windows.System.Launcher.LaunchUriAsync(page),
             OpenServerPage = () => _ = App.Current.OpenServerPageAsync(),
             Restart = () => _ = StartAgainAsync("", "server address changed"),
@@ -39,14 +39,13 @@ public sealed partial class MainWindow
         return standing;
     }
 
-    // Whether this PC can reach the server it uses, in the words and colours of an account's row. The client says when a connection comes and not when one goes, so this looks again
-    // every few seconds while Settings shows; the timer ends with the window, which it would otherwise keep alive.
-    private DispatcherTimer? serverStateTimer;
+    // Where this PC's connection to the server it uses stands, in the words and colours of an account's row: drawn again each time the client says it moved
+    // (ProtocolClient.ConnectionChanged, FollowServerConnection), a connection ending included.
 
     private void ShowServerState()
     {
         if (closed || settingsView is null) return;
-        serverScreen?.ShowState(Standing.Connected, Standing.Route);
+        serverScreen?.ShowState(Standing.Connection, Standing.Route);
         ShowTailnetNow();
         ShowServerRowState();
     }
@@ -56,14 +55,15 @@ public sealed partial class MainWindow
     {
         if (closed || settingsView?.FindName("ServerStateRow") is not FrameworkElement row || settingsView.FindName("ServerStateLabel") is not TextBlock label
             || settingsView.FindName("ServerStateDot") is not Microsoft.UI.Xaml.Shapes.Ellipse dot) return;
-        var known = Standing.Connected;
-        row.Visibility = known is null ? Visibility.Collapsed : Visibility.Visible;
-        if (known is not { } connected)
+        var state = Standing.Connection;
+        row.Visibility = state is null ? Visibility.Collapsed : Visibility.Visible;
+        if (state is null)
         {
             ShowAnywhereRow(false);
             return;
         }
-        label.Text = Standing.RowWords(connected);
+        var connected = state.IsConnected;
+        label.Text = Standing.RowWords(state);
         // The card's link is made here the first time, and the row squares its corners.
         NameServerCard();
         ShowAnywhereRow(true);
@@ -114,14 +114,38 @@ public sealed partial class MainWindow
             UsesRemoteServer ? $"Message Link Server: {line.Text}, {label.Text}" : $"Message Link Server: {line.Text}");
     }
 
-    private void FollowServerState()
+    private void FollowServerState() => ShowServerState();
+
+    // From the window's start, whether or not Settings is open: the connection notice reads it too. A server elsewhere also has this PC's Tailscale node
+    // followed from the start, whose phase the row names while the server is out of reach.
+    private void FollowServerConnection()
     {
-        ShowServerState();
-        if (serverStateTimer is not null || !UsesRemoteServer) return;
-        serverStateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
-        serverStateTimer.Tick += (_, _) => { if (SettingsLoaded && SettingsHost.Visibility == Visibility.Visible) ShowServerState(); };
-        Closed += (_, _) => serverStateTimer?.Stop();
-        serverStateTimer.Start();
+        if (!UsesRemoteServer || App.Ports.Seams?.Client is not { } client) return;
+        void Moved(object? sender, MessageLink.Protocol.ServerConnectionState state) => DispatcherQueue.TryEnqueue(() =>
+        {
+            if (closed) return;
+            ShowServerState();
+            UpdateShellNotices();
+        });
+        client.ConnectionChanged += Moved;
+        Closed += (_, _) => client.ConnectionChanged -= Moved;
+        FollowTailnet();
+        FollowTailscalePath();
+    }
+
+    // Whether a connection through this PC's Tailscale node is direct or relayed changes with no event of the node's or the connection's, so while Settings shows
+    // one it asks the node again now and then. Only the path: the connection itself is the client's word (FollowServerConnection).
+    private DispatcherTimer? tailscalePath;
+    private void FollowTailscalePath()
+    {
+        tailscalePath = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };
+        tailscalePath.Tick += (_, _) =>
+        {
+            if (!closed && SettingsLoaded && SettingsHost.Visibility == Visibility.Visible && Standing.Connection is { IsConnected: true }
+                && Standing.Route == RemoteServer.RouteTailnet) _ = RefreshPathAsync();
+        };
+        Closed += (_, _) => tailscalePath?.Stop();
+        tailscalePath.Start();
     }
 
     private async void UpdateServerRow()
@@ -140,7 +164,8 @@ public sealed partial class MainWindow
         line.Text = description.Text = view.Page switch
         {
             ServerPage.Joined => ServerWords.RowJoined(view.Server),
-            ServerPage.Connected => ServerWords.RowConnected(view.Server),
+            // The account line beside the row's state names the server; whether it is connected is the state's to say.
+            ServerPage.Connected => UsesRemoteServer ? ServerWords.RowJoined(view.Server) : ServerWords.RowConnected(view.Server),
             ServerPage.OwnServer => ServerWords.RowOwnServer(view.Server),
             _ => ServerWords.RowNotSetUp,
         };
@@ -256,7 +281,7 @@ public sealed partial class MainWindow
                 // Opened from the welcome: a server joined ends it (MainWindow.Welcome).
                 CheckWelcomeServer();
             });
-            screen.ShowState(standing.Connected, standing.Route);
+            screen.ShowState(standing.Connection, standing.Route);
             ShowTailnetNow();
         }
         catch (Exception failure) { AppLog.Write($"server screen error={failure.GetType().Name}"); }

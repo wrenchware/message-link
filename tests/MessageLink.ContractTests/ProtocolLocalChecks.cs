@@ -492,14 +492,14 @@ internal static class ProtocolLocalChecks
             linked.Link.Begin();
             await Within(linked.Link.Ready);
             Check(linked.Lines.Count("^server start ms=\\d+ outcome=failed reason=missing$") == 1 && !linked.Lines.Has("^protocol connected") && !linked.Link.Client.IsConnected);
-            Check(linked.Starts == 1 && linked.Link.Failure == "not_started" && !linked.Link.OwnsServer);
+            Check(linked.Starts == 1 && linked.Link.Failure == LinkFailure.NotStarted && !linked.Link.OwnsServer);
         }
         using (var linked = new Linked(server, _ => throw new InvalidOperationException("boom")))
         {
             // Nothing a starter does may take the application down.
             linked.Link.Begin();
             await Within(linked.Link.Ready);
-            Check(linked.Lines.Has("^server attach error type=InvalidOperationException$") && !linked.Lines.All.Any(line => line.Contains("boom", StringComparison.Ordinal)) && linked.Link.Failure == "error");
+            Check(linked.Lines.Has("^server attach error type=InvalidOperationException$") && !linked.Lines.All.Any(line => line.Contains("boom", StringComparison.Ordinal)) && linked.Link.Failure == LinkFailure.Error);
         }
         Console.WriteLine("PASS A server that cannot be started is a logged outcome with a one-word reason, the window is told there is nothing to wait for, and a starter that throws takes nothing down");
     }
@@ -539,7 +539,7 @@ internal static class ProtocolLocalChecks
             };
             link.Begin();
             await Within(link.Ready);
-            Check(link.Failure == "exited" && lines.Count("^server exited before_connect code=3$") == 1);
+            Check(link.Failure == LinkFailure.Exited && lines.Count("^server exited before_connect code=3$") == 1);
         }
         Console.WriteLine("PASS A root that runs its own server starts it with --background alone and never owns it, and a start that lost the race to the sign-in Run value reaches that server");
     }
@@ -652,7 +652,7 @@ internal static class ProtocolLocalChecks
             }, () => TimeSpan.Zero, QuickReconnect) { Headless = true, PackageClosing = () => true };
             closingLink.Begin();
             await Within(closingLink.Ready);
-            Check(Volatile.Read(ref closingStarts) == 0 && closingLink.Failure == "not_started" &&
+            Check(Volatile.Read(ref closingStarts) == 0 && closingLink.Failure == LinkFailure.NotStarted &&
                 closingLines.Has("^server start ms=\\d+ outcome=held reason=package_closing$"), "package_closing did not log and fail Ready visibly");
         }
         var lifecycle = Source("src/MessageLink.App/App.Lifecycle.cs");
@@ -693,7 +693,7 @@ internal static class ProtocolLocalChecks
         await Within(linked.Link.Ready);
         Check(linked.Lines.Has("^server start ms=\\d+ outcome=started$") && linked.Lines.Count("^server exited before_connect code=3$") == 1 && !linked.Link.Client.IsConnected,
             "a server that ended before anyone reached it was waited for");
-        Check(linked.Link.Failure == "exited" && linked.Starts == 1, "the wait did not end with a failed outcome, or another server was started");
+        Check(linked.Link.Failure == LinkFailure.Exited && linked.Starts == 1, "the wait did not end with a failed outcome, or another server was started");
         Console.WriteLine("PASS A server that ends before the first connection (it refused to start) is logged with its exit code and the wait for its state ends");
     }
 
@@ -709,7 +709,7 @@ internal static class ProtocolLocalChecks
         await Within(linked.Link.Ready);
         Check(linked.Link.Client.Refused && !linked.Link.Client.IsConnected && !linked.Link.State.HasState, "a server of another version was accepted");
         Check(linked.Lines.Count("^protocol refused reason=version$") == 1 && linked.Starts == 0, "refusal lines, or a server started in its place");
-        Check(linked.Link.Failure == "refused" && linked.Lines.Count("^server start ms=\\d+ outcome=refused reason=version$") == 1, "a refused server did not end the wait with a failed outcome, once");
+        Check(linked.Link.Failure == LinkFailure.Refused && linked.Lines.Count("^server start ms=\\d+ outcome=refused reason=version$") == 1, "a refused server did not end the wait with a failed outcome, once");
         // Degraded, not crashed: every call fails with the version sentence, none reaches the server, and nothing is
         // tried again.
         var connections = server.Connections;
@@ -746,7 +746,7 @@ internal static class ProtocolLocalChecks
         var clock = Stopwatch.StartNew();
         linked.Link.Begin();
         await Within(linked.Link.Ready);
-        Check(clock.Elapsed < TimeSpan.FromSeconds(3) && linked.Link.Failure == "refused" && linked.Link.Client.Refused && !linked.Link.State.HasState, "the wait for a refused server did not end at once");
+        Check(clock.Elapsed < TimeSpan.FromSeconds(3) && linked.Link.Failure == LinkFailure.Refused && linked.Link.Client.Refused && !linked.Link.State.HasState, "the wait for a refused server did not end at once");
         await Task.Delay(300);
         Check(linked.Starts == 1 && linked.Lines.Count("^server start ms=\\d+ outcome=refused reason=version$") == 1 && linked.Lines.Count("^protocol refused reason=version$") == 1, "a refused server was started again, or the refusal was said twice");
     }
@@ -1063,6 +1063,11 @@ internal static class ProtocolLocalChecks
             "the launch restores accounts the server restores");
         // A launch that met the server renewing Google's sign-in asks again once the server has Google up, rather than
         // staying not connected for the session.
+        // The server card follows the client's own word on its connection (ProtocolClient.ConnectionChanged), not a timer; its one timer asks only for the
+        // Tailscale path, which nothing announces.
+        var serverCard = Source("src/MessageLink.App/MainWindow.Server.cs");
+        Check(Regex.Matches(serverCard, "new DispatcherTimer").Count == 1 && serverCard.Contains("&& Standing.Route == RemoteServer.RouteTailnet) _ = RefreshPathAsync();", StringComparison.Ordinal)
+            && serverCard.Contains("client.ConnectionChanged += Moved;", StringComparison.Ordinal), "the server card polls its connection");
         // Asked as the server's state changes (FollowAccountHealth), not by a poll.
         var health = Source("src/MessageLink.App/MainWindow.AccountHealth.cs");
         Check(hosted.IndexOf("ConnectOnceServerGoogleIsUp();", StringComparison.Ordinal) > hosted.IndexOf("await ConnectAndLoadAsync();", StringComparison.Ordinal)

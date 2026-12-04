@@ -84,6 +84,7 @@ public sealed partial class MainWindow : Window
         InitializeFrozenPins();
         InitializeGoogleRecovery();
         FollowAccountHealth();
+        FollowServerConnection();
         InitializeGoogleDefaultSms();
         InitializeStartupConversation();
         InitializeSearchDismiss();

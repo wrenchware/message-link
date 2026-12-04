@@ -7,7 +7,7 @@ namespace MessageLink.Presentation.ViewModels;
 
 // The list follows the server's rows from a position saved with them (ListFollower, through ChatListViewModel); the open conversations follow the
 // realtime events.
-public enum SyncState { Disconnected, Connecting, Waiting, Updating, Live, Interrupted, AuthenticationRequired, PartiallyConnected }
+public enum SyncState { Disconnected, Connecting, Waiting, Updating, Live, Interrupted, PartiallyConnected }
 
 /// <summary>
 /// One realtime batch the list has just applied, in order: Full when it was applied as a full resync, and the loaded
@@ -95,7 +95,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                         ? "A service needs you to sign in again: Settings → Connections." : "Disconnected. Settings → Connections shows which service.";
                 return PartialWarning(missing);
             }
-            if (connectionState is SyncState.Disconnected or SyncState.AuthenticationRequired &&
+            if (connectionState is SyncState.Disconnected &&
                 (sender is not IProviderConnectionState available || !available.AnyConnected)) return Status;
             return syncWarning;
         }
@@ -224,8 +224,9 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
             var counted = batch.Where(sync.IsFromConfigured).ToArray();
             if (batch.Count == 0 || counted.Length > 0)
             {
+                // Disconnected either way; whether that needs a sign-in is each account's health, which the warning reads.
                 var auth = counted.Any(e => e.Kind == RealtimeKind.AuthenticationRequired);
-                sync.Report(auth ? SyncState.AuthenticationRequired : SyncState.Disconnected,
+                sync.Report(SyncState.Disconnected,
                     auth ? "A service needs you to sign in again: Settings → Connections." : "Disconnected. Settings → Connections shows which service.");
             }
             else sync.NoteUnconfigured(batch);

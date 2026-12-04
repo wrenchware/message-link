@@ -9,8 +9,8 @@ namespace MessageLink.App.Services;
 internal sealed class ServerPlaceHooks
 {
     public required Func<IStateProtector> Protector { get; init; }
-    /// <summary>The window's client of the server, when this PC is a client of a server elsewhere: whether it is connected; null otherwise.</summary>
-    public Func<bool?> ClientConnected { get; init; } = () => null;
+    /// <summary>The window's client of the server, when this PC is a client of a server elsewhere: where its connection stands; null otherwise.</summary>
+    public Func<ServerConnectionState?> ClientConnection { get; init; } = () => null;
     /// <summary>Opens a page in this PC's browser; whether Windows took it.</summary>
     public Func<Uri, Task<bool>> Launch { get; init; } = _ => Task.FromResult(false);
     public Action OpenServerPage { get; init; } = () => { };
@@ -53,7 +53,7 @@ internal class LiveServerPlace(ServerPlaceHooks hooks) : IServerPlace
         return new(ServerSetup.ViewOf(MoveMarker.Read(root), settings, fromEnvironment, MessageLink.Server.LocalPageLink.ReadPort(root)), settings);
     }
 
-    public virtual bool? Connected => hooks.ClientConnected();
+    public virtual ServerConnectionState? Connection => hooks.ClientConnection();
     public virtual string? Route => RemoteServer.ConnectedRoute;
     public bool JoinedThroughTailscale => Volatile.Read(ref joinRoutes)?.LastRoute == RemoteServer.RouteTailnet;
 

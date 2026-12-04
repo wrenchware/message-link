@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net;
 using MessageLink.App.Services.Move;
+using MessageLink.Protocol;
 
 namespace MessageLink.App.Services.Tailnet;
 
@@ -73,31 +74,32 @@ internal sealed record TailnetCard(TailnetPhase Phase, TailnetStatus? Status, bo
         : path == "relayed" ? ServerWords.TailscaleRelayed
         : ServerWords.ConnectedThroughTailscale;
 
-    /// <summary>The Address card's state: through Tailscale (this PC's node or a Tailscale app), at home when the home address won a choice, or just connected.</summary>
-    public static string StateWords(bool connected, string? route) =>
-        !connected ? ServerWords.StateNotConnected
-        : route is RemoteServer.RouteTailnet or RemoteServer.RouteTailscaleApp ? ServerWords.ConnectedThroughTailscale
-        : route == RemoteServer.RouteHome ? ServerWords.ConnectedAtHome
-        : ServerWords.StateConnected;
+    /// <summary>The Address card's state: through Tailscale (this PC's node or a Tailscale app), at home when the home address won a choice, or just connected;
+    /// not connected, why (<see cref="ServerWords.NotConnected"/>).</summary>
+    public static string StateWords(ServerConnectionState state, string? route) => state.Phase switch
+    {
+        ServerConnectionPhase.Connected => route is RemoteServer.RouteTailnet or RemoteServer.RouteTailscaleApp ? ServerWords.ConnectedThroughTailscale
+            : route == RemoteServer.RouteHome ? ServerWords.ConnectedAtHome
+            : ServerWords.StateConnected,
+        _ => ServerWords.NotConnected(state).State,
+    };
 
     /// <summary>
     /// The Connections card's state line. Connected, it names the network: Tailscale through this PC's node (its relay named, since that is the slow case; direct
-    /// is the normal one) or a Tailscale app; otherwise the local network, which a plain connection to a name that isn't Tailscale's is taken to be. Not
-    /// connected, it names what this PC's node waits for, when it has one; a node that is off or still starting adds nothing.
+    /// is the normal one) or a Tailscale app; otherwise the local network, which a plain connection to a name that isn't Tailscale's is taken to be. Waiting to
+    /// try again, it names what this PC's node waits for, when it has one; otherwise why it isn't connected (<see cref="ServerWords.NotConnected"/>).
     /// </summary>
-    public static string RowWords(bool connected, string? route, string? path, TailnetPhase phase, TailnetFind find) =>
-        connected
-            ? route == RemoteServer.RouteTailnet ? path == "relayed" ? ServerWords.RowTailscaleRelay : ServerWords.RowTailscale
+    public static string RowWords(ServerConnectionState state, string? route, string? path, TailnetPhase phase, TailnetFind find) => state.Phase switch
+    {
+        ServerConnectionPhase.Connected => route == RemoteServer.RouteTailnet ? path == "relayed" ? ServerWords.RowTailscaleRelay : ServerWords.RowTailscale
             : route == RemoteServer.RouteTailscaleApp ? ServerWords.RowTailscale
-            : ServerWords.RowLocalNetwork
-            : phase switch
-            {
-                TailnetPhase.NeedsLogin => ServerWords.RowSignInAgain,
-                TailnetPhase.NeedsApproval => ServerWords.RowApprove,
-                TailnetPhase.Locked => ServerWords.RowSignForLock,
-                TailnetPhase.Running when find == TailnetFind.NotFound => ServerWords.RowServerNotOnTailscale,
-                _ => ServerWords.StateNotConnected,
-            };
+            : ServerWords.RowLocalNetwork,
+        ServerConnectionPhase.WaitingToRetry when phase is TailnetPhase.NeedsLogin => ServerWords.RowSignInAgain,
+        ServerConnectionPhase.WaitingToRetry when phase is TailnetPhase.NeedsApproval => ServerWords.RowApprove,
+        ServerConnectionPhase.WaitingToRetry when phase is TailnetPhase.Locked => ServerWords.RowSignForLock,
+        ServerConnectionPhase.WaitingToRetry when phase is TailnetPhase.Running && find == TailnetFind.NotFound => ServerWords.RowServerNotOnTailscale,
+        _ => ServerWords.NotConnected(state).Row,
+    };
 
     /// <summary>
     /// Whether Connections offers "Reach your server from anywhere": not hidden, Tailscale allowed for this server, and nothing reaching it from anywhere yet. A

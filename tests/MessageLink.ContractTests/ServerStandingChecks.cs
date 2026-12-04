@@ -17,6 +17,7 @@ internal static class ServerStandingChecks
 {
     private static readonly TailnetRoute Route = new("messagelink-den", "node-1", 8787);
     private static readonly byte[] Pin = Enumerable.Range(0, 32).Select(index => (byte)index).ToArray();
+    private static readonly ServerConnectionState Up = ServerConnectionState.ConnectedAt(ProtocolVersion.Current);
 
     public static async Task RunAsync()
     {
@@ -115,7 +116,7 @@ internal static class ServerStandingChecks
         place.Node = new NodeReading(TailnetPhase.Running, status, false, _ => Task.FromResult("direct"));
         place.Finding = TailnetFind.Found;
         place.FoundName = "messagelink-den";
-        place.ConnectedNow = true;
+        place.ConnectionNow = Up;
         place.RouteNow = RemoteServer.RouteTailnet;
         standing.Pasted(new PastedServer("server.test:8787", "ab", "1", Route, "pasted@example.test"));
         place.ServerAccount = null;
@@ -128,10 +129,10 @@ internal static class ServerStandingChecks
         Check(standing.TailnetCardNow().Unreadable);
 
         // The state line: the node's phase (off without one) and the finder.
-        Check(standing.RowWords(true) == TailnetCard.RowWords(true, RemoteServer.RouteTailnet, null, TailnetPhase.Running, TailnetFind.Found));
+        Check(standing.RowWords(Up) == TailnetCard.RowWords(Up, RemoteServer.RouteTailnet, null, TailnetPhase.Running, TailnetFind.Found));
         place.Node = null;
         place.RouteNow = RemoteServer.RouteHome;
-        Check(standing.RowWords(false) == TailnetCard.RowWords(false, RemoteServer.RouteHome, null, TailnetPhase.Off, TailnetFind.Found));
+        Check(standing.RowWords(ServerConnectionState.WaitingToRetry) == TailnetCard.RowWords(ServerConnectionState.WaitingToRetry, RemoteServer.RouteHome, null, TailnetPhase.Off, TailnetFind.Found));
     }
 
     // ---- "Reach your server from anywhere" ----
@@ -139,7 +140,7 @@ internal static class ServerStandingChecks
     private static void Anywhere()
     {
         var logs = new List<string>();
-        var place = new FakePlace { ConnectedNow = true, RouteNow = RemoteServer.RouteHome };
+        var place = new FakePlace { ConnectionNow = Up, RouteNow = RemoteServer.RouteHome };
         var standing = new ServerStanding(place, logs.Add);
         Check(standing.AnywhereOffered(remote: true, cardShown: true), "a server elsewhere, reached at home, no Tailscale yet");
         Check(!standing.AnywhereOffered(remote: false, cardShown: true) && !standing.AnywhereOffered(remote: true, cardShown: false));
@@ -378,10 +379,10 @@ internal static class ServerStandingChecks
         Check(touched.SequenceEqual(["log server connect refused reason=sample"]), string.Join(" | ", touched));
         // -ServerState: a client of a server, connected or lost.
         var connected = new ServerStanding(new PreviewServerPlace("connected", hooks), _ => { });
-        Check(await connected.ReadAsync() == new ServerView(ServerPage.Joined, PreviewServerPlace.Server, false) && connected.Connected == true);
-        Check(new ServerStanding(new PreviewServerPlace("lost", hooks), _ => { }).Connected == false);
+        Check(await connected.ReadAsync() == new ServerView(ServerPage.Joined, PreviewServerPlace.Server, false) && connected.Connection == Up);
+        Check(new ServerStanding(new PreviewServerPlace("lost", hooks), _ => { }).Connection == ServerConnectionState.WaitingToRetry);
         // Without one, it is whatever this PC's client says (none in a preview).
-        Check(standing.Connected is null);
+        Check(standing.Connection is null);
     }
 #endif
 
@@ -530,7 +531,7 @@ internal static class ServerStandingChecks
     {
         public ProtocolChoice Mode { get; set; } = new(HostingMode.Local, [], OwnServer: true);
         public ServerReading Reading { get; set; } = new(new ServerView(ServerPage.NotSetUp, null, false), null);
-        public bool? ConnectedNow { get; set; }
+        public ServerConnectionState? ConnectionNow { get; set; }
         public string? RouteNow { get; set; }
         public bool JoinedThroughTailscale { get; set; }
         public bool TailnetAllowed { get; set; } = true;
@@ -553,7 +554,7 @@ internal static class ServerStandingChecks
         private Action? changed;
 
         public Task<ServerReading> ReadAsync() => Task.FromResult(Reading);
-        public bool? Connected => ConnectedNow;
+        public ServerConnectionState? Connection => ConnectionNow;
         public string? Route => RouteNow;
         public TailnetRoute? FoundRoute(byte[]? pin) => pin is null ? null : Found;
         public event Action? TailnetChanged { add { changed += value; Followers++; } remove { changed -= value; Followers--; } }

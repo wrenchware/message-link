@@ -29,6 +29,7 @@ internal static class ProtocolReconnectChecks
         await InterruptedSendsAsync();
         await RestartMidSendAsync();
         await RefusedBackoffAsync();
+        await ConnectionStateAsync();
     }
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
@@ -900,5 +901,98 @@ internal static class ProtocolReconnectChecks
             await Within(Task.WhenAll(running));
         }
         Console.WriteLine("PASS A revoked token or an unpinned certificate is tried again further apart each time, jittered and not hurried by calls; an ordinary loss keeps its pace; pairing again tries at once");
+    }
+
+    // ---- Where the connection stands ----
+
+    // One state the window draws (ProtocolClient.Connection), told on every move, a connection ending included: connecting
+    // until the first attempt ends, then waiting to try again after an ordinary failure or a loss, turned away for a
+    // token or a certificate (and connected again once paired), connected at the version agreed; a server of another
+    // version is turned away for good. No move is told twice.
+    private static async Task ConnectionStateAsync()
+    {
+        var mode = "io";
+        IFrameChannel? hostSide = null;
+        var greeting = new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName);
+        var held = new TaskCompletionSource<IFrameChannel>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var hosts = new List<Task>();
+        Task<IFrameChannel> Connect(CancellationToken token)
+        {
+            switch (Volatile.Read(ref mode))
+            {
+                case "token": return Task.FromException<IFrameChannel>(new UnauthorizedAccessException("The server refused the token."));
+                case "certificate": return Task.FromException<IFrameChannel>(new CertificateMismatchException());
+                case "unpaired": return Task.FromException<IFrameChannel>(new DeviceNotPairedException());
+                case "io": return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
+                // An attempt that never ends: whatever the state says meanwhile, no attempt said it.
+                case "hold": return held.Task;
+            }
+            var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+            Volatile.Write(ref hostSide, hostEnd);
+            lock (hosts) hosts.Add(Task.Run(async () =>
+            {
+                await foreach (var text in hostEnd.Incoming.ReadAllAsync())
+                    if (Frames.TryParse(text, out var frame, out _) && frame is HelloFrame)
+                        await hostEnd.SendAsync(Frames.Serialize(Volatile.Read(ref greeting)));
+            }));
+            return Task.FromResult(clientEnd);
+        }
+        var heard = new List<ServerConnectionState>();
+        using (var client = new ProtocolClient(Connect, "0.0.0-test")
+        {
+            ReconnectDelay = TimeSpan.FromMilliseconds(10), MaxReconnectDelay = TimeSpan.FromMilliseconds(20), CallRetryInterval = TimeSpan.FromMilliseconds(5),
+            RefusedReconnectDelay = TimeSpan.FromMilliseconds(30), MaxRefusedReconnectDelay = TimeSpan.FromMilliseconds(30),
+        })
+        {
+            client.ConnectionChanged += (_, state) => { lock (heard) heard.Add(state); };
+            Check(client.Connection == ServerConnectionState.Connecting, "a client that has tried nothing yet");
+            await Catch(() => client.ConnectAsync());
+            await Until(() => client.Connection == ServerConnectionState.WaitingToRetry, "an ordinary failure waiting to try again");
+            Volatile.Write(ref mode, "token");
+            await Until(() => client.Connection == ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken), "a refused token");
+            Volatile.Write(ref mode, "certificate");
+            await Until(() => client.Connection == ServerConnectionState.RefusedFor(ServerRefusal.Certificate), "a certificate not pinned");
+            // No token to present at all needs a sign-in as much as one turned away; it is not a server out of reach.
+            Volatile.Write(ref mode, "unpaired");
+            await Until(() => client.Connection == ServerConnectionState.RefusedFor(ServerRefusal.DeviceToken), "no token to present");
+            Volatile.Write(ref mode, "ok");
+            ProtocolClient.RetryRefused();
+            await Until(() => client.Connection == ServerConnectionState.ConnectedAt(ProtocolVersion.Current) && client.IsConnected, "connected once paired again");
+            // The connection ends: told at once by the loss itself, not found out by a look or an attempt later.
+            Volatile.Write(ref mode, "hold");
+            Volatile.Read(ref hostSide)!.Close();
+            await Until(() => client.Connection == ServerConnectionState.WaitingToRetry, "a lost connection");
+            Volatile.Write(ref mode, "ok");
+            held.TrySetException(new IOException("Nothing is listening."));
+            await Until(() => client.Connection.IsConnected, "connected again after the loss");
+            client.Close();
+        }
+        lock (heard)
+        {
+            Check(heard.Zip(heard.Skip(1)).All(pair => pair.First != pair.Second), "a move told twice: " + string.Join(" > ", heard.Select(state => state.Phase)));
+            Check(heard.Select(state => state.Phase).Distinct().Count() == 3 && heard.Count(state => state.IsConnected) == 2, "the moves told: " + string.Join(" > ", heard.Select(state => state.Phase)));
+        }
+        Task[] running;
+        lock (hosts) running = [.. hosts];
+        await Within(Task.WhenAll(running));
+
+        // Versions the two can't share are turned away for good, naming the side that is behind: another install's server, or one older than this
+        // client can talk to, needs the update; a server that turns away a client this old says this client does.
+        Volatile.Write(ref mode, "ok");
+        async Task<ServerConnectionState> Refused(HelloFrame said, string? app = null)
+        {
+            Volatile.Write(ref greeting, said);
+            using var other = new ProtocolClient(Connect, "0.0.0-test") { RequiredServerApp = app };
+            await Catch(() => other.ConnectAsync());
+            var state = other.Connection;
+            other.Close();
+            return state;
+        }
+        var current = new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName);
+        Check(await Refused(current, app: "1.2.3") == ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), "another install's server");
+        Check(await Refused(current with { Protocol = ProtocolVersion.Minimum - 1 }) == ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), "an older server");
+        Check(await Refused(current with { Error = new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "Update Message Link on this device to connect.") })
+            == ServerConnectionState.RefusedFor(ServerRefusal.AppOutdated), "a server that turned this client away");
+        Console.WriteLine("PASS The connection's state: connecting, waiting to try again after a failure or a loss, turned away for a token or a certificate, connected at the version agreed, and another version turned away; each move told once");
     }
 }

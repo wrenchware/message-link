@@ -128,7 +128,9 @@ public sealed partial class MainWindow
         if (closed) return;
         var listWasOpen = chatListWarning.IsOpen;
         chatListWarning.Update(Chats.StatusIsAdvisory ? null : Chats.Status, Chats.IsBusy);
-        var connectionMessage = GoogleRenumberedWarning ?? Sync.Warning;
+        // A server elsewhere out of reach or turning this PC away comes before what any one service says, as its row on Connections says it. This PC's own
+        // server is the window's to start again, and the sync line speaks for it.
+        var connectionMessage = GoogleRenumberedWarning ?? (UsesRemoteServer && App.Ports.Seams?.Client.Connection is { } server ? Services.Move.ServerWords.BannerFor(server) : null) ?? Sync.Warning;
         // Sample conversations (the welcome's, or the development preview) have no realtime connection, on purpose.
         if (SampleConversations.Preview) connectionMessage = null;
         connectionWarning.Update(connectionMessage);

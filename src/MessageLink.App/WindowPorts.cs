@@ -244,7 +244,7 @@ internal sealed class WindowPorts(Func<ServiceProvider?> container, Func<MainWin
         var ready = true;
         try { await link.Ready.WaitAsync(TimeSpan.FromSeconds(8)); }
         catch (TimeoutException) { ready = false; }
-        AppLog.Write($"launch step=host_ready ms={clock.ElapsedMilliseconds} outcome={(link.Failure is { } failure ? "failed reason=" + failure : ready ? "ready" : "timeout")}");
+        AppLog.Write($"launch step=host_ready ms={clock.ElapsedMilliseconds} outcome={(link.Failure is { } failure ? "failed reason=" + failure.Word() : ready ? "ready" : "timeout")}");
     }
 
     // ---- Storage ----

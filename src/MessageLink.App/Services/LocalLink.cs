@@ -133,7 +133,8 @@ internal sealed class LocalLink : IDisposable
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private int begun, connectedLogged, ownsServer, failed;
     private Task<int>? serverExit;
-    private string? failureReason;
+    private readonly object readyGate = new();
+    private LinkFailure? failureReason;
     // How often a started server is looked at for a version refusal, which the client reports as a flag and not as an event, and how
     // often a restarted one is hurried until the client reaches it. Settable for the checks: a server the check closes as soon as the
     // client reached it can leave the restart's 50 hurries to run out, 2.5 s each time (two restarts, 6 s).
@@ -175,10 +176,10 @@ internal sealed class LocalLink : IDisposable
     public Task Ready => ready.Task;
 
     /// <summary>
-    /// Why <see cref="Ready"/> completed without a state (one word: <c>refused</c>, <c>exited</c>, <c>not_started</c>, <c>unreachable</c>, <c>error</c>), or null while it has not or
+    /// Why <see cref="Ready"/> completed without a state (<see cref="LinkFailure"/>), or null while it has not or
     /// when it completed with one. A launch that decides from the ports reads it to stop waiting at once rather than for its bound.
     /// </summary>
-    public string? Failure => Volatile.Read(ref failureReason);
+    public LinkFailure? Failure { get { lock (readyGate) return failureReason; } }
 
     /// <summary>This window started the server that is running (it did not find one), so its Quit is the one that asks it to stop; false once that server has ended.</summary>
     public bool OwnsServer => Volatile.Read(ref ownsServer) == 1;
@@ -253,7 +254,7 @@ internal sealed class LocalLink : IDisposable
             catch (Exception) { /* nothing answered, or the server was refused for its version, which the client has logged */ }
             if (Client.Refused)
             {
-                Fail("refused", $"server start ms={clock.ElapsedMilliseconds} outcome=refused reason=version");
+                Fail(LinkFailure.Refused, $"server start ms={clock.ElapsedMilliseconds} outcome=refused reason=version");
                 return;
             }
             if (attached)
@@ -267,7 +268,7 @@ internal sealed class LocalLink : IDisposable
             {
                 // A server on the network is not this window's to start. The client keeps trying with growing pauses and a later connection feeds the
                 // state as it would have; a launch that waits for the first state stops waiting now rather than at its bound.
-                Fail("unreachable", $"server start ms={clock.ElapsedMilliseconds} outcome=unreachable remote=yes");
+                Fail(LinkFailure.Unreachable, $"server start ms={clock.ElapsedMilliseconds} outcome=unreachable remote=yes");
                 return;
             }
             // If WM_QUERYENDSESSION arrived before the first start, wait until it is either cancelled (resume) or ended (stop).
@@ -276,7 +277,7 @@ internal sealed class LocalLink : IDisposable
             var (launch, blockedReason) = TryStartServer();
             if (launch is null)
             {
-                if (blockedReason == "package_closing") Fail("not_started", $"server start ms={clock.ElapsedMilliseconds} outcome=held reason=package_closing");
+                if (blockedReason == "package_closing") Fail(LinkFailure.NotStarted, $"server start ms={clock.ElapsedMilliseconds} outcome=held reason=package_closing");
                 else if (blockedReason is not null) log($"server start ms={clock.ElapsedMilliseconds} outcome=held reason={blockedReason}");
                 return;
             }
@@ -284,7 +285,7 @@ internal sealed class LocalLink : IDisposable
                 + (launch.Breakaway is { } breakaway ? $" breakaway={(breakaway ? "yes" : "no")}" : ""));
             if (!launch.Started)
             {
-                Fail("not_started");
+                Fail(LinkFailure.NotStarted);
                 return;
             }
             // This window started it, so this window's Quit is the one that stops it; once it has ended there is nothing left to stop. A headless one is nobody's.
@@ -302,7 +303,7 @@ internal sealed class LocalLink : IDisposable
             {
                 if (Client.Refused)
                 {
-                    Fail("refused", $"server start ms={clock.ElapsedMilliseconds} outcome=refused reason=version");
+                    Fail(LinkFailure.Refused, $"server start ms={clock.ElapsedMilliseconds} outcome=refused reason=version");
                     return;
                 }
                 if (launch.Exited is { IsCompleted: true } exited)
@@ -315,7 +316,7 @@ internal sealed class LocalLink : IDisposable
                         exitedOrNever = new TaskCompletionSource<int>().Task;
                         continue;
                     }
-                    if (!Client.IsConnected) Fail("exited", $"server exited before_connect code={exited.Result.ToString(CultureInfo.InvariantCulture)}");
+                    if (!Client.IsConnected) Fail(LinkFailure.Exited, $"server exited before_connect code={exited.Result.ToString(CultureInfo.InvariantCulture)}");
                     return;
                 }
                 // The server it started is listening within a few hundred milliseconds: the client tries again now rather than at its doubling pause (where the
@@ -328,18 +329,18 @@ internal sealed class LocalLink : IDisposable
         catch (Exception failure)
         {
             // Nothing here may take the application down: the window runs without a server, conservatively.
-            Fail("error", $"server attach error type={failure.GetType().Name}");
+            Fail(LinkFailure.Error, $"server attach error type={failure.GetType().Name}");
         }
     }
 
     // Ready completes now, once, with the reason; the line (if any) is the one place this is said.
-    private void Fail(string reason, string? line = null)
+    private void Fail(LinkFailure reason, string? line = null)
     {
         if (Interlocked.Exchange(ref failed, 1) != 0) return;
         if (line is not null) log(line);
         // Already ready with a state: this is a late word about something that no longer holds anyone up.
         if (ready.Task.IsCompleted) return;
-        Volatile.Write(ref failureReason, reason);
+        lock (readyGate) failureReason = reason;
         ready.TrySetResult();
     }
 
@@ -518,7 +519,7 @@ internal sealed class LocalLink : IDisposable
         catch (Exception failure)
         {
             // The sync loop subscribes by itself; this only made the state arrive earlier. Nothing more is coming for a launch that waits for it.
-            Fail("feed", $"protocol state feed not held type={failure.GetType().Name}");
+            Fail(LinkFailure.Feed, $"protocol state feed not held type={failure.GetType().Name}");
         }
     }
 
@@ -584,4 +585,23 @@ internal static class LocalQuit
         log($"shutdown server action=stop outcome={outcome} exited={gone} ms={clock.ElapsedMilliseconds}");
         return outcome;
     }
+}
+
+/// <summary>Why a window's link to its own server came to nothing (<see cref="LocalLink.Failure"/>): the server was another version, a server elsewhere could not
+/// be reached, it was not started, it ended before connecting, attaching to it failed, or its event feed did.</summary>
+internal enum LinkFailure { Refused, Unreachable, NotStarted, Exited, Error, Feed }
+
+internal static class LinkFailures
+{
+    /// <summary>The word the launch's log line names it by.</summary>
+    public static string Word(this LinkFailure failure) => failure switch
+    {
+        LinkFailure.Refused => "refused",
+        LinkFailure.Unreachable => "unreachable",
+        LinkFailure.NotStarted => "not_started",
+        LinkFailure.Exited => "exited",
+        LinkFailure.Error => "error",
+        LinkFailure.Feed => "feed",
+        _ => throw new ArgumentOutOfRangeException(nameof(failure)),
+    };
 }

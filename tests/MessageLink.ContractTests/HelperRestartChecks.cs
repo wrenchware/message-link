@@ -14,6 +14,8 @@ internal static class HelperRestartChecks
 {
     public static async Task RunAsync()
     {
+        // The helpers already running when these began; every one these checks start is closed by their end, since later suites count them.
+        var live = HelperConnection.LiveCount;
         await WaitsForSendsAsync();
         await StagedByTheHostAsync();
         await StagesAroundTheStopAsync();
@@ -32,6 +34,8 @@ internal static class HelperRestartChecks
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
         await SignInRefusedWordedAsync();
+        Check(HelperConnection.LiveCount == live);
+        Console.WriteLine("PASS The restart checks leave no helper they started running");
     }
 
     private static async Task WaitsForSendsAsync()
@@ -463,7 +467,7 @@ internal static class HelperRestartChecks
             var protector = new Reading();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
-            using var backend = new InstagramBackend(protector, new Present(), store);
+            await using var backend = new InstagramBackend(protector, new Present(), store);
             var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var sends = 0;
             var helpers = new FakeHelper(async (method, _, token) =>
@@ -526,12 +530,14 @@ internal static class HelperRestartChecks
         foreach (var spentBefore in new[] { 0, 2 })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-instagram-stop-" + Guid.NewGuid().ToString("N"));
+            // The helper killed below: its backend lets it go but never closes it, so the check does.
+            HelperConnection? killed = null;
             try
             {
                 var protector = new Reading();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
-                using var backend = new InstagramBackend(protector, new Present(), store);
+                await using var backend = new InstagramBackend(protector, new Present(), store);
                 var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
                 {
                     "hello" => new { protocol = 2 },
@@ -550,6 +556,7 @@ internal static class HelperRestartChecks
                 backend.RecoveryPause = _ => { pausing.TrySetResult(); return paused.Task; };
                 var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 backend.ChatsChanged += (_, _) => resumed.TrySetResult();
+                killed = backend.Helper.Current;
                 var running = helpers.Started[^1];
                 protector.Reads = async () =>
                 {
@@ -563,7 +570,11 @@ internal static class HelperRestartChecks
                 var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
                 Check(backend.IsConnected && logins == Math.Max(1, spentBefore) + 1 && backend.RecoveryAttemptsUsed == spentBefore + 1);
             }
-            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+            finally
+            {
+                if (killed is not null) await killed.DisposeAsync();
+                try { Directory.Delete(root, true); } catch (IOException) { }
+            }
         }
         Console.WriteLine("PASS A helper that stops by itself while Instagram's restart prepares is resumed once by its recovery, spending what recovery alone would");
     }
@@ -685,7 +696,7 @@ internal static class HelperRestartChecks
                 var protector = new TestKit.XorProtector();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
-                using var backend = new InstagramBackend(protector, new Present(), store);
+                await using var backend = new InstagramBackend(protector, new Present(), store);
                 backend.Helper.Launcher = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
                 await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
@@ -703,7 +714,7 @@ internal static class HelperRestartChecks
                 var protector = new TestKit.XorProtector();
                 var helpers = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
-                using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
+                await using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
                 { MayConnect = () => true, Helper = { Launcher = helpers } };
                 Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
                 await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));

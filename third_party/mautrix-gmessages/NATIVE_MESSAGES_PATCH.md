@@ -1,13 +1,25 @@
 # Pinned Google Messages library source
 
-This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261202123825-c213afe04302` (upstream `main` at
-`c213afe`, 2026-12-02, 30 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
+This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261203155623-fd59202d5b5c` (upstream `main` at
+`fd59202`, 2026-12-03, 35 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
 `LICENSE.exceptions`, exported from the upstream repository at that commit. It remains AGPL-3.0. The bridge's
 `pkg/connector` is left out because the helper does not import it. The helper's `go.mod` requires that version and
 replaces the module with this directory so fresh clones build the same patched source.
 
-Synced 2026-12-02 (before that 2026-12-01 at `5c40ab9`, 2026-11-29 at `5dee805`, 2026-11-26 at `6d8ba56`, and
-2026-11-22 at `ed5dc19`). The 2026-12-02 sync took one commit, `c213afe`: a bugle-default check the phone doesn't
+Synced 2026-12-04 (before that 2026-12-02 at `c213afe`, 2026-12-01 at `5c40ab9`, 2026-11-29 at `5dee805`, 2026-11-26
+at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12-04 sync took five commits; none touches a file with a local
+change, and upstream's `go.mod` and `go.sum` did not move. The long poll (`9df4e49`) now tries a failed listen request
+or token refresh once more after 2 seconds before it reports `ListenTemporaryError`; a second failure reports it and
+backs off as before (15 s, then 20 s and up), and a background poll still gives up after two failures. A single failed
+poll therefore no longer shows as `listen_interrupted`. The long poll is the connection itself, not a phone action,
+and the extra try is one more poll, or one more token refresh (itself posted up to three times while Google answers
+5xx), per run of failures. A 429 skips that try (local change below). Each `Client` now carries its own `BrowserDetails` (`fd59202`),
+set at `NewClient` to the shared `util.BrowserDetailsMessage`; the helper still names itself by setting that value's
+`OS` once at startup, before any client exists, so pairing keeps sending "Message Link". `ListContacts` now takes a
+page token (`89db461`) and still sends 1, 350, 50; the helper keeps `ListContactsPage`. Three RCS group actions were
+added (`LEAVE_RCS_GROUP`, `ADD_PARTICIPANT_TO_RCS_GROUP`, `REMOVE_PARTICIPANT_FROM_RCS_GROUP`, `3d849ae`); they are not
+on the repeat list, so each is posted once, and the helper does not call them. Sticker packs (`471c345`) come from a
+separate Google endpoint the helper does not call. The 2026-12-02 sync took one commit, `c213afe`: a bugle-default check the phone doesn't
 answer on connect is logged as a warning rather than an error (`client.go`); nothing else changed. The 2026-12-01 sync touched only Google-account pairing (`pair_google.go`, `authentication.proto`): the phone is now picked
 from the device list's Android entries first (`35e8ebc`), a finished pairing may name the phone by its device id, and
 `CancelGaiaPairing` (exported, `6efd9a9`) sends its cancel, once, on a context of its own with a 5 s limit. In the
@@ -60,6 +72,13 @@ Local changes:
   behaviour: acknowledgements and the token refresh are idempotent, pairing is started by the user, and the long poll
   never repeated. `pkg/libgm/relay_retry_test.go` posts each kind against a relay answering 503 and counts the attempts.
   Upstream's group rename (`RENAME_GROUP`, 2026-11-09) travels as `UPDATE_CONVERSATION` and is posted once.
+- The long poll waits out a 429 (the added `pkg/libgm/longpoll_retry.go` and its test; `longpoll.go`'s `retryIn` asks
+  `longPollRetryIn` for the wait). Upstream tries a failed listen request or token refresh again after 2 seconds
+  (`9df4e49`) and reads no `Retry-After`. A 429 from either skips that quick try, is reported as
+  `ListenTemporaryError`, and waits the backoff (10 s on the first failure, then 15 s, 20 s and up) or as long as
+  `Retry-After` asks (seconds or a date), whichever is longer; a background poll gives up on it at once. The Google
+  long poll has not been seen answering 429; this keeps the 2-second try from answering Google's request for fewer
+  requests with a faster one.
 - The added `pkg/libgm/nested_ids_test.go`, a test of upstream `b580a1a`: a conversation's and a message's empty
   top-level IDs are filled from `someKindOfGroupID` and `anotherMessageID`, which some phones now send alone (a
   cousin's phone paired through a Google account: every list answer came back with no conversation and every pushed
@@ -67,9 +86,9 @@ Local changes:
 
 The helper build script runs the `libgm` package tests through the helper's dependency graph. When moving the upstream
 pin, copy the new version's `pkg/libgm` and module files here and keep `contacts_page.go`, `relay_retry.go` and its
-test, `nested_ids_test.go`, and the attempts argument in `http.go` and in `session_handler.go`'s `postMessage`, or remove the replacement if
+test, `longpoll_retry.go` and its test with `retryIn`'s call to it in `longpoll.go`, `nested_ids_test.go`, and the attempts argument in `http.go` and in `session_handler.go`'s `postMessage`, or remove the replacement if
 upstream gains equivalents. Check any action upstream added against the list above before adding it. Then move the
 helper's `go.mod` require line, its hello `library` string (`main.go`, `main_test.go`) and the mautrix-gmessages
 paragraph in `THIRD_PARTY_NOTICES.md`.
 
-Source: https://github.com/mautrix/gmessages/tree/c213afe04302
+Source: https://github.com/mautrix/gmessages/tree/fd59202d5b5c

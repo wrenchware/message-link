@@ -486,7 +486,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
         catch (Exception failure)
         {
             GoogleVoiceLog.Write($"browser account={GoogleVoiceLog.Tag(account.Key)} recovery=failed reason={GoogleVoiceLog.Reason(failure)}");
-            if (Accounts.Contains(account)) account.RequireSignIn();
+            account.RequireSignIn();
         }
         finally { refreshed?.Clear(); }
     }
@@ -887,7 +887,12 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     }
 
     internal void ShowRecovering() { Helper.MarkDown(); State = "Reconnecting…"; owner.NotifyChanged(); }
-    internal void RequireSignIn() { NeedsSignIn = true; Helper.MarkDown(); State = "Sign in again"; owner.NotifyChanged(); }
+    // Only while listed: one signed out or replaced meanwhile waits on nothing.
+    internal void RequireSignIn()
+    {
+        if (!owner.Accounts.Contains(this)) return;
+        NeedsSignIn = true; Helper.MarkDown(); State = "Sign in again"; owner.NotifyChanged();
+    }
     // Google refused the session and the browser could not renew it: only signing in again helps.
     internal bool NeedsSignIn { get; private set; }
 

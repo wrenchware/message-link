@@ -35,13 +35,16 @@ internal sealed partial class InstagramBackend
         if (!Helper.TryEnter()) return HelperSlot.Busy;
         var resumed = false;
         var shown = -1;
+        HelperConnection? current = null;
         try
         {
-            var current = helper;
+            current = helper;
+            // Asked now, taken only as the helper is sealed (take, below): while the session is saved and read the
+            // budget holds nothing of this restart's, so a stop of the helper meanwhile is recovered exactly as it would
+            // be with no restart at all.
             var (reached, uptime) = Uptime();
-            if (Budget(recovery => recovery.TakeForUser(reached, uptime, RefusedWith())) is { } spent) return spent;
-            int used;
-            lock (recovery) used = recovery.Used;
+            if (Budget(recovery => recovery.RefuseUser(reached, uptime, RefusedWith())) is { } spent) return spent;
+            var used = 0;
             if (current is not null)
             {
                 // Where the next connection resumes from, as the helper holds it now: the save quitting makes, for the
@@ -55,11 +58,7 @@ internal sealed partial class InstagramBackend
                 // the resume gives up before starting anything, and the closed-off helper would be left refusing every
                 // call.
                 var (probe, problem) = await store.ReadSessionAsync();
-                if (probe is null)
-                {
-                    lock (recovery) recovery.Refund();
-                    return "saved_session_" + (problem ?? "unreadable");
-                }
+                if (probe is null) return "saved_session_" + (problem ?? "unreadable");
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
             }
             // A resume that failed before its start closed anything (the helper file gone, an account check, a held
@@ -86,15 +85,29 @@ internal sealed partial class InstagramBackend
                     return code;
                 }
             }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); },
-                // The session was saved from, and probed for, this helper: one that stopped meanwhile is not sealed,
-                // and this restart stops nothing and hands its attempt back.
-                preparedFor: new(current));
+                // The session was saved from, and probed for, this helper: one that stopped meanwhile is not sealed, and
+                // this restart stops nothing and takes nothing.
+                preparedFor: new(current),
+                take: () =>
+                {
+                    // Under the slot's lock with the helper still current: its stop comes after this, and finds it
+                    // being restarted.
+                    var (reachedNow, uptimeNow) = Uptime();
+                    lock (recovery)
+                    {
+                        if (recovery.TakeForUser(reachedNow, uptimeNow, RefusedWith()) is { } refused) return refused;
+                        used = recovery.Used;
+                        return null;
+                    }
+                });
         }
         finally
         {
-            Helper.Leave();
-            // What ResumeAsync raises after it lets the lock go.
-            if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
+            // The helper prepared for stopped by itself while this held the start lock, and nothing was resumed: its
+            // recovery, which stands aside for a start holding the lock, resumes once this lets it go, on its own
+            // attempt and schedule (RecoverAsync).
+            if (!resumed && current is not null && !Helper.IsCurrent(current)) handedBack = current;
+            LeaveAfterResume(shown);
             if (resumed && !IsConnected) ExpectReconnect(false);
         }
     }

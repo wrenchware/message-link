@@ -43,19 +43,20 @@ internal sealed partial class GoogleVoiceAccounts
     /// </summary>
     internal async Task<string?> RestartAsync(string key, bool force, string? through = null)
     {
-        // Looked up once: an account signed out from here on is the one this restart holds, and its gone lifetime
-        // answers not_started below.
+        // Looked up once: an account signed out from here on is the one this restart holds, and answers not_started
+        // below.
         if (Listed(key) is not { } account) return "not_started";
         if (Refusal(account) is { } refusal) return refusal;
         if (!account.Recovery.TryBegin()) return HelperSlot.Reconnecting;
         var tag = GoogleVoiceLog.Tag(key);
         var handedOn = false;
+        string? code;
         try
         {
             CancellationToken token;
             try { token = account.RecoveryToken; }
             catch (ObjectDisposedException) { return "not_started"; }
-            return await account.Helper.ReplaceAsync(force, through, async sealedHelper =>
+            code = await account.Helper.ReplaceAsync(force, through, async sealedHelper =>
             {
                 if (sealedHelper is not null) await account.LetGoForRestartAsync(sealedHelper);
                 GoogleVoiceLog.Write($"restart account={tag} reason=user forced={force}");
@@ -72,7 +73,7 @@ internal sealed partial class GoogleVoiceAccounts
                     // Google refused the saved sign-in. The account waits on a sign-in, as when Voice's own recovery
                     // cannot renew it; that recovery is not run from here.
                     GoogleVoiceLog.Write($"restart account={tag} refused reason=user");
-                    if (Accounts.Contains(account)) account.RequireSignIn();
+                    account.RequireSignIn();
                     return "auth_required";
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
@@ -88,7 +89,10 @@ internal sealed partial class GoogleVoiceAccounts
                 }
             });
         }
-        catch (OperationCanceledException) { return "cancelled"; }
+        catch (OperationCanceledException) { code = "cancelled"; }
         finally { if (!handedOn) account.Recovery.End(); }
+        // Signed out meanwhile, whichever step noticed it (the start cancelled with the account, its session already
+        // deleted, the account no longer listed): an account that is gone has nothing to restart.
+        return code is not null && account.IsDisposed ? "not_started" : code;
     }
 }

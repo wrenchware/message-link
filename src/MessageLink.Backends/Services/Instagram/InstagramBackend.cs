@@ -147,11 +147,18 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     internal async Task<int> ResumeAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic, CancellationToken cancellationToken = default)
     {
         await Helper.EnterAsync(cancellationToken);
-        int shown;
+        var shown = -1;
         try { shown = await ResumeLockedAsync(start, automatic, cancellationToken); }
-        finally { Helper.Leave(); }
-        if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
+        finally { LeaveAfterResume(shown); }
         return shown;
+    }
+
+    // Lets the start lock go after a resume made under it (shown is what it answered, -1 for none), and then says the
+    // list changed when it showed one: after, so a handler that reads the list is not held behind the lock.
+    private void LeaveAfterResume(int shown)
+    {
+        Helper.Leave();
+        if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private async Task<int> ResumeLockedAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic, CancellationToken cancellationToken)
@@ -779,6 +786,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private sealed record ReadyHelper(HelperConnection Helper, DateTimeOffset At);
     private ReadyHelper? readySince;
     private readonly InstagramRecovery recovery = new();
+    // A helper that stopped by itself while a restart held the start lock for it and resumed nothing (RestartAsync):
+    // the recovery of that stop does not stand aside for the restart.
+    private HelperConnection? handedBack;
+
+    /// <summary>The pause before each recovery attempt; the checks replace it.</summary>
+    internal Func<int, Task> RecoveryPause { get; set; } = attempt => Task.Delay(InstagramRecovery.Delay(attempt));
+
+    /// <summary>Attempts taken from the recovery budget now, for the checks.</summary>
+    internal int RecoveryAttemptsUsed { get { lock (recovery) return recovery.Used; } }
 
     // A helper that stops by itself takes every call after it down with it. Without recovery Instagram stays down,
     // silently, until the next launch or a Reconnect by hand.
@@ -797,14 +813,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         lock (recovery) declined = recovery.Refuse(reached, uptime, Helper.IsClosing, refusedWith);
         // How it ended in fixed words only: the helper's standard error is runtime output that can quote anything.
         InstagramLog.Write(InstagramLog.HelperStopped(uptime, reached, stopped.LastError, declined));
-        if (declined is null) { reconnectComing = true; _ = RecoverAsync(); }
+        if (declined is null) { reconnectComing = true; _ = RecoverAsync(stopped); }
         // One that never connected belongs to whoever was starting it, and that caller says what happens next.
         else if (declined != "never_ready") ExpectReconnect(false);
     }
 
     // Starts again from the saved session, a few times at most and further apart each time, the same path the launch
-    // restore takes. It stands aside for any other start: one already under way, or a helper already back, ends it.
-    private async Task RecoverAsync()
+    // restore takes. It stands aside for any other start: one already under way, or a helper already back, ends it. A
+    // restart that held the start lock for the helper that stopped, and resumed nothing, hands it back its turn.
+    private async Task RecoverAsync(HelperConnection stopped)
     {
         string? last = null;
         while (true)
@@ -812,16 +829,19 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             int attempt;
             lock (recovery) attempt = recovery.Take();
             if (attempt == 0) break;
-            await Task.Delay(InstagramRecovery.Delay(attempt));
+            await RecoveryPause(attempt);
             if (Helper.IsClosing) return;
             if (helper is not null || Helper.Entered)
             {
-                InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
                 // That start decides it. Once it is over, a start that failed leaves nothing else reconnecting.
                 await Helper.EnterAsync();
                 Helper.Leave();
-                if (!IsConnected) ExpectReconnect(false);
-                return;
+                if (helper is not null || Helper.IsClosing || Interlocked.CompareExchange(ref handedBack, null, stopped) != stopped)
+                {
+                    InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
+                    if (!IsConnected) ExpectReconnect(false);
+                    return;
+                }
             }
             try
             {

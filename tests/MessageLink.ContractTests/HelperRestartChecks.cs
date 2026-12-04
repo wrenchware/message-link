@@ -27,6 +27,7 @@ internal static class HelperRestartChecks
         await InstagramResumeFailsAsync();
         await InstagramRefusedSealRefundsAsync();
         await InstagramRestartBesideStartAsync();
+        await InstagramStopDuringRestartAsync();
         await InstagramReadOfRequestAsync();
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
@@ -503,6 +504,60 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram's restart never closes a helper a start put in place beside it, and a send on that helper completes");
     }
 
+    // The connected helper stops by itself while the restart, holding the start lock, reads the session it prepares
+    // from. The restart seals and takes nothing, and the stop's recovery, which stood aside for it, resumes the session
+    // once, on the attempt it took itself: the budget ends where recovery alone would leave it. From an unspent budget,
+    // and from one with a single attempt left, where an attempt the restart held while it prepared would have had the
+    // stop's recovery declined. Recovery's pause is replaced so that it is looking at the start lock while the restart
+    // holds it. The helpers are stand-ins that sign in, connect and list nothing.
+    private static async Task InstagramStopDuringRestartAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        foreach (var spentBefore in new[] { 0, 2 })
+        {
+            var root = Path.Combine(Path.GetTempPath(), "messages-instagram-stop-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var protector = new Reading();
+                var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+                await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+                using var backend = new InstagramBackend(protector, new Present(), store);
+                var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+                {
+                    "hello" => new { protocol = 2 },
+                    "session" => new { accountKey = account, seqID = 1 },
+                    "ui.chats" => Array.Empty<object>(),
+                    _ => new { },
+                }));
+                backend.Helper.Launcher = helpers;
+                // Connected as the launch restore connects (nothing spent), or by Reconnect pressed twice (two spent).
+                if (spentBefore == 0) Check(await backend.ResumeAsync(automatic: true) == 0);
+                else for (var i = 0; i < spentBefore; i++) Check(await backend.ResumeAsync(automatic: false) == 0);
+                Check(backend.IsConnected && backend.RecoveryAttemptsUsed == spentBefore);
+                var pausing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                // Completed with its continuations inline, so recovery looks at the start lock before the restart goes on.
+                var paused = new TaskCompletionSource();
+                backend.RecoveryPause = _ => { pausing.TrySetResult(); return paused.Task; };
+                var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                backend.ChatsChanged += (_, _) => resumed.TrySetResult();
+                var running = helpers.Started[^1];
+                protector.Reads = async () =>
+                {
+                    running.Kill();
+                    // A stop declined for want of budget never pauses; the bound lets the check fail rather than hang.
+                    if (await Task.WhenAny(pausing.Task, Task.Delay(TimeSpan.FromSeconds(2))) == pausing.Task) paused.SetResult();
+                };
+                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                Check(code == HelperRestarts.Busy);
+                await resumed.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
+                Check(backend.IsConnected && logins == Math.Max(1, spentBefore) + 1 && backend.RecoveryAttemptsUsed == spentBefore + 1);
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        }
+        Console.WriteLine("PASS A helper that stops by itself while Instagram's restart prepares is resumed once by its recovery, spending what recovery alone would");
+    }
+
     // A conversation that became a message request between the view's CanMarkReadAsync and its MarkReadAsync: the read
     // is skipped, as it must be, and not answered as done, or the view would show the conversation read and never ask
     // again. The helper is a stand-in that records what it is asked: nothing past its hello.
@@ -545,44 +600,37 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram refuses a read of a conversation that became a request after it was offered, without asking Instagram");
     }
 
-    // A Voice account signed out as its restart begins answers not_started, at whatever moment it left the list, and
-    // nothing throws. A second thread takes the account off the list and puts it back throughout, so some restarts find
-    // it gone at once and others find it listed and lose it just after. The account never started, and its lifetime is
-    // already over, so a restart that gets past its refusal ends at its next step with nothing to stop.
+    // A Voice account signed out while its restart runs answers not_started, and nothing throws. Signed out at two fixed
+    // points: as the restart lets its helper go, the first moment after the lookup where anything can come between, and
+    // completely while the restart reads the saved session it starts from, before the start. The restart looks the
+    // account up once, so the lookup itself has no gap left to sign out in.
     private static async Task VoiceRestartSignedOutAsync()
     {
-        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        await using var owner = new MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts(null!, new TestKit.XorProtector());
-        var account = new MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount(owner, null);
-        ((CancellationTokenSource)typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount).GetField("lifetime", Private)!.GetValue(account)!).Dispose();
-        var listed = (List<MessageLink.App.Services.GoogleVoice.GoogleVoiceAccount>)typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts).GetField("accounts", Private)!.GetValue(owner)!;
-        using var stop = new CancellationTokenSource();
-        var signingOut = Task.Run(() =>
+        foreach (var when in new[] { "let_go", "reading" })
         {
-            while (!stop.IsCancellationRequested)
+            await using var rig = new VoiceAccountsRig(sid => Task.FromResult(sid));
+            var key = await rig.SaveAsync("+15550194", rig.Profile(), madeAt: DateTimeOffset.UtcNow);
+            Check((await rig.Accounts.RestoreAsync()).Count == 0 && rig.Accounts.Accounts.Single().IsConnected);
+            Task? signOut = null, reading = null;
+            if (when == "let_go")
             {
-                lock (listed) listed.Add(account);
-                lock (listed) listed.Remove(account);
+                // The restart's own word that it let the helper go is the first change after it began.
+                void SignOut(object? sender, EventArgs e) { rig.Accounts.Changed -= SignOut; signOut = rig.Accounts.SignOutAsync(key); }
+                rig.Accounts.Changed += SignOut;
             }
-        });
-        var answers = new HashSet<string?>();
-        Exception? thrown = null;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        try
-        {
-            for (var i = 0; i < 100_000 && clock.Elapsed < TimeSpan.FromSeconds(1.5); i++)
+            else reading = rig.Protector.HoldNextRead();
+            var restart = rig.Accounts.RestartTarget(key).RestartAsync(false);
+            if (reading is not null)
             {
-                try { answers.Add(await owner.RestartAsync(account.Key, force: false)); }
-                catch (Exception failure) { thrown = failure; break; }
+                await reading.WaitAsync(TimeSpan.FromSeconds(4));
+                await rig.Accounts.SignOutAsync(key).WaitAsync(TimeSpan.FromSeconds(4));
+                rig.Protector.Release();
             }
+            var code = await restart.WaitAsync(TimeSpan.FromSeconds(4));
+            if (signOut is not null) await signOut.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(code == "not_started" && rig.Accounts.Accounts.Count == 0 && !rig.Accounts.KnownAccountKeys.Contains(key));
         }
-        finally
-        {
-            stop.Cancel();
-            await signingOut;
-        }
-        Check(thrown is null && answers.SetEquals(["not_started"]) && !account.Recovery.IsOwned);
-        Console.WriteLine("PASS A Voice account signed out as its restart begins answers not started, and nothing throws");
+        Console.WriteLine("PASS A Voice account signed out while its restart runs answers not started, and nothing throws");
     }
 
     // A Voice restart whose saved sign-in Google refuses stops at Sign in again: the kept browser profile is not asked

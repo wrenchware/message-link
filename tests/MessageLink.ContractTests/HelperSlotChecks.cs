@@ -214,16 +214,21 @@ internal static class HelperSlotChecks
         Check(await slot.ReplaceAsync(false, null, Replace, refused: () => slot.Release()) == HelperSlot.Busy);
         Check(slot.State == HelperState.Down && slot.Current is null && !slot.IsReady, "a helper let go during a refused seal left the slot ready");
 
-        // Prepared for another helper than the current one: nothing sealed, nothing replaced, the attempt handed back.
+        // Prepared for another helper than the current one: nothing sealed, nothing replaced, nothing taken, so nothing
+        // handed back.
         var other = await slot.StartAsync("messenger:", null, default, None);
         Check(slot.MarkReady(other));
         var handedBack = 0;
+        var taken = 0;
         Check(await slot.ReplaceAsync(false, null, Replace, _ => { Check(false, "a helper this restart never prepared for was closed"); return Task.CompletedTask; },
-            () => handedBack++, new HelperPreparedFor(helper)) == HelperSlot.Busy);
-        Check(replaced == 0 && handedBack == 1 && slot.IsReady && slot.IsCurrent(other));
+            () => handedBack++, new HelperPreparedFor(helper), () => { taken++; return null; }) == HelperSlot.Busy);
+        Check(replaced == 0 && handedBack == 0 && taken == 0 && slot.IsReady && slot.IsCurrent(other));
         await other.CallAsync("ui.chats", null, None);
-        // Prepared for it, the same restart goes ahead.
-        Check(await slot.ReplaceAsync(false, null, Replace, preparedFor: new HelperPreparedFor(other)) is null && replaced == 1);
+        // What it takes may refuse it, with nothing sealed or handed back.
+        Check(await slot.ReplaceAsync(false, null, Replace, refused: () => handedBack++, preparedFor: new HelperPreparedFor(other), take: () => "budget_spent") == "budget_spent"
+            && replaced == 0 && handedBack == 0 && slot.IsReady && slot.IsCurrent(other));
+        // Prepared for it, the same restart goes ahead, having taken what it spends.
+        Check(await slot.ReplaceAsync(false, null, Replace, preparedFor: new HelperPreparedFor(other), take: () => { taken++; return null; }) is null && replaced == 1 && taken == 1);
         await helper.DisposeAsync();
         await other.DisposeAsync();
         try { await send; } catch (Exception) { }

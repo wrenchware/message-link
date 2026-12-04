@@ -251,35 +251,32 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// (<see cref="HelperState.Restarting"/>), then sealed. Unforced, only while no call someone else would see is
     /// under way; forced with a mark, only while none has begun since the mark was read; forced alone, whatever is in
     /// flight. When it may not be sealed everything goes back as it was, <paramref name="refused"/> hands back what the
-    /// caller took for the restart, and the answer is <see cref="Busy"/>. Otherwise <paramref name="replace"/> puts
+    /// caller took for the restart (in <paramref name="take"/>), and the answer is <see cref="Busy"/>. Otherwise <paramref name="replace"/> puts
     /// another helper in place of the sealed one (or of none) and answers null once connected or a fixed code. When it
     /// failed with the sealed helper still current, that helper is closed by <paramref name="closeSealed"/> rather than
     /// left refusing every call; a service without one replaces it at its next connect. A caller that read or saved
-    /// something for one helper first (<paramref name="preparedFor"/>) gets <see cref="Busy"/>, with nothing sealed or
-    /// closed, when another is current by then: a start came in meanwhile, and the next try prepares for that one.
+    /// something for one helper first (<paramref name="preparedFor"/>) gets <see cref="Busy"/>, with nothing sealed,
+    /// closed, taken or handed back, when another or none is current by then: a start came in meanwhile, or the helper
+    /// stopped. <paramref name="take"/> is asked under the slot's lock once the helper is the one prepared for, before
+    /// anything is sealed: what the restart spends is taken where no stop of that helper can come between, so a stop
+    /// either finds it not yet taken or finds the helper already being restarted. A code it answers ends the restart
+    /// with nothing changed.
     /// </summary>
     public async Task<string?> ReplaceAsync(bool force, string? through, Func<HelperConnection?, Task<string?>> replace,
-        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null, HelperPreparedFor? preparedFor = null)
+        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null, HelperPreparedFor? preparedFor = null,
+        Func<string?>? take = null)
     {
         HelperConnection? sealedHelper;
-        HelperState was = HelperState.Down;
-        long movesBefore = 0;
-        var changed = false;
+        HelperState was;
+        long movesBefore;
         lock (sync)
         {
             sealedHelper = current;
-            if (preparedFor is { } prepared && !ReferenceEquals(sealedHelper, prepared.Helper)) changed = true;
-            else
-            {
-                was = state;
-                state = HelperState.Restarting;
-                movesBefore = ++moves;
-            }
-        }
-        if (changed)
-        {
-            refused?.Invoke();
-            return Busy;
+            if (preparedFor is { } prepared && !ReferenceEquals(sealedHelper, prepared.Helper)) return Busy;
+            if (take?.Invoke() is { } spent) return spent;
+            was = state;
+            state = HelperState.Restarting;
+            movesBefore = ++moves;
         }
         if (sealedHelper is not null && !(force ? through is null || sealedHelper.SealThrough(through) : sealedHelper.SealIfIdle()))
         {

@@ -42,7 +42,7 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         var provider = account.Registration.Service;
         var key = account.Slot.Key;
         var slot = key is null ? provider : $"{provider}:{key}";
-        var logged = key is null ? provider : $"{provider} account={key[..8]}";
+        var logged = key is null ? provider : $"{provider} account={ProviderAccounts.Tag(key)}";
         Func<bool> stopped = () => stop.IsCancellationRequested;
         if (account.Google is { } google)
             return StepAsync(logged, stop, () => restores.RunAsync(slot, async () =>

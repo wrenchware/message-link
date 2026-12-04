@@ -206,8 +206,6 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// <summary>The providers' feeds, by scope.</summary>
     public IReadOnlyList<string> FeedScopes => feedScopes;
     public RestoreOnce Restores => restores;
-    /// <summary>The restore's step for each account, for the harness.</summary>
-    internal AccountRestores AccountRestores => accounts;
 
     /// <summary>The first account's lifecycle lock for a provider word (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
     public SemaphoreSlim LoginGate(string provider) => services.GetRequiredService<ProviderAccounts>().FirstLifecycle(provider);

@@ -8,6 +8,10 @@ internal sealed partial class ProviderAccounts
     internal static string Identity(string service, string value) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(service + ":" + value)));
 
+    /// <summary>A one-way tag for an added account's slot key, for the logs: it tells the account's lines apart without
+    /// naming the slot.</summary>
+    internal static string Tag(string key) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes("account-slot:" + key)))[..8];
+
     // Persist the binding before opening a device. A removed slot's identity remains reserved: restoring a backup
     // or reconnecting it must never attach its old drafts and sends to a different person.
     private async Task BindAsync(string? key, string service, string? identity, CancellationToken token)

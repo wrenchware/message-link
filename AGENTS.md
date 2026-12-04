@@ -17,7 +17,8 @@ specific than this file, it wins.
   they respond the same.
 - **One version number** for app and server; a Linux image is tagged with its version. Compatibility across machines is
   a separate integer protocol version, negotiated on connect.
-- **The protocol is language-neutral.** It uses HTTP with JSON, a WebSocket event stream and string enums.
+- **The protocol is language-neutral.** It is JSON frames with string enums, over a WebSocket or, on the same PC, a
+  named pipe (`docs/protocol.md`).
 - **Shared state belongs to the server.** That covers merges, labels, read state, drafts, snoozes, saved messages, the
   outbox and scheduled sends. Per-device state stays on the client: windows, layout, notifications, tray, hotkeys and
   the local cache.

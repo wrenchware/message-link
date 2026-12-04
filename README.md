@@ -33,23 +33,44 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 - **Bugs:** [open an issue](https://github.com/wrenchware/message-link/issues/new/choose). Report security problems
   privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-## What each client does
+## Features
 
-| Feature                                   | Windows app | Android | `mlink` | Server page |
-| ----------------------------------------- | ----------- | ------- | ------- | ----------- |
-| Read and send messages                    | Yes         | Yes     | Yes     | No          |
-| Send photos, files and voice messages     | Yes         | Yes     | No      | No          |
-| React, reply and edit                     | Yes         | Yes     | Yes     | No          |
-| Search every conversation                 | Yes         | Yes     | Yes     | No          |
-| Send later                                | Yes         | Yes     | No      | No          |
-| Pin, label, mute and archive              | Yes         | Yes     | Yes     | No          |
-| Merge conversations                       | Yes         | Yes     | No      | No          |
-| Notifications                             | Yes         | Yes     | No      | No          |
-| Chat with Hermes and approve its commands | Yes         | Yes     | Yes     | No          |
-| Read the server's log                     | Yes         | No      | Yes     | Yes         |
-| Sign in to accounts, add devices, backups | No          | No      | No      | Yes         |
+**Your own server**
 
-On a PC that runs its own server, the Windows app opens the server page in a window of its own.
+- **Self-hosted.** Message Link Server runs on your Windows PC, or on Unraid, Proxmox, Docker or Linux. Your
+  conversations are kept on hardware you own, with no cloud service in between.
+- **Tailscale built in.** Your PC and phone reach the server away from home, with no Tailscale app to install.
+- **Encrypted daily backups** to a folder, a network share or OneDrive. The server reads each one back to check it.
+
+**On every device**
+
+- **One inbox** for Google Messages, Messenger, Google Voice, Instagram and Hermes Agent.
+- **Merged conversations.** Combine one person's chats from several services into one timeline. A reply goes out on the
+  service they last wrote from.
+- **Send later, undo send and Remind me later.**
+- **Private reading.** Read a conversation without sending a read receipt, service by service.
+- **Labels, pins, saved messages and drafts** that every device shares.
+- **Hermes assistants** in conversations of their own. They can message you first, send files, and ask before they run
+  a command.
+
+**Windows**
+
+- **A native Windows 11 app** that follows Windows' animation, high contrast and screen reader settings.
+- **Notifications** you reply to, mark read, mute or snooze from, even while Message Link is closed.
+- **Jump lists** with your pinned and suggested conversations, an unread badge on the taskbar, and a tray icon.
+- **Keyboard first.** <kbd>Ctrl+K</kbd> finds any command, <kbd>Ctrl+Tab</kbd> switches between recent conversations,
+  and a global shortcut brings Message Link up from any app.
+- **Conversations in their own window**, with Keep on top.
+
+**Android**
+
+- **Material 3**, in your wallpaper's colors.
+- **Android Auto**, replies from notifications, and conversation shortcuts.
+
+**Terminal**
+
+- **`mlink`**, a chat console. Every service's messages arrive in one live scroll, with tab completion, pipes, `grep`,
+  aliases, a `/top` monitor and a full-screen conversation browser.
 
 ## Build
 

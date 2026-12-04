@@ -247,7 +247,7 @@ internal sealed partial class TerminalHost : IConsoleHost
 
     // ---- History: the server's whole history as this terminal holds it ----
 
-    // Only the copy of a conversation this terminal already holds from the server (HistoryCopies.Snapshot): memory, no call. A copy is made only by a read
+    // Only the copy of a conversation this terminal already holds from the server, read since it connected (ThreadCopies.Copy): memory, no call. A copy is made only by a read
     // the list itself asked for, so this never asks the server for anything, and the server never reads a service for it. A linked conversation has none of
     // its own; the session asks for each member.
     public Task<HistorySnapshot?> SavedHistoryAsync(string chatId) => Task.FromResult(HeldHistory(chatId));
@@ -273,10 +273,10 @@ internal sealed partial class TerminalHost : IConsoleHost
 
     public HistorySnapshot? HeldHistory(string chatId)
     {
-        if (MergedConversations.IsMerged(chatId) || parts.Messaging.Copies.Snapshot(chatId) is not { } held) return null;
+        if (MergedConversations.IsMerged(chatId) || parts.Messaging.Copies.Copy(chatId) is not { Fresh: true, Messages.Count: > 0 } held) return null;
         var chat = parts.Chats.AllLoadedChats.FirstOrDefault(c => c.Id == chatId);
         if (chat is null) return null;
-        return new HistorySnapshot(chat, held.Messages, held.Cursor, held.MoreOlder, new HashSet<string>(StringComparer.Ordinal));
+        return new HistorySnapshot(chat, held.Messages, held.MoreOlder ? HistoryPosition.Cursor(held.Messages[0]) : null, held.MoreOlder, new HashSet<string>(StringComparer.Ordinal));
     }
 
     public void Copy(string text)

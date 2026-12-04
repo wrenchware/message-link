@@ -41,13 +41,24 @@ public sealed partial class MainWindow
             ShuttingDown: closed || App.Current.IsShuttingDown);
     }
 
-    // Layout, drafts and labels written, so a leaving that goes ahead loses nothing it would have kept.
+    // Layout, drafts, labels and the conversations' thread copies written, so a leaving that goes ahead loses nothing it
+    // would have kept.
     private async Task FlushForLeaveAsync()
     {
         await layoutWriter.FlushAsync();
         await Composer.FlushDraftsAsync();
         await conversationWindows.FlushDraftsAsync();
         await FlushLabelsAsync();
+        await FlushThreadCopiesAsync();
+    }
+
+    // The thread copies' last changes on this PC, a moment at most: one not written is read again from the server's newest,
+    // or from the revision it was saved at.
+    private static async Task FlushThreadCopiesAsync()
+    {
+        if (App.Ports.ThreadCopies is not { } copies) return;
+        try { await copies.FlushAsync().WaitAsync(TimeSpan.FromSeconds(1)); }
+        catch (Exception failure) { AppLog.Write($"thread copies flush outcome={failure.GetType().Name}"); }
     }
 
     // A person's own leaving (LeaveWay.Quit): the tray's Quit, closing the window, a restart they asked for. True when it may go ahead.

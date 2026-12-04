@@ -65,12 +65,11 @@ internal static class LinkPreviewChecks
         Check(many.Requests.Count == 1);
 
         var savedSource = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-        var savedState = new PrivateState(new SavedState(), new Tokens("synthetic-profile"));
-        var savedCache = new ConversationCache(savedState);
-        await savedCache.SaveAsync(new(savedSource.Chat, savedSource.Rows, "older", true, new HashSet<string>()));
-        using var restored = new ConversationViewModel(savedSource, savedCache);
+        var savedCopies = new HeldCopies();
+        savedCopies.Hold(savedSource.Chat.Id, savedSource.Rows, moreOlder: true);
+        using var restored = new ConversationViewModel(savedSource, new ConversationCache(), copies: savedCopies);
         var opening = restored.OpenAsync(savedSource.Chat);
-        // The saved copy is read off the interface thread: its drawing follows a moment after the opening begins.
+        // The held thread copy is recalled off the interface thread: its drawing follows a moment after the opening begins.
         for (var waits = 0; waits < 500 && !(restored.IsShowingSavedHistory && restored.Messages.Count == savedSource.Rows.Count(row => !row.IsHidden)); waits++) await Task.Delay(10);
         Check(restored.IsShowingSavedHistory && restored.Messages.Count > 0 && savedSource.Requests.Count == 0 && !opening.IsCompleted);
         savedSource.HistoryPending.SetResult(new(savedSource.Rows, true, "older", null));
@@ -304,13 +303,4 @@ internal static class LinkPreviewChecks
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(value);
     }
 
-    private sealed class SavedState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray());
-    }
 }

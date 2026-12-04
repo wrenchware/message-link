@@ -422,7 +422,6 @@ internal static class ProtocolIncomingChecks
         Check(incoming.Contains("GetService<IMediaPreparer>()", StringComparison.Ordinal) && incoming.Contains("GetService<IIncomingCards>()", StringComparison.Ordinal)
             && incoming.Contains("GetService<ICaughtUpFeed>()", StringComparison.Ordinal) && incoming.Contains("caughtUp.CaughtUp +=", StringComparison.Ordinal));
         Check(Read("src/MessageLink.App/App.RecentPhotos.cs").Contains("GetService<IMediaPreparer>()", StringComparison.Ordinal));
-        Check(Read("src/MessageLink.App/App.KeptHistory.cs").Contains("GetService<ICaughtUpFeed>()", StringComparison.Ordinal));
         var protocol = AppSource.Protocol(root);
         foreach (var port in new[] { "IMediaPreparer", "IIncomingCards", "ICaughtUpFeed" })
             Check(protocol.Contains($"Singleton<{port}>(sp => Ports(sp).", StringComparison.Ordinal), port + " is not replaced by its proxy under the switch");

@@ -31,8 +31,9 @@ internal sealed partial class HistoryLayoutProbe
             var id = await merges.MergeAsync("Generated linked conversation", source.Chats);
             var summary = merges.Summary(id);
             var reader = new MergedChatReader(source, merges);
-            var cache = new ConversationCache(state);
-            await cache.SaveAsync(new(summary, source.Messages, null, false, new HashSet<string>()));
+            var cache = new ConversationCache();
+            // Each linked conversation's copy held from before, as a server's client holds it after a restart.
+            var held = new HeldRecoveryCopies(() => source.Messages);
 
             // Reuse the account-free permission/action facade. This fixture never calls
             // a send method, starts typing, downloads media or makes its view active.
@@ -44,7 +45,7 @@ internal sealed partial class HistoryLayoutProbe
             var provider = new ServiceCollection().AddSingleton(actions).AddSingleton(transfers)
                 .AddSingleton<IMediaReader>(new StartupRecoveryMedia()).AddSingleton<ITypingService>(operations).BuildServiceProvider();
             syntheticProviders.Add(provider); SetSyntheticServices(provider);
-            using var history = new ConversationViewModel(reader, cache, _ => TimeSpan.FromMilliseconds(120), merges)
+            using var history = new ConversationViewModel(reader, cache, _ => TimeSpan.FromMilliseconds(120), merges, copies: held)
                 { ProgressDelay = TimeSpan.FromMilliseconds(150), StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMilliseconds(persistent ? 750 : 5000),
                     LinkPreviewsEnabled = false };
             using var chats = new ChatListViewModel(reader);
@@ -119,7 +120,8 @@ internal sealed partial class HistoryLayoutProbe
                         Check(!applying.IsCompleted && row is not null && list.ContainerFromItem(row) is ListViewItem { ActualHeight: > 0 } &&
                             !view.ProbeHistoryHidden && Microsoft.UI.Xaml.Hosting.ElementCompositionPreview.GetElementVisual(list).Opacity > .99,
                             "A merged arrival waited for blocked details before realizing its visible bubble.");
-                        Check(source.HistoryReads == reads && viewer is not null && viewer.ScrollableHeight - viewer.VerticalOffset < 1,
+                        // At most one read: the arriving member's own copy asking what changed. No other linked history is read.
+                        Check(source.HistoryReads <= reads + 1 && viewer is not null && viewer.ScrollableHeight - viewer.VerticalOffset < 1,
                             "A merged arrival re-read linked history or lost its bottom anchor.");
                         if (Motion.Enabled)
                             Check(motions.Any(motion => motion.Element is MessageBubble && motion.Rise == 24) &&
@@ -264,5 +266,23 @@ internal sealed partial class HistoryLayoutProbe
             }
             return new(Messages.Where(message => message.ChatId == chatId).ToArray(), false, null, null);
         }
+    }
+
+    // The linked conversations' thread copies as a client holds them from an earlier run: stale, whole, nothing older, and
+    // following what the source has, as a copy follows the server's changes.
+    private sealed class HeldRecoveryCopies(Func<IReadOnlyList<ChatMessage>> messages) : IThreadCopies
+    {
+        private ThreadCopyView? Of(string chatId) => messages().Where(message => message.ChatId == chatId).ToArray() is { Length: > 0 } rows
+            ? new(rows, false, false, false, "probe.1") : null;
+        public ThreadCopyView? Copy(string chatId) => Of(chatId);
+        public Task<ThreadCopyView?> RecallAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Of(chatId));
+        public Task<IReadOnlyList<ChatMessage>?> KeptAsync(string chatId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(Of(chatId)?.Messages);
+        public Task<ThreadCopyView?> OlderAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Of(chatId));
+        public void Forget(string chatId) { }
+#pragma warning disable CS0067 // The probe draws again by its own events.
+        public event Action<string>? Changed;
+#pragma warning restore CS0067
+        public Task FlushAsync() => Task.CompletedTask;
     }
 }

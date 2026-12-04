@@ -53,14 +53,17 @@ public sealed partial class ConversationViewModel
             if (!read.Messages.Any(m => m.Id == target.Id && m.ChatId == target.ChatId))
             { windowSkipped = read.Messages.Count == 0 ? "empty" : "not_in_window"; return null; }
             var loaded = current.Messages.Select(MessageIdentity.Key).ToHashSet();
+            // Drawn from thread copies, rows meeting what is loaded are read into the copies instead (ReadBackToAsync): joined
+            // here they would be rows no copy holds, gone again at the next change.
+            if (copies is not null && read.Messages.Any(m => loaded.Contains(MessageIdentity.Key(m)))) { windowSkipped = "copies"; return null; }
             if (read.Messages.Any(m => loaded.Contains(MessageIdentity.Key(m))) && WindowsEveryMember(current.Chat.Id) &&
                 Union(read.Messages, current.Messages) is { Length: <= ConversationCache.MaxMessages } joined)
             {
                 current = current with { Messages = joined };
-                cache.Put(current); Render(true, needsRecovery);
+                Hold(current); Render(true, needsRecovery);
                 TimedPage("window_open", readDone - readStarted, readDone, read.Messages.Count);
                 WatchRefresh(read, version);
-                await cache.SaveAsync(current);
+               
                 return "joined";
             }
             window = new(current.Chat.Id, [.. read.Messages], read.MoreOlder, read.MoreNewer, SendsUnderWay());
@@ -236,7 +239,7 @@ public sealed partial class ConversationViewModel
                 var rows = Replace(live.Messages, out var replaced);
                 if (replaced == 0) return;
                 current = live with { Messages = rows };
-                cache.Put(current);
+                Hold(current);
             }
             else return;
             mediaReloadVersion++;

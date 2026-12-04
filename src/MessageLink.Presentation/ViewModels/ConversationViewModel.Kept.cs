@@ -6,10 +6,6 @@ namespace MessageLink.Presentation.ViewModels;
 
 public sealed partial class ConversationViewModel
 {
-    // A copy in memory whose details can stand without a read: not one kept current while closed, whose details no event
-    // says anything about.
-    private HistorySnapshot? Clean(string chatId) => cache.Get(chatId) is { NeedsRead: false } clean ? clean : null;
-
     // ---- Quoted messages ----
 
     // Messages that replies quote, which are not loaded rows themselves, as a service's memory gives them whole, so a
@@ -87,16 +83,16 @@ public sealed partial class ConversationViewModel
     // ---- Link cards a helper made ----
 
     // A fresh read over rows already held keeps the link cards a helper made for those rows' words until it supplies its
-    // own (HistoryMerge.KeepCard). Not while link previews are off here: the card then goes.
+    // own (MadeCards.KeepCard). Not while link previews are off here: the card then goes.
     private HistorySnapshot WithCards(HistorySnapshot? before, HistorySnapshot fresh)
     {
         if (!LinkPreviewsEnabled) return fresh;
-        var carried = HistoryMerge.KeepCards(before, fresh, out var kept);
+        var carried = MadeCards.KeepCards(before, fresh, out var kept);
         cardsKept += kept;
         return carried;
     }
     // Rows an opening's read left with the card they had, for its line (history open … cards=).
     private int cardsKept;
     private ChatMessage WithCard(ChatMessage? before, ChatMessage after) =>
-        LinkPreviewsEnabled ? HistoryMerge.KeepCard(before, after) : after;
+        LinkPreviewsEnabled ? MadeCards.KeepCard(before, after) : after;
 }

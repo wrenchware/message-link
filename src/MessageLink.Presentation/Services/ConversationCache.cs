@@ -1,72 +1,21 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-/// <summary>Bounded in-memory LRU with optional protected SQLite snapshots for startup display.</summary>
-/// <param name="serverCopy">A conversation as this PC's copy of a server's whole history holds it, while that copy is known current (a server's client:
-/// HistoryCopies.Snapshot), which an opening draws from (HistoryMerge.KeepOlder). None otherwise.</param>
-public sealed class ConversationCache(PrivateState? state = null, Func<string, ServerHistoryCopy?>? serverCopy = null)
+/// <summary>
+/// What a conversation view drew last of each conversation, held in memory and shared by every window, for a view with no
+/// thread copies to draw from (the sample conversations, the probes, the checks): reopening one draws it at once with no
+/// read. A server's client draws from its thread copies instead (IThreadCopies), which follow the server's changes
+/// themselves; nothing here is saved.
+/// </summary>
+/// <param name="merges">The merged conversations, so a batch naming a member drops its merge's copy too.</param>
+public sealed class ConversationCache(MergedConversations? merges = null)
 {
-    public Func<string, ServerHistoryCopy?>? ServerCopy { get; } = serverCopy;
-    // KeptAfter is optional: a copy saved without it reads as one with every row from a read.
-    internal sealed record Saved(ChatSummary Chat, ChatMessage[] Messages, string? Cursor, bool HasMore, string[] Seen, bool AtLimit, bool Stalled,
-        DateTimeOffset? KeptAfter = null);
-    // On the thread pool: the store's read resumes on the caller's thread, and an opening's caller is the window's, which
-    // would then parse the whole copy while the conversation waited to be drawn.
-    public Task<HistorySnapshot?> ReadSavedAsync(string chatId) => state is null ? Task.FromResult<HistorySnapshot?>(null) : Task.Run(() => ReadSavedCoreAsync(chatId));
-    private async Task<HistorySnapshot?> ReadSavedCoreAsync(string chatId)
-    {
-        if (state is null) return null;
-        try
-        {
-            var profile = await state.ProfileAsync(); if (profile is null) return null;
-            var saved = await state.ReadAsync<Saved>(profile, "cache", "history:" + chatId);
-            // One saved with its paging stopped says nothing about the next run: it is read afresh rather than opened saying it cannot go back.
-            return saved is null || saved.Chat.Id != chatId || saved.Stalled ? null : new(ReceiptRules.FromSaved(saved.Chat), saved.Messages, saved.Cursor, saved.HasMore, saved.Seen.ToHashSet(), saved.AtLimit, saved.Stalled,
-                KeptAfter: saved.KeptAfter);
-        }
-        catch { return null; } // Cache is expendable; fall through to authoritative network reads.
-    }
-    // keepPlace: a closed conversation kept up to date, which keeps its place among the saved copies, as Peek and Replace
-    // keep its place here: only opening one counts as using it.
-    // Serialized off the caller's thread, the interface thread for an open conversation, which would otherwise serialize
-    // up to MaxMessages messages after every change. Each save takes a ticket as it is asked for, and a save whose
-    // conversation already has a later one written is dropped, so a long copy that finishes serializing after a shorter,
-    // later one never lands over it.
-    private long saveTickets;
-    private readonly Dictionary<string, long> savedTickets = new(StringComparer.Ordinal);
-    private readonly SemaphoreSlim savedTurn = new(1, 1);
-    public async Task SaveAsync(HistorySnapshot snapshot, bool keepPlace = false)
-    {
-        if (state is null || snapshot.PaginationStalled) return;
-        var ticket = Interlocked.Increment(ref saveTickets);
-        try
-        {
-            var profile = await state.ProfileAsync(); if (profile is null) return;
-            // The lists are copied here (a reference each); the copies are what is serialized, so nothing later done to the snapshot's own reaches them.
-            var saved = new Saved(snapshot.Chat, snapshot.Messages.ToArray(), snapshot.Cursor, snapshot.HasMore,
-                snapshot.SeenCursors.ToArray(), snapshot.AtLimit, snapshot.PaginationStalled, snapshot.KeptAfter);
-            var json = await Task.Run(() => System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(saved, PrivateStateJson.Options)).ConfigureAwait(false);
-            var id = snapshot.Chat.Id;
-            await savedTurn.WaitAsync().ConfigureAwait(false);
-            try
-            {
-                lock (savedTickets)
-                    if (savedTickets.TryGetValue(id, out var later) && later > ticket) return;
-                await state.WriteJsonAsync(profile, "cache", "history:" + id, json, inPlace: keepPlace).ConfigureAwait(false);
-                // Only once written: a later save that failed leaves an earlier one free to land.
-                lock (savedTickets) savedTickets[id] = ticket;
-            }
-            finally { savedTurn.Release(); }
-        }
-        catch { } // Failed cache writes must not make successful network reads fail.
-    }
     private readonly Dictionary<string, HistorySnapshot> snapshots = [];
     private readonly LinkedList<string> recency = [];
     public const int MaxMessages = 1000;
-    // Conversations held in memory, drawn at once on opening; one past these reads its saved copy and waits on the saved
-    // copy's grace before it shows. With eight held the memory line reads 31-38 MB managed; a copy is about a
-    // hundred rows, so 24 more cost a few MB.
+    // Conversations held, drawn at once on opening; one past these is read again.
     public const int Held = 32;
     public int SnapshotCount => snapshots.Count;
     public HistorySnapshot? Get(string chatId)
@@ -82,86 +31,53 @@ public sealed class ConversationCache(PrivateState? state = null, Func<string, S
         while (recency.Count > Held) { snapshots.Remove(recency.First!.Value); recency.RemoveFirst(); }
     }
     public void Remove(string chatId) { if (snapshots.Remove(chatId)) recency.Remove(chatId); }
-    // A kept history read and written back without either counting as a use of it, so keeping it up to date while it is
-    // not open does not keep it from making room. The write lands only while the history read is still the one kept.
+    // Looked at without counting as a use of it.
     public HistorySnapshot? Peek(string chatId) => snapshots.GetValueOrDefault(chatId);
+    // Replaced only while the copy read is still the one held, without counting as a use of it.
     public bool Replace(HistorySnapshot read, HistorySnapshot next)
     {
         if (!snapshots.TryGetValue(read.Chat.Id, out var held) || !ReferenceEquals(held, read)) return false;
         snapshots[read.Chat.Id] = next;
         return true;
     }
-    // Every copy kept, each to be read when it next opens. A resync or a reconnect says something may have moved anywhere,
-    // not what: dropping them all (every provider's connection says it, four times at launch and again after each wake)
-    // would send each reopening back to an older saved copy, and the messages since would slide in after its read. Kept, each is
-    // drawn at once as it was and then read, as a merge kept from its members' events already is.
-    public int MarkAllNeedRead()
-    {
-        var marked = 0;
-        foreach (var (id, snapshot) in snapshots.ToArray())
-            if (!snapshot.NeedsRead) { snapshots[id] = snapshot with { NeedsRead = true }; marked++; }
-        return marked;
-    }
     public void Clear() { snapshots.Clear(); recency.Clear(); }
 
-    // One keeper at a time per conversation. Keeping a closed conversation current reads its copy, waits on lookups, and
-    // writes the copy back; two at once (a sync batch's members and Instagram's catch-up, at launch) each read the same
-    // saved copy and the later write would drop the other's rows (a reel the catch-up had just put in would slide in again
-    // on opening). Turns, rather than a compare-and-swap, because a saved copy is not held in memory to compare.
-    private readonly Dictionary<string, (SemaphoreSlim Gate, int Users)> keeping = new(StringComparer.Ordinal);
-    public async Task<IDisposable> KeepingAsync(string chatId, CancellationToken token = default)
+    /// <summary>
+    /// Drops the copies a batch names, before any window applies it, so none is drawn as current again without a read: a
+    /// window whose conversation it names puts its own back once it has taken the batch. A batch that may have moved
+    /// anything (<see cref="HistoryEvents.Sweeps"/>) drops them all.
+    /// </summary>
+    public void Invalidate(IReadOnlyList<RealtimeEvent> events, bool full)
     {
-        SemaphoreSlim gate;
-        lock (keeping)
-        {
-            var entry = keeping.GetValueOrDefault(chatId);
-            gate = entry.Gate ?? new SemaphoreSlim(1, 1);
-            keeping[chatId] = (gate, entry.Users + 1);
-        }
-        try { await gate.WaitAsync(token); }
-        catch { Leave(chatId, gate, entered: false); throw; }
-        return new Turn(() => Leave(chatId, gate, entered: true));
+        if (HistoryEvents.Sweeps(events, full)) { Clear(); return; }
+        foreach (var change in events)
+            foreach (var named in HistoryEvents.Names(change))
+            {
+                Remove(named);
+                if (merges?.DisplayId(named) is { } display && display != named) Remove(display);
+            }
     }
-    private void Leave(string chatId, SemaphoreSlim gate, bool entered)
-    {
-        if (entered) gate.Release();
-        lock (keeping)
-        {
-            var entry = keeping[chatId];
-            if (entry.Users <= 1) keeping.Remove(chatId);
-            else keeping[chatId] = (gate, entry.Users - 1);
-        }
-    }
-    private sealed class Turn(Action leave) : IDisposable
-    {
-        private Action? leave = leave;
-        public void Dispose() => Interlocked.Exchange(ref leave, null)?.Invoke();
-    }
+}
 
-    // The conversation each view has open, every window's: one open anywhere is kept current by its own view, so keeping
-    // closed ones current (KeptHistory) leaves it alone rather than writing a second copy over the first. Held weakly: a
-    // view let go without being closed must not be kept alive by this.
-    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<object, string> showing = new();
-    public void Showing(object view, string? chatId) { if (chatId is null) showing.Remove(view); else showing.AddOrUpdate(view, chatId); }
-    public bool IsShowing(string chatId)
-    {
-        foreach (var (_, open) in showing) if (open == chatId) return true;
-        return false;
-    }
+/// <summary>What a realtime batch names, by the rules every conversation view and the copies they keep go by.</summary>
+public static class HistoryEvents
+{
+    /// <summary>The batch may have moved anything, not only what it names: a resync, a connection, or an event that names no conversation.</summary>
+    public static bool Sweeps(IReadOnlyList<RealtimeEvent> events, bool full) =>
+        full || events.Any(e => e.Kind is not (RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted or RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted)
+            || e.ChatId is null && (e.Kind is RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted || e.Ids is null));
+
+    /// <summary>A receipt changes who has read rows a copy already holds, not what it holds.</summary>
+    public static bool IsReceipt(RealtimeEvent change) =>
+        change is { ReceiptOnly: true, Kind: RealtimeKind.MessageChanged, ChatId: not null, Ids: not null };
+
+    /// <summary>The conversations an event names, as their own ids: a chat event's ids, and the event's conversation. A message event's ids are messages.</summary>
+    public static IEnumerable<string> Names(RealtimeEvent change) =>
+        (change.Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted ? change.Ids ?? [] : []).Concat(change.ChatId is null ? [] : [change.ChatId]);
 }
 
 public sealed record HistorySnapshot(ChatSummary Chat, IReadOnlyList<ChatMessage> Messages, string? Cursor,
     bool HasMore, IReadOnlySet<string> SeenCursors, bool AtLimit = false, bool PaginationStalled = false,
     // Transient provider state. It belongs in the in-memory cache so switching away and back cannot make an
-    // unfinished refresh look complete; protected disk snapshots intentionally start a new check after launch.
-    bool IsRefreshing = false, IReadOnlyList<string>? UnavailableSources = null, string? Warning = null,
-    // A conversation that is not open, kept up to date from the events that name it (ConversationViewModel, KeptHistory):
-    // its rows are current as far as those events tell, so opening draws them at once, and still reads, since events say
-    // nothing of what its details became or of a message no event named.
-    bool NeedsRead = false,
-    // Rows newer than this came into the copy while it was closed — from events, or a catch-up's page that did not reach
-    // back to the copy — rather than from a read of the newest page, so messages nothing named may be missing between them
-    // and the rows before. Opening counts only rows up to here as overlapping what it reads (HistoryMerge.KeepOlder): a
-    // read that meets only the kept rows could otherwise keep the older rows below a gap for good. Null when every row
-    // came from reads. Saved with the copy.
-    DateTimeOffset? KeptAfter = null);
+    // unfinished refresh look complete.
+    bool IsRefreshing = false, IReadOnlyList<string>? UnavailableSources = null, string? Warning = null);

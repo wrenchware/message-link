@@ -75,6 +75,7 @@ public partial class App
         var counts = new List<ConsoleCount>([.. held.Select(holding => new ConsoleCount(holding.Name, holding.Count, holding.Bytes))]);
         if (provider.GetService<LocalSearchCatalog>() is { } catalog) counts.Add(new("search_catalog", catalog.MessageCount));
         if (provider.GetService<ConversationCache>() is { } cache) counts.Add(new("history_snapshots", cache.SnapshotCount));
+        if (provider.GetService<MessageLink.App.Services.ProtocolSeams>() is { } seams) counts.Add(new("thread_copies", seams.Messaging.Copies.HeldCount));
         return counts;
     }
 

@@ -185,7 +185,7 @@ public static class WholeHistoryLimits
 /// <summary>
 /// Where a message sorts in every copy (its time, then its sort key, then its id), and the page position
 /// <c>messages.page</c> hands out for it when the page comes from a copy of the whole history: the server's, or a
-/// client's own (<see cref="HistoryCopies"/>), which hand out the same positions so either reads on from the other's.
+/// client's own (<see cref="ThreadCopies"/>), which hand out the same positions so either reads on from the other's.
 /// </summary>
 public readonly record struct HistoryPosition(long Ticks, string SortKey, string Id) : IComparable<HistoryPosition>
 {

@@ -21,7 +21,7 @@ public sealed record AppliedBatch(IReadOnlyList<RealtimeEvent> Events, bool Full
 /// </summary>
 public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sender, IUiDispatcher dispatcher,
     ChatListViewModel chats, ConversationViewModel history, ComposerViewModel composer, Outbox outbox,
-    ComposerActivity? typing = null, KeptCopies? kept = null) : ObservableObject, IDisposable
+    ComposerActivity? typing = null, ConversationCache? kept = null) : ObservableObject, IDisposable
 {
     // How long a batch is gathered before it is applied. Applying is interface-thread work, and every provider's
     // events arrive here, so this is the one place that can stand out of the way of somebody typing. The ordinary
@@ -36,8 +36,8 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     // whether it is still busy, so this costs nothing; a linked conversation waiting on an unreachable service stays
     // busy for as long as that service takes to give up.
     public TimeSpan HistoryRetry { get; init; } = TimeSpan.FromMilliseconds(500);
-    // The copies of conversations open in no window, which take each batch once, beside the windows' open ones.
-    private readonly KeptCopies? keptCopies = kept;
+    // What the windows drew last without thread copies to draw from (the sample conversations): dropped for what each batch names.
+    private readonly ConversationCache? keptCopies = kept;
     // How long a full resync waits after a connection, and the first wait after a failed one (it then doubles, to 30 s).
     // The offline checks shorten both: every one of them connects at least once and would otherwise wait a second each,
     // and the ones that watch a busy conversation see more passes in less time.
@@ -192,10 +192,7 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
 
         private IMessageSender Sender => sender;
 
-        // The copies of conversations open nowhere have taken what is held for the windows (on a pass a busy window stopped): only each pass's own
-        // events are new to them, as for a window in caughtUp.
-        private bool closedCaughtUp;
-        public void Reset() { historyCarried = []; historyResync = false; historyWaitingSince = null; caughtUp.Clear(); closedCaughtUp = false; }
+        public void Reset() { historyCarried = []; historyResync = false; historyWaitingSince = null; caughtUp.Clear(); }
 
         public TimeSpan BatchWindow(TimeSpan ordinary) =>
             typing is not null && typing.RecentlyActive(TypingQuietPeriod) ? TypingBatchWindow : ordinary;
@@ -270,16 +267,10 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                 var historyFull = pass.Full || historyResync;
                 var passResync = pass.Full;
                 pass.Stage = "conversations";
-                // The copies of conversations open nowhere are marked with everything still held for the windows (marking again changes nothing),
-                // and take the batch's messages once, in two halves around the windows (KeptCopies).
+                // What the windows drew last of the conversations this names is dropped with everything still held for them (dropping again
+                // changes nothing), so none reopens on a copy the batch made out of date. A server's client's thread copies follow the
+                // server's changes by themselves. One opened or closed after this is picked up by the next batch; one closed is forgotten.
                 sync.keptCopies?.Invalidate(history, historyFull);
-                IReadOnlyList<RealtimeEvent> closed = closedCaughtUp ? batch : history;
-                var closedFull = closedCaughtUp ? passResync : historyFull;
-                var keeping = sync.keptCopies is not null && (closed.Count > 0 || closedFull);
-                if (keeping) await sync.keptCopies!.BeforeWindowsAsync(Sender, closed, closedFull, token);
-                // The windows are taken once the first half is done: a window that opened a conversation during its lookups would draw a copy a
-                // receipt there had not reached yet, which no later batch names again. One opened or closed after this is picked
-                // up by the next batch; one closed is forgotten.
                 var conversations = sync.Conversations();
                 caughtUp.IntersectWith(conversations.Select(window => window.History));
                 foreach (var (open, _) in conversations)
@@ -305,9 +296,6 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                             historyWaitingSince = DateTimeOffset.UtcNow;
                             sync.Allocated?.Invoke(sync, $"sync conversation busy held={historyCarried.Count} resync={historyResync}");
                         }
-                        // The closed copies wait for no window: they take the rest of this pass now, and only new events after it.
-                        if (keeping) await sync.keptCopies!.AfterWindowsAsync(Sender, closed, closedFull, token);
-                        closedCaughtUp = true;
                         sync.Report(SyncState.Waiting, "Waiting to synchronize…");
                         return false;
                     }
@@ -323,8 +311,6 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
                     caughtUp.Add(open);
                 }
                 caughtUp.Clear();
-                if (keeping) await sync.keptCopies!.AfterWindowsAsync(Sender, closed, closedFull, token);
-                closedCaughtUp = false;
                 // Arrival to applied, once per pass that got this far: the list's share (this batch) and the open
                 // conversations' (this batch plus what they were too busy to take earlier). A pass that stopped at a
                 // busy conversation says nothing, and its events are counted by the pass that finishes them.

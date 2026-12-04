@@ -102,16 +102,14 @@ internal static class HistoryRenderingChecks
             var batch = new SyncBatch(cache);
             HistorySnapshot Snapshot(string id) => new(backend.Chat with { Id = id }, [], null, false, new HashSet<string>());
             cache.Put(Snapshot("c")); cache.Put(Snapshot("d")); cache.Put(Snapshot("e"));
-            // Named chats keep their rows, marked to be read when they open, rather than being dropped and reopened on
-            // an older saved copy; a reconnect marks every one; a deletion still drops its chat.
+            // What a view drew of the named chats goes, so each is read again when it opens; the rest stay; a reconnect
+            // drops every one.
             await batch.ApplyAsync(backend, [new(RealtimeKind.MessageChanged, "d", ["x"]), new(RealtimeKind.ChatChanged, null, ["e"])], false, inactive);
-            Check(cache.Get("c") is { NeedsRead: false } && cache.Get("d") is { NeedsRead: true } && cache.Get("e") is { NeedsRead: true });
+            Check(cache.Get("c") is not null && cache.Get("d") is null && cache.Get("e") is null);
             await batch.ApplyAsync(backend, [new(RealtimeKind.Connected)], false, inactive);
-            Check(cache.Get("c") is { NeedsRead: true });
-            await batch.ApplyAsync(backend, [new(RealtimeKind.ChatDeleted, "d")], false, inactive);
-            Check(cache.Get("d") is null && cache.Get("c") is not null);
+            Check(cache.Get("c") is null);
         }
-        Console.WriteLine("PASS Realtime events mark only the named chats' in-memory history to be read again; reconnects mark all; a deletion drops its chat");
+        Console.WriteLine("PASS Realtime events drop only the named chats' in-memory history, to be read again; reconnects drop all");
     }
     private static void Check(bool value) { if (!value) throw new Exception("History rendering assertion failed"); }
     private sealed class Reader : IChatReader, IMessageSender

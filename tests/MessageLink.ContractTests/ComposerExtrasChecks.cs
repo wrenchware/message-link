@@ -17,7 +17,6 @@ internal static class ComposerExtrasChecks
         EditTargets();
         MergedEditTarget();
         await ProviderPageAsync();
-        await StoppedPagingNotSavedAsync();
         await EditCancelAsync();
         await ComposerEditAsync();
         await ComposerEditOutcomesAsync();
@@ -465,15 +464,15 @@ internal static class ComposerExtrasChecks
         Check(sentChoice.Message is null && sentChoice.Reason == EditTarget.NotConfirmed);
         Console.WriteLine("PASS Up-to-edit: a message known only from its send confirmation through the outbox is not a target");
 
-        // A cold open keeps rows the previous run saved that are older than the fresh page. They are on the snapshot,
-        // but Instagram has not read them this session, so its options lookup would read the thread: not a target. The
-        // fake's memory is what the backend's is — the messages its pages returned.
-        var store = new Store();
-        var cache = new ConversationCache(new PrivateState(store, new ProfileTokens()));
+        // A thread copy holds rows read in an earlier run, older than the newest page. They are on the snapshot, but
+        // Instagram has not read them this session, so its options lookup would read the thread: not a target. The
+        // fake's memory is what the backend's is: the messages its pages returned.
+        var cache = new ConversationCache();
         var mineOld = Message("mine-old", chat.Id, 1, "Mine, saved yesterday", true);
-        await cache.SaveAsync(new(chat, [mineOld, Message("t1", chat.Id, 2, "Theirs", false)], "older", true, new HashSet<string>()));
+        var held = new HeldCopies();
+        held.Hold(chat.Id, [mineOld, Message("t1", chat.Id, 2, "Theirs", false), Message("t2", chat.Id, 3, "Theirs again", false)], moreOlder: true);
         var cold = new RecordingBackend(chat, [Message("t1", chat.Id, 2, "Theirs", false), Message("t2", chat.Id, 3, "Theirs again", false)], hasMore: true);
-        using (var reopened = new ConversationViewModel(cold, cache))
+        using (var reopened = new ConversationViewModel(cold, cache, copies: held))
         {
             await reopened.OpenAsync(chat);
             Check(!reopened.IsShowingSavedHistory && reopened.Messages.Any(row => row.Message.Id == "mine-old"));
@@ -484,45 +483,25 @@ internal static class ComposerExtrasChecks
         }
         // Once a page has shown it, it is.
         var shown = new RecordingBackend(chat, [mineOld, Message("t1", chat.Id, 2, "Theirs", false)], hasMore: true);
-        using (var paged = new ConversationViewModel(shown, new ConversationCache(new PrivateState(new Store(), new ProfileTokens()))))
+        using (var paged = new ConversationViewModel(shown, new ConversationCache()))
         {
             await paged.OpenAsync(chat);
             Check(EditTarget.Choose(paged.Messages, paged.SendChatId, EditTarget.ProviderHolds(paged.IsFromProviderPage, shown.Holds)).Message?.Id == "mine-old");
         }
         // Messenger answers options from its own store, so a saved row there stays a target.
         var messengerChat = Chat("messenger:cold", "Messenger");
-        var messengerCache = new ConversationCache(new PrivateState(new Store(), new ProfileTokens()));
+        var messengerCache = new ConversationCache();
         var messengerOld = Message("m-old", messengerChat.Id, 1, "Mine on Messenger", true);
-        await messengerCache.SaveAsync(new(messengerChat, [messengerOld, Message("mt1", messengerChat.Id, 2, "Theirs", false)], "older", true, new HashSet<string>()));
+        held.Hold(messengerChat.Id, [messengerOld, Message("mt1", messengerChat.Id, 2, "Theirs", false), Message("mt2", messengerChat.Id, 3, "Theirs again", false)], moreOlder: true);
         var messengerCold = new RecordingBackend(messengerChat,
             [Message("mt1", messengerChat.Id, 2, "Theirs", false), Message("mt2", messengerChat.Id, 3, "Theirs again", false)], hasMore: true);
-        using (var messengerReopened = new ConversationViewModel(messengerCold, messengerCache))
+        using (var messengerReopened = new ConversationViewModel(messengerCold, messengerCache, copies: held))
         {
             await messengerReopened.OpenAsync(messengerChat);
             Check(EditTarget.Choose(messengerReopened.Messages, messengerReopened.SendChatId,
                 EditTarget.ProviderHolds(messengerReopened.IsFromProviderPage, _ => false)).Message?.Id == "m-old");
         }
-        Console.WriteLine("PASS Up-to-edit: an Instagram row kept from the previous run's saved copy is not a target until a page shows it; Messenger's is");
-    }
-
-    // A conversation saved with its paging stopped opens afresh (otherwise every open of it says earlier messages could
-    // not load, with nothing tried).
-    private static async Task StoppedPagingNotSavedAsync()
-    {
-        var chat = Chat("messenger:stopped", "Messenger");
-        var state = new PrivateState(new Store(), new ProfileTokens());
-        var profile = (await state.ProfileAsync())!;
-        var cache = new ConversationCache(state);
-        var rows = new[] { Message("t1", chat.Id, 1, "Theirs", false) };
-        object Written(bool stalled) => new { Chat = chat, Messages = rows, Cursor = (string?)null, HasMore = false, Seen = Array.Empty<string>(), AtLimit = false, Stalled = stalled };
-        await state.WriteAsync(profile, "cache", "history:" + chat.Id, Written(false));
-        Check(await cache.ReadSavedAsync(chat.Id) is not null);
-        await state.WriteAsync(profile, "cache", "history:" + chat.Id, Written(true));
-        Check(await cache.ReadSavedAsync(chat.Id) is null);
-        await cache.SaveAsync(new(chat, rows, "older", true, new HashSet<string>()));
-        await cache.SaveAsync(new(chat, rows, null, false, new HashSet<string>(), false, true));
-        Check(await cache.ReadSavedAsync(chat.Id) is { HasMore: true, Cursor: "older", PaginationStalled: false });
-        Console.WriteLine("PASS A conversation saved with its paging stopped opens afresh, and stopping does not replace what was saved");
+        Console.WriteLine("PASS Up-to-edit: an Instagram row a thread copy held from an earlier run is not a target until a page shows it; Messenger's is");
     }
 
     private static async Task EditCancelAsync()

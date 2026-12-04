@@ -133,15 +133,6 @@ internal static class MessagingChecks
             await vm.LoadOlderCommand.ExecuteAsync(null);
             Check(asked.SequenceEqual([null, "at-3", "at-3"]) && vm.Messages.Select(m => m.Message.Id).SequenceEqual(["2", "3"]) && !vm.HasMore && !vm.OlderLoadFailed);
         });
-        await Test("A fresh read starts paging again from a history whose paging had stopped, keeping the rows it held", () =>
-        {
-            var older = Message("1", "c") with { Timestamp = DateTimeOffset.Parse("2026-09-08T12:00:00Z") };
-            var stopped = new HistorySnapshot(Chat("c"), [older, Message("3", "c")], null, false, new HashSet<string>(), false, true);
-            var fresh = new HistorySnapshot(Chat("c"), [Message("3", "c")], "fresh", true, new HashSet<string>());
-            var kept = HistoryMerge.KeepOlder(stopped, fresh, true);
-            Check(!kept.PaginationStalled && kept.HasMore && kept.Cursor == "fresh" && kept.Messages.Count == 2);
-            return Task.CompletedTask;
-        });
         await Test("Conversation switches reuse cached history; explicit refresh refetches", async () =>
         {
             var calls = 0;

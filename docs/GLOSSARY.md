@@ -142,8 +142,11 @@ order.
   server owner's tailnet. It passes each device's connection unchanged to the network door, so devices see the same
   certificate and tokens either way.
 - **Thread copy** is the messages of one conversation that a client has while the conversation is on screen: from its
-  newest message back as far as the client has read. On Android, `ThreadCopy` (`android/.../live/ThreadCopy.kt`) keeps
-  it in memory. It also decides what the open thread shows, and whether the copy is loaded, fresh (read from the
-  server since it was opened) and has older pages.
+  newest message back as far as the client has read, with the server revision they reach. On Android, `ThreadCopy`
+  (`android/.../live/ThreadCopy.kt`) keeps it in memory. It also decides what the open thread shows, and whether the copy
+  is loaded, fresh (read from the server since it was opened) and has older pages. On Windows and in mlink,
+  `ThreadCopies` (Protocol, `IThreadCopies` in Core) keeps it, takes each change by `ThreadRevision.Take`, and saves it
+  with its revision as the PC's cached copy (64 conversations at most); the conversation view draws what it holds, and a
+  merged conversation from its members' copies.
 - **Unconfirmed change** is a change this device made to a shared row that the server hasn't saved yet. It is kept as
   an operation so it can be applied again to the server's newer row.

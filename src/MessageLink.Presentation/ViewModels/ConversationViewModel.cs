@@ -66,10 +66,12 @@ public sealed record ConversationMember(string Id, string Label, string Network 
 }
 
 // recoveryDelay replaces the automatic recheck schedule; the offline checks use it to keep bounded retries fast. Peek is
-// what each service already holds in memory, whole copies only, for quoted messages and closed conversations kept current
-// (ConversationViewModel.Kept); without it the batch's own lookup is asked, when it can be.
+// what each service already holds in memory, whole copies only, for quoted messages (ConversationViewModel.Kept); without
+// it the batch's own lookup is asked, when it can be. Copies are a server's client's thread copies, which the history is
+// drawn from (ConversationViewModel.Copies); without them (the sample conversations, the probes) it is drawn from the
+// reader's pages, and the cache holds what was drawn last.
 public sealed partial class ConversationViewModel(IChatReader reader, ConversationCache cache, Func<int, TimeSpan>? recoveryDelay = null, MergedConversations? merges = null,
-    ReadHereMarks? readHere = null, IHistoryWindowReader? windows = null, IMessagePeek? peek = null)
+    ReadHereMarks? readHere = null, IHistoryWindowReader? windows = null, IMessagePeek? peek = null, IThreadCopies? copies = null)
     : ObservableObject, INoticeSource, IDisposable
 {
     private CancellationTokenSource? selection;
@@ -155,7 +157,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     public string? ActiveChatId
     {
         get => activeChatId;
-        private set { if (activeChatId == value) return; activeChatId = value; cache.Showing(this, value); ExpectedTransport=null; OnPropertyChanged(); OnPropertyChanged(nameof(IsMerged));
+        private set { if (activeChatId == value) return; activeChatId = value; ExpectedTransport=null; OnPropertyChanged(); OnPropertyChanged(nameof(IsMerged));
             if (!IsMerged) SetSendChat(value); else SetSendChat(null);
             UpdateSourceChoices();
             ActiveChatChanged?.Invoke(this, value); }
@@ -185,7 +187,12 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
 
     private bool CanRefresh() => HasConversation && !IsBusy;
     private bool CanLoadOlder() => HasMore && !IsBusy;
-    partial void OnIsBusyChanged(bool value) { RefreshCommand.NotifyCanExecuteChanged(); LoadOlderCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(ShowInitialLoading)); }
+    partial void OnIsBusyChanged(bool value)
+    {
+        RefreshCommand.NotifyCanExecuteChanged(); LoadOlderCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(ShowInitialLoading));
+        // A copy that changed while this view was busy is drawn now.
+        if (!value && redrawOwed) RedrawFromCopies();
+    }
     partial void OnIsWaitingForInitialRecoveryChanged(bool value)
     {
         // The one place recovery starts and stops, so the wait before the pill appears is timed from here rather
@@ -244,14 +251,14 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         waitingOpening?.Reads.Cancel();
         waitingOpening = null;
     }
-    // A batch naming the conversation an opening waits to show, by the rule the kept copies go by (KeptCopies.Sweeps,
-    // KeptCopies.Names): its reads may have answered before it, and while it waits the conversation on screen is still the
+    // A batch naming the conversation an opening waits to show, by the rule every copy goes by (HistoryEvents.Sweeps,
+    // HistoryEvents.Names): its reads may have answered before it, and while it waits the conversation on screen is still the
     // last one, so nothing else applies it there.
     private void NoteWaiting(IReadOnlyList<RealtimeEvent> events, bool full)
     {
         if (waitingOpening is not { Stale: false } waiting) return;
-        if (KeptCopies.Sweeps(events, full) ||
-            events.Any(change => KeptCopies.Names(change).Any(id => (merges?.DisplayId(id) ?? id) == waiting.ChatId))) waiting.Stale = true;
+        if (HistoryEvents.Sweeps(events, full) ||
+            events.Any(change => HistoryEvents.Names(change).Any(id => (merges?.DisplayId(id) ?? id) == waiting.ChatId))) waiting.Stale = true;
     }
     // A shared change to it (a rename, a mute from another device): not taken by Details until it opens, so it is kept
     // and laid over the summary it opens with, which was the list's at the click.
@@ -270,6 +277,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     public async Task OpenAsync(ChatSummary chat, Func<Task<bool>>? beforeShowing = null, Action? showing = null)
     {
         var opening = ++openings;
+        ListenToCopies();
         GiveUpWaitingOpening();
         if (merges is not null)
         {
@@ -407,17 +415,16 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         Timed?.Invoke(this, $"history {kind} read_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(0, readTicks).TotalMilliseconds} " +
             $"render_after_read_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(readDone).TotalMilliseconds} rows={rows} pages={pages}");
     /// <summary>
-    /// Every read an opening (or a refresh) needs, begun together: the copy held in memory, else the one this PC saved, read
-    /// alongside the conversation's details and its newest page. In series these would add up — the saved copy before the
-    /// service's read, the details before the page — on every open.
+    /// Every read an opening (or a refresh) needs, begun together: what is held of the conversation, read alongside its
+    /// details and its newest page. In series these would add up, the held copy before the service's read and the details
+    /// before the page, on every open.
     /// </summary>
-    /// <param name="Warm">The copy held in memory, current: drawn as it is, with nothing read.</param>
-    /// <param name="Kept">A copy held in memory that still needs its read (HistorySnapshot.NeedsRead).</param>
-    /// <param name="Saved">The copy saved on this PC, read when nothing is held; null otherwise.</param>
-    /// <param name="Newest">The conversation's details and newest page; null for a warm copy.</param>
+    /// <param name="Warm">What this view drew last, held in memory (a view without thread copies): drawn as it is, with nothing read.</param>
+    /// <param name="Held">The thread copies held, from memory or this device (a merge's members each), drawn while the read runs; null without them.</param>
+    /// <param name="Newest">The conversation's details and newest page, which brings its thread copies up to date; null for a warm copy.</param>
     /// <param name="Stamp">When the details were asked for (OpenChatDetails.BeginRead).</param>
     /// <param name="Started">When the reads began (Stopwatch ticks), for the open's timing line.</param>
-    private sealed record OpeningReads(bool Refresh, HistorySnapshot? Warm, HistorySnapshot? Kept, Task<HistorySnapshot?>? Saved,
+    private sealed record OpeningReads(bool Refresh, HistorySnapshot? Warm, Task<(HistorySnapshot Snapshot, bool Fresh)?>? Held,
         Task<(ChatSummary Detail, Page<ChatMessage> Page)>? Newest, long Stamp, long Started)
     {
         /// <summary>For reads let go unawaited: their failure (a cancellation, mostly) is observed, not left to the finalizer.</summary>
@@ -426,15 +433,13 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
 
     private OpeningReads BeginReads(ChatSummary chat, bool refresh, CancellationToken token)
     {
-        var held = refresh ? null : cache.Get(chat.Id);
-        if (held is { NeedsRead: false }) return new(false, held, null, null, null, 0, 0);
+        var warm = refresh || copies is not null ? null : cache.Get(chat.Id);
+        if (warm is not null) return new(false, warm, null, null, 0, 0);
         var stamp = Details.BeginRead();
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var newest = ReadNewestAsync(chat.Id, token);
-        // A merge kept up to date from its members' events while it was closed (KeptCopies) is drawn from memory; anything
-        // else not held is read from this PC's saved copies, alongside the service's read.
-        var saved = refresh || held is not null ? null : cache.ReadSavedAsync(chat.Id);
-        return new(refresh, null, held, saved, newest, stamp, started);
+        var held = refresh || copies is null ? null : HeldAsync(chat, token);
+        return new(refresh, null, held, newest, stamp, started);
     }
 
     // stamp: when chat was read (OpenChatDetails.BeginRead).
@@ -442,13 +447,10 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     {
         IsShowingSavedHistory = false;
         cardsKept = 0;
-        // What is held now: a copy can change, or come to need a read, while the picture of the last conversation is taken.
-        if (reads.Warm is not null && cache.Peek(chat.Id) is not { NeedsRead: false }) reads = BeginReads(chat, false, token);
+        // What is held now: a batch can drop the copy while the picture of the last conversation is taken.
+        if (reads.Warm is not null && cache.Peek(chat.Id) is null) reads = BeginReads(chat, false, token);
         var refresh = reads.Refresh;
         var snapshot = reads.Warm is null ? null : cache.Peek(chat.Id);
-        // A merge kept up to date from its members' events while it was closed (KeptCopies): drawn at once as a
-        // saved copy is, without saying it is cached since it is as current as the events, and then read as one is.
-        var kept = reads.Kept;
         // A list summary can have newer identity metadata than this conversation's warm history. Reusing its messages
         // must not restore the old name/handle/number on a switch back (Opened).
         if (snapshot is not null)
@@ -458,79 +460,64 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             cache.Replace(snapshot, shown);
             snapshot = shown;
         }
-        // A fresh read is drawn first and written to the protected store after. The write waits on the store's one gate —
-        // shared with the list, drafts, labels and merges — then DPAPI and a SQLite transaction, and no cold open, member
-        // switch or refresh waits for all of it before anything new reaches the screen. It is still awaited here,
-        // inside the busy span, so writes keep their order. Serializing the snapshot still happens on this thread as the
-        // write begins, right after the render.
-        HistorySnapshot? toSave = null;
-        // What was on screen while the read ran: a kept merge, a saved copy, or nothing (the open timing line says which).
+        // What was on screen while the read ran: a thread copy read since the connection began, one saved on this device,
+        // the rows a provider holds here, or nothing (the open timing line says which).
         var firstDrawn = "none";
         var heldRows = 0;
         long readStarted = 0, readDone = 0;
         // When the details drawn last were read: chat's, or the fresh read's once it began.
         var detailRead = stamp;
+        var read = snapshot is null;
         if (snapshot is null)
         {
-            // Asked before the first drawing is put together (BeginReads), so adding what this PC holds to it costs the read nothing.
+            // Asked before the first drawing is put together (BeginReads), so drawing what is held costs the read nothing.
             var reading = reads.Newest!;
             readStarted = reads.Started;
             detailRead = reads.Stamp;
-            var saved = kept;
-            if (reads.Saved is { } savedRead)
-            {
-                saved = await savedRead;
-                if (version != generation) { Observe(reading); return; }
-            }
             if (!refresh)
             {
-                // A copy saved before the user added a conversation to this merge would draw without it, then gain its rows
-                // a moment later. It still keeps what was loaded before, below; it just is not shown first.
-                var drawable = saved is not null && merges?.AddedSince(chat.Id, saved.Chat.MemberChatIds) != true ? saved : null;
                 HistorySnapshot? first;
-                try { (first, heldRows) = await WithHeldAsync(chat, drawable, token); }
+                try { (first, heldRows, firstDrawn) = await FirstDrawingAsync(chat, reads.Held, token); }
                 catch { Observe(reading); throw; }
                 // What its replies quote, while the read runs, so a quote is not drawn as unloaded and then changed.
                 if (first is not null && version == generation) await PeekQuotesAsync(first.Messages, null, version, token);
                 if (version != generation) { Observe(reading); return; }
                 if (first is not null)
-                { current = Took(first with { Chat = Opened(first.Chat, chat) }, stamp);
-                    IsShowingSavedHistory = true; Render(false); if (drawable is not null && kept is null) Advisory("Cached history · checking for updates…"); }
-                firstDrawn = first is null ? "none" : drawable is null ? "archive" : kept is null ? "saved" : "kept";
+                {
+                    current = Took(first with { Chat = Opened(first.Chat, chat) }, stamp);
+                    IsShowingSavedHistory = true; Render(false);
+                    if (firstDrawn == "saved") Advisory("Cached history · checking for updates…");
+                }
             }
             var (detail, page) = await reading;
             if (version != generation) return;
-            // A refresh keeps what is drawn now, events taken during its read included, not what was drawn when it began.
-            if (refresh) saved = current;
             readDone = System.Diagnostics.Stopwatch.GetTimestamp();
-            snapshot = HistoryMerge.KeepOlder(saved, WithCards(saved, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy);
-            cache.Put(snapshot);
-            toSave = snapshot;
+            // Over what is drawn now (a refresh's events taken during its read included), for the cards it carries.
+            snapshot = WithCards(current, FromRead(detail, page));
+            Hold(snapshot);
         }
         await PeekQuotesAsync(snapshot.Messages, null, version, token);
-        // Saved even when the user has moved on.
-        if (version != generation) { if (toSave is not null) await cache.SaveAsync(toSave); return; }
+        if (version != generation) return;
         current = Took(snapshot, detailRead);
         // A change laid over the read goes where the read went.
-        if (!ReferenceEquals(current, snapshot)) { cache.Replace(snapshot, current); if (toSave is not null) toSave = current; }
+        if (!ReferenceEquals(current, snapshot)) cache.Replace(snapshot, current);
         var providerRefreshing = snapshot.IsRefreshing;
         needsRecovery = providerRefreshing;
         awaitingProviderRefresh = providerRefreshing;
         if (IsMerged) UpdateMergedRecoveryState();
-        // Messages the saved copy was missing arrive at the end like live ones.
+        // Messages the held copy was missing arrive at the end like live ones.
         arrivingAfterSaved = IsShowingSavedHistory; IsShowingSavedHistory = false;
         try { Render(false, providerRefreshing); } finally { arrivingAfterSaved = false; }
         var changed = lastRenderChanges;
         if (providerRefreshing)
             BeginRecoveryWait(IsMerged ? mergedRecoveryWarning! : "Could not finish updating this conversation. Try refreshing or check your connection.", version, CachedRecoveryGrace);
-        if (toSave is null) return;
+        if (!read) return;
         var rendered = System.Diagnostics.Stopwatch.GetTimestamp();
-        await cache.SaveAsync(toSave);
-        // Cards: rows that kept a link card a helper made, which its fresh copy came without (HistoryMerge.KeepCard).
+        // Cards: rows that kept a link card a helper made, which its fresh copy came without (MadeCards.KeepCard).
         var cards = cardsKept; cardsKept = 0;
         // Changed: what the fresh copy's render did to the rows already on screen, updated/inserted/moved/removed. All
-        // zero after a saved copy means the read changed nothing the reveal had to wait for.
-        Timed?.Invoke(this, $"history open read_ms={Ms(readStarted, readDone)} render_after_read_ms={Ms(readDone, rendered)} save_ms={Ms(rendered, System.Diagnostics.Stopwatch.GetTimestamp())} cards={cards} refresh={refresh} first={firstDrawn} held={heldRows} changed={changed.Updated}/{changed.Inserted}/{changed.Moved}/{changed.Removed}");
+        // zero after a held copy means the read changed nothing the reveal had to wait for.
+        Timed?.Invoke(this, $"history open read_ms={Ms(readStarted, readDone)} render_after_read_ms={Ms(readDone, rendered)} cards={cards} refresh={refresh} first={firstDrawn} held={heldRows} changed={changed.Updated}/{changed.Inserted}/{changed.Moved}/{changed.Removed}");
         static long Ms(long from, long to) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
     }
 
@@ -557,35 +544,24 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
     private static void Observe(Task task) => _ = task.ContinueWith(static done => _ = done.Exception, TaskContinuationOptions.OnlyOnFaulted);
 
-    // The newest messages a provider holds on this PC that the first drawing would otherwise lack (Google's archive, once
-    // it is known to hold everything to now): added to the saved copy, member by member from where its own rows end, or
-    // the whole first drawing of a conversation with no saved copy. Messages that came while the app was closed are then
-    // there at once instead of a second later, behind older rows. Rows are only added, never replaced, and
-    // the read that follows decides what stays. A merge with no saved copy waits for the read: its other members would
-    // arrive a moment later among these rows.
-    private const int HeldRows = 100, ColdHeldRows = 50;
-    private async Task<(HistorySnapshot? First, int Added)> WithHeldAsync(ChatSummary chat, HistorySnapshot? saved, CancellationToken token)
+    // What an opening draws while its read runs: the thread copies held (fresh, or stale from this device: "saved"), or, for
+    // a view without them, the newest messages a provider holds on this PC (Google's archive, once it is known to hold
+    // everything to now: "archive"), so messages that came while the app was closed are there at once instead of a second
+    // later. A merge without thread copies waits for the read: its other members would arrive a moment later among these
+    // rows.
+    private const int ColdHeldRows = 50;
+    private async Task<(HistorySnapshot? First, int Rows, string Drawn)> FirstDrawingAsync(ChatSummary chat, Task<(HistorySnapshot Snapshot, bool Fresh)?>? held,
+        CancellationToken token)
     {
-        if (windows is null) return (saved, 0);
+        if (held is not null)
+            return await held is { } copy ? (copy.Snapshot, copy.Snapshot.Messages.Count, copy.Fresh ? "held" : "saved") : (null, 0, "none");
+        if (copies is not null || windows is null || MergedConversations.IsMerged(chat.Id)) return (null, 0, "none");
         try
         {
-            if (saved is null)
-            {
-                if (MergedConversations.IsMerged(chat.Id) ||
-                    await windows.ReadHeldAsync(chat.Id, DateTimeOffset.MinValue, ColdHeldRows, token) is not { Messages.Count: > 0 } cold) return (null, 0);
-                return (new(chat, cold.Messages, null, true, new HashSet<string>()), cold.Messages.Count);
-            }
-            var rows = saved.Messages.ToDictionary(MessageIdentity.Key);
-            var added = 0;
-            foreach (var member in saved.Messages.GroupBy(message => message.ChatId))
-            {
-                // Only when every message since the copy's newest is held: some of them alone would leave a gap above.
-                if (await windows.ReadHeldAsync(member.Key, member.Max(message => message.Timestamp), HeldRows, token) is not { Complete: true } held) continue;
-                foreach (var message in held.Messages) if (rows.TryAdd(MessageIdentity.Key(message), message)) added++;
-            }
-            return added == 0 ? (saved, 0) : (saved with { Messages = OrderMerged(rows.Values) }, added);
+            return await windows.ReadHeldAsync(chat.Id, DateTimeOffset.MinValue, ColdHeldRows, token) is { Messages.Count: > 0 } cold
+                ? (new(chat, cold.Messages, null, true, new HashSet<string>()), cold.Messages.Count, "archive") : (null, 0, "none");
         }
-        catch (Exception ex) when (ex is not OperationCanceledException) { return (saved, 0); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return (null, 0, "none"); }
     }
 
     // The command's ExecuteAsync does not look at CanExecute, and the media viewer and the gallery call it without looking at
@@ -624,46 +600,90 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         try
         {
             // One service shown on its own (SourceFilter) can have none of its rows in a combined page, so a load reads on,
-            // a bounded number of pages (one with Instagram in the merge), until it has brought some of them; otherwise it
-            // is one page.
+            // a bounded number of pages (one with Instagram in the merge), until it has brought some of them; a merge drawn
+            // from its thread copies reads on until a page of rows shows; otherwise it is one page.
             var shownBefore = ShownCount(snapshot);
-            Page<ChatMessage> page;
-            long readTicks = 0, readDone, rowsRead = 0;
+            var rowsBefore = snapshot.Messages.Count;
+            long readTicks = 0, readDone;
             int pageCount;
+            Step step;
             for (var pages = 1; ; pages++)
             {
                 var readStarted = System.Diagnostics.Stopwatch.GetTimestamp();
-                page = await reader.GetMessagesAsync(snapshot.Chat.Id, snapshot.Cursor, selection.Token);
+                step = await StepBackAsync(snapshot, selection.Token);
                 readDone = System.Diagnostics.Stopwatch.GetTimestamp();
-                readTicks += readDone - readStarted; rowsRead += page.Items.Count; pageCount = pages;
+                readTicks += readDone - readStarted; pageCount = pages;
                 if (version != generation) return;
-                // Built on the history as it is now, not as it was before the read: a message that arrived meanwhile is
-                // already in current, and the copy taken before the await would drop it.
-                var latest = current ?? snapshot;
-                // An older page's refresh state says nothing about the newest page, which is what recovery tracks.
-                current = Merge(latest, page) with { IsRefreshing = latest.IsRefreshing,
-                    // An older-page success cannot verify cached newest rows from a failed source.
-                    UnavailableSources = IsMerged ? (latest.UnavailableSources ?? []).Concat(page.UnavailableScopes ?? []).Distinct().ToArray() : page.UnavailableScopes,
-                    Warning = latest.Warning ?? page.Warning };
-                if (!ReadOnForFilter(current, shownBefore, pages, page)) break;
-                cache.Put(current);
+                current = step.Next;
+                if (!ReadsOn(current, shownBefore, rowsBefore, pages, step)) break;
+                Hold(current);
                 snapshot = current;
             }
-            cache.Put(current);
+            Hold(current);
             var loaded = current;
             await PeekQuotesAsync(loaded.Messages, null, version, selection.Token);
             if (version == generation)
             {
                 Render(true, needsRecovery);
-                TimedPage("older", readTicks, readDone, (int)rowsRead, pageCount);
-                if (page.Warning is not null && !(IsMerged && needsRecovery)) Status = page.Warning;
-                OlderLoadFailed = Unanswered(page);
+                TimedPage("older", readTicks, readDone, Math.Max(0, loaded.Messages.Count - rowsBefore), pageCount);
+                if (step.Warning is not null && !(IsMerged && needsRecovery)) Status = step.Warning;
+                OlderLoadFailed = step.Failed;
             }
-            await cache.SaveAsync(loaded);
         }
         catch (OperationCanceledException) { }
         catch (Exception ex) { if (version == generation) { Status = Error(ex); OlderLoadFailed = true; } }
         finally { if (version == generation) IsBusy = false; IsLoadingOlder = false; }
+    }
+
+    // One step back and how it went: the history after it, the warning its read carried, and whether it brought nothing
+    // it could stand on (a page the server could not fill yet, or a read that failed), which leaves the place to try again.
+    private readonly record struct Step(HistorySnapshot Next, string? Warning, bool Failed);
+
+    // A merge drawn from its thread copies reads back this many pages at most, until this many more rows show (the phone's
+    // own bounds, ThreadCopy.MERGE_OLDER_READS and MERGE_OLDER_ROWS).
+    private const int MergedOlderReads = 4, MergedOlderRows = 50;
+
+    // One step back, built on the history as it is now (a message that arrived during the read is already in current):
+    // the thread copy holding the rest back reads its next older page (a merge's member whose oldest is newest), or,
+    // without thread copies, the reader's page before the cursor.
+    private async Task<Step> StepBackAsync(HistorySnapshot snapshot, CancellationToken token)
+    {
+        if (copies is not null)
+        {
+            // A copy let go while drawn here comes back from this device first. One with no copy at all (its read went to the
+            // server's page) reads on from that page, below.
+            foreach (var paged in IsMerged ? Paged(snapshot.Chat.Id).ToArray() : [snapshot.Chat.Id])
+                if (copies.Copy(paged) is null) await copies.RecallAsync(paged, token);
+            if (IsMerged || copies.Copy(snapshot.Chat.Id) is not null)
+            {
+                if ((IsMerged ? Behind(snapshot.Chat.Id) : snapshot.Chat.Id) is not { } member) return new(current ?? snapshot, null, false);
+                var before = copies.Copy(member);
+                var view = await copies.OlderAsync(member, token);
+                var now = current ?? snapshot;
+                // Nothing came and more is said to lie before (the server still reading its service): not the end, and not
+                // to be asked again at once.
+                var unanswered = view is { MoreOlder: true } && before is not null && view.Messages.Count == before.Messages.Count;
+                return view is null || unanswered ? new(now, null, true) : new(Copied(now) ?? now, null, false);
+            }
+        }
+        var page = await reader.GetMessagesAsync(snapshot.Chat.Id, snapshot.Cursor, token);
+        var latest = current ?? snapshot;
+        // An older page's refresh state says nothing about the newest page, which is what recovery tracks.
+        var next = Merge(latest, page) with { IsRefreshing = latest.IsRefreshing,
+            // An older-page success cannot verify cached newest rows from a failed source.
+            UnavailableSources = IsMerged ? (latest.UnavailableSources ?? []).Concat(page.UnavailableScopes ?? []).Distinct().ToArray() : page.UnavailableScopes,
+            Warning = latest.Warning ?? page.Warning };
+        return new(next, page.Warning, Unanswered(page));
+    }
+
+    // Whether a load of earlier messages reads another page before drawing: only while there is more and the page came
+    // back whole; under a filter until it has brought FilteredPageFill of the shown rows in FilteredPageBound pages, and in
+    // a merge drawn from its thread copies until MergedOlderRows more rows show in MergedOlderReads pages.
+    private bool ReadsOn(HistorySnapshot loaded, int shownBefore, int rowsBefore, int pages, Step step)
+    {
+        if (step.Failed || step.Warning is not null || !loaded.HasMore || loaded.AtLimit || loaded.PaginationStalled || copies is null && loaded.Cursor is null) return false;
+        if (sourceFilter is not null) return pages < FilteredPageBound && ShownCount(loaded) - shownBefore < FilteredPageFill;
+        return copies is not null && IsMerged && pages < MergedOlderReads && loaded.Messages.Count - rowsBefore < MergedOlderRows;
     }
 
     // A page that says there is more and brings nothing. The server answers so while the service is still refreshing the page it would read, and a later
@@ -681,11 +701,8 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var atLimit = messages.Length >= ConversationCache.MaxMessages;
         var seen = snapshot.SeenCursors.Select(SeenKey).ToHashSet();
         var stalled = page.HasMore && (page.OldestCursor is null || !seen.Add(SeenKey(page.OldestCursor)));
-        // An older page says nothing about the newest rows: a copy still to be read, or holding rows it took in while it was
-        // closed, stays so (Load earlier after an opening whose read failed).
         return new(snapshot.Chat, messages.TakeLast(ConversationCache.MaxMessages).ToArray(), page.OldestCursor,
-            page.HasMore && !stalled && !atLimit, seen, atLimit, stalled, page.IsRefreshing, page.UnavailableScopes, page.Warning,
-            snapshot.NeedsRead, snapshot.KeptAfter);
+            page.HasMore && !stalled && !atLimit, seen, atLimit, stalled, page.IsRefreshing, page.UnavailableScopes, page.Warning);
     }
     // The stall test only asks whether a cursor came round again. A merged conversation's cursor carries every service's
     // unread page, tens of kilobytes each, and keeping every page's whole would write it out with the history on every
@@ -732,6 +749,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     private void RenderCore(bool preserveAnchor, bool preserveRecovery)
     {
         if (current is null) return;
+        WatchCopies();
         OnPropertyChanged(nameof(Accounts));
         if (!preserveRecovery) CancelInitialFailureDelay();
         RefreshMergedRoutes();
@@ -989,5 +1007,5 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
     // There is deliberately no Clear: the history cache is shared with every other window's conversation, so leaving
     // one only deselects it, and a deleted conversation forgets just its own sends (ForgetSends).
-    public void Dispose() { if (outbox is not null) { outbox.Changed -= OutboxChanged; outbox.Resolved -= OutboxResolved; outbox.BatchResolved -= OutboxBatchResolved; } if (scheduled is not null) scheduled.Changed -= ScheduledChanged; Deselect(); selection?.Dispose(); }
+    public void Dispose() { StopListening(); if (outbox is not null) { outbox.Changed -= OutboxChanged; outbox.Resolved -= OutboxResolved; outbox.BatchResolved -= OutboxBatchResolved; } if (scheduled is not null) scheduled.Changed -= ScheduledChanged; Deselect(); selection?.Dispose(); }
 }

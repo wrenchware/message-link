@@ -163,8 +163,8 @@ public sealed partial class ConversationViewModel
         IsMerged && merges is not null && ActiveChatId is { } id ? merges.AlsoOn(id, loaded, now) : [];
     public string ServiceRoute(ChatSummary chat) => merges?.ServiceRouteLabel(chat) ?? chat.Network;
     // Reads the open merged conversation again once the user has added to it. Not through the refresh command, which
-    // declines while a batch is being applied; this retires that batch instead. The rows already drawn stay, and paging
-    // carries on from where it was, now across the added conversation too (HistoryMerge.KeepOlder).
+    // declines while a batch is being applied; this retires that batch instead. Drawn from thread copies, the added
+    // conversation's copy joins its members'; otherwise the merged page is read again.
     // The header and Details name the new membership at once, from the merge itself: waiting for the read to render
     // would leave them counting the members as they were whenever the read fails or is overtaken.
     public Task ReloadMembershipAsync()
@@ -192,7 +192,7 @@ public sealed partial class ConversationViewModel
         current = WithoutMembers(current, chatIds);
         // A change made here, with nothing older to lay over it.
         current = Took(current, Details.BeginRead());
-        cache.Put(current);
+        Hold(current);
         Render(true, needsRecovery);
     }
 

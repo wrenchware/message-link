@@ -928,7 +928,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
 
     /// <summary>
     /// A realtime event as its frame is read, on the connection's reader and ahead of the feed's own item for it: what
-    /// keeps a copy of the history (<see cref="HistoryCopies"/>) learns that a conversation is about to change before
+    /// keeps a copy of the history (<see cref="ThreadCopies"/>) learns that a conversation is about to change before
     /// anything reads it for the change. A listener queues and returns.
     /// </summary>
     public event EventHandler<RealtimeEvent>? RealtimeRead;

@@ -130,70 +130,49 @@ internal static class ViewModelFixChecks
         Console.WriteLine("PASS Service badges count real accounts only, the same way when toggled as when the list rebuilds");
     }
 
-    // A freshly read conversation is drawn before it is written to the protected store, which waits on the store's
-    // gate.
+    // An opening says how long its read took and what its drawing changed; a conversation held in memory is drawn again
+    // with nothing read.
     private static async Task CheckFreshHistoryDrawnBeforeSaveAsync()
     {
-        var store = new BlockingStore();
         var reader = new Reader();
-        using var history = new ConversationViewModel(reader, new ConversationCache(new PrivateState(store, new Tokens())));
+        using var history = new ConversationViewModel(reader, new ConversationCache());
         var lines = new List<string>();
         history.Timed += (_, line) => lines.Add(line);
-        var opening = history.OpenAsync(reader.Chats["c"]);
-        await store.WriteStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Check(history.Messages.Count > 0 && history.IsBusy && !opening.IsCompleted && lines.Count == 0);
-        store.Release.SetResult();
-        await opening;
-        Check(!history.IsBusy && lines.Count == 1 && lines[0].StartsWith("history open read_ms=", StringComparison.Ordinal) &&
-            lines[0].Contains(" render_after_read_ms=") && lines[0].Contains(" save_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 changed=0/{history.Messages.Count}/0/0", StringComparison.Ordinal));
-        // Kept in memory, it is neither read nor written again.
-        await history.OpenAsync(reader.Chats["new"] = Chat("new", minutes: 1));
-        var writes = store.Writes;
         await history.OpenAsync(reader.Chats["c"]);
-        Check(store.Writes == writes && lines.Count == 2);
-        Console.WriteLine("PASS A freshly read conversation is on screen before its protected write finishes");
+        Check(!history.IsBusy && lines.Count == 1 && lines[0].StartsWith("history open read_ms=", StringComparison.Ordinal) &&
+            lines[0].Contains(" render_after_read_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 changed=0/{history.Messages.Count}/0/0", StringComparison.Ordinal));
+        await history.OpenAsync(reader.Chats["new"] = Chat("new", minutes: 1));
+        await history.OpenAsync(reader.Chats["c"]);
+        Check(lines.Count == 2);
+        Console.WriteLine("PASS An opening's line says its read and what its drawing changed; a held conversation reopens with no read");
     }
 
-    // An opening conversation draws what a provider holds on this PC while its read is still out: alone with no saved
-    // copy, added to the saved copy from where it ends, and only when the holder vouches for every message since then.
+    // An opening conversation with no thread copies draws what a provider holds on this PC while its read is still out,
+    // and only when the holder vouches for every message up to now.
     private static async Task CheckHeldHistoryDrawnFirstAsync()
     {
-        var store = new MemoryStore();
         var reader = new Reader();
         reader.Held.Add("c");
         var windows = new HeldWindows();
         ChatMessage At_(string id, int minutes) => Message("c", id) with { Timestamp = At.AddMinutes(minutes) };
         windows.Held["c"] = new([At_("h1", 1), At_("h2", 2)], false);
         var lines = new List<string>();
-        async Task<ConversationViewModel> Open(Page<ChatMessage> page, Func<ConversationViewModel, bool> whileReading)
+        static bool Shows(ConversationViewModel history, params string[] ids) => ids.All(id => history.Messages.Any(row => row.Message.Id == id));
+        using (var history = new ConversationViewModel(reader, new ConversationCache(), windows: windows))
         {
-            reader.Pending.Remove("c");
-            var history = new ConversationViewModel(reader, new ConversationCache(new PrivateState(store, new Tokens())), windows: windows);
             history.Timed += (_, line) => lines.Add(line);
             var opening = history.OpenAsync(reader.Chats["c"]);
             await Until(() => reader.Pending.ContainsKey("c"));
             await Task.Delay(50);
-            Check(!opening.IsCompleted && whileReading(history));
-            reader.Pending["c"].SetResult(page);
+            Check(!opening.IsCompleted && Shows(history, "h1", "h2") && history.Messages.Count == 2);
+            reader.Pending["c"].SetResult(new([At_("h1", 1), At_("h2", 2)], false, null, null));
             await opening;
-            return history;
-        }
-        static bool Shows(ConversationViewModel history, params string[] ids) => ids.All(id => history.Messages.Any(row => row.Message.Id == id));
-        // No saved copy: the held messages are the first drawing.
-        using (var history = await Open(new([At_("h1", 1), At_("h2", 2)], false, null, null), h => Shows(h, "h1", "h2") && h.Messages.Count == 2))
             Check(lines[^1].Contains(" first=archive held=2 changed=", StringComparison.Ordinal) && windows.Asked[^1] == ("c", DateTimeOffset.MinValue));
-        // A saved copy gains what came after its newest message.
-        windows.Held["c"] = new([At_("h3", 3)], true);
-        using (var history = await Open(new([At_("h3", 3)], false, null, null), h => Shows(h, "h1", "h2", "h3")))
-            Check(lines[^1].Contains(" first=saved held=1 changed=", StringComparison.Ordinal) && windows.Asked[^1] == ("c", At.AddMinutes(2)));
-        // Only some of what came since would leave a gap above them: the saved copy is drawn as it was.
-        windows.Held["c"] = new([At_("h5", 5)], false);
-        using (var history = await Open(new([At_("h5", 5)], false, null, null), h => Shows(h, "h3") && !Shows(h, "h5")))
-            Check(lines[^1].Contains(" first=saved held=0 changed=", StringComparison.Ordinal) && Shows(history, "h5"));
-        // A holder that cannot vouch (null) leaves a conversation with no saved copy waiting for its read.
+        }
+        // A holder that cannot vouch (null) leaves the conversation waiting for its read.
         reader.Chats["d"] = Chat("d", minutes: 0);
         reader.Held.Add("d");
-        using (var history = new ConversationViewModel(reader, new ConversationCache(new PrivateState(store, new Tokens())), windows: windows))
+        using (var history = new ConversationViewModel(reader, new ConversationCache(), windows: windows))
         {
             history.Timed += (_, line) => lines.Add(line);
             var opening = history.OpenAsync(reader.Chats["d"]);
@@ -388,24 +367,6 @@ internal static class ViewModelFixChecks
         private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> posted = new();
         public override void Post(SendOrPostCallback d, object? state) => posted.Enqueue((d, state));
         public int Pump() { var ran = 0; while (posted.TryDequeue(out var item)) { item.Callback(item.State); ran++; } return ran; }
-    }
-    // History writes wait until the check releases them; everything else is stored at once.
-    private sealed class BlockingStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public readonly TaskCompletionSource WriteStarted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public async Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default)
-        {
-            Writes++;
-            if (key.StartsWith("cache:", StringComparison.Ordinal)) { WriteStarted.TrySetResult(); await Release.Task; }
-            values[key] = value;
-        }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
     }
     private sealed class MemoryStore : IPrivateStateStore
     {

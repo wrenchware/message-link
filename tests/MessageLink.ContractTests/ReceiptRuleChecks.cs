@@ -113,10 +113,9 @@ internal static class ReceiptRuleChecks
         var older = Chat("single", [Me, Ann]) with { Id = "google-direct:9", Capabilities = new(0, 0, 0, 0, false, true) };
         var displayed = Sent() with { ChatId = older.Id, Delivery = Delivery(delivered: 1, seen: true) };
         Check(Row(older, displayed).ReceiptStage == "delivered");
-        var cache = new ConversationCache(new PrivateState(new Store(), new Tokens()));
-        await cache.SaveAsync(new(older, [displayed], null, false, new HashSet<string>()));
-        var saved = (await cache.ReadSavedAsync(older.Id))!;
-        Check(saved.Chat.Capabilities is { ReadReceipts: null, TypingNotifications: true } && Row(saved.Chat, displayed).ReceiptStage == "read");
+        // As the saved list reads it back (ChatListViewModel).
+        var saved = ReceiptRules.FromSaved(older);
+        Check(saved.Capabilities is { ReadReceipts: null, TypingNotifications: true } && Row(saved, displayed).ReceiptStage == "read");
         // Only Google's saved "no" is set aside. Voice says no and means it, and says so again in a saved copy.
         var voice = older with { Id = "gvoice:k:9" };
         Check(ReferenceEquals(ReceiptRules.FromSaved(voice), voice) && ReceiptRules.FromSaved(voice).Capabilities.ReadReceipts == false);

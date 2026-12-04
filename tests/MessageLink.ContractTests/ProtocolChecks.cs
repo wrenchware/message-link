@@ -53,7 +53,7 @@ internal static class ProtocolChecks
         // conversation's saved copy, full and sparse.
         var state = MessageLink.Presentation.Services.PrivateStateJson.Options;
         foreach (var value in new object[] { Chat(true), Chat(false), new[] { Chat(true), Chat(false) }, new[] { "a", "b" },
-            new MessageLink.Presentation.Services.ConversationCache.Saved(Chat(true), [Message(true), Message(false)], "cursor", true, ["c"], true, false, new DateTimeOffset(2026, 12, 1, 8, 0, 0, TimeSpan.Zero)) })
+            new MessageLink.Core.Services.SavedThreadCopy([Message(true), Message(false)], "epoch.7", true) })
         {
             var type = value.GetType();
             Check(state.GetTypeInfo(type).OriginatingResolver == MessageLink.Presentation.Services.PrivateStateJsonContext.Default, type.Name + " row has no generated shape");

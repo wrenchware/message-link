@@ -214,10 +214,12 @@ public sealed partial class MainWindow
         var googleAvatars = await App.Ports.MediaCache.DeleteAsync(profile, await google.AvatarCacheKeysAsync([.. sweep.Select(GoogleModels.Native).Concat(faces)]));
         await google.ForgetAvatarsAsync();
         App.Ports.ProviderAvatars.Forget(seen.Concat(members));
-        // Saved histories: every Google conversation's, and every merged conversation's that had a Google member.
+        // Histories held: every Google conversation's, and every merged conversation's that had a Google member; the thread copies
+        // in memory and on this PC (a merge keeps none of its own), and the copies earlier builds saved.
         var histories = sweep.Concat(merged.Changed).ToArray();
         foreach (var id in histories) App.Ports.ConversationCache.Remove(id);
-        var snapshots = (await App.Ports.State.RemoveIdsAsync(profile, "cache", histories.Select(id => "history:" + id))).Count;
+        if (App.Ports.ThreadCopies is { } copies) foreach (var id in sweep) copies.Forget(id);
+        var snapshots = (await App.Ports.State.RemoveIdsAsync(profile, "cache", sweep.Select(id => "thread:" + id).Concat(histories.Select(id => "history:" + id)))).Count;
         var unarchive = (await App.Ports.State.RemoveIdsAsync(profile, "incoming-unarchive", sweep)).Count;
         var sends = 0;
         foreach (var id in App.Ports.InterruptedSends.ChatIds.Where(GoogleRenumbering.IsGoogleChat).ToArray()) { await App.Ports.InterruptedSends.DismissAsync(id, all: true); sends++; }

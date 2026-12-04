@@ -243,7 +243,7 @@ public sealed partial class ConsoleSessionViewModel
             Field("capabilities", $"reply={N(caps.Reply)} edit={N(caps.Edit)} delete={N(caps.Delete)} reaction={N(caps.Reaction)} receipts={B(caps.ReadReceipts)} typing={B(caps.TypingNotifications)} max_text={N(caps.MaxTextLength)}");
             HistorySnapshot? snapshot = null;
             try { snapshot = await host.SavedHistoryAsync(member.Id); } catch (Exception) { }
-            Field("held", snapshot is null ? "nothing" : $"{snapshot.Messages.Count} messages · has_more={B(snapshot.HasMore)} at_limit={B(snapshot.AtLimit)} needs_read={B(snapshot.NeedsRead)}");
+            Field("held", snapshot is null ? "nothing" : $"{snapshot.Messages.Count} messages · has_more={B(snapshot.HasMore)} at_limit={B(snapshot.AtLimit)}");
             if (snapshot?.Messages.LastOrDefault() is { } newest) Field("newest", $"{newest.Id} · sort={newest.SortKey} · {newest.Timestamp.ToString("u", CultureInfo.InvariantCulture)}");
         }
         static string N(int? v) => v?.ToString(CultureInfo.InvariantCulture) ?? "?";

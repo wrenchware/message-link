@@ -39,7 +39,7 @@ public sealed record ActivityEntry(long Sequence, ActivityKind Kind, DateTimeOff
 /// thread sees <see cref="Snapshot"/> and the events agree.
 /// </remarks>
 public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, MergedConversations? merges = null,
-    Func<string, HistorySnapshot?>? cached = null, TimeProvider? clock = null, int capacity = 1000,
+    Func<string, IReadOnlyList<ChatMessage>?>? cached = null, TimeProvider? clock = null, int capacity = 1000,
     // When the process started, as the clock tells it; the connection quiet period is measured from here. Null reads it
     // from ProgressIndicator, which is what the app wants; the checks pass their fake clock's start.
     DateTimeOffset? launchedAt = null)
@@ -98,8 +98,8 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
 
     // ---- Input. Cheap and synchronous: copy, queue, return. ----
     private abstract record Work(DateTimeOffset At);
-    // Earlier: the conversation cache's copy of each named message, the base an edit, unsend, reaction or read is measured
-    // against. Newest: the newest outgoing message that cache holds for each conversation the batch names.
+    // Earlier: the held copy of each named message, the base an edit, unsend, reaction or read is measured
+    // against. Newest: the newest outgoing message held for each conversation the batch names.
     private sealed record BatchWork(DateTimeOffset At, RealtimeEvent[] Events, IReadOnlyDictionary<string, ChatSummary> Chats,
         IReadOnlyDictionary<string, Place> Places, IReadOnlyDictionary<string, ChatMessage> Earlier,
         IReadOnlyDictionary<string, (DateTimeOffset At, string Id)> Newest) : Work(At);
@@ -110,9 +110,9 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
 
     /// <summary>
     /// Takes one applied batch, on the interface thread, at the moment <see cref="SyncViewModel.BatchApplied"/> raises it.
-    /// Besides copying, it takes the earlier copy of each named message from the conversation cache, because this is the
-    /// one moment that cache is sure to hold the copy from before the batch, and the cache belongs to this thread. The
-    /// cached copy is only ever a comparison base: whether a message is new is decided from the event and the stream's own
+    /// Besides copying, it takes the earlier copy of each named message from what this client holds of its conversation,
+    /// on this thread at this moment. A thread copy may already hold the batch's change (it follows the server's changes as
+    /// they come), so the held copy is only ever a comparison base: whether a message is new is decided from the event and the stream's own
     /// tables, because an open conversation may already have re-read a message whose own batch is still to come.
     /// </summary>
     public void Offer(AppliedBatch batch)
@@ -130,7 +130,7 @@ public sealed class ActivityStream(IMessagePeek peek, IAccessTokenStore tokens, 
             var wanted = new HashSet<string>(ids, StringComparer.Ordinal);
             foreach (var key in place.DisplayId == chatId ? new[] { chatId } : new[] { chatId, place.DisplayId })
             {
-                if (cached(key)?.Messages is not { Count: > 0 } messages) continue;
+                if (cached(key) is not { Count: > 0 } messages) continue;
                 foreach (var message in messages)
                 {
                     if (message.ChatId != chatId) continue;

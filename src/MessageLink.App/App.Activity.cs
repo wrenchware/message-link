@@ -15,7 +15,7 @@ public partial class App
     {
         // Its peek is the port set's (ClientPortRegistrations.AddPorts).
         collection.AddSingleton(sp => new ActivityStream(sp.GetRequiredService<IMessagePeek>(), sp.GetRequiredService<IAccessTokenStore>(),
-            sp.GetRequiredService<MergedConversations>(), cached: id => sp.GetRequiredService<ConversationCache>().Peek(id)));
+            sp.GetRequiredService<MergedConversations>(), cached: id => sp.GetService<IThreadCopies>()?.Copy(id)?.Messages ?? sp.GetRequiredService<ConversationCache>().Peek(id)?.Messages));
     }
 
     partial void StartActivityServices(ServiceProvider provider)

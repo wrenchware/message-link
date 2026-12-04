@@ -25,7 +25,7 @@ internal static class MergedConversationChecks
         Check(f.Store.Values.Keys.All(key => !key.Contains(a.Id) && !key.Contains(b.Id)));
         Console.WriteLine("PASS Merge membership survives protected-state reload with hashed storage keys");
 
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(a);
         Check(history.ActiveChatId == id && history.Messages.Count == 4 && history.SendChatId == b.Id);
         Check(history.Messages[1].Reply == "Synthetic google-direct:a same");
@@ -64,7 +64,7 @@ internal static class MergedConversationChecks
         Check(f.Merges.Find(id)?.SendingRoute?.ChatId == b.Id);
         history.CanChangeAutomaticRoute = () => true;
         f.Backend.Rows[a.Id].Add(Message(a.Id, "arrived-while-closed", 42));
-        using (var restartedHistory = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges))
+        using (var restartedHistory = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges))
         {
             await restartedHistory.OpenAsync(a);
             Check(restartedHistory.SendChatId == a.Id && f.Merges.Find(id)?.SendingRoute is null);
@@ -77,16 +77,24 @@ internal static class MergedConversationChecks
             !history.Messages.Any(m => m.Message.ChatId == a.Id && m.Message.Id == "same"));
         Console.WriteLine("PASS Realtime deletion affects only the owning source when provider message IDs collide");
 
-        Check(history.DisplayedReadTargets().Select(m => m.ChatId).ToHashSet().SetEquals([a.Id, b.Id]));
-        f.Backend.Fail.Add(a.Id);
-        await history.ApplyEventsAsync(f.Backend, [], true, default);
-        Check(history.Messages.Any(m => m.Message.ChatId == a.Id) && history.DisplayedReadTargets().All(m => m.ChatId != a.Id));
-        f.Backend.Fail.Clear();
-        await history.LoadOlderCommand.ExecuteAsync(null);
-        Check(history.DisplayedReadTargets().All(m => m.ChatId != a.Id));
-        await history.ApplyEventsAsync(f.Backend, [], true, default);
-        Check(history.DisplayedReadTargets().Count == 2);
-        Console.WriteLine("PASS Per-source read targets exclude an unavailable service's retained cached messages");
+        // A service that does not answer keeps the rows its thread copy holds, and they are not read targets.
+        var held = new HeldCopies();
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
+        using (var copied = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges, copies: held))
+        {
+            await copied.OpenAsync(a);
+            Check(copied.DisplayedReadTargets().Select(m => m.ChatId).ToHashSet().SetEquals([a.Id, b.Id]));
+            f.Backend.Fail.Add(a.Id);
+            await copied.ApplyEventsAsync(f.Backend, [], true, default);
+            Check(copied.Messages.Any(m => m.Message.ChatId == a.Id) && copied.DisplayedReadTargets().All(m => m.ChatId != a.Id));
+            f.Backend.Fail.Clear();
+            await copied.LoadOlderCommand.ExecuteAsync(null);
+            Check(copied.DisplayedReadTargets().All(m => m.ChatId != a.Id));
+            await copied.ApplyEventsAsync(f.Backend, [], true, default);
+            Check(copied.DisplayedReadTargets().Count == 2);
+        }
+        Console.WriteLine("PASS Per-source read targets exclude an unavailable service's rows kept in its thread copy");
         await UnseenMemberIsReadAsync();
         await SavedCopyIsNeverUnreadAsync();
 
@@ -187,7 +195,7 @@ internal static class MergedConversationChecks
         longOutgoing.Backend.Rows[a.Id] = Enumerable.Range(1, 150).Select(n => Message(a.Id, n.ToString(), n) with { IsOutgoing = true }).ToList();
         longOutgoing.Backend.Rows[b.Id] = [Message(b.Id, "last-incoming", 0)];
         await longOutgoing.Merges.MergeAsync("Older incoming", [a, b]);
-        using (var routeHistory = new ConversationViewModel(longOutgoing.Reader, new ConversationCache(longOutgoing.State), merges: longOutgoing.Merges))
+        using (var routeHistory = new ConversationViewModel(longOutgoing.Reader, new ConversationCache(), merges: longOutgoing.Merges))
         {
             await routeHistory.OpenAsync(a);
             Check(routeHistory.Messages.Count is >= 30 and < 80 && routeHistory.Messages.All(m => m.IsOutgoing) && routeHistory.SendChatId == b.Id);
@@ -209,7 +217,7 @@ internal static class MergedConversationChecks
             previews.Backend.Rows[a.Id] = [Message(a.Id, "mine", 2) with { IsOutgoing = true }];
             previews.Backend.Rows[b.Id] = [Message(b.Id, "mine-too", 3) with { IsOutgoing = true }];
             await previews.Merges.MergeAsync("Previews", [newer, older]);
-            using var previewHistory = new ConversationViewModel(previews.Reader, new ConversationCache(previews.State), merges: previews.Merges);
+            using var previewHistory = new ConversationViewModel(previews.Reader, new ConversationCache(), merges: previews.Merges);
             await previewHistory.OpenAsync(newer);
             Check(previewHistory.SendChatId == b.Id);
         }
@@ -221,7 +229,7 @@ internal static class MergedConversationChecks
         buriedArrival.Backend.Rows[b.Id] = [Message(b.Id, "incoming-after-choice", 15)];
         var buriedId = await buriedArrival.Merges.MergeAsync("Incoming after manual choice", [a, b]);
         await buriedArrival.Merges.RememberSendingRouteAsync(buriedId, a.Id);
-        using (var buriedHistory = new ConversationViewModel(buriedArrival.Reader, new ConversationCache(buriedArrival.State), merges: buriedArrival.Merges))
+        using (var buriedHistory = new ConversationViewModel(buriedArrival.Reader, new ConversationCache(), merges: buriedArrival.Merges))
         {
             await buriedHistory.OpenAsync(a);
             Check(buriedHistory.SendChatId == b.Id && buriedArrival.Merges.Find(buriedId)?.SendingRoute is null);
@@ -270,7 +278,7 @@ internal static class MergedConversationChecks
         var calls = await vf.Reader.GetMessagesAsync(vid);
         Check(calls.Items.Count == 3 && calls.Items.Count(m => m.CallKind is not null) == 2);
         Check(!vf.Backend.HistoryReads.Contains(call.Id) && !vf.Backend.HistoryReads.Contains(voicemail.Id));
-        using var vh = new ConversationViewModel(vf.Reader, new ConversationCache(vf.State), merges: vf.Merges);
+        using var vh = new ConversationViewModel(vf.Reader, new ConversationCache(), merges: vf.Merges);
         await vh.OpenAsync(voice);
         Check(vh.Members.Count == 2 && vh.SendChatId == voice.Id);
         Check(vh.Messages.Single(m => m.Message.Id == "call").FullTime.Contains("Google Voice", StringComparison.Ordinal));
@@ -279,7 +287,7 @@ internal static class MergedConversationChecks
         callOnly.Backend.Chats = [a, call, voicemail]; callOnly.Backend.Rows[a.Id] = [Message(a.Id, "text", 1)];
         var callOnlyId = await callOnly.Merges.MergeAsync("Calls without a Voice text thread", [a, call]);
         await callOnly.Reader.GetChatsAsync();
-        using (var callHistory = new ConversationViewModel(callOnly.Reader, new ConversationCache(callOnly.State), merges: callOnly.Merges))
+        using (var callHistory = new ConversationViewModel(callOnly.Reader, new ConversationCache(), merges: callOnly.Merges))
         {
             await callHistory.OpenAsync(a);
             Check(callOnly.Merges.Members(callOnlyId).Count == 3 && callHistory.Messages.Count == 3);
@@ -300,7 +308,7 @@ internal static class MergedConversationChecks
         callsToTexts.Backend.Rows[a.Id] = [Message(a.Id, "incoming", 1)];
         callsToTexts.Backend.Rows[voiceRoute.Id] = [];
         var callsToTextsId = await callsToTexts.Merges.MergeAsync("Voice calling contact", [a, realCallShape]);
-        using (var routeHistory = new ConversationViewModel(callsToTexts.Reader, new ConversationCache(callsToTexts.State), merges: callsToTexts.Merges))
+        using (var routeHistory = new ConversationViewModel(callsToTexts.Reader, new ConversationCache(), merges: callsToTexts.Merges))
         {
             await routeHistory.OpenAsync(a);
             Check(routeHistory.Members.Any(m => m.Id == voiceRoute.Id && m.Network == "Google Voice"));
@@ -332,7 +340,6 @@ internal static class MergedConversationChecks
         await ProjectCopiesLessAsync();
         await SeenCursorsStaySmallAsync();
         await UnavailableKeepsAnsweredAsync();
-        await MissingServiceKeepsNoGapAsync();
         await WindowJoinsOnlyWholeAsync();
         await NamedMembersOnlyAsync();
         await CallRecordJoinsWhilePagingAsync();
@@ -397,7 +404,7 @@ internal static class MergedConversationChecks
         for (var s = 0; s < 3; s++) f.Backend.Rows[f.Backend.Chats[s].Id] = Enumerable.Range(0, 10).Select(n => Message(f.Backend.Chats[s].Id, "m" + n, 3 * n + s)).ToList();
         await f.Merges.MergeAsync("Waiting", [a, b, c]);
         f.Backend.NotReady.Add(a.Id);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromHours(1), f.Merges)
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromHours(1), f.Merges)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMinutes(5) };
         var lines = new List<string>();
         history.Timed += (_, line) => lines.Add(line);
@@ -431,7 +438,7 @@ internal static class MergedConversationChecks
 
         // The rechecks ask only the service being waited on, then settle with one read of every service.
         f.Backend.NotReady.Add(a.Id);
-        using var rechecked = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromMilliseconds(60), f.Merges)
+        using var rechecked = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromMilliseconds(60), f.Merges)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMinutes(5) };
         await rechecked.OpenAsync(b);
         f.Backend.PageReads.Clear();
@@ -447,7 +454,7 @@ internal static class MergedConversationChecks
         // A service still refreshing beside the one being waited on (a Messenger restored page, whose completion event
         // may never come) is read again by a recheck: asking the waiting one alone leaves its rows stale.
         f.Backend.NotReady.Add(a.Id); f.Backend.Refreshing.Add(c.Id);
-        using var refreshing = new ConversationViewModel(f.Reader, new ConversationCache(f.State),
+        using var refreshing = new ConversationViewModel(f.Reader, new ConversationCache(),
             attempt => attempt == 0 ? TimeSpan.FromMilliseconds(60) : TimeSpan.FromHours(1), f.Merges)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMinutes(5) };
         var asked = new List<string>();
@@ -487,8 +494,8 @@ internal static class MergedConversationChecks
         // against.
         f.Merges.Observe(Enumerable.Range(0, 2000).Select(n => n % 2 == 0 ? Chat($"messenger:many{n}", "Messenger")
             : Chat($"gvoice:elsewhere:t.m{n}", "Google Voice") with { AccountId = "another-account" }));
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
+        var cache = new ConversationCache(f.Merges);
+        var batch = new SyncBatch(cache);
         using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
         await history.OpenAsync(people[0]); await history.OpenAsync(unrelated);
         Check(cache.Peek(first) is not null);
@@ -497,15 +504,10 @@ internal static class MergedConversationChecks
         await batch.ApplyAsync(f.Backend, [new(RealtimeKind.MessageChanged, other.Id, ids)], false, history);
         var worked = resolved - before;
         Check(worked < 30 && cache.Peek(first) is not null);
-        // A chat event naming a member, and a message event in one, keep the merged conversation's rows, marked to be
-        // read again when it opens; a member leaving still retires them.
+        // A chat event naming a member drops what the window drew of its merged conversation, to be read again when it opens.
         await batch.ApplyAsync(f.Backend, [new(RealtimeKind.ChatChanged, null, [people[1].Id])], false, history);
-        Check(cache.Peek(first) is { NeedsRead: true });
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.MessageChanged, people[1].Id, ["m"])], false, history);
-        Check(cache.Peek(first) is { NeedsRead: true } kept && kept.Messages.Any(m => m.ChatId == people[1].Id && m.Id == "m"));
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.ChatDeleted, null, [people[1].Id])], false, history);
         Check(cache.Peek(first) is null);
-        Console.WriteLine($"PASS A batch of message ids is not resolved as conversations ({worked} member lookups for 500 ids); member events keep merged history marked to read");
+        Console.WriteLine($"PASS A batch of message ids is not resolved as conversations ({worked} member lookups for 500 ids); a member's event drops its merge's held history");
     }
 
     // A member with unread and nothing on the loaded page (Mom's missed call from weeks back) is read with the rest,
@@ -519,7 +521,7 @@ internal static class MergedConversationChecks
         f.Backend.Rows[text.Id] = [Message(text.Id, "t1", 50)];
         f.Backend.Rows[call.Id] = [];
         var id = await f.Merges.MergeAsync("Unseen", [text, call]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(text);
         Check(history.ActiveChatId == id && history.DisplayedReadTargets().All(m => m.ChatId == text.Id));
         var missed = call with { UnreadCount = 1, Preview = Message("elsewhere", "c1", 1) };
@@ -658,7 +660,7 @@ internal static class MergedConversationChecks
         f.Backend.Chats = chats;
         for (var s = 0; s < 3; s++) f.Backend.Rows[chats[s].Id] = Enumerable.Range(0, 400).Select(n => Message(chats[s].Id, "m" + n, 3 * n + s)).ToList();
         var id = await f.Merges.MergeAsync("Three services", [.. chats]);
-        var cache = new ConversationCache(f.State);
+        var cache = new ConversationCache();
         using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
         await history.OpenAsync(chats[0]);
         var pages = 1;
@@ -670,7 +672,7 @@ internal static class MergedConversationChecks
         Console.WriteLine($"PASS Merged paging remembers each page's token by digest ({snapshot.SeenCursors.Count} pages in {seen} characters; one token is {snapshot.Cursor?.Length ?? 0})");
     }
 
-    // A service not answering yet keeps its own saved rows and what had been loaded of the others before the page.
+    // A service not answering yet keeps the rows its thread copy holds, and the others keep theirs.
     private static async Task UnavailableKeepsAnsweredAsync()
     {
         var f = new Fixture();
@@ -679,14 +681,11 @@ internal static class MergedConversationChecks
         f.Backend.Rows[a.Id] = Enumerable.Range(0, 150).Select(n => Message(a.Id, "a" + n, 2 * n)).ToList();
         f.Backend.Rows[b.Id] = Enumerable.Range(0, 150).Select(n => Message(b.Id, "b" + n, 2 * n + 1)).ToList();
         await f.Merges.MergeAsync("Startup", [a, b]);
-        using (var warm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges))
-        {
-            await warm.OpenAsync(a);
-            while (warm.HasMore) await warm.LoadOlderCommand.ExecuteAsync(null);
-            Check(warm.Messages.Count == 300);
-        }
+        var held = new HeldCopies();
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
         f.Backend.NotReady.Add(a.Id);
-        using var cold = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromHours(1), f.Merges)
+        using var cold = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromHours(1), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromSeconds(5) };
         await cold.OpenAsync(a);
         Check(cold.Messages.Count == 300 && cold.Messages.Count(m => m.Message.ChatId == a.Id) == 150 && cold.Messages.Count(m => m.Message.ChatId == b.Id) == 150);
@@ -694,49 +693,6 @@ internal static class MergedConversationChecks
         await cold.ApplyEventsAsync(f.Backend, [], true, default);
         Check(cold.Messages.Count == 300 && cold.Messages.Select(m => MessageIdentity.Key(m.Message)).Distinct().Count() == 300);
         Console.WriteLine("PASS A linked service still connecting keeps the other services' earlier rows as well as its own");
-    }
-
-    // Measured: a merge's 1,000 rows held Instagram's back 274 days and Google's back 22. If Instagram, still
-    // connecting, keeps every row of it saved while Google's newest page, with no row in common with what was saved, is
-    // all of Google kept, paging starts again from that page and the history is full before Google gets back to where
-    // Instagram's rows go, so Google's rows between are out of reach. Every service's rows must reach as far back as
-    // the history does.
-    private static async Task MissingServiceKeepsNoGapAsync()
-    {
-        var f = new Fixture();
-        var a = Chat("google-direct:lop", "Google Messages"); var b = Chat("instagram:lop", "Instagram");
-        f.Backend.Chats = [a, b];
-        f.Backend.Rows[a.Id] = Enumerable.Range(0, 600).Select(n => Message(a.Id, "a" + n, 2 * n)).ToList();
-        f.Backend.Rows[b.Id] = Enumerable.Range(0, 600).Select(n => Message(b.Id, "b" + n, 2 * n + 1)).ToList();
-        await f.Merges.MergeAsync("Lopsided", [a, b]);
-        using (var warm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges))
-        {
-            await warm.OpenAsync(a);
-            for (var page = 0; page < 100 && warm.HasMore; page++) await warm.LoadOlderCommand.ExecuteAsync(null);
-            Check(warm.Messages.Count == 1000 && Contiguous(warm));
-        }
-        // A busy day on Google: more new messages than its newest page holds, so that page meets nothing saved.
-        f.Backend.Rows[a.Id].AddRange(Enumerable.Range(0, 200).Select(n => Message(a.Id, "new" + n, 2000 + n)));
-        f.Backend.NotReady.Add(b.Id);
-        using var cold = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromHours(1), f.Merges)
-            { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromSeconds(5) };
-        await cold.OpenAsync(a);
-        Check(cold.Messages.Count > 0 && Contiguous(cold));
-        f.Backend.NotReady.Clear();
-        await cold.ApplyEventsAsync(f.Backend, [], true, default);
-        for (var page = 0; page < 100 && cold.HasMore; page++) await cold.LoadOlderCommand.ExecuteAsync(null);
-        var google = cold.Messages.Where(m => m.Message.ChatId == a.Id).Min(m => m.Message.Timestamp);
-        var instagram = cold.Messages.Where(m => m.Message.ChatId == b.Id).Min(m => m.Message.Timestamp);
-        Check(cold.Messages.Count == 1000 && Contiguous(cold) && Math.Abs((google - instagram).TotalMinutes) <= 2);
-        Console.WriteLine("PASS A merge reopened while one service connects keeps no rows of it older than the others reach, so the 1,000 rows end together");
-
-        // Every row of every member newer than the oldest row loaded is loaded.
-        bool Contiguous(ConversationViewModel history)
-        {
-            var loaded = history.Messages.Select(m => MessageIdentity.Key(m.Message)).ToHashSet();
-            var oldest = history.Messages.Min(m => m.Message.Timestamp);
-            return f.Backend.Rows.Values.SelectMany(rows => rows).Where(m => m.Timestamp > oldest).All(m => loaded.Contains(MessageIdentity.Key(m)));
-        }
     }
 
     // A search result's window around a moment is read only from the members that keep their history here. Joined to
@@ -751,7 +707,7 @@ internal static class MergedConversationChecks
         f.Backend.Rows[b.Id] = Enumerable.Range(0, 100).Select(n => Message(b.Id, "b" + n, 2 * n + 1)).ToList();
         await f.Merges.MergeAsync("Window", [a, b]);
         var windows = new MergedHistoryWindows(new MemberWindows(f.Backend, a.Id), f.Merges);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges, windows: windows);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges, windows: windows);
         var target = f.Backend.Rows[a.Id][60];
         Check(await history.OpenSearchResultAsync(new(a, target)));
         Check(history.IsInWindow && history.Messages.All(m => m.Message.ChatId == a.Id));
@@ -780,7 +736,7 @@ internal static class MergedConversationChecks
         f.Backend.Chats = [a, b];
         f.Backend.Rows[a.Id] = [Message(a.Id, "one", 1)]; f.Backend.Rows[b.Id] = [Message(b.Id, "two", 2)];
         await f.Merges.MergeAsync("Two services", [a, b]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(a);
         var google = f.Backend.DetailReads[a.Id]; var instagram = f.Backend.DetailReads[b.Id];
         f.Backend.Rows[a.Id].Add(Message(a.Id, "three", 3));
@@ -808,7 +764,7 @@ internal static class MergedConversationChecks
         f.Backend.Rows[b.Id] = [Message(b.Id, "early", 1)];
         var id = await f.Merges.MergeAsync("Caller", [voice, b]);
         await f.Reader.GetChatsAsync();
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(voice);
         await history.LoadOlderCommand.ExecuteAsync(null);
         Check(history.HasMore && !history.OlderLoadFailed);
@@ -842,7 +798,7 @@ internal static class MergedConversationChecks
         var id = await f.Merges.MergeAsync("Unmerged", [g, i]);
         using var list = new ChatListViewModel(f.Backend, f.State, f.Merges);
         await list.RefreshCommand.ExecuteAsync(null);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(list.Chats.Single(row => row.Chat.Id == id).Chat);
         Check(history.ActiveChatId == id && history.SendChatId == i.Id && !list.Chats.Any(row => row.Chat.Id == i.Id));
         var loaded = list.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
@@ -862,8 +818,8 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS Unmerge opens its target from the list's own row, taken from the rows loaded before it, even with that service signed out");
     }
 
-    // Adding a conversation to a merged one: local only, like merging. The history on screen keeps its rows and pages
-    // on from where it was, now across the added service; nothing already loaded is asked for again.
+    // Adding a conversation to a merged one: local only, like merging. The history is read again with the added
+    // service, and pages on across all three.
     private static async Task AddMemberAsync()
     {
         var f = new Fixture();
@@ -879,7 +835,7 @@ internal static class MergedConversationChecks
         await f.Merges.SetAsync(id, g => g with { Pinned = true, Muted = true });
         f.Clock.Now = At.AddMinutes(455);
         await f.Merges.RememberSendingRouteAsync(id, b.Id);
-        var cache = new ConversationCache(f.State);
+        var cache = new ConversationCache();
         using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
         await history.OpenAsync(a);
         await history.LoadOlderCommand.ExecuteAsync(null);
@@ -887,12 +843,6 @@ internal static class MergedConversationChecks
         // one.
         var loaded = history.Messages.Count;
         Check(history.SendChatId == b.Id && loaded > 80 && history.HasMore && !history.Members.Any(m => m.Id == c.Id));
-        var removals = 0;
-        history.Messages.CollectionChanged += (_, e) =>
-        {
-            if (e.Action is System.Collections.Specialized.NotifyCollectionChangedAction.Remove or System.Collections.Specialized.NotifyCollectionChangedAction.Reset) removals++;
-        };
-        var loadedBefore = f.Backend.PageReads.Where(r => r.Cursor is not null).ToHashSet();
 
         f.Clock.Now = At.AddMinutes(470);
         await f.Merges.AddMembersAsync(id, [c]);
@@ -903,18 +853,16 @@ internal static class MergedConversationChecks
         // The added service is a sending choice, and the choice already made stays: everything it brought was sent
         // before it was added.
         Check(history.Members.Any(m => m.Id == c.Id) && history.SendChatId == b.Id && f.Merges.Find(id)?.SendingRoute?.ChatId == b.Id);
-        Check(removals == 0 && history.Messages.Any(m => m.Message.Id == "c-late") && history.Messages.Count(m => m.Message.ChatId != c.Id) >= loaded);
+        Check(history.Messages.Any(m => m.Message.Id == "c-late"));
         // Read back as the next start would: the merged row's own settings and the kept choice, moved to the time of
         // the add.
         var restarted = new MergedConversations(f.State);
         await restarted.EnsureLoadedAsync();
         Check(restarted.Find(id) is { Title: "Alex", Pinned: true, Muted: true } kept && kept.Members.Length == 3
             && kept.SendingRoute == new ManualSendingRoute(b.Id, At.AddMinutes(470)));
-        var afterRefresh = f.Backend.PageReads.Count;
         while (history.HasMore) await history.LoadOlderCommand.ExecuteAsync(null);
-        Check(removals == 0 && history.Messages.Count == 451 && history.Messages.Select(m => MessageIdentity.Key(m.Message)).Distinct().Count() == 451);
-        Check(f.Backend.PageReads.Skip(afterRefresh).Where(r => r.Chat != c.Id).All(r => !loadedBefore.Contains(r)));
-        Console.WriteLine("PASS Adding a conversation keeps the drawn history, pages on without re-reading loaded pages and keeps the sending choice");
+        Check(history.Messages.Count == 451 && history.Messages.Select(m => MessageIdentity.Key(m.Message)).Distinct().Count() == 451);
+        Console.WriteLine("PASS Adding a conversation reads the merge again with it, pages on to every row once and keeps the sending choice");
 
         f.Backend.Rows[c.Id].Add(Message(c.Id, "c-after", 480));
         await history.ApplyEventsAsync(f.Backend, [new(RealtimeKind.MessageChanged, c.Id, ["c-after"], true)], false, default);
@@ -956,8 +904,8 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS Adding refuses members of any merge, groups, spam, a Voice person merged elsewhere, a ninth conversation and another profile");
     }
 
-    // A copy of the history saved before the add is not drawn first: it would show without the added service, then gain
-    // it.
+    // A merge whose added service has no thread copy yet is not drawn from the others' copies first: it would show
+    // without the added service, then gain it.
     private static async Task AddedMemberColdOpenAsync()
     {
         var f = new Fixture();
@@ -966,23 +914,27 @@ internal static class MergedConversationChecks
         foreach (var (chat, n) in new[] { a, b, c }.Select((chat, n) => (chat, n)))
             f.Backend.Rows[chat.Id] = Enumerable.Range(0, 5).Select(m => Message(chat.Id, "r" + m, 3 * m + n)).ToList();
         var id = await f.Merges.MergeAsync("Saved first", [a, b]);
-        using (var warm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges)) await warm.OpenAsync(a);
+        var held = new HeldCopies();
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
         async Task<(int Renders, int Rows)> ColdOpenAsync()
         {
-            using var cold = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+            using var cold = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges, copies: held);
             var renders = 0;
             cold.HistoryChanged += (_, _) => renders++;
             await cold.OpenAsync(a);
             return (renders, cold.Messages.Count);
         }
-        // Unchanged, the saved copy draws first and the current history after it.
-        Check(await ColdOpenAsync() == (2, 10));
+        // Every member held, the held copies draw first and the read after them.
+        var firstOpen = await ColdOpenAsync();
+        if (firstOpen != (2, 10)) throw new Exception("held open " + firstOpen);
         await f.Merges.AddMembersAsync(id, [c]);
-        Check(await ColdOpenAsync() == (1, 15));
+        var added = await ColdOpenAsync();
+        if (added != (1, 15)) throw new Exception("added open " + added);
         Console.WriteLine("PASS A merged conversation added to since its history was saved opens straight to the history with the added service");
     }
 
-    private static void Check(bool condition) { if (!condition) throw new Exception("Merged conversation assertion failed"); }
+    private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0) { if (!condition) throw new Exception("Merged conversation assertion failed at MergedConversationChecks.cs:" + line); }
     private static async Task CheckStartupRecoveryAsync(ChatSummary a, ChatSummary b)
     {
         var f = new Fixture();
@@ -990,16 +942,17 @@ internal static class MergedConversationChecks
         f.Backend.Rows[a.Id] = [Message(a.Id, "saved-a", 1)];
         f.Backend.Rows[b.Id] = [Message(b.Id, "saved-b", 2)];
         var id = await f.Merges.MergeAsync("Synthetic startup", [a, b]);
-        // Save both sources, then use a fresh in-memory cache as a real cold launch does.
-        using (var warm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges))
-            await warm.OpenAsync(a);
+        // Both sources' thread copies held from an earlier run, as after a cold launch.
+        var held = new HeldCopies();
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
         f.Backend.NotReady.Add(a.Id);
         var waiting = await f.Reader.GetMessagesAsync(id);
         Check(waiting.IsRefreshing && waiting.Warning is null && waiting.UnavailableScopes!.SequenceEqual([a.Id]));
         Check(waiting.Items.Single().ChatId == b.Id);
         Console.WriteLine("PASS A linked service still connecting retains its missing-source scope without becoming an error");
 
-        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromHours(1), f.Merges)
+        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromHours(1), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.FromMilliseconds(30), StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromSeconds(5) })
         {
             var notices = new List<string>();
@@ -1024,7 +977,7 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS Merged cold-start restoration keeps cached rows and only a delayed floating progress state until every source is ready");
 
         f.Backend.Fail.Add(a.Id);
-        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromMilliseconds(20), f.Merges)
+        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromMilliseconds(20), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMilliseconds(180) })
         {
             await vm.OpenAsync(a);
@@ -1047,7 +1000,7 @@ internal static class MergedConversationChecks
 
         // The same immediate pill, inside the launch quiet period: recovery is under way, but nothing announces it yet.
         f.Backend.NotReady.Add(a.Id);
-        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromHours(1), f.Merges)
+        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromHours(1), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.FromDays(1), CachedRecoveryGrace = TimeSpan.FromSeconds(5) })
         {
             await vm.OpenAsync(a);
@@ -1058,7 +1011,7 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS The updating pill stays hidden inside the launch quiet period while recovery continues");
 
         f.Backend.NotReady.Add(a.Id);
-        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(f.State), _ => TimeSpan.FromMilliseconds(20), f.Merges)
+        using (var vm = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromMilliseconds(20), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromSeconds(5) })
         {
             var readStart = f.Backend.HistoryReadCount;
@@ -1085,7 +1038,7 @@ internal static class MergedConversationChecks
         f.Backend.Rows[a.Id] = [Message(a.Id, "same", 1) with { IsOutgoing = true, Delivery = new("SUCCESS", 1, true, null, new Dictionary<string, bool?>()), Transport = "RCS", IsEncrypted = true }];
         f.Backend.Rows[b.Id] = [Message(b.Id, "same", 2) with { IsOutgoing = true, Delivery = new("SUCCESS", 1, null, null, new Dictionary<string, bool?>()) }];
         await f.Merges.MergeAsync("Combined", [a, b]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(a);
         Check(history.Messages.Count == 2 && history.Messages.Count(row => row.ShowReceipt) == 1 && history.Messages.Count(row => row.ShowLock) == 1);
         var older = history.Messages.Single(row => row.Message.ChatId == a.Id);
@@ -1118,8 +1071,8 @@ internal static class MergedConversationChecks
         f.Backend.Rows[a.Id] = [Message(a.Id, "earlier", 1)];
         f.Backend.Rows[b.Id] = [Message(b.Id, "sent", 2) with { IsOutgoing = true, Delivery = new("SUCCESS", null, null, null, new Dictionary<string, bool?>()) }];
         await f.Merges.MergeAsync("Combined", [a, b]);
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
+        var cache = new ConversationCache();
+        var batch = new SyncBatch(cache);
         using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
         await history.OpenAsync(a);
         Check(history.Messages[^1].ReceiptStage == "sent");
@@ -1132,13 +1085,9 @@ internal static class MergedConversationChecks
         await history.ApplyEventsAsync(f.Backend, [new(RealtimeKind.MessageChanged, b.Id, ["sent"], false)], false, default);
         Check(f.Backend.HistoryReadCount == reads && history.Messages[^1].ReceiptStage == "read");
         Console.WriteLine("PASS A receipt in a merged conversation redraws its row without reading any service's history again");
-        await ReceiptKeepsClosedHistoryAsync();
         await ArrivalBeforeDetailsAsync();
         await ConcurrentOpenAsync();
         await FirstPageEndsWhereServiceRunsOutAsync();
-        await KeptMergeOpensCurrentAsync();
-        await KeptFromSavedCopyAsync();
-        await KeptFromResyncAsync();
         await SpliceOneMemberAsync();
     }
 
@@ -1152,7 +1101,7 @@ internal static class MergedConversationChecks
         f.Backend.Chats = [a, b, c];
         for (var s = 0; s < 3; s++) f.Backend.Rows[f.Backend.Chats[s].Id] = Enumerable.Range(0, 40).Select(n => Message(f.Backend.Chats[s].Id, "m" + n, 3 * n + s)).ToList();
         var id = await f.Merges.MergeAsync("Three services", [a, b, c]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         var lines = new List<string>();
         history.Timed += (_, line) => lines.Add(line);
         await history.OpenAsync(a);
@@ -1197,12 +1146,11 @@ internal static class MergedConversationChecks
         await history.ApplyEventsAsync(f.Backend, [], true, default);
         Check(f.Backend.PageReads.Where(r => r.Cursor is null).Select(r => r.Chat).ToHashSet().SetEquals([a.Id, b.Id, c.Id]));
         Check(lines.Any(l => l.StartsWith("history merged refresh members=3 of=3 path=full why=resync ", StringComparison.Ordinal)) && Ordered() && Distinct());
-        // A service that cannot answer is not spliced around: the batch takes the full path, which keeps its saved
-        // rows.
+        // A service that cannot answer is not spliced around: the batch takes the full path. (What it keeps of that service
+        // is its thread copy's, checked where the history is drawn from copies.)
         f.Backend.Fail.Add(a.Id); lines.Clear();
-        var kept = Rows(a.Id).Length;
         await history.ApplyEventsAsync(f.Backend, [new(RealtimeKind.ChatChanged, a.Id)], false, default);
-        Check(lines.Any(l => l.Contains("path=full why=failed", StringComparison.Ordinal)) && Rows(a.Id).Length == kept);
+        Check(lines.Any(l => l.Contains("path=full why=failed", StringComparison.Ordinal)));
         Console.WriteLine("PASS A resync, a page that could leave a gap and a failed service read every linked service as before");
         Check(f.Merges.Find(id) is not null);
     }
@@ -1233,7 +1181,7 @@ internal static class MergedConversationChecks
         f.Backend.HistoryWait = null;
         f.Backend.HistoryReads.Clear();
         f.Backend.DetailWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        using (var history = new ConversationViewModel(f.Reader, new ConversationCache(new PrivateState(new Store(), new Tokens())), merges: f.Merges))
+        using (var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges))
         {
             var opening = history.OpenAsync(f.Merges.Summary(id));
             for (var n = 0; n < 50 && !f.Backend.HistoryReads.SetEquals([a.Id, b.Id]); n++) await Task.Delay(10);
@@ -1277,125 +1225,6 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS A merge's newest page ends where a service runs out once it has 30 rows, and paging on brings every row once, in order");
     }
 
-    // A merge not open takes the messages its members' events name and reopens on them before the read, rather than
-    // keeping its rows only until any member changes and then reopening on its older saved copy, a second behind.
-    private static async Task KeptMergeOpensCurrentAsync()
-    {
-        var f = new Fixture();
-        var a = Chat("google-direct:kept", "Google Messages");
-        var b = Chat("messenger:kept", "Messenger");
-        var other = Chat("messenger:elsewhere", "Messenger");
-        f.Backend.Chats = [a, b, other];
-        f.Backend.Rows[a.Id] = [Message(a.Id, "old-a", 1)];
-        f.Backend.Rows[b.Id] = [Message(b.Id, "old-b", 2)];
-        f.Backend.Rows[other.Id] = [Message(other.Id, "elsewhere", 3)];
-        var id = await f.Merges.MergeAsync("Combined", [a, b]);
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
-        var lines = batch.Lines;
-        using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
-        history.Timed += (_, line) => { lock (lines) lines.Add(line); };
-        await history.OpenAsync(f.Merges.Summary(id));
-        await history.OpenAsync(other);
-        Check(cache.Peek(id) is { NeedsRead: false });
-        f.Backend.Rows[a.Id].Add(Message(a.Id, "new-a", 5));
-        f.Backend.Rows[b.Id].Clear();
-        var reads = f.Backend.HistoryReadCount;
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.MessageChanged, a.Id, ["new-a"]), new(RealtimeKind.MessageDeleted, b.Id, ["old-b"])], false, history);
-        Check(cache.Peek(id) is { NeedsRead: true } kept && kept.Messages.Select(m => m.Id).SequenceEqual(["old-a", "new-a"]) &&
-            f.Backend.HistoryReadCount == reads && lines.Any(line => line.StartsWith("history merged kept outcome=updated from=memory changed=2", StringComparison.Ordinal)));
-        Console.WriteLine("PASS A merge not open takes the messages its members' events name, and drops those deleted, without reading any history");
-
-        f.Backend.HistoryWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var opening = history.OpenAsync(f.Merges.Summary(id));
-        for (var n = 0; n < 50 && f.Backend.HistoryReadCount == reads; n++) await Task.Delay(10);
-        try { Check(!opening.IsCompleted && history.Messages.Select(m => m.Message.Id).SequenceEqual(["old-a", "new-a"]) && history.Status != "Cached history · checking for updates…"); }
-        finally { f.Backend.HistoryWait.TrySetResult(); }
-        await opening;
-        f.Backend.HistoryWait = null;
-        Check(history.Messages.Select(m => m.Message.Id).SequenceEqual(["old-a", "new-a"]) && cache.Peek(id) is { NeedsRead: false } &&
-            lines.Any(line => line.StartsWith("history open", StringComparison.Ordinal) && line.Contains(" first=kept ", StringComparison.Ordinal)));
-        Console.WriteLine("PASS Reopening a kept merge draws its current rows at once, without a cached notice, and still reads behind them");
-
-        await history.OpenAsync(other);
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.MessageChanged, a.Id, ["never-sent"])], false, history);
-        Check(cache.Peek(id) is null && lines.Contains("history merged kept outcome=dropped from=memory"));
-        Console.WriteLine("PASS A message a kept merge cannot have leaves it to be read whole on opening, as before");
-    }
-
-    // A merge not opened since launch has nothing in memory to keep current, so texts that came while it was closed
-    // would appear only after the read (measured: 3.9 s, then a 749 px jump). Its saved copy is brought up to date in
-    // memory and on disk, and reopening draws it before the read.
-    private static async Task KeptFromSavedCopyAsync()
-    {
-        var f = new Fixture();
-        var a = Chat("google-direct:cold", "Google Messages");
-        var b = Chat("messenger:cold", "Messenger");
-        var other = Chat("messenger:cold-elsewhere", "Messenger");
-        f.Backend.Chats = [a, b, other];
-        f.Backend.Rows[a.Id] = [Message(a.Id, "old-a", 1)];
-        f.Backend.Rows[b.Id] = [Message(b.Id, "old-b", 2)];
-        f.Backend.Rows[other.Id] = [Message(other.Id, "elsewhere", 3)];
-        var id = await f.Merges.MergeAsync("Combined", [a, b]);
-        using (var earlier = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges))
-            await earlier.OpenAsync(f.Merges.Summary(id));
-        // As after a restart: nothing in memory, the saved copy on disk.
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
-        var lines = batch.Lines;
-        using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
-        history.Timed += (_, line) => { lock (lines) lines.Add(line); };
-        await history.OpenAsync(other);
-        Check(cache.Peek(id) is null);
-        f.Backend.Rows[a.Id].Add(Message(a.Id, "new-a", 5));
-        var reads = f.Backend.HistoryReadCount;
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.MessageChanged, a.Id, ["new-a"])], false, history);
-        Check(cache.Peek(id) is { NeedsRead: true } kept && kept.Messages.Select(m => m.Id).SequenceEqual(["old-a", "old-b", "new-a"]) &&
-            f.Backend.HistoryReadCount == reads && lines.Any(line => line.StartsWith("history merged kept outcome=updated from=saved changed=1", StringComparison.Ordinal)));
-        Check(await new ConversationCache(f.State).ReadSavedAsync(id) is { } saved && saved.Messages.Any(m => m.Id == "new-a"));
-        Console.WriteLine("PASS A merge not opened since launch has its saved copy brought up to date by its members' events, in memory and on disk");
-
-        f.Backend.HistoryWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var opening = history.OpenAsync(f.Merges.Summary(id));
-        for (var n = 0; n < 50 && f.Backend.HistoryReadCount == reads; n++) await Task.Delay(10);
-        try { Check(!opening.IsCompleted && history.Messages.Select(m => m.Message.Id).SequenceEqual(["old-a", "old-b", "new-a"])); }
-        finally { f.Backend.HistoryWait.TrySetResult(); }
-        await opening;
-        f.Backend.HistoryWait = null;
-        Check(lines.Any(line => line.StartsWith("history open", StringComparison.Ordinal) && line.Contains(" first=kept ", StringComparison.Ordinal)));
-        Console.WriteLine("PASS Opening that merge draws the message that came while it was closed before the read");
-    }
-
-    // What a service delivers as it connects — the messages that came while the app was closed — arrives in the batch
-    // the connection's resync applies, which takes in the merges kept closed too: skipped, they would reopen on their
-    // older saved copy and gain those rows a second later.
-    private static async Task KeptFromResyncAsync()
-    {
-        var f = new Fixture();
-        var a = Chat("google-direct:resync", "Google Messages");
-        var b = Chat("messenger:resync", "Messenger");
-        var other = Chat("messenger:resync-elsewhere", "Messenger");
-        f.Backend.Chats = [a, b, other];
-        f.Backend.Rows[a.Id] = [Message(a.Id, "old-a", 1)];
-        f.Backend.Rows[b.Id] = [Message(b.Id, "old-b", 2)];
-        f.Backend.Rows[other.Id] = [Message(other.Id, "elsewhere", 3)];
-        var id = await f.Merges.MergeAsync("Combined", [a, b]);
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
-        using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
-        var lines = batch.Lines;
-        history.Timed += (_, line) => { lock (lines) lines.Add(line); };
-        await history.OpenAsync(f.Merges.Summary(id));
-        await history.OpenAsync(other);
-        f.Backend.Rows[b.Id].Add(Message(b.Id, "while-closed", 5));
-        await batch.ApplyAsync(f.Backend, [new(RealtimeKind.Connected), new(RealtimeKind.MessageChanged, b.Id, ["while-closed"], true)], true, history);
-        // The resync keeps the copy in memory, marked to be read (ConversationCache.MarkAllNeedRead), rather than
-        // dropping it and starting again from the saved copy; both are brought up to date.
-        Check(await new ConversationCache(f.State).ReadSavedAsync(id) is { } saved && saved.Messages.Select(m => m.Id).SequenceEqual(["old-a", "old-b", "while-closed"]) &&
-            lines.Any(line => line.StartsWith("history merged kept outcome=updated from=memory changed=1", StringComparison.Ordinal)));
-        Console.WriteLine("PASS A resync's batch brings a closed merge's kept and saved copies up to date with the messages it names");
-    }
-
     private static async Task ArrivalBeforeDetailsAsync()
     {
         var f = new Fixture();
@@ -1405,7 +1234,7 @@ internal static class MergedConversationChecks
         f.Backend.Rows[a.Id] = [Message(a.Id, "old", 1)];
         f.Backend.Rows[b.Id] = [Message(b.Id, "old", 2)];
         await f.Merges.MergeAsync("Combined", [a, b]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(a);
         var reads = f.Backend.HistoryReadCount;
         var otherDetails = f.Backend.DetailReads.GetValueOrDefault(b.Id);
@@ -1437,43 +1266,6 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS Merged arrivals paint before a blocked summary, without unrelated history reads; edits, deletions and chat-only reconciliation stay correct");
     }
 
-    // A receipt for a conversation kept here but not open redraws its kept row from the service's own copy rather than
-    // dropping the history: dropped, its next opening would read the newest page again, which for Instagram is a
-    // request. The same change without the receipt mark still drops it, and so does a row the service cannot give.
-    private static async Task ReceiptKeepsClosedHistoryAsync()
-    {
-        var f = new Fixture();
-        var a = Chat("instagram:qa", "Instagram");
-        var b = Chat("google-direct:qb", "Google Messages");
-        f.Backend.Chats = [a, b];
-        f.Backend.Rows[a.Id] = [Message(a.Id, "sent", 2) with { IsOutgoing = true, Delivery = new("SUCCESS", null, null, null, new Dictionary<string, bool?>()) }];
-        f.Backend.Rows[b.Id] = [Message(b.Id, "other", 1)];
-        var cache = new ConversationCache(f.State);
-        var batch = new SyncBatch(cache, merges: f.Merges);
-        using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
-        await history.OpenAsync(a);
-        Check(history.Messages[^1].ReceiptStage == "sent");
-        await history.OpenAsync(b);
-        var reads = f.Backend.HistoryReadCount;
-        var read = new Dictionary<string, bool?> { [a.Id + ":person"] = true };
-        f.Backend.Rows[a.Id][0] = f.Backend.Rows[a.Id][0] with { Delivery = new("SUCCESS", null, null, null, read) };
-        var receipt = new RealtimeEvent(RealtimeKind.MessageChanged, a.Id, ["sent"], false, ReceiptOnly: true);
-        await batch.ApplyAsync(f.Backend, [receipt], false, history);
-        await history.OpenAsync(a);
-        Check(f.Backend.HistoryReadCount == reads && history.Messages[^1].ReceiptStage == "read");
-
-        await history.OpenAsync(b);
-        await batch.ApplyAsync(f.Backend, [receipt with { ReceiptOnly = false }], false, history);
-        await history.OpenAsync(a);
-        Check(f.Backend.HistoryReadCount == reads + 1);
-        // A row the service can no longer give: the kept history goes rather than keep a row it cannot vouch for.
-        await history.OpenAsync(b);
-        f.Backend.Rows[a.Id][0] = f.Backend.Rows[a.Id][0] with { Id = "replaced" };
-        await batch.ApplyAsync(f.Backend, [receipt], false, history);
-        await history.OpenAsync(a);
-        Check(f.Backend.HistoryReadCount == reads + 2);
-        Console.WriteLine("PASS A receipt for a conversation that is not open brings its kept history up to date without reading the service again");
-    }
     private static async Task Eventually(Func<bool> condition)
     {
         for (var until = DateTimeOffset.UtcNow.AddSeconds(5); DateTimeOffset.UtcNow < until; await Task.Delay(10))
@@ -1498,10 +1290,12 @@ internal static class MergedConversationChecks
         f.Backend.Rows[b.Id] = [Message(b.Id, "older", 3)];
         f.Backend.Rows[c.Id] = [];
         var id = await f.Merges.MergeAsync("Clock ahead", [a, b]);
-        using (var earlier = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges)) await earlier.OpenAsync(a);
-        // Chosen while the saved history shows and the fresh read is still on its way: the choice counts from what is
+        var held = new HeldCopies();
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
+        // Chosen while the held history shows and the fresh read is still on its way: the choice counts from what is
         // on screen.
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges, copies: held);
         f.Backend.HistoryWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var opening = history.OpenAsync(a);
         try
@@ -1515,6 +1309,8 @@ internal static class MergedConversationChecks
         f.Backend.HistoryWait = null;
         Check(history.SendChatId == b.Id && f.Merges.Find(id)?.SendingRoute?.ChatId == b.Id);
         f.Backend.Rows[b.Id].Add(Message(b.Id, "sent", 16) with { IsOutgoing = true });
+        // Each change reaches the member's thread copy, as the server's change does.
+        held.Hold(b.Id, f.Backend.Rows[b.Id]);
         await history.ApplyEventsAsync(f.Backend, [new(RealtimeKind.MessageChanged, b.Id, ["sent"], true)], false, default);
         Check(history.SendChatId == b.Id && f.Merges.Find(id)?.SendingRoute?.ChatId == b.Id);
         // Taking a pin off leaves its service the choice as if chosen now: past the same text.
@@ -1530,6 +1326,7 @@ internal static class MergedConversationChecks
         Check(f.Merges.Find(id)?.SendingRoute?.ChatId == b.Id);
         // A text the person writes after the choice still ends it.
         f.Backend.Rows[a.Id].Add(Message(a.Id, "after", 26));
+        held.Hold(a.Id, f.Backend.Rows[a.Id]);
         await history.ApplyEventsAsync(f.Backend, [new(RealtimeKind.MessageChanged, a.Id, ["after"], true)], false, default);
         Check(history.SendChatId == a.Id && f.Merges.Find(id)?.SendingRoute is null);
         // A conversation that left the merge sets no time for a choice made after: a text on those that stay still ends

@@ -41,23 +41,21 @@ internal static class ConversationOpenChecks
 
     private static async Task SavedCopyAlongsideAsync()
     {
-        var store = new Store();
-        var state = new PrivateState(store, () => Task.FromResult<string?>("profile"));
-        var writer = new ConversationCache(state);
-        await writer.SaveAsync(new(Chat("google:2"), [Message("old", "google:2")], null, false, new HashSet<string>()));
-        store.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        var held = new HeldCopies();
+        held.Hold("google:2", [Message("old", "google:2")]);
+        held.RecallHold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var reader = new HeldReader();
-        using var history = new ConversationViewModel(reader, new ConversationCache(state));
+        using var history = new ConversationViewModel(reader, new ConversationCache(), copies: held);
         var open = history.OpenAsync(Chat("google:2"));
-        Check(await reader.Both("google:2") && !store.Hold.Task.IsCompleted, "the service read while the saved copy was still being read");
+        Check(await reader.Both("google:2") && !held.RecallHold.Task.IsCompleted, "the service read while the held thread copy was still being recalled");
         var savedDrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         history.Messages.CollectionChanged += (_, _) => { if (history.Messages.Any(row => row.Message.Id == "old")) savedDrawn.TrySetResult(); };
-        store.Hold.SetResult();
-        Check(await Task.WhenAny(savedDrawn.Task, Task.Delay(Patience)) == savedDrawn.Task, "the saved copy drawn while the service's read is held");
+        held.RecallHold.SetResult();
+        Check(await Task.WhenAny(savedDrawn.Task, Task.Delay(Patience)) == savedDrawn.Task, "the held copy drawn while the service's read is held");
         reader.Release("google:2");
         await open;
-        Check(history.Messages.Any(row => row.Message.Id == "m"));
-        Console.WriteLine("PASS Opening reads the service while the copy saved on this PC is still being read");
+        Check(history.Messages.Any(row => row.Message.Id == "old"), "the read draws what the thread copy holds");
+        Console.WriteLine("PASS Opening reads the service while the thread copy held on this PC is still being recalled");
     }
 
     private static async Task PictureAlongsideAsync()
@@ -214,14 +212,14 @@ internal static class ConversationOpenChecks
     private static async Task SavedCopyOffInterfaceAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, () => Task.FromResult<string?>("profile"));
-        await new ConversationCache(state).SaveAsync(new(Chat("google:9"), [Message("old", "google:9")], null, false, new HashSet<string>()));
+        var saved = new SavedThreadCopies(new PrivateState(store, () => Task.FromResult<string?>("profile")));
+        await saved.WriteAsync("google:9", new([Message("old", "google:9")], "epoch.4", false));
         using var ui = new UiThread();
         SynchronizationContext? readOn = null;
         store.Reading = () => readOn = SynchronizationContext.Current;
-        var saved = await ui.Run(() => new ConversationCache(state).ReadSavedAsync("google:9"));
-        Check(saved?.Messages.Single().Id == "old" && readOn is null, "the saved copy was read and parsed on the thread pool");
-        Console.WriteLine("PASS A saved copy is read and parsed off the interface thread");
+        var copy = await ui.Run(() => saved.ReadAsync("google:9"));
+        Check(copy?.Messages.Single().Id == "old" && copy.Revision == "epoch.4" && readOn is null, "the saved thread copy was read and parsed on the thread pool, with its revision");
+        Console.WriteLine("PASS A saved thread copy is read and parsed off the interface thread, with its revision");
     }
 
     private static void Held()
@@ -278,7 +276,7 @@ internal static class ConversationOpenChecks
             Asked(chatId).Rows.TrySetResult();
             lock (pages) pages[chatId] = pages.GetValueOrDefault(chatId) + 1;
             await Wait(chatId, cancellationToken);
-            // More before it, so a saved copy's older rows are kept below it (HistoryMerge.KeepOlder).
+            // More before it.
             return new([Message("m", chatId)], true, "older", null);
         }
     }
@@ -298,13 +296,11 @@ internal static class ConversationOpenChecks
     private sealed class Store : IPrivateStateStore
     {
         private readonly Dictionary<string, byte[]> rows = [];
-        public TaskCompletionSource? Hold;
         public Action? Reading;
-        public async Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default)
+        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default)
         {
             Reading?.Invoke();
-            if (Hold is { } hold) await hold.Task;
-            lock (rows) return rows.GetValueOrDefault(key);
+            lock (rows) return Task.FromResult(rows.GetValueOrDefault(key));
         }
         public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (rows) rows[key] = value; return Task.CompletedTask; }
         public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (rows) rows.Remove(key); return Task.CompletedTask; }

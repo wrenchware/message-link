@@ -178,7 +178,7 @@ internal static class ListRowChecks
         await list.RefreshCommand.ExecuteAsync(null);
         var merged = Row(list, f.Merged);
         Check(merged.DraftPreview == "Draft in D");
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         list.FollowOpenConversation(history);
         var seen = new List<string?>();
         merged.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(ChatItemViewModel.DraftPreview)) seen.Add(merged.DraftPreview); };

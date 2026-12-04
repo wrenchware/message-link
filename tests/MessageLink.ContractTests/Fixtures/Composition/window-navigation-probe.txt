@@ -58,7 +58,6 @@ IVideoFrameExtractor = WindowsVideoFrameExtractor
 IncomingMessageUnarchiver = IncomingMessageUnarchiver
 InterruptedSends = InterruptedSends
 JumpListIcons = JumpListIcons
-KeptCopies = KeptCopies
 LabelStore = LabelStore
 LocalAvatarStore = LocalAvatarStore
 LocalSearchCatalog = LocalSearchCatalog

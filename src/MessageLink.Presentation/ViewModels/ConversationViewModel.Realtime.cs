@@ -27,10 +27,9 @@ public sealed partial class ConversationViewModel
     public bool IsLiveRender { get; private set; }
 
     // Whether this message is in the current history snapshot, rather than known only from a send confirmation, and the
-    // snapshot is not the saved copy shown while the first page is still being read. A snapshot can still hold rows the
-    // previous run saved that are older than the fresh page (HistoryMerge.KeepOlder), so for Instagram — which answers a
-    // message's options from memory only for one it has read this session — a view also asks the service's own memory
-    // (EditTarget.ProviderHolds).
+    // snapshot is not the copy held from before, shown while the first page is still being read. A thread copy holds rows
+    // read before this run, older than the fresh page, so for Instagram, which answers a message's options from memory
+    // only for one it has read this session, a view also asks the service's own memory (EditTarget.ProviderHolds).
     public bool IsFromProviderPage(ChatMessage message)
     {
         if (IsShowingSavedHistory || current is not { } snapshot) return false;
@@ -210,13 +209,12 @@ public sealed partial class ConversationViewModel
                     var page = await reader.GetMessagesAsync(id, cancellationToken: retry.Token);
                     retry.Token.ThrowIfCancellationRequested();
                     if (version != generation || ActiveChatId != id || !needsRecovery) return;
-                    current = Took(HistoryMerge.KeepOlder(current,
-                        WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
+                    current = Took(WithCards(current, FromRead(detail, page)), read);
                     if (IsMerged && page.IsRefreshing)
                     {
                         UpdateMergedRecoveryState();
-                        cache.Put(current); RenderLive(preserveRecovery: true);
-                        await cache.SaveAsync(current);
+                        Hold(current); RenderLive(preserveRecovery: true);
+                       
                         continue;
                     }
                     awaitingProviderRefresh = page.IsRefreshing;
@@ -228,9 +226,9 @@ public sealed partial class ConversationViewModel
                     // Media controls whose load failed while the provider was unavailable try again. Decoded pictures and
                     // downloads in progress are left alone by the view.
                     mediaReloadVersion++;
-                    cache.Put(current);
+                    Hold(current);
                     RenderLive();
-                    await cache.SaveAsync(current);
+                   
                     return;
                 }
                 catch (OperationCanceledException) { throw; }
@@ -258,8 +256,8 @@ public sealed partial class ConversationViewModel
     }
 
     /// <summary>
-    /// Brings the open conversation up to date with a batch. The copies of conversations open nowhere take the batch once, in <see cref="KeptCopies"/>,
-    /// before and after every window has applied it.
+    /// Brings the open conversation up to date with a batch. The thread copies of conversations open nowhere follow the server's changes by
+    /// themselves (IThreadCopies); a view without them drops what it held of the conversations the batch names (ConversationCache.Invalidate).
     /// </summary>
     public async Task ApplyEventsAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
@@ -294,18 +292,18 @@ public sealed partial class ConversationViewModel
         Timed?.Invoke(this, $"history deleted named={deleted.Count} still_drawn={drawn} merged={(IsMerged ? "yes" : "no")}");
     }
     // The open conversation's copy goes when the batch names it, and is put back once the batch has brought it up to date.
-    // A sweep (a resync, a connection) marks every copy, this one's too, to be read when it opens (KeptCopies.Invalidate).
+    // A sweep (a resync, a connection) drops every copy, this one's too, to be read when it opens (ConversationCache.Invalidate).
     private void ForgetOpenCopy(IReadOnlyList<RealtimeEvent> events, bool full)
     {
-        if (ActiveChatId is not { } open || KeptCopies.Sweeps(events, full)) return;
+        if (ActiveChatId is not { } open || HistoryEvents.Sweeps(events, full)) return;
         foreach (var change in events)
         {
-            if (KeptCopies.IsReceipt(change))
+            if (HistoryEvents.IsReceipt(change))
             {
                 if (change.ChatId == open || merges?.DisplayId(change.ChatId!) == open) cache.Remove(open);
                 continue;
             }
-            foreach (var affected in KeptCopies.Names(change))
+            foreach (var affected in HistoryEvents.Names(change))
             {
                 if ((merges?.DisplayId(affected) ?? affected) != open) continue;
                 cache.Remove(open);
@@ -327,10 +325,17 @@ public sealed partial class ConversationViewModel
             foreach (var messageId in change.Ids ?? [])
                 if (confirmations.Remove(change.ChatId + "\n" + messageId)) unconfirmed.Add(change.ChatId + "\n" + messageId);
         if (ActiveChatId is null) return;
+        // Drawn from its thread copies, an ordinary batch asks only what changed in the conversations it names; a resync, a
+        // cold or recovering history reads as an opening does, below.
+        if (copies is not null && !full && current is not null && !needsRecovery && !awaitingProviderRefresh)
+        {
+            await ApplyCopiedAsync(lookup, events, unconfirmed, token);
+            return;
+        }
         var id = ActiveChatId; var version = generation;
         if (IsMerged)
         {
-            var relevant = events.Where(e => KeptCopies.Names(e).Any(ContainsChat)).ToArray();
+            var relevant = events.Where(e => HistoryEvents.Names(e).Any(ContainsChat)).ToArray();
             var affected = full || current is null || relevant.Length > 0;
             if (!affected) return;
             // A named message is already available from its provider. Paint it before details or linked history reads,
@@ -346,7 +351,7 @@ public sealed partial class ConversationViewModel
                 var receiptRows = new Dictionary<string, ChatMessage>(receiptBefore);
                 if (await ResolveMergedChangesAsync(lookup, relevant, receiptRows, version, token) is not true) return;
                 current = current with { Messages = OrderMerged(Rebased(receiptBefore, receiptRows, current.Messages)) };
-                cache.Put(current); RenderLive(); await cache.SaveAsync(current);
+                Hold(current); RenderLive();
                 return;
             }
             // An ordinary batch asks again only about the services it names; the others' details have not moved, and
@@ -354,7 +359,7 @@ public sealed partial class ConversationViewModel
             // recovering one that is not only waiting on services (below), or a batch that names no linked service by its own
             // id, still asks every service.
             var named = full || current is null ? null : relevant
-                .SelectMany(KeptCopies.Names)
+                .SelectMany(HistoryEvents.Names)
                 .Where(member => !MergedConversations.IsMerged(member) && ContainsChat(member)).ToHashSet(StringComparer.Ordinal);
             // Waiting only on linked services that have not answered, the batch asks those first, alone. Still not answering,
             // it goes on as an ordinary batch for the services it names besides them, and the conversation keeps waiting;
@@ -399,18 +404,22 @@ public sealed partial class ConversationViewModel
             {
                 var page = await reader.GetMessagesAsync(id, cancellationToken: token);
                 if (version != generation) return;
-                current = Took(HistoryMerge.KeepOlder(prior, WithCards(prior, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
+                current = Took(WithCards(prior, FromRead(detail, page)), read);
             }
-            var mergedBefore = current.Messages.ToDictionary(MessageIdentity.Key);
-            var mergedRows = new Dictionary<string, ChatMessage>(mergedBefore);
-            if (await ResolveMergedChangesAsync(lookup, events, mergedRows, version, token) is null) return;
-            current = current with { Messages = OrderMerged(Rebased(mergedBefore, mergedRows, current.Messages)) };
+            // Thread copies already hold what the batch names; without them its messages are asked of each service.
+            if (copies is null)
+            {
+                var mergedBefore = current.Messages.ToDictionary(MessageIdentity.Key);
+                var mergedRows = new Dictionary<string, ChatMessage>(mergedBefore);
+                if (await ResolveMergedChangesAsync(lookup, events, mergedRows, version, token) is null) return;
+                current = current with { Messages = OrderMerged(Rebased(mergedBefore, mergedRows, current.Messages)) };
+            }
             await PeekQuotesAsync(current.Messages, lookup as IMessagePeek, version, token);
             if (version != generation) return;
             foreach (var message in current.Messages) confirmations.Remove(message.ChatId + "\n" + message.Id);
             UpdateMergedRecoveryState();
             var manualRoute = spliced.Snapshot is null ? null : merges!.Find(current.Chat.Id)?.SendingRoute;
-            cache.Put(current); RenderLive();
+            Hold(current); RenderLive();
             Timed?.Invoke(this, $"history merged refresh members={(spliced.Snapshot is null ? current.Chat.MemberChatIds.Count : named!.Count)} " +
                 $"of={current.Chat.MemberChatIds.Count} path={(spliced.Snapshot is null ? "full" : "splice")}{(why is null ? "" : " why=" + why)} " +
                 $"rows={current.Messages.Count} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(refreshStarted).TotalMilliseconds} " +
@@ -424,7 +433,7 @@ public sealed partial class ConversationViewModel
                 if (version != generation) return;
                 if (manualRoute != merges.Find(current.Chat.Id)?.SendingRoute) RenderLive();
             }
-            await cache.SaveAsync(current);
+           
             return;
         }
         // Deselect, not Clear: the history cache is shared with every window, and the send confirmations and photo
@@ -459,8 +468,8 @@ public sealed partial class ConversationViewModel
                 return;
             }
             if (version != generation) return;
-            // A reconnect resync keeps older history already loaded rather than shrinking to one page.
-            current = Took(HistoryMerge.KeepOlder(current, WithCards(current, Merge(new(detail, [], null, true, new HashSet<string>()), page)), page.HasMore, cache.ServerCopy), read);
+            // A thread copy keeps the older history it holds by its revision; without one the read stands as it came.
+            current = Took(WithCards(current, FromRead(detail, page)), read);
             await PeekQuotesAsync(current.Messages, lookup as IMessagePeek, version, token);
             if (version != generation) return;
             awaitingProviderRefresh = page.IsRefreshing;
@@ -470,7 +479,7 @@ public sealed partial class ConversationViewModel
             // Media controls whose load failed while the provider was unavailable try again; the view leaves loaded
             // pictures and downloads in progress alone.
             if (recovering) mediaReloadVersion++;
-            cache.Put(current); RenderLive(preserveRecovery: needsRecovery); await cache.SaveAsync(current);
+            Hold(current); RenderLive(preserveRecovery: needsRecovery);
             if (needsRecovery)
                 BeginRecoveryWait("Could not finish updating this conversation. Try refreshing or check your connection.", version, CachedRecoveryGrace);
             return;
@@ -528,7 +537,7 @@ public sealed partial class ConversationViewModel
         current = current with { Messages = rows.Values.OrderBy(m => m.Timestamp).ThenBy(m => m.SortKey, StringComparer.Ordinal).TakeLast(ConversationCache.MaxMessages).ToArray() };
         await PeekQuotesAsync(current.Messages, lookup as IMessagePeek, version, token);
         if (version != generation) return;
-        cache.Put(current); RenderLive(); await cache.SaveAsync(current);
+        Hold(current); RenderLive();
     }
 
     private async Task<bool> ApplyMergedMessagesAsync(IMessageSender lookup, IReadOnlyList<RealtimeEvent> events,
@@ -571,7 +580,7 @@ public sealed partial class ConversationViewModel
         foreach (var change in events.Where(e => e.Kind is RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted))
             foreach (var messageId in change.Ids!) confirmations.Remove(change.ChatId + "\n" + messageId);
         var manualRoute = merges!.Find(current.Chat.Id)?.SendingRoute;
-        cache.Put(current); RenderLive();
+        Hold(current); RenderLive();
         Timed?.Invoke(this, $"history merged delta events={events.Count} rows={current.Messages.Count} render_ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
         // Route persistence and summary reads must not hold the arriving bubble off screen.
         await merges!.ObserveIncomingMessagesAsync(current.Chat.Id, current.Messages);
@@ -585,9 +594,9 @@ public sealed partial class ConversationViewModel
             if (version != generation) return true;
             current = Took(current with { Chat = detail }, read);
         }
-        cache.Put(current);
+        Hold(current);
         if (refreshDetails || manualRoute != merges.Find(current.Chat.Id)?.SendingRoute) RenderLive();
-        await cache.SaveAsync(current);
+       
         return true;
     }
 
@@ -624,11 +633,13 @@ public sealed partial class ConversationViewModel
     {
         if (full) return "resync";
         if (prior is null) return "cold";
+        // Drawn from thread copies: the read below brings every member's copy up to date, and the rows are theirs.
+        if (copies is not null) return "copies";
         if (recovered) return "recovered";
         if (waiting is null && (needsRecovery || awaitingProviderRefresh || prior.IsRefreshing || prior.UnavailableSources is { Count: > 0 })) return "recovery";
         if (named is not { Count: > 0 }) return "unnamed";
         if (relevant.Any(e => e.Kind is not (RealtimeKind.ChatChanged or RealtimeKind.MessageChanged or RealtimeKind.MessageDeleted))) return "kind";
-        if (relevant.Any(e => !KeptCopies.Names(e)
+        if (relevant.Any(e => !HistoryEvents.Names(e)
             .Any(member => named.Contains(member) || waiting?.Contains(member) == true))) return "unnamed";
         if (!detail.MemberChatIds.ToHashSet(StringComparer.Ordinal).SetEquals(prior.Chat.MemberChatIds)) return "members";
         var members = merges!.Members(detail.Id).Where(m => named.Contains(m.Id)).ToArray();

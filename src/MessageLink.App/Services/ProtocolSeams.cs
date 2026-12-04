@@ -38,9 +38,6 @@ internal sealed partial class ProtocolSeams : IDisposable
     public ClientPorts Ports { get; }
     /// <summary>The messaging proxy the port set holds, for what only a server is asked: returning an archived conversation to the inbox as a message arrives.</summary>
     public MessagingProxy Messaging { get; }
-    /// <summary>A conversation this PC follows from the server as its copy holds it (ConversationCache.ServerCopy): the conversation view draws it from this one copy.</summary>
-    public ServerHistoryCopy? ServerCopy(string chatId) =>
-        Messaging.Copies.Snapshot(chatId) is { } held ? new ServerHistoryCopy(held.Messages, held.MoreOlder, held.Cursor) : null;
     /// <summary>The composer's edits, throttled and sent without waiting.</summary>
     public ComposerActivityProxy ComposerActivity { get; }
     /// <summary>Connection health's Restart, asked of the server.</summary>

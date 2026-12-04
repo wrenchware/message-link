@@ -16,7 +16,7 @@ using Part = MessageLink.Presentation.Services.ConversationExportText.Part;
 // further back from the service, kept up from events written before they go on, synced by revision, caught up after a
 // reconnect (joined, or started over past a gap), told of a message gone on the service, kept across a restart, and
 // served only to clients of protocol 24.
-internal static class WholeHistoryChecks
+internal static partial class WholeHistoryChecks
 {
     private const string A = "svc:a", B = "svc:b";
 
@@ -373,7 +373,7 @@ internal static class WholeHistoryChecks
         finally { if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true); }
     }
 
-    /// <summary> The PC's copies of the server's whole history (HistoryCopies, behind MessagingProxy): every newest
+    /// <summary> The PC's copies of the server's whole history (ThreadCopies, behind MessagingProxy): every newest
     /// read asks only what changed, older pages, a message and the held rows come from a copy known current with no
     /// call, a change patches the copy but only a sync asked after its event settles it, reads at once share one sync,
     /// a full copy leaves older pages to the server, a resync or a service's reconnect makes it ask again, a stale
@@ -453,7 +453,7 @@ internal static class WholeHistoryChecks
             Check((await proxy.GetMessagesAsync(A)).Items.Count == 14 && proxy.Copies.Find(A, "a1") is not null, "and it stays whole");
             // Compared with the server's by fingerprint: a copy that followed the server is the same.
             Check(await proxy.Copies.CheckAsync() is { Same: 1, Differ: 0 }, "the PC's copy matches the server's");
-            Check(proxy.Copies.Snapshot(A) is { Messages.Count: 14, MoreOlder: false }, "and the conversation view draws it whole from it");
+            Check(proxy.Copies.Copy(A) is { Messages.Count: 14, MoreOlder: false, Fresh: true }, "and the conversation view draws it whole from it");
             Console.WriteLine("PASS The PC's copy asks what changed on every open, answers a message and older pages itself, and is settled only by a sync after an event");
 
             // Every message a copy holds removed on the service while older ones remain: it starts again from the

@@ -1306,7 +1306,7 @@ internal static class ProtocolReadingChecks
             // for it (ClientVideoStills).
             typeof(Func<MessageAttachment, Func<CancellationToken, Task<byte[]>>, CancellationToken, Task<byte[]>>),
             // The client's copies of the server's whole history write a line of counts now and then (protocol 24,
-            // HistoryCopies).
+            // ThreadCopies).
             typeof(Action<string>) };
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
         foreach (var type in proxies)

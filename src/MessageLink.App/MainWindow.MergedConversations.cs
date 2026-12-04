@@ -208,11 +208,8 @@ public sealed partial class MainWindow
                         if (Labels.Set(id, label.Id, true)) moved++;
                 return moved > 0;
             }, "merge-remove");
+            // A merge has no copy of its own: it is drawn from its members' thread copies, so what left is simply not drawn.
             App.Ports.ConversationCache.Remove(chat.Id);
-            // The saved copy loses the rows of what left, or the next cold open would draw them first and keep them as older
-            // history.
-            if (await App.Ports.ConversationCache.ReadSavedAsync(chat.Id) is { } saved)
-                await App.Ports.ConversationCache.SaveAsync(ConversationViewModel.WithoutMembers(saved, removed));
             Chats.RebuildMerged();
             var open = History.ActiveChatId == chat.Id;
             if (open)

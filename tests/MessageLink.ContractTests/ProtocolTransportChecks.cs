@@ -950,7 +950,7 @@ internal static class ProtocolTransportChecks
         List<string> lines;
         lock (wired.Log) lines = [.. wired.Log];
         // A server keeping no whole history answers history.sync once as not supported; the reads after it go to
-        // messages.page instead (HistoryCopies).
+        // messages.page instead (ThreadCopies).
         Check(lines.Count(l => l.StartsWith("protocol calls ", StringComparison.Ordinal)) == 3 && lines.Count(l => l.StartsWith("protocol served ", StringComparison.Ordinal)) == 3
             && lines.Any(l => l.StartsWith("protocol calls method=history.sync n=1 ", StringComparison.Ordinal)), string.Join(" | ", lines));
         foreach (var line in lines)

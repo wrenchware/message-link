@@ -129,7 +129,7 @@ internal static class OptimizationChecks
         Check(!phone.IsLive && !other.IsLive, "Stopping the coordinator revokes every composer");
 
         // A window showing a conversation whose service is down still keeps the ones it holds closed: a connection's
-        // resync marks them to be read on opening rather than passing over the whole window.
+        // resync drops them, to be read on opening, rather than passing over the whole window.
         var down = new Feed(); var up = new Feed();
         var split = new Backend();
         split.Connections["google-direct:"] = false; split.Connections["instagram:"] = true;
@@ -140,12 +140,12 @@ internal static class OptimizationChecks
         using var splitComposer = new ComposerViewModel(split, splitOutbox);
         await shown.OpenAsync(Chat("instagram:kept"));
         await shown.OpenAsync(Chat("google-direct:shown"));
-        Check(kept.Peek("instagram:kept") is { NeedsRead: false }, "The conversation left closed is kept as read");
+        Check(kept.Peek("instagram:kept") is not null, "The conversation left closed is kept");
         using var splitSync = new SyncViewModel(new CompositeRealtimeFeed(() => true, ("google-direct:", down), ("instagram:", up)),
-            split, new Dispatcher(), splitChats, shown, splitComposer, splitOutbox, kept: new KeptCopies(kept)) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            split, new Dispatcher(), splitChats, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         splitSync.Start();
         await up.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-        try { await Until(() => kept.Peek("instagram:kept") is { NeedsRead: true }); }
+        try { await Until(() => kept.Peek("instagram:kept") is null); }
         catch (OperationCanceledException) { Check(false, "A resync passed over the closed conversations of a window whose open one's service is down"); }
         Check(shown.ActiveChatId == "google-direct:shown", "The open conversation stays as it was while its service is down");
         await splitSync.StopAsync();

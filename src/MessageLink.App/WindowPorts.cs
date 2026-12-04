@@ -86,6 +86,8 @@ internal sealed class WindowPorts(Func<ServiceProvider?> container, Func<MainWin
     public PrivateState State => Services.GetRequiredService<PrivateState>();
     // What Settings > Troubleshooting's Google reset clears (MainWindow.GoogleReset).
     public ConversationCache ConversationCache => Services.GetRequiredService<ConversationCache>();
+    // The thread copies a server's client draws its conversations from; none for the sample conversations.
+    public MessageLink.Core.Services.IThreadCopies? ThreadCopies => Services.GetService<MessageLink.Core.Services.IThreadCopies>();
     public SavedMessages SavedMessages => Services.GetRequiredService<SavedMessages>();
     // Saved messages' kept photos (SavedPhotos); absent in the native probes' synthetic services.
     public SavedPhotos? SavedPhotos => Container?.GetService<SavedPhotos>();

@@ -161,7 +161,7 @@ internal static class MergeEditChecks
         foreach (var chat in chats) f.Backend.Rows[chat.Id] = [];
         for (var n = 0; n < 180; n++) f.Backend.Rows[chats[n % 3].Id].Add(Message(chats[n % 3].Id, "m" + n, n));
         var id = await f.Merges.MergeAsync("Paged", chats);
-        var cache = new ConversationCache(f.State);
+        var cache = new ConversationCache();
         using var history = new ConversationViewModel(f.Reader, cache, merges: f.Merges);
         await history.OpenAsync(a);
         Check(history.IsMerged && history.HasMore && history.Messages.Count >= 30 && history.SendChatId == c.Id &&
@@ -188,19 +188,6 @@ internal static class MergeEditChecks
             history.Messages.Select(m => MessageIdentity.Key(m.Message)).Distinct().Count() == 120);
         Console.WriteLine("PASS After a removal the merged history reloads and pages to its end without asking the removed conversation");
 
-        // A saved copy taken while the conversation still held it, trimmed as the window trims it, opens without its
-        // rows.
-        var stale = new HistorySnapshot(f.Merges.Summary(id) with { MemberChatIds = [a.Id, b.Id, c.Id] },
-            [.. chats.SelectMany(chat => f.Backend.Rows[chat.Id]).OrderBy(m => m.Timestamp)], null, false, new HashSet<string>());
-        await cache.SaveAsync(ConversationViewModel.WithoutMembers(stale, removed));
-        using var cold = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
-        var drawn = new List<string>();
-        // A whole history arrives as one Reset (FillableCollection), whose rows are the collection itself.
-        cold.Messages.CollectionChanged += (_, e) => drawn.AddRange((e.NewItems?.OfType<MessageItemViewModel>() ??
-            (e.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset ? cold.Messages : [])).Select(row => row.Message.ChatId));
-        await cold.OpenAsync(a);
-        Check(drawn.Count > 0 && !drawn.Contains(c.Id) && cold.Messages.All(m => m.Message.ChatId != c.Id));
-        Console.WriteLine("PASS A merged history saved before a removal, trimmed, never draws the removed conversation on the next open");
 
         void Record(object? sender, NotifyCollectionChangedEventArgs e) => actions.Add(e.Action);
     }
@@ -261,7 +248,7 @@ internal static class MergeEditChecks
         g.Backend.Rows[b.Id] = [.. Enumerable.Range(170, 5).Select(n => Message(b.Id, "b" + n, n))];
         g.Backend.Rows[c.Id] = [.. Enumerable.Range(0, 100).Select(n => Message(c.Id, "c" + n, n))];
         var merged = await g.Merges.MergeAsync("Ends", [a, b, c]);
-        using var history = new ConversationViewModel(g.Reader, new ConversationCache(g.State), merges: g.Merges);
+        using var history = new ConversationViewModel(g.Reader, new ConversationCache(), merges: g.Merges);
         await history.OpenAsync(a);
         Check(history.HasMore && history.Messages.Count == 52 && history.Messages.Count(m => m.Message.ChatId == c.Id) == 17);
         var gone = (await g.Merges.RemoveMemberAsync(merged, c.Id)).ToHashSet(StringComparer.Ordinal);
@@ -285,7 +272,7 @@ internal static class MergeEditChecks
         f.Backend.Chats = chats;
         foreach (var chat in chats) f.Backend.Rows[chat.Id] = [Message(chat.Id, chat.Id + ":m", 1)];
         var id = await f.Merges.MergeAsync("Header", [a, b, c, d]);
-        using var history = new ConversationViewModel(f.Reader, new ConversationCache(f.State), merges: f.Merges);
+        using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(a);
         Check(history.IsMerged && history.Subtitle == "4 linked conversations" &&
             history.SubtitleDetail == "4 linked conversations · Google Messages · Messenger · Instagram · Google Voice");
@@ -348,7 +335,7 @@ internal static class MergeEditChecks
         t.Backend.Chats = [firstNumber, secondNumber, google];
         foreach (var chat in t.Backend.Chats) t.Backend.Rows[chat.Id] = [Message(chat.Id, chat.Id + ":m", 1)];
         await t.Merges.MergeAsync("Numbers", [firstNumber, secondNumber, google]);
-        using var numbers = new ConversationViewModel(t.Reader, new ConversationCache(t.State), merges: t.Merges);
+        using var numbers = new ConversationViewModel(t.Reader, new ConversationCache(), merges: t.Merges);
         await numbers.OpenAsync(firstNumber);
         var routes = numbers.Members.ToArray();
         var voice7 = routes.Single(m => m.Id == firstNumber.Id);
@@ -369,7 +356,7 @@ internal static class MergeEditChecks
         k.Backend.Chats = [rcsThread, smsThread];
         foreach (var chat in k.Backend.Chats) k.Backend.Rows[chat.Id] = [Message(chat.Id, chat.Id + ":m", 1)];
         await k.Merges.MergeAsync("Routes", [rcsThread, smsThread]);
-        using var kinds = new ConversationViewModel(k.Reader, new ConversationCache(k.State), merges: k.Merges);
+        using var kinds = new ConversationViewModel(k.Reader, new ConversationCache(), merges: k.Merges);
         await kinds.OpenAsync(rcsThread);
         var both = kinds.Members.ToArray();
         var rcsRoute = both.Single(m => m.Id == rcsThread.Id);

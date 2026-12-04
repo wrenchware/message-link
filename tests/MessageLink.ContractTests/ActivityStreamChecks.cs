@@ -122,7 +122,7 @@ internal static class ActivityStreamChecks
     private static async Task Derived()
     {
         var snapshots = new Dictionary<string, HistorySnapshot>(StringComparer.Ordinal);
-        await using var run = new Run(cached: id => snapshots.GetValueOrDefault(id));
+        await using var run = new Run(cached: id => snapshots.GetValueOrDefault(id)?.Messages);
         var chat = Chat("messenger:g3", people: [new("p1", "Ann"), new("p2", "Bob")]);
         run.Peek.Put(Msg("e1", chat.Id, text: "first"));
         run.Stream.Offer(Batch([New(chat.Id, "e1")], chat));
@@ -314,7 +314,7 @@ internal static class ActivityStreamChecks
     private static async Task Novelty()
     {
         var snapshots = new Dictionary<string, HistorySnapshot>(StringComparer.Ordinal);
-        await using var run = new Run(cached: id => snapshots.GetValueOrDefault(id));
+        await using var run = new Run(cached: id => snapshots.GetValueOrDefault(id)?.Messages);
         var chat = Chat("messenger:nv", people: [new("me", "Me", IsSelf: true), new("p2", "Bob"), new("p3", "Cy")]);
         // The open conversation re-read B before B's own batch arrived, so the cache's copy is B itself: still an
         // arrival.
@@ -373,7 +373,7 @@ internal static class ActivityStreamChecks
         var old = Msg("old", chat.Id, at: T0.AddDays(-2), sender: "me", outgoing: true);
         var gone = Msg("gone", chat.Id, at: T0.AddDays(-3));
         var cached = new HistorySnapshot(chat, [gone, old], null, false, new HashSet<string>());
-        await using var run = new Run(cached: id => id == chat.Id ? cached : null);
+        await using var run = new Run(cached: id => id == chat.Id ? cached.Messages : null);
         var refreshed = old with { Text = "updated history", EditedAt = T0.AddDays(-1), Reactions = [new("👍", "me")],
             Delivery = new(null, null, true, null, new Dictionary<string, bool?> { ["p2"] = true }) };
         run.Peek.Put(refreshed);
@@ -632,7 +632,7 @@ internal static class ActivityStreamChecks
         public readonly ActivityStream Stream;
         private readonly CancellationTokenSource stop = new();
         private readonly Task worker;
-        public Run(Func<string, HistorySnapshot?>? cached = null, DateTimeOffset? launchedAt = null, MergedConversations? merges = null)
+        public Run(Func<string, IReadOnlyList<ChatMessage>?>? cached = null, DateTimeOffset? launchedAt = null, MergedConversations? merges = null)
         {
             Stream = new ActivityStream(Peek, Tokens, merges, cached, Clock, launchedAt: launchedAt ?? T0.AddHours(-1));
             worker = Task.Run(() => Stream.RunAsync(action => { action(); return Task.CompletedTask; }, stop.Token));

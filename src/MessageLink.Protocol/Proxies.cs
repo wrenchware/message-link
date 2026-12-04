@@ -38,13 +38,12 @@ public sealed class MessagingProxy(ProtocolClient client, ServerStateCache state
     : IChatReader, ILinkPreviewLoader, IMessageSender, IAdmittedReadStateWriter, IMessageActions, IMessageMutations, IChatSettingsBackend, IChatDeletion,
       IProviderConnectionState, IMessagePeek, IHistoryWindowReader
 {
-    // A server that keeps the whole history (protocol 24) is followed in a copy of each conversation read here, which
-    // answers the reads below without a call while it is known current (HistoryCopies); otherwise each goes to the
-    // server.
-    private readonly HistoryCopies copies = new(client, log);
+    // The server's whole history (protocol 24) is followed in a thread copy of each conversation read here, which answers
+    // the reads below without a call while it is known current (ThreadCopies); otherwise each goes to the server.
+    private readonly ThreadCopies copies = new(client, log);
 
-    /// <summary>The copies behind the reads (for the checks).</summary>
-    public HistoryCopies Copies => copies;
+    /// <summary>The thread copies behind the reads: what the window draws a conversation from (IThreadCopies).</summary>
+    public ThreadCopies Copies => copies;
     // Which Google conversations the archive can read around a moment: asked for the server's answer when a
     // conversation is opened or its messages are read, so that by the time the window asks (CanReadWindow, synchronous)
     // the answer is here.
@@ -71,7 +70,7 @@ public sealed class MessagingProxy(ProtocolClient client, ServerStateCache state
 
         async Task<Page<ChatMessage>> FromCopyAsync() =>
             (olderThan is null ? await copies.NewestAsync(chatId, cancellationToken).ConfigureAwait(false)
-                : await copies.OlderAsync(chatId, olderThan, cancellationToken).ConfigureAwait(false))
+                : await copies.PageBeforeAsync(chatId, olderThan, cancellationToken).ConfigureAwait(false))
             ?? await client.CallAsync<MessagesPageParams, Page<ChatMessage>>(ProtocolMethods.MessagesPage, new(chatId, olderThan), cancellationToken).ConfigureAwait(false);
     }
 

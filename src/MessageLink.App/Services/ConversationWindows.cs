@@ -71,7 +71,8 @@ public sealed class ConversationWindows(IServiceProvider services)
         var sender = services.GetRequiredService<IMessageSender>();
         var tokens = services.GetRequiredService<IAccessTokenStore>();
         var history = new ConversationViewModel(services.GetRequiredService<IChatReader>(), services.GetRequiredService<ConversationCache>(), merges: merges,
-            readHere: services.GetService<ReadHereMarks>(), windows: services.GetService<IHistoryWindowReader>(), peek: services.GetService<IMessagePeek>());
+            readHere: services.GetService<ReadHereMarks>(), windows: services.GetService<IHistoryWindowReader>(), peek: services.GetService<IMessagePeek>(),
+            copies: services.GetService<IThreadCopies>());
         history.AttachOutbox(outbox);
         var scheduled = services.GetService<ScheduledSends>();
         if (scheduled is not null) history.AttachScheduled(scheduled);

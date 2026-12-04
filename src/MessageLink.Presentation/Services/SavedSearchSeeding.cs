@@ -14,7 +14,7 @@ namespace MessageLink.Presentation.Services;
 /// conversation's own saved copy waits on, so nothing is read in the launch's first seconds, one copy at a time, a moment
 /// apart. A reconnect clears its service's rows from the catalogue, and its copies go in again after it.
 /// </remarks>
-public sealed class SavedSearchSeeding(LocalSearchCatalog catalog, Func<string, Task<HistorySnapshot?>> readSaved, Action<string>? log = null,
+public sealed class SavedSearchSeeding(LocalSearchCatalog catalog, Func<string, Task<IReadOnlyList<ChatMessage>?>> readSaved, Action<string>? log = null,
     TimeSpan? quiet = null, TimeSpan? gap = null)
 {
     private const int ChatsPerOffer = 20;
@@ -70,12 +70,12 @@ public sealed class SavedSearchSeeding(LocalSearchCatalog catalog, Func<string, 
             // Cleared by a reconnect, a deletion or another profile since it was offered: nothing to read it for.
             if (!catalog.StillSeeding(next.ChatId, next.Token)) { stale++; continue; }
             if (read + none > 0) await Task.Delay(readGap);
-            HistorySnapshot? saved;
+            IReadOnlyList<ChatMessage>? saved;
             try { saved = await readSaved(next.ChatId); }
             catch (Exception) { saved = null; }
             if (saved is null) { none++; continue; }
             read++;
-            rows += catalog.Seed(next.ChatId, next.Token, saved.Messages);
+            rows += catalog.Seed(next.ChatId, next.Token, saved);
         }
     }
 }

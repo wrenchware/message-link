@@ -133,17 +133,19 @@ internal static class StorageChecks
             var state = new PrivateState(store, new Tokens("one")); var sender = new Sender();
             var message = new ChatMessage("m", "chat", "sender", "Person", DateTimeOffset.UtcNow, "1", "cached text", "text", false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
             var chat = new ChatSummary("chat", "a", "Title", "Network", "single", DateTimeOffset.UtcNow, 0, false, false, false, false, null, message, [], null, null, ChatCapabilities.Unknown, [], 0);
-            await new ConversationCache(state).SaveAsync(new(chat, [message], "cursor", true, new HashSet<string> { "cursor" }));
-            var cached = await new ConversationCache(state).ReadSavedAsync("chat");
-            Check(cached?.Messages.Single().Text == "cached text" && cached.SeenCursors.Contains("cursor"));
-            Pass("history snapshot restores messages and pagination metadata");
-            using (var offline = new ConversationViewModel(new OfflineReader(chat), new ConversationCache(state)))
+            var savedCopies = new SavedThreadCopies(state);
+            await savedCopies.WriteAsync("chat", new([message], "epoch.3", true));
+            var cached = await new SavedThreadCopies(state).ReadAsync("chat");
+            Check(cached?.Messages.Single().Text == "cached text" && cached.Revision == "epoch.3" && cached.MoreOlder);
+            Pass("a saved thread copy restores its messages, its revision and whether more lie before them");
+            var held = new HeldCopies();
+            held.Hold("chat", cached!.Messages);
+            using (var offline = new ConversationViewModel(new OfflineReader(chat), new ConversationCache(), copies: held))
             {
                 await offline.OpenAsync(chat);
                 Check(offline.Messages.Single().Message.Text == "cached text" && offline.IsWaitingForInitialRecovery && offline.StatusIsAdvisory);
-                Check((await new ConversationCache(state).ReadSavedAsync("chat"))?.Messages.Single().Text == "cached text");
             }
-            Pass("disconnected refresh preserves and displays saved history");
+            Pass("disconnected open shows the held thread copy and waits for the service");
             using var outbox = new Outbox(sender);
             using (var composer = new ComposerViewModel(sender, outbox, privateState: state))
             {

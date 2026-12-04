@@ -260,10 +260,6 @@ public sealed partial class MergedConversations
     public string DisplayId(string id) => id is not null && Current().Display.TryGetValue(id, out var display) ? display : id!;
     // Every conversation some merged conversation holds.
     public IReadOnlySet<string> MemberIds() => Current().Ids;
-    // Whether the user has added a conversation to this merge since a copy of its history listing these members was made.
-    // Only the members the user chose count: Voice call records and text routes join by themselves as they load.
-    public bool AddedSince(string id, IReadOnlyCollection<string> memberIds) =>
-        Find(id) is { } group && group.Members.Any(m => !memberIds.Contains(m.Id));
     // The conversation to open once a merge is undone: the one being sent to when it is a row of the list again, otherwise
     // the first member the list has. A Voice text route made up for a call is not a row, and opening it would show nothing.
     public static string? UnmergeTarget(string? sendChatId, IEnumerable<ChatSummary> members, IReadOnlySet<string> loaded) =>

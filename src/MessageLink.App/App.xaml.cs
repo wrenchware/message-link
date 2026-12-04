@@ -161,11 +161,9 @@ public partial class App : Application
         collection.AddSingleton<SyncViewModel>();
         collection.AddSingleton<ConnectionViewModel>();
         collection.AddSingleton<ChatListViewModel>();
-        // A server's client draws a conversation it follows from its copy of the server's history (ProtocolSeams.ServerCopy).
-        collection.AddSingleton(sp => new ConversationCache(sp.GetService<PrivateState>(), sp.GetService<ProtocolSeams>() is { } seams ? seams.ServerCopy : null));
-        // The copies of conversations open in no window, kept current once per batch (SyncViewModel).
-        collection.AddSingleton(sp => new KeptCopies(sp.GetRequiredService<ConversationCache>(), sp.GetService<MergedConversations>(), sp.GetService<IMessagePeek>(),
-            () => AppPreferences.LoadLinkPreviews, AppLog.Write));
+        // What a window drew last when it has no thread copies to draw from (the sample conversations); a server's client draws
+        // from its thread copies (ClientPortRegistrations.AddLocal).
+        collection.AddSingleton(sp => new ConversationCache(sp.GetService<MergedConversations>()));
         collection.AddSingleton<ConversationViewModel>();
         collection.AddSingleton<ConversationWindows>();
         collection.AddSingleton<MainWindow>();

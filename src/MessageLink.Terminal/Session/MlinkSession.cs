@@ -163,7 +163,7 @@ public sealed class MlinkSession : IAsyncDisposable
 
         // ---- The stream, the outbox and the feed (App.Activity.cs, SyncViewModel) ----
         var launched = LaunchedAt();
-        stream = new ActivityStream(messaging, tokens, merges, cached: id => HeldHistory(id), launchedAt: launched);
+        stream = new ActivityStream(messaging, tokens, merges, cached: id => HeldHistory(id)?.Messages, launchedAt: launched);
         outbox = composed.Outbox;
         outbox.Resolved += (_, message) => stream.ObserveSent(message);
         outbox.BatchResolved += (_, batch) => stream.ObserveSent(batch.Messages[^1]);
@@ -193,7 +193,7 @@ public sealed class MlinkSession : IAsyncDisposable
             if (await NotificationIdentity.ProfileAsync(tokens) is { } profile) await snoozes.SetAsync(profile, chatId, null);
         });
         sender = new ConsoleSender(messaging, outbox, targets, merges, null, log, replies: messaging);
-        // /history reads only what this terminal already holds of the server's whole history (HistoryCopies.Snapshot, memory alone) and, failing that, each
+        // /history reads only what this terminal already holds of the server's whole history (ThreadCopies.Copy, memory alone) and, failing that, each
         // conversation's newest message from the list: no call is made for it, so neither the server nor any service is asked for anything. No source is
         // given that answers a span by itself (the window's is Google's archive on this PC, which a terminal does not have).
         var history = new ConsoleHistory(() => chats.AllLoadedChats, id => Task.FromResult(HeldHistory(id)), [], merges);

@@ -37,9 +37,7 @@ internal sealed partial class HistoryLayoutProbe
                 .AddSingleton<IMediaReader>(media).AddSingleton<ITypingService>(backend).BuildServiceProvider();
             syntheticProviders.Add(provider);
             SetSyntheticServices(provider);
-            var cache = new ConversationCache(new PrivateState(new ColdMemoryState(), tokens));
-            if (delay > 700)
-                await cache.SaveAsync(new HistorySnapshot(backend.Chat, [], null, false, new HashSet<string>()));
+            var cache = new ConversationCache();
             using var history = new ConversationViewModel(backend, cache) { LinkPreviewsEnabled = false };
             using var chats = new ChatListViewModel(backend);
             var view = new ConversationView(history, composer, transfers,
@@ -206,7 +204,7 @@ internal sealed partial class HistoryLayoutProbe
                 .AddSingleton<IMediaReader>(media).AddSingleton<ITypingService>(backend).BuildServiceProvider();
             syntheticProviders.Add(provider);
             SetSyntheticServices(provider);
-            var cache = new ConversationCache(new PrivateState(new ColdMemoryState(), tokens));
+            var cache = new ConversationCache();
             using var history = new ConversationViewModel(backend, cache) { LinkPreviewsEnabled = false };
             using var chats = new ChatListViewModel(backend);
             var view = new ConversationView(history, composer, transfers,

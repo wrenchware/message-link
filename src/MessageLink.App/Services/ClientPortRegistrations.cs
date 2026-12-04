@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using MessageLink.Client;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 
 namespace MessageLink.App.Services;
@@ -66,6 +67,14 @@ internal static class ClientPortRegistrations
     {
         collection.AddSingleton(seams);
         collection.AddSingleton<IOperationOutcomes>(sp => sp.GetRequiredService<ProtocolSeams>().Client);
+        // The thread copies every conversation is drawn from, saved under the server this client uses (its replica's private
+        // state), which exists only once the connection does: given to the copies here rather than when they are made.
+        collection.AddSingleton<IThreadCopies>(sp =>
+        {
+            var copies = sp.GetRequiredService<ProtocolSeams>().Messaging.Copies;
+            copies.KeepSaved(new SavedThreadCopies(sp.GetRequiredService<PrivateState>()));
+            return copies;
+        });
         AddPorts(collection, sp => sp.GetRequiredService<ProtocolSeams>().Ports);
         // The replica of the server's shared state, in a file of its own for each server (ClientLayout.Window), and its scheduled commands, which only a server has.
         var client = AddClient(collection, replica: true, sp =>

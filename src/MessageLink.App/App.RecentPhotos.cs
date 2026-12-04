@@ -20,7 +20,7 @@ public partial class App
     private void StartRecentPhotos(ServiceProvider provider)
     {
         if (provider.GetService<IMediaPreparer>() is not { } preparer || provider.GetService<IUiDispatcher>() is not { } ui ||
-            provider.GetService<ChatListViewModel>() is not { } list || provider.GetService<ConversationCache>() is not { } cache) return;
+            provider.GetService<ChatListViewModel>() is not { } list || provider.GetService<IThreadCopies>() is not { } copies) return;
         var warmer = new RecentPhotos(
             listed: async token =>
             {
@@ -28,7 +28,7 @@ public partial class App
                 await ui.InvokeAsync(() => { chats = list.AllLoadedChats; return Task.CompletedTask; });
                 return chats;
             },
-            rows: (chat, token) => HeldRowsAsync(ui, cache, chat),
+            rows: (chat, token) => HeldRowsAsync(copies, chat, token),
             prepare: preparer.PrepareImageAsync,
             log: AppLog.Write,
             skipChat: chat => InstagramIdentity.OwnsAny(chat.Id),
@@ -38,19 +38,13 @@ public partial class App
         _ = Task.Run(() => warmer.RunAsync(settle, snoozeLifetime.Token));
     }
 
-    // A conversation's rows as this PC holds them, without a request: the copy kept in memory (looked at, not used, so it
-    // keeps its place), else the copy saved on disk, else the one its merged conversation keeps; and the list's last
-    // message, which is all a fresh install has.
-    private static async Task<IReadOnlyList<ChatMessage>> HeldRowsAsync(IUiDispatcher ui, ConversationCache cache, ChatSummary chat)
+    // A conversation's rows as this PC holds them, without a request: its thread copy, held in memory or saved on this PC
+    // (looked at, not held, so it takes no place among the copies held); and the list's last message, which is all a fresh
+    // install has.
+    private static async Task<IReadOnlyList<ChatMessage>> HeldRowsAsync(IThreadCopies copies, ChatSummary chat, CancellationToken token)
     {
-        HistorySnapshot? copy = null;
-        await ui.InvokeAsync(() =>
-        {
-            copy = cache.Peek(chat.Id) ?? (chat.MergedIntoChatId is { } merged ? cache.Peek(merged) : null);
-            return Task.CompletedTask;
-        });
-        copy ??= await cache.ReadSavedAsync(chat.Id);
-        var rows = copy?.Messages.Where(message => message.ChatId == chat.Id).ToList() ?? [];
+        var kept = await copies.KeptAsync(chat.Id, token);
+        var rows = kept?.Where(message => message.ChatId == chat.Id).ToList() ?? [];
         if (chat.Preview is { } last && last.ChatId == chat.Id && !rows.Any(message => message.Id == last.Id)) rows.Add(last);
         return rows;
     }

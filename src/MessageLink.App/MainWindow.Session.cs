@@ -102,6 +102,7 @@ public sealed partial class MainWindow
         try { await Composer.FlushDraftsAsync(); } catch (Exception failure) { AppLog.Write($"session end flush step=drafts error={failure.GetType().Name}"); }
         try { await conversationWindows.FlushDraftsAsync(); } catch (Exception failure) { AppLog.Write($"session end flush step=windows error={failure.GetType().Name}"); }
         try { await FlushLabelsAsync(); } catch (Exception failure) { AppLog.Write($"session end flush step=labels error={failure.GetType().Name}"); }
+        await FlushThreadCopiesAsync();
     }
 
     // Runs inside WM_ENDSESSION, once. The awaits of the flush and the close resume on this thread, so it pumps

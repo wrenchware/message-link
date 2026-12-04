@@ -20,58 +20,47 @@ internal static class PrivateStateFileChecks
         await ListFailedBatchAsync();
         await ListTwoSaversAsync();
         await CopyOffCallerAsync();
-        await CopyOrderAsync();
-        await CopyFailedLaterAsync();
+        await CopyMigratesAsync();
         await ListMigrationFailsAsync();
         await BatchTrimsAsync();
         await LetGoAsync();
-        Console.WriteLine("13 private state file checks passed.");
+        Console.WriteLine("12 private state file checks passed.");
     }
 
-    // ---- A conversation's saved copy (ConversationCache) ----
+    // ---- A conversation's saved thread copy (SavedThreadCopies) ----
 
-    private static HistorySnapshot Copy(int messages, string chat = "c1") =>
-        new(Chat(chat), [.. Enumerable.Range(0, messages).Select(i => Chat($"{chat}-{i}").Preview! with { Id = $"m{i}", ChatId = chat })], "cursor", true, new HashSet<string>());
+    private static SavedThreadCopy Copy(int messages, string chat = "c1") =>
+        new([.. Enumerable.Range(0, messages).Select(i => Chat($"{chat}-{i}").Preview! with { Id = $"m{i}", ChatId = chat })], "epoch.9", true);
 
-    // An open conversation's thousand messages are serialized away from the thread that asks for the save.
+    // A thousand messages are serialized away from the thread that asks for the save, and read back with their revision.
     private static async Task CopyOffCallerAsync()
     {
-        var cache = new ConversationCache(new PrivateState(new Batches(), () => Task.FromResult<string?>(Profile)));
+        var saved = new SavedThreadCopies(new PrivateState(new Batches(), () => Task.FromResult<string?>(Profile)));
         var copy = Copy(ConversationCache.MaxMessages);
         var before = GC.GetAllocatedBytesForCurrentThread();
-        var saving = cache.SaveAsync(copy);
+        var saving = saved.WriteAsync("c1", copy);
         var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
         await saving;
-        Check((await cache.ReadSavedAsync("c1"))?.Messages.Count == ConversationCache.MaxMessages, "the copy was not saved");
+        Check(await saved.ReadAsync("c1") is { Revision: "epoch.9", MoreOlder: true } back && back.Messages.Length == ConversationCache.MaxMessages, "the copy was not saved whole");
         Check(allocated < 64 * 1024, $"the caller's thread allocated {allocated / 1024} KB saving a thousand messages");
-        Console.WriteLine($"PASS Saving a conversation's thousand messages allocates {allocated / 1024} KB on the caller's thread; the copy is serialized off it");
+        Console.WriteLine($"PASS Saving a thread copy's thousand messages allocates {allocated / 1024} KB on the caller's thread; it is read back with its revision");
     }
 
-    // A long copy asked for first and a short one after: the short one, asked for last, is what stays, though the long
-    // one finishes serializing later.
-    private static async Task CopyOrderAsync()
+    // A copy an earlier build saved under history:, with no revision, is never read: the first save of the conversation
+    // removes it in the same batch, and removing the thread copy removes both.
+    private static async Task CopyMigratesAsync()
     {
-        var cache = new ConversationCache(new PrivateState(new Batches(), () => Task.FromResult<string?>(Profile)));
-        for (var round = 0; round < 5; round++)
-        {
-            var older = cache.SaveAsync(Copy(ConversationCache.MaxMessages));
-            var newer = cache.SaveAsync(Copy(3));
-            await Task.WhenAll(older, newer);
-            Check((await cache.ReadSavedAsync("c1"))?.Messages.Count == 3, "an earlier save landed over a later one");
-        }
-        Console.WriteLine("PASS A conversation's later saved copy is never overwritten by an earlier one that finished serializing after it");
-    }
-
-    // A later copy whose write failed leaves the earlier one, still on its way, free to land.
-    private static async Task CopyFailedLaterAsync()
-    {
-        var store = new Batches { Refuse = json => json.Length < 20_000 };
-        var cache = new ConversationCache(new PrivateState(store, () => Task.FromResult<string?>(Profile)));
-        var older = cache.SaveAsync(Copy(ConversationCache.MaxMessages));
-        var newer = cache.SaveAsync(Copy(3));
-        await Task.WhenAll(older, newer);
-        Check((await cache.ReadSavedAsync("c1"))?.Messages.Count == ConversationCache.MaxMessages, "a later copy that failed to write kept an earlier one out");
-        Console.WriteLine("PASS A conversation's later copy that fails to write does not keep the earlier one from landing");
+        var store = new Batches();
+        var state = new PrivateState(store, () => Task.FromResult<string?>(Profile));
+        await state.WriteAsync(Profile, "cache", "history:c1", new { Messages = Copy(3).Messages, Cursor = "older", HasMore = true });
+        var saved = new SavedThreadCopies(state);
+        Check(await saved.ReadAsync("c1") is null, "a copy with no revision was read");
+        await saved.WriteAsync("c1", Copy(2));
+        Check(store.Keys("cache").Count == 1 && store.Last.Count == 2 && store.Last.Any(change => change.Value is null), "the earlier build's copy stayed beside the new one");
+        Check(await saved.ReadAsync("c1") is { Messages.Length: 2 }, "the new copy was not kept");
+        await saved.RemoveAsync("c1");
+        Check(store.Keys("cache").Count == 0 && await saved.ReadAsync("c1") is null, "removing the thread copy left a row");
+        Console.WriteLine("PASS A saved copy with no revision is dropped at the conversation's first save, never read, and removing the thread copy leaves nothing");
     }
 
     // The older build's saved list is drawn even when moving it into rows fails, and moved at the next save.

@@ -333,14 +333,17 @@ internal static class HelperSlotChecks
     }
 
     // A helper whose process stops by itself, heard through its backend's own stop: Instagram and Messenger let it go,
-    // and it is closed then, so the live helpers are back where they were. One its backend keeps until a connect
-    // replaces it, as Google Messages and Voice do, stays open until it is let go. Instagram's helper never connected,
-    // so nothing recovers it; Messenger's recovery is refused at its gate, before it starts anything.
+    // and it is closed then, so the live helpers are back where they were. So is one whose backend lets it go and then
+    // throws while hearing the stop. One its backend keeps until a connect replaces it, as Google Messages and Voice do,
+    // stays open until it is let go. Instagram's helper never connected, so nothing recovers it; Messenger's recovery is
+    // refused at its gate, before it starts anything. Every helper the check starts is closed at its end, whatever
+    // failed.
     private static async Task StoppedHelperClosedAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-slot-stopped-" + Guid.NewGuid().ToString("N"));
         var protector = new TestKit.XorProtector();
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+        var opened = new List<HelperConnection>();
         async Task LiveAgainAsync(int live, string service)
         {
             for (var i = 0; i < 200 && HelperConnection.LiveCount != live; i++) await Task.Delay(5);
@@ -354,6 +357,7 @@ internal static class HelperSlotChecks
                 instagram.Helper.Launcher = helpers;
                 var live = HelperConnection.LiveCount;
                 var started = await instagram.Helper.LaunchAsync("instagram:", null, None);
+                opened.Add(started);
                 instagram.Adopt(started);
                 Check(HelperConnection.LiveCount == live + 1);
                 helpers.Started[^1].Kill();
@@ -367,6 +371,7 @@ internal static class HelperSlotChecks
             {
                 var live = HelperConnection.LiveCount;
                 var started = await messenger.Helper.LaunchAsync("messenger:", null, None);
+                opened.Add(started);
                 messenger.Adopt(started);
                 Check(HelperConnection.LiveCount == live + 1);
                 var generation = messenger.HelperGeneration;
@@ -377,12 +382,22 @@ internal static class HelperSlotChecks
                 await LiveAgainAsync(live, "Messenger");
             }
 
+            // Let go, and then the backend's listener throws.
+            var throwing = Messenger(helpers);
+            var live2 = HelperConnection.LiveCount;
+            var thrown = await throwing.LaunchAsync("messenger:", null, None);
+            opened.Add(thrown);
+            throwing.Adopt(thrown, new(Stopped: stopped => { throwing.Release(stopped); throw new InvalidOperationException("listener"); }));
+            helpers.Started[^1].Kill();
+            await LiveAgainAsync(live2, "A throwing listener");
+
             // Held, as Google Messages and Voice hold a helper that stopped: open until it is let go, closed by whoever
             // lets it go.
             var slot = Messenger(helpers);
             var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var before = HelperConnection.LiveCount;
             var held = await slot.StartAsync("messenger:", null, new(Stopped: _ => { slot.MarkDown(); heard.TrySetResult(); }), None);
+            opened.Add(held);
             helpers.Started[^1].Kill();
             await heard.Task.WaitAsync(TimeSpan.FromSeconds(4));
             await Task.Delay(50);
@@ -390,8 +405,12 @@ internal static class HelperSlotChecks
             await slot.Release()!.DisposeAsync();
             Check(HelperConnection.LiveCount == before);
         }
-        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
-        Console.WriteLine("PASS A helper that stops by itself is closed once its backend lets it go, for Instagram and Messenger, and one its backend holds stays open until it is let go");
+        finally
+        {
+            foreach (var connection in opened) try { await connection.DisposeAsync(); } catch (Exception) { }
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A helper that stops by itself is closed once its backend lets it go, for Instagram and Messenger and when the backend throws while hearing it, and one its backend holds stays open until it is let go");
     }
 
     private sealed class Present : MessageLink.Core.Services.IAppPresence

@@ -140,11 +140,17 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(started, data); };
         started.Disconnected += () =>
         {
-            events.Stopped?.Invoke(started);
-            // A helper its owner already closed, or is closing, is closed once: a close is shared. Run off this thread,
-            // which is the helper's own pump (the close waits for it to finish) or a close of the same helper that
-            // raised the end inline before its close was recorded as under way.
-            if (!IsCurrent(started)) _ = Task.Run(async () => { try { await started.DisposeAsync(); } catch (Exception) { } });
+            // Closed even when the backend fails while hearing the end: a helper it let go before failing is still let
+            // go.
+            try { events.Stopped?.Invoke(started); }
+            finally
+            {
+                // A helper its owner already closed, or is closing, is closed once: a close is shared. Run off this
+                // thread, which is the helper's own pump (the close waits for it to finish) or a close of the same
+                // helper that raised the end inline before its close was recorded as under way. A close that fails is
+                // dropped, as every owner's close of its helper drops it: the connection writes its own exit line.
+                if (!IsCurrent(started)) _ = Task.Run(async () => { try { await started.DisposeAsync(); } catch (Exception) { } });
+            }
         };
         HelperConnection? replaced;
         lock (sync) { replaced = current; current = started; moves++; }

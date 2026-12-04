@@ -51,6 +51,10 @@ public sealed class RealtimeFeedProxy(ProtocolClient client, ServerStateCache? s
     // The composite's pause after a provider fails.
     public TimeSpan RetryDelay { get; init; } = TimeSpan.FromSeconds(3);
 
+    // How long a subscription that ended waits for the server to take its unsubscribe before the next one may start. A
+    // server that does not answer does not hold the retry up for long.
+    public TimeSpan UnsubscribeGrace { get; init; } = TimeSpan.FromSeconds(2);
+
     private string? epoch;
     private long? since;
 
@@ -105,9 +109,8 @@ public sealed class RealtimeFeedProxy(ProtocolClient client, ServerStateCache? s
         }
         finally
         {
-            // Awaited, so a subscription made next on this client cannot be undone by this one arriving late. A server
-            // that does not answer does not hold the cancel up for long.
-            using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            // Awaited, so a subscription made next on this client cannot be undone by this one arriving late.
+            using var patience = new CancellationTokenSource(UnsubscribeGrace);
             try { await client.UnsubscribeEventsAsync(patience.Token).ConfigureAwait(false); } catch (Exception) { }
         }
     }

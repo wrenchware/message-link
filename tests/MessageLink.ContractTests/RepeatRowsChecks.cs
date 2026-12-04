@@ -40,7 +40,7 @@ internal static class RepeatRowsChecks
         ]);
         await Until(() => Volatile.Read(ref changed) > 0, "the server's rows raising the change");
         IReadOnlyList<RepeatingSend> read = [];
-        await UntilAsync(async () => (read = await repeats.ReadAsync(Research)).Count >= 2, "the profile's repeats");
+        await Until(async () => (read = await repeats.ReadAsync(Research)).Count >= 2, "the profile's repeats");
         var first = read.Select(r => "read " + r.Id).ToList();
 
         // Another device asks for one more: the server writes its row, and the window hears of it with no read of its
@@ -48,7 +48,7 @@ internal static class RepeatRowsChecks
         var before = Volatile.Read(ref changed);
         await host.Store.WriteOwnBatchAsync([(Key("repeat-noon"), Row("repeat-noon", Research, "Lunch plan", RepeatRule.Everyday, 12 * 60))]);
         await Until(() => Volatile.Read(ref changed) > before, "another device's repeat raising the change");
-        await UntilAsync(async () => (read = await repeats.ReadAsync(Research)).Count >= 3, "the new repeat");
+        await Until(async () => (read = await repeats.ReadAsync(Research)).Count >= 3, "the new repeat");
         FixtureFiles.Same("repeat-rows-window.txt", [.. first, $"changed after another device's repeat={Volatile.Read(ref changed) > before}", .. read.Select(r => "read " + r.Id)]);
         Console.WriteLine("PASS The window's repeat rows: the profile's valid Hermes repeats in time order, another profile's and the malformed ones left out, and another device's change raises the event");
 

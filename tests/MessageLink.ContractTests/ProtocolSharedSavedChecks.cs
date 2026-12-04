@@ -170,7 +170,7 @@ internal static class ProtocolSharedSavedChecks
         public async Task CutOffBAsync()
         {
             B.Cut();
-            await UntilAsync(() => Task.FromResult(!B.Client.IsConnected), "B cut off");
+            await Until(() => Task.FromResult(!B.Client.IsConnected), "B cut off");
         }
 
         public void ReconnectB() => B.Mend();
@@ -181,7 +181,7 @@ internal static class ProtocolSharedSavedChecks
             await B.SyncedAsync();
         }
 
-        public Task SettledAsync() => UntilAsync(async () => await A.Replica.PendingCountAsync() == 0 && await B.Replica.PendingCountAsync() == 0, "the writes reaching the host");
+        public Task SettledAsync() => Until(async () => await A.Replica.PendingCountAsync() == 0 && await B.Replica.PendingCountAsync() == 0, "the writes reaching the host");
 
         // The saved rows the server holds, by key, as the saved messages they are.
         public async Task<IReadOnlyList<SavedMessage>> HostSavedAsync() =>
@@ -237,7 +237,7 @@ internal static class ProtocolSharedSavedChecks
         var second = SavedMessage(chat.Id, "m2", "second words");
         // Saved on A, it is in B's Saved Messages with no reload: B is told its list changed.
         await pair.SavedA.SaveAsync(Scope, chat, first);
-        await UntilAsync(async () => (await pair.SavedB.ListAsync([Scope])).Select(saved => saved.Message.Id).SequenceEqual(["m1"]), "B's Saved Messages holding A's save");
+        await Until(async () => (await pair.SavedB.ListAsync([Scope])).Select(saved => saved.Message.Id).SequenceEqual(["m1"]), "B's Saved Messages holding A's save");
         Check(await pair.SavedB.ContainsAsync(Scope, chat.Id, first.Id) && (await HeldAsync(pair.SavedB, chat, first))!.Message.Text == "first words");
         Check(Volatile.Read(ref pair.ChangedB) >= 1, "B was not told");
         // Saving the same message again, on either device, is done already: nothing changes and nothing more is sent.
@@ -248,17 +248,17 @@ internal static class ProtocolSharedSavedChecks
         Check((await HeldAsync(pair.SavedB, chat, first))!.Message.Text == "first words" && pair.A.Lines.Count("^shared put ") == puts && pair.B.Lines.Count("^shared put ") == 0);
         // Another message, saved on B, reaches A, and a different account's scope does not see either.
         await pair.SavedB.SaveAsync(Scope, chat, second);
-        await UntilAsync(async () => (await pair.SavedA.ListAsync([Scope])).Count == 2, "A's Saved Messages holding B's save");
+        await Until(async () => (await pair.SavedA.ListAsync([Scope])).Count == 2, "A's Saved Messages holding B's save");
         Check((await pair.SavedA.ListAsync(["another-scope"])).Count == 0);
         // Unsaved on A, it is gone from B, and from the server.
         await pair.SavedA.RemoveAsync(Scope, chat.Id, first.Id);
-        await UntilAsync(async () => !await pair.SavedB.ContainsAsync(Scope, chat.Id, first.Id), "the unsave reaching B");
+        await Until(async () => !await pair.SavedB.ContainsAsync(Scope, chat.Id, first.Id), "the unsave reaching B");
         await pair.SettledAsync();
         Check((await pair.HostSavedAsync()).Select(saved => saved.Message.Id).SequenceEqual(["m2"]));
         Check((await pair.SavedB.ListAsync([Scope])).Select(saved => saved.Message.Id).SequenceEqual(["m2"]));
         // Saved again after an unsave: it is a new save, and reaches the other device.
         await pair.SavedB.SaveAsync(Scope, chat, first with { Text = "saved anew" });
-        await UntilAsync(async () => (await HeldAsync(pair.SavedA, chat, first)) is { } again && again.Message.Text == "saved anew", "the second save reaching A");
+        await Until(async () => (await HeldAsync(pair.SavedA, chat, first)) is { } again && again.Message.Text == "saved anew", "the second save reaching A");
         pair.A.Lines.All.ToList().ForEach(line => Check(!line.Contains("words", StringComparison.Ordinal) && !line.Contains(chat.Id, StringComparison.Ordinal) && !line.Contains(Scope, StringComparison.Ordinal)));
         Console.WriteLine("PASS Saving on one device puts the message in the other's Saved Messages, saving it again changes nothing, and unsaving removes it everywhere");
     }
@@ -273,14 +273,14 @@ internal static class ProtocolSharedSavedChecks
         var message = SavedMessage(chat.Id, "m1");
         pair.Host.Down = true;
         pair.Host.Sever();
-        await UntilAsync(() => Task.FromResult(!pair.A.Client.IsConnected && !pair.B.Client.IsConnected), "both devices cut off");
+        await Until(() => Task.FromResult(!pair.A.Client.IsConnected && !pair.B.Client.IsConnected), "both devices cut off");
         await pair.SavedA.SaveAsync(Scope, chat, message with { Text = "A's words" });
         await pair.SavedB.SaveAsync(Scope, chat, message with { Text = "B's words" });
         Check((await HeldAsync(pair.SavedA, chat, message))!.Message.Text == "A's words" && (await HeldAsync(pair.SavedB, chat, message))!.Message.Text == "B's words");
         pair.Host.Down = false;
         await pair.SettledAsync();
         var held = (await pair.HostSavedAsync()).Single();
-        await UntilAsync(async () => (await HeldAsync(pair.SavedA, chat, message))!.Message.Text == held.Message.Text && (await HeldAsync(pair.SavedB, chat, message))!.Message.Text == held.Message.Text,
+        await Until(async () => (await HeldAsync(pair.SavedA, chat, message))!.Message.Text == held.Message.Text && (await HeldAsync(pair.SavedB, chat, message))!.Message.Text == held.Message.Text,
             "both devices holding the one row that stands");
         // One create stood; the other found it there (a conflict) and took it, which it did not send again.
         Check(pair.A.Lines.Count("^shared put n=1 conflicts=1") + pair.B.Lines.Count("^shared put n=1 conflicts=1") == 1);
@@ -330,7 +330,7 @@ internal static class ProtocolSharedSavedChecks
         var at = Start.AddHours(1);
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var a = new Remind(pair.SavedA, clock);
         using var b = new Remind(pair.SavedB, clock);
         a.Reminders.Start(TimeSpan.Zero);
@@ -345,7 +345,7 @@ internal static class ProtocolSharedSavedChecks
         // Marked reminded everywhere, once: no device holds it as pending, and the server's row says it was raised at
         // that time.
         foreach (var saved in new[] { pair.SavedA, pair.SavedB })
-            await UntilAsync(async () => (await HeldAsync(saved, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "the reminder marked raised everywhere");
+            await Until(async () => (await HeldAsync(saved, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "the reminder marked raised everywhere");
         Check((await pair.HostSavedAsync()).Single() is { RemindAt: null, RemindedAt: { } hostDone } && hostDone == at);
         // And nothing more is raised however long they go on: neither is "new" again.
         for (var pass = 0; pass < 4; pass++)
@@ -372,7 +372,7 @@ internal static class ProtocolSharedSavedChecks
         var at = Start.AddHours(1);
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var a = new Remind(pair.SavedA, clockA);
         using var b = new Remind(pair.SavedB, clockB);
         a.Reminders.Start(TimeSpan.Zero);
@@ -383,7 +383,7 @@ internal static class ProtocolSharedSavedChecks
         clockA.Advance(TimeSpan.FromHours(1));
         await a.Reminders.Idle;
         Check(a.Shown == 1);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at && Volatile.Read(ref pair.ChangedB) > changedB, "A's mark reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at && Volatile.Read(ref pair.ChangedB) > changedB, "A's mark reaching B");
         var putsB = pair.B.Lines.Count("^shared put ");
         // B is not due yet by its own clock: nothing is raised, and the time stays owed.
         await b.TickAsync();
@@ -415,7 +415,7 @@ internal static class ProtocolSharedSavedChecks
         var unsaved = SavedMessage(chat.Id, "unsaved");
         foreach (var message in new[] { cancelled, moved, unsaved })
             await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await pair.SavedB.ListAsync([Scope])).Count(saved => saved.RemindAt == at) == 3, "the three reminders reaching B");
+        await Until(async () => (await pair.SavedB.ListAsync([Scope])).Count(saved => saved.RemindAt == at) == 3, "the three reminders reaching B");
         using var a = new Remind(pair.SavedA, clockA);
         using var b = new Remind(pair.SavedB, clockB);
         a.Reminders.Start(TimeSpan.Zero);
@@ -428,12 +428,12 @@ internal static class ProtocolSharedSavedChecks
         clockA.Advance(TimeSpan.FromHours(1));
         await a.Reminders.Idle;
         Check(a.Shown == 2, $"A showed {a.Shown}");
-        await UntilAsync(async () => (await pair.SavedB.ListAsync([Scope])).Count(saved => saved.RemindedAt == at) == 2 && Volatile.Read(ref pair.ChangedB) > changedB, "A's marks reaching B");
+        await Until(async () => (await pair.SavedB.ListAsync([Scope])).Count(saved => saved.RemindedAt == at) == 2 && Volatile.Read(ref pair.ChangedB) > changedB, "A's marks reaching B");
         await b.TickAsync();
         // Before B's clock reaches it, one is set again for later, and one is unsaved.
         await pair.SavedA.SetReminderAsync(Scope, chat, moved, later);
         await pair.SavedA.RemoveAsync(Scope, chat.Id, unsaved.Id);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, moved)) is { RemindAt: { } next } && next == later && !await pair.SavedB.ContainsAsync(Scope, chat.Id, unsaved.Id), "B hearing of both");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, moved)) is { RemindAt: { } next } && next == later && !await pair.SavedB.ContainsAsync(Scope, chat.Id, unsaved.Id), "B hearing of both");
         await b.TickAsync();
         clockB.Advance(TimeSpan.FromHours(1));
         await b.Reminders.Idle;
@@ -459,14 +459,14 @@ internal static class ProtocolSharedSavedChecks
         var later = Start.AddHours(5);
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var b = new Remind(pair.SavedB, clockB);
         b.Reminders.Start(TimeSpan.Zero);
         await b.TickAsync();
         // B loses the server; A sets a new time meanwhile; B's time comes and it raises the old one, offline.
         await pair.CutOffBAsync();
         await pair.SavedA.SetReminderAsync(Scope, chat, message, later);
-        await UntilAsync(async () => (await pair.HostSavedAsync()).SingleOrDefault()?.RemindAt == later, "A's new time reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).SingleOrDefault()?.RemindAt == later, "A's new time reaching the host");
         clockB.Advance(TimeSpan.FromHours(1));
         await b.Reminders.Idle;
         Check(b.Shown == 1);
@@ -474,7 +474,7 @@ internal static class ProtocolSharedSavedChecks
         pair.ReconnectB();
         await pair.SettledAsync();
         // B's mark found the server's row moved on, and the server's row was taken: the new time stands, on both.
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } kept } && kept == later, "the newer time standing on B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } kept } && kept == later, "the newer time standing on B");
         Check((await pair.HostSavedAsync()).Single() is { RemindAt: { } hostKept, RemindedAt: null } && hostKept == later);
         Check(pair.B.Lines.Count("^shared put n=1 conflicts=1") == 1);
         Console.WriteLine("PASS A stale mark never undoes a time set meanwhile: the mark goes only while the row is as it was read");
@@ -493,7 +493,7 @@ internal static class ProtocolSharedSavedChecks
         var at = Start.AddHours(1);
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var b = new Remind(pair.SavedB, clockB);
         b.Reminders.Start(TimeSpan.Zero);
         await b.TickAsync();
@@ -507,8 +507,8 @@ internal static class ProtocolSharedSavedChecks
         pair.ReconnectB();
         // B's mark finds the server's row moved on and takes it, which is pending again; the mark is made again and
         // nothing more is shown.
-        await UntilAsync(async () => pair.B.Lines.Count("^shared put n=1 conflicts=1") == 1, "B's mark losing");
-        await UntilAsync(async () =>
+        await Until(async () => pair.B.Lines.Count("^shared put n=1 conflicts=1") == 1, "B's mark losing");
+        await Until(async () =>
         {
             await b.TickAsync();
             return (await pair.HostSavedAsync()).Single() is { RemindAt: null, RemindedAt: { } done } && done == at;
@@ -559,15 +559,15 @@ internal static class ProtocolSharedSavedChecks
         await slow.Committed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         // The reminder is raised on A and marked; another device then sets a later time.
         Check(await pair.SavedA.MarkRemindedAsync(Scope, chat.Id, message.Id, at));
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { } seen && seen.RemindAt == at, "B holding A's reminder");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { } seen && seen.RemindAt == at, "B holding A's reminder");
         await pair.SavedB.SetReminderAsync(Scope, chat, message, later);
-        await UntilAsync(async () => (await pair.HostSavedAsync()).SingleOrDefault()?.RemindAt == later, "B's later time reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).SingleOrDefault()?.RemindAt == later, "B's later time reaching the host");
         slow.Release.SetResult();
         await pair.SettledAsync();
         // The mark was made against the first write's rev, found the row moved on, and the later time stands, on the
         // server and on both devices.
         Check((await pair.HostSavedAsync()).Single() is { RemindAt: { } kept, RemindedAt: null } && kept == later, "the host's row");
-        await UntilAsync(async () => (await HeldAsync(pair.SavedA, chat, message)) is { RemindAt: { } held } && held == later, "the later time standing on A");
+        await Until(async () => (await HeldAsync(pair.SavedA, chat, message)) is { RemindAt: { } held } && held == later, "the later time standing on A");
         Console.WriteLine("PASS A reminder marked raised before the server took its first write is marked against that write's rev, so a time set meanwhile stands");
     }
 
@@ -584,7 +584,7 @@ internal static class ProtocolSharedSavedChecks
         var at = Start.AddHours(1);
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var a = new Remind(pair.SavedA, clockA);
         using var b = new Remind(pair.SavedB, clockB);
         a.Reminders.Start(TimeSpan.Zero);
@@ -594,7 +594,7 @@ internal static class ProtocolSharedSavedChecks
         clockA.Advance(TimeSpan.FromHours(1));
         await a.Reminders.Idle;
         Check(a.Shown == 1);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
         Check(b.Shown == 0);
         // B's quiet period ends and its time has come: its first pass raises it, once, and writes nothing.
         clockB.Advance(TimeSpan.FromHours(1));
@@ -620,7 +620,7 @@ internal static class ProtocolSharedSavedChecks
         var message = SavedMessage(chat.Id, "m1", "remind me");
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var a = new Remind(pair.SavedA, clockA);
         using var b = new Remind(pair.SavedB, clockB);
         a.Reminders.Start(TimeSpan.Zero);
@@ -629,7 +629,7 @@ internal static class ProtocolSharedSavedChecks
         clockA.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(10));
         await a.Reminders.Idle;
         Check(a.Shown == 1);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
         Check(b.Shown == 0);
         clockB.Advance(TimeSpan.FromSeconds(40));
         await b.Reminders.Idle;
@@ -655,7 +655,7 @@ internal static class ProtocolSharedSavedChecks
         var message = SavedMessage(chat.Id, "m1", "remind me");
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: { } due } && due == at, "the reminder time reaching B");
         using var a = new Remind(pair.SavedA, clockA);
         using var b = new Remind(pair.SavedB, clockB);
         a.Reminders.Start(TimeSpan.Zero);
@@ -664,7 +664,7 @@ internal static class ProtocolSharedSavedChecks
         clockA.Advance(TimeSpan.FromHours(1));
         await a.Reminders.Idle;
         Check(a.Shown == 1);
-        await UntilAsync(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
+        await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { RemindAt: null, RemindedAt: { } done } && done == at, "A's mark reaching B");
         clockB.Advance(TimeSpan.FromHours(1) + TimeSpan.FromSeconds(1));
         await b.Reminders.Idle;
         Check(b.Shown == 1 && b.Owed == 1, $"B showed {b.Shown} of a reminder marked by a clock a day behind");
@@ -690,19 +690,19 @@ internal static class ProtocolSharedSavedChecks
         new Random(8).NextBytes(picture);
         var gets = pair.Host.Served.Count(ProtocolMethods.StateGet);
         await onA.StoreAsync(await pair.A.State.EpochAsync(), person, legacy, picture);
-        await UntilAsync(async () => await onB.ReadAsync(person, legacy) is { } seen && seen.SequenceEqual(picture), "the picture reaching B");
+        await Until(async () => await onB.ReadAsync(person, legacy) is { } seen && seen.SequenceEqual(picture), "the picture reaching B");
         Check(pair.Host.Served.Count(ProtocolMethods.StateGet) > gets, "the large picture did not come by state.get");
-        await UntilAsync(() => Task.FromResult(heard.Contains(person)), "B being told the picture changed");
+        await Until(() => Task.FromResult(heard.Contains(person)), "B being told the picture changed");
         // A small one comes with its commit, and a removal is told as a change too.
         await onA.StoreAsync(await pair.A.State.EpochAsync(), group, group, [1, 2, 3]);
-        await UntilAsync(async () => await onB.ReadAsync(group) is { Length: 3 }, "the small picture reaching B");
+        await Until(async () => await onB.ReadAsync(group) is { Length: 3 }, "the small picture reaching B");
         var removed = await onA.ForgetAsync(Profile, ["messenger:group"]);
         Check(removed.Chosen == 1);
-        await UntilAsync(async () => await onB.ReadAsync(group) is null, "the removal reaching B");
+        await Until(async () => await onB.ReadAsync(group) is null, "the removal reaching B");
         lock (heard) Check(heard.Count(id => id == group) >= 2, "B was not told of the small picture and its removal");
         // Last writer wins: A chooses the provider's picture over its own earlier one.
         await onA.StoreAsync(await pair.A.State.EpochAsync(), person, legacy, null);
-        await UntilAsync(async () => await onB.ReadAsync(person, legacy) is null, "the provider's picture chosen on A reaching B");
+        await Until(async () => await onB.ReadAsync(person, legacy) is null, "the provider's picture chosen on A reaching B");
         await pair.SettledAsync();
         Check((await pair.Host.RowsAsync()).Count(row => row.Key.StartsWith("avatar-v2:", StringComparison.Ordinal)) >= 1);
         foreach (var line in pair.A.Lines.All.Concat(pair.B.Lines.All).Concat(pair.Host.Lines.All))
@@ -727,7 +727,7 @@ internal static class ProtocolSharedSavedChecks
         await pair.A.State.WriteAsync(Profile, "avatar", "messenger:large", large);
         Check((await onA.ReadAsync("contact:messenger:small", "messenger:small"))!.SequenceEqual(small));
         Check((await onA.ReadAsync("contact:messenger:large", "messenger:large"))!.SequenceEqual(large));
-        await UntilAsync(async () => await onB.ReadAsync("contact:messenger:small") is { } seen && seen.SequenceEqual(small), "the small legacy photo reaching B");
+        await Until(async () => await onB.ReadAsync("contact:messenger:small") is { } seen && seen.SequenceEqual(small), "the small legacy photo reaching B");
         await pair.SettledAsync();
         // The large one's base64 is past a row's limit: no row was made for it, here or there, and it still reads from
         // the older slot, after a snapshot too.
@@ -760,19 +760,19 @@ internal static class ProtocolSharedSavedChecks
         var google = SavedChat("google-direct:thread");
         var photos = new[] { (voiceChat, "pv1"), (otherVoice, "pv2"), (messenger, "pm"), (google, "pg") };
         foreach (var (chat, id) in photos) await pair.SavedA.SaveAsync(Scope, chat, SavedMessage(chat.Id, "m-" + id, "words", Photo(id)));
-        await UntilAsync(async () => (await pair.HostSavedAsync()).Count == 4, "the saves reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).Count == 4, "the saves reaching the host");
         await keeper.IdleAsync(); await onHost.WhenIdleAsync();
         foreach (var (_, id) in photos) Check(await onHost.HoldsAsync(Photo(id)), id);
         // One Voice number gone (its sign-out on the server forgets it, GoogleVoiceAccounts.Forget): only its originals
         // go; the saved message stays.
         keeper.Ended("voice", "v1");
-        await UntilAsync(async () => !await onHost.HoldsAsync(Photo("pv1")), "the signed-out account's original going");
+        await Until(async () => !await onHost.HoldsAsync(Photo("pv1")), "the signed-out account's original going");
         Check(await onHost.HoldsAsync(Photo("pv2")) && await onHost.HoldsAsync(Photo("pm")) && await onHost.HoldsAsync(Photo("pg")) && (await pair.HostSavedAsync()).Count == 4);
         // The others by the server's word of them.
         keeper.Ended("messenger", null);
-        await UntilAsync(async () => !await onHost.HoldsAsync(Photo("pm")), "Messenger's original going");
+        await Until(async () => !await onHost.HoldsAsync(Photo("pm")), "Messenger's original going");
         keeper.Ended("google-reset", null);
-        await UntilAsync(async () => !await onHost.HoldsAsync(Photo("pg")), "Google's original going after a reset");
+        await Until(async () => !await onHost.HoldsAsync(Photo("pg")), "Google's original going after a reset");
         keeper.Ended("instagram", null);
         keeper.Ended("voice", null);
         keeper.Ended("nothing-we-know", null);
@@ -843,14 +843,14 @@ internal static class ProtocolSharedSavedChecks
         var photo = Photo("p1");
         var message = SavedMessage(chat.Id, "m1", "a photo", photo, Photo("p2"));
         await pair.SavedA.SaveAsync(Scope, chat, message);
-        await UntilAsync(async () => (await pair.HostSavedAsync()).Count == 1, "the saved message reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).Count == 1, "the saved message reaching the host");
         await keeper.IdleAsync();
         await onHost.WhenIdleAsync();
         // The server read each original once, from the service; the device that saved kept none of its own.
         Check(service.Reads.Order().SequenceEqual(["p1:full", "p2:full"]) && ownA.Count == 0 && await onHost.HoldsAsync(photo) && await onHost.HoldsAsync(Photo("p2")));
         Check(await photosA.UsageAsync() is { Photos: 0 });
         // B has the saved message and nothing of its photos: nothing was asked of the server for them.
-        await UntilAsync(async () => await pair.SavedB.ContainsAsync(Scope, chat.Id, message.Id), "B holding the saved message");
+        await Until(async () => await pair.SavedB.ContainsAsync(Scope, chat.Id, message.Id), "B holding the saved message");
         Check(pair.Host.Served.Count(ProtocolMethods.MediaRead) == 0, "an original was sent before it was opened");
         // Opened on B, the original comes from the server's copy, whole, and the service is not asked again.
         var opened = await media.ReadImageAsync(photo);
@@ -863,16 +863,16 @@ internal static class ProtocolSharedSavedChecks
         Check(service.Count == 2);
         // Unsaved on A, the server lets the originals go.
         await pair.SavedA.RemoveAsync(Scope, chat.Id, message.Id);
-        await UntilAsync(async () => !await onHost.HoldsAsync(photo) && !await onHost.HoldsAsync(Photo("p2")), "the server letting the originals go");
+        await Until(async () => !await onHost.HoldsAsync(photo) && !await onHost.HoldsAsync(Photo("p2")), "the server letting the originals go");
         Check(await onHost.UsageAsync() is { Photos: 0 });
         // A photo another saved message still shows is kept until the last of them is unsaved.
         var other = SavedMessage(chat.Id, "m2", "same photo", photo);
         await pair.SavedA.SaveAsync(Scope, chat, other);
         await pair.SavedB.SaveAsync(Scope, chat, SavedMessage(chat.Id, "m3", "the same photo again", photo));
-        await UntilAsync(async () => (await pair.HostSavedAsync()).Count == 2, "both saves reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).Count == 2, "both saves reaching the host");
         await keeper.IdleAsync(); await onHost.WhenIdleAsync();
         await pair.SavedA.RemoveAsync(Scope, chat.Id, other.Id);
-        await UntilAsync(async () => (await pair.HostSavedAsync()).Count == 1, "the first unsave reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).Count == 1, "the first unsave reaching the host");
         await keeper.IdleAsync(); await onHost.WhenIdleAsync();
         Check(await onHost.HoldsAsync(photo));
         // A row that is no saved message (damaged, or from a build that wrote it otherwise) is passed over, and the
@@ -881,7 +881,7 @@ internal static class ProtocolSharedSavedChecks
         Check(damaged.Status == SharedWriteStatus.Written);
         await keeper.IdleAsync();
         await pair.SavedB.SaveAsync(Scope, chat, SavedMessage(chat.Id, "m4", "after the damaged one", Photo("p4")));
-        await UntilAsync(async () => (await pair.HostSavedAsync()).Count == 2, "the save after the damaged row reaching the host");
+        await Until(async () => (await pair.HostSavedAsync()).Count == 2, "the save after the damaged row reaching the host");
         await keeper.IdleAsync(); await onHost.WhenIdleAsync();
         Check(await onHost.HoldsAsync(Photo("p4")));
         // What the keeper says is counts and fixed words.
@@ -915,7 +915,7 @@ internal static class ProtocolSharedSavedChecks
         // The server is upgraded: what waited goes, and B has it.
         pair.Host.Highest = ProtocolVersion.Current;
         pair.Host.Sever();
-        await UntilAsync(async () => (await pair.SavedB.ListAsync([Scope])).Count == 1 && await pair.B.State.ReadAsync<JsonElement?>(Profile, "avatar-v2", "contact:messenger:alex") is not null,
+        await Until(async () => (await pair.SavedB.ListAsync([Scope])).Count == 1 && await pair.B.State.ReadAsync<JsonElement?>(Profile, "avatar-v2", "contact:messenger:alex") is not null,
             "what waited for a host of 8 reaching B");
         Console.WriteLine("PASS A host of 7 keeps the saved messages and the avatars on each device (the photos' originals too), held for a host that keeps them");
     }

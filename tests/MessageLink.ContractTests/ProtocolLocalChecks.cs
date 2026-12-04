@@ -53,16 +53,6 @@ internal static class ProtocolLocalChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolLocalChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     private static string RepositoryRoot()
     {
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)

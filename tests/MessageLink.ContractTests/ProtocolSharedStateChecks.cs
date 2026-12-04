@@ -464,7 +464,7 @@ internal static class ProtocolSharedStateChecks
         var profile = await a.Book.ProfileAsync();
         Check(profile == Profile);
         var saved = await a.Book.SaveAsync(profile!, [new QuickReply("", "Greeting é 😀", "On my way.\nSee you <soon> \"there\"")]);
-        await UntilAsync(async () => (await b.Book.LoadAsync(profile!)).Count == 1, "B holding A's quick reply");
+        await Until(async () => (await b.Book.LoadAsync(profile!)).Count == 1, "B holding A's quick reply");
         var got = (await b.Book.LoadAsync(profile!)).Single();
         Check(got == saved.Single(), "B's quick reply differs from A's");
         Check(host.Served.Count(ProtocolMethods.StateSync) == syncs && host.Served.Count(ProtocolMethods.StateGet) == 0, "B read the host to see the write");
@@ -473,20 +473,20 @@ internal static class ProtocolSharedStateChecks
         await Until(() => b.Lines.Has("^shared applied rows=1 ms=\\d+$"), "B logging the commit it applied");
         await b.HeardAsync(QuickKey);
         await Until(() => a.Lines.Has("^shared put n=1 conflicts=0 ms=\\d+$"), "A logging its put");
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "A's write leaving its queue");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's write leaving its queue");
         // A's own commit came back to it as an event too, and changed nothing it would tell its window about.
         Check(!a.HeardKey(QuickKey), "A was told of its own write as a remote change");
 
         // B writes over it: the last writer wins, and A follows.
         await b.Book.SaveAsync(profile!, [.. await b.Book.LoadAsync(profile!), new QuickReply("", "Second", "Two")]);
-        await UntilAsync(async () => (await a.Book.LoadAsync(profile!)).Count == 2, "A holding B's edit");
+        await Until(async () => (await a.Book.LoadAsync(profile!)).Count == 2, "A holding B's edit");
         // An empty book leaves no row behind, on either.
         await a.Book.SaveAsync(profile!, []);
-        await UntilAsync(async () => (await b.Replica.KeysAsync("preferences:")).Count == 0, "B dropping the row A deleted");
+        await Until(async () => (await b.Replica.KeysAsync("preferences:")).Count == 0, "B dropping the row A deleted");
         Check((await host.RowsAsync()).Count == 0 && (await b.Book.LoadAsync(profile!)).Count == 0);
         // Both replicas stand where the server does.
         var head = (await host.Store.SyncAsync(new StateSyncParams())).Rev;
-        await UntilAsync(async () => (await a.Replica.PositionAsync()).Rev == head && (await b.Replica.PositionAsync()).Rev == head, "both replicas at the host's position");
+        await Until(async () => (await a.Replica.PositionAsync()).Rev == head && (await b.Replica.PositionAsync()).Rev == head, "both replicas at the host's position");
 
         // Counts and fixed words only: no key, value, name or operation id in any line on either side.
         foreach (var line in a.Lines.All.Concat(b.Lines.All).Concat(host.Lines.All))
@@ -525,10 +525,10 @@ internal static class ProtocolSharedStateChecks
             a = new Device(host, root.Sub("a"));
             Check(await a.Replica.PendingCountAsync() == 1 && (await a.Book.LoadAsync(Profile)).Single().Name == "Offline");
             host.Down = false;
-            await UntilAsync(async () => (await b.Book.LoadAsync(Profile)).Count == 1, "B holding what A wrote while away");
+            await Until(async () => (await b.Book.LoadAsync(Profile)).Count == 1, "B holding what A wrote while away");
             // B can hold the commit before A has read the put's answer and let go of its queue: that is waited for in
             // its own right.
-            await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "A's queue emptying");
+            await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's queue emptying");
             Check(a.Lines.Has("^shared pending n=1$"));
             Check(host.Served.Count(ProtocolMethods.StatePut) == 1 && (await host.RowsAsync()).Single().Rev == 1, "the offline write was sent more than once");
         }
@@ -579,7 +579,7 @@ internal static class ProtocolSharedStateChecks
         await a.Book.SaveAsync(Profile, [new QuickReply("", "Once", "Only once")]);
         // Committed, the answer lost: the write stays queued, goes again with the same operation id after the
         // reconnect, and is answered from the first time.
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "the write settling after the reconnect");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "the write settling after the reconnect");
         Check(host.Served.Count(ProtocolMethods.StatePut) == 2 && host.Lines.Count("^shared put repeat$") == 1, "the repeat was not answered from the first time");
         Check((await host.Store.SyncAsync(new StateSyncParams())).Rev == 1 && (await host.RowsAsync()).Single().Rev == 1, "the write was committed twice");
         Check(a.Lines.Has("^shared put failed reason=unavailable$"));
@@ -605,12 +605,12 @@ internal static class ProtocolSharedStateChecks
         Check((await host.RowsAsync()).Single().Rev == 1 && await a.Replica.PendingCountAsync() == 1);
         await host.Store.PutAsync(new StatePutParams("op-b", [new SharedWrite(QuickKey, Value("[{\"Id\":\"b\",\"Name\":\"Theirs\",\"Text\":\"B's words\"}]"))]));
         host.Down = false;
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Theirs", "A taking B's later words");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Theirs", "A taking B's later words");
         Check(host.Lines.Count("^shared put repeat$") == 1 && (await host.RowsAsync()).Single() is { Rev: 2 } row && row.Value!.Value.GetRawText().Contains("Theirs"));
         await a.HeardAsync(QuickKey);
         // Not stuck at a rev it never held: the next commit reaches it as an event.
         await host.Store.PutAsync(new StatePutParams("op-c", [new SharedWrite(QuickKey, Value("[{\"Id\":\"c\",\"Name\":\"Third\",\"Text\":\"C\"}]"))]));
-        await UntilAsync(async () => (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Third", "A following the next commit");
+        await Until(async () => (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Third", "A following the next commit");
         Console.WriteLine("PASS A write committed, its answer lost and then overtaken by another device's write ends on the other device's words: the replica keeps the newest rev it passed over, sees the answer is older, and reads the host's row back");
     }
 
@@ -663,7 +663,7 @@ internal static class ProtocolSharedStateChecks
         // The snapshot (same epoch, below the horizon) keeps A's pending write; the repeat is answered rev 3 from the
         // server's record, older than the snapshot, so the row is read back: deleted on the server, deleted here.
         await Until(() => a.Lines.Count("^shared sync reset=true") > resets, "the snapshot below the horizon");
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).Count == 0, "A dropping the row the host deleted");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).Count == 0, "A dropping the row the host deleted");
         await a.HeardAsync(QuickKey);
         Check(host.Lines.Count("^shared put repeat$") == 1 && (await host.RowsAsync()).All(row => row.Key != QuickKey), "the host's row is not the one A was left with");
         Check(await a.Replica.ReadAsync(QuickKey) is null && (await a.Replica.KeysAsync(QuickReplyBook.Category + ":")).Count == 0);
@@ -679,12 +679,12 @@ internal static class ProtocolSharedStateChecks
         using var a = new Device(host, root.Sub("a"));
         await a.SyncedAsync();
         await a.Book.SaveAsync(Profile, [new QuickReply("", "Kept", "On the host")]);
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "the first write");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "the first write");
         // The server now files keys under another profile: A's next write is answered refused, and A takes the server's
         // row back instead of keeping words the server never took.
         host.UseProfile(NotificationIdentity.ProfileOf("google-direct:repaired")!);
         await a.Book.SaveAsync(Profile, [new QuickReply("", "Refused", "Not on the host")]);
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Kept", "A taking the host's row back");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Kept", "A taking the host's row back");
         Check(a.Lines.Has("^shared put refused n=1$") && (await host.RowsAsync()).Single().Rev == 1);
         // Where the server holds no row at all, the replica's goes.
         using var other = NewHost();
@@ -692,7 +692,7 @@ internal static class ProtocolSharedStateChecks
         using var b = new Device(other, root.Sub("b"));
         await b.SyncedAsync();
         await b.Book.SaveAsync(Profile, [new QuickReply("", "Alone", "Never kept")]);
-        await UntilAsync(async () => await b.Replica.PendingCountAsync() == 0 && (await b.Book.LoadAsync(Profile)).Count == 0, "B dropping what the host refused");
+        await Until(async () => await b.Replica.PendingCountAsync() == 0 && (await b.Book.LoadAsync(Profile)).Count == 0, "B dropping what the host refused");
         await b.HeardAsync(QuickKey);
         Check((await other.RowsAsync()).Count == 0);
 
@@ -709,7 +709,7 @@ internal static class ProtocolSharedStateChecks
         await Until(() => a.Lines.Has("^shared put failed reason=refused$"), "the refusal");
         Check(await a.Replica.PendingCountAsync() == 1 && (await a.Book.LoadAsync(Profile)).Single().Name == "Later", "a refused request dropped the write");
         host.Sever();
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "the write going again after the reconnect");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "the write going again after the reconnect");
         Check((await host.Store.GetAsync(new StateGetParams([QuickKey]))).Rows.Single().Value!.Value.GetRawText().Contains("Later"));
         Console.WriteLine("PASS A write the host answers refused is dropped and replaced by the host's row (or removed where the host has none), while a request refused at the door keeps its write queued and sends it again");
     }
@@ -729,7 +729,7 @@ internal static class ProtocolSharedStateChecks
         // Folded as they are queued, so the queue holds one unsent write a key however long it waits.
         Check(await a.Replica.PendingCountAsync() == 1);
         host.Down = false;
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "the folded write");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "the folded write");
         // Five edits of one key, one put: the newest, with its own operation id.
         Check(host.Served.Count(ProtocolMethods.StatePut) == 1 && a.Lines.Has("^shared put n=1 conflicts=0 ms=\\d+$"));
         Check((await host.RowsAsync()).Single() is { Rev: 1 } row && row.Value!.Value.GetRawText().Contains("Edit 5"));
@@ -1146,7 +1146,7 @@ internal static class ProtocolSharedStateChecks
         await fresh.PutAsync(new StatePutParams("op-other", [new SharedWrite(QuickKey, Value("[{\"Id\":\"z\",\"Name\":\"Theirs\",\"Text\":\"Other device\"}]"))]));
         host.Down = false;
         await Until(() => a.Lines.Count("^shared sync reset=true") == 3, "the second snapshot");
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "A's write being sent after the snapshot");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's write being sent after the snapshot");
         Check((await a.Book.LoadAsync(Profile)).Single().Name == "Mine", "the snapshot replaced a pending write");
         Check((await host.Store.GetAsync(new StateGetParams([QuickKey]))).Rows.Single() is { Rev: 2 } row && row.Value!.Value.GetRawText().Contains("Mine", StringComparison.Ordinal));
         Console.WriteLine("PASS A server whose space was made anew gives the client a snapshot: the replica drops the shared rows it held from the old space, keeps and then sends its pending write, and takes the new epoch");
@@ -1235,9 +1235,9 @@ internal static class ProtocolSharedStateChecks
         Check((await fresh.GetAsync(new StateGetParams([key]))).Rows.Single().Rev == 1, "the setup: the new space numbers from 1 again");
         host.Down = false;
         await Until(() => a.Lines.Count("^shared sync reset=true") == 2, "the snapshot of the new space");
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "A's write being answered");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's write being answered");
         Check((await fresh.GetAsync(new StateGetParams([key]))).Rows.Single() is { Rev: 1 } row && row.Value!.Value.GetBoolean(), "the old space's condition overwrote the new space's private reading");
-        await UntilAsync(async () => await a.Replica.ReadAsync(key) is { } held && Encoding.UTF8.GetString(held) == "true", "A taking the host's row");
+        await Until(async () => await a.Replica.ReadAsync(key) is { } held && Encoding.UTF8.GetString(held) == "true", "A taking the host's row");
         Console.WriteLine("PASS A conditional write that waited offline across a reset (its rev from the old space) loses to the new space's row instead of matching it by number, and the replica ends with the host's row");
     }
 
@@ -1260,9 +1260,9 @@ internal static class ProtocolSharedStateChecks
         var fresh = host.Replace();
         host.Down = false;
         await Until(() => a.Lines.Count("^shared sync reset=true") == 2, "the snapshot of the new space");
-        await UntilAsync(async () => await a.Replica.PendingCountAsync() == 0, "A's write being answered");
+        await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's write being answered");
         Check((await fresh.GetAsync(new StateGetParams([key]))).Rows.Count == 0, "the write landed in the new space");
-        await UntilAsync(async () => await a.Replica.ReadAsync(key) is null, "the replica taking the host's none");
+        await Until(async () => await a.Replica.ReadAsync(key) is null, "the replica taking the host's none");
         Console.WriteLine("PASS A conditional write from another space that finds no row is answered conflict with none, and the replica drops the value it queued instead of keeping it");
     }
 
@@ -1300,7 +1300,7 @@ internal static class ProtocolSharedStateChecks
         host.Down = false;
         using var upgraded = new Device(host, folder);
         await Until(() => upgraded.Lines.Count("^shared sync reset=true") == 1, "the snapshot of the new space");
-        await UntilAsync(async () => await upgraded.Replica.PendingCountAsync() == 0, "the old write being answered");
+        await Until(async () => await upgraded.Replica.PendingCountAsync() == 0, "the old write being answered");
         Check((await fresh.GetAsync(new StateGetParams([key]))).Rows.Single() is { Rev: 1 } row && row.Value!.Value.GetBoolean(), "a write queued by an older build turned reading off in a space made anew");
         Console.WriteLine("PASS A conditional write queued by a build from before the epoch was kept is labelled by the migration with the replica's epoch, so it loses to a space made anew instead of matching its rev 1");
     }
@@ -1318,7 +1318,7 @@ internal static class ProtocolSharedStateChecks
         // The largest book there is: 50 replies of 2,000 characters, well over the 64 KiB a row carries inline.
         var book = Enumerable.Range(0, QuickReplyBook.MaxEntries).Select(i => new QuickReply("", "Reply " + i, new string((char)('a' + i % 26), QuickReplyBook.MaxTextLength))).ToList();
         await a.Book.SaveAsync(Profile, book);
-        await UntilAsync(async () => (await b.Book.LoadAsync(Profile)).Count == QuickReplyBook.MaxEntries, "B holding the large book");
+        await Until(async () => (await b.Book.LoadAsync(Profile)).Count == QuickReplyBook.MaxEntries, "B holding the large book");
         Check(host.Served.Count(ProtocolMethods.StateGet) >= 1, "the large value was not read by its key");
         var row = (await host.Store.SyncAsync(new StateSyncParams())).Rows.Single();
         Check(row is { Value: null, Deleted: false } && row.Size > SharedLimits.InlineBytes, "a large row came inline in a page");

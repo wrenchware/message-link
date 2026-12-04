@@ -206,7 +206,7 @@ internal static class ProtocolSharedReadChecks
         public async Task SettledAsync(string what)
         {
             await Marks.Settled.WaitAsync(Deadline);
-            await UntilAsync(async () => await Device.Replica.PendingCountAsync() == 0, what);
+            await Until(async () => await Device.Replica.PendingCountAsync() == 0, what);
         }
 
         public bool AllPrivate => PrivateReading.All.All(Reading.IsOn);
@@ -225,8 +225,10 @@ internal static class ProtocolSharedReadChecks
         (await host.Store.GetAsync(new StateGetParams([ReadHereKey]))).Rows.FirstOrDefault(row => row is { Deleted: false, Value: not null })?.Value is { } value
             ? JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(value.GetRawText()) : null;
 
-    private static async Task<bool?> HostChoiceAsync(TestServer host, ReadService service) =>
-        (await host.RowsAsync()).FirstOrDefault(row => row.Key == ChoiceKey(service))?.Value is { } value ? value.GetBoolean() : null;
+    private static async Task<bool?> HostChoiceAsync(TestServer host, ReadService service) => Choice(await host.RowsAsync(), service);
+
+    private static bool? Choice(IReadOnlyList<SharedRow> rows, ReadService service) =>
+        rows.FirstOrDefault(row => row.Key == ChoiceKey(service))?.Value is { } value ? value.GetBoolean() : null;
 
     private static bool Holds(ReadHereMarks marks, params (string Chat, DateTimeOffset At)[] expected) =>
         marks.Count == expected.Length && expected.All(pair => marks.Through(pair.Chat) == pair.At);
@@ -348,7 +350,7 @@ internal static class ProtocolSharedReadChecks
         Check(a.Service.Reads == 0 && a.Reading.WithheldReads == 1 && await Unread(a, "messenger:x") == 0);
         // B's row is not bold any more, with no reload and without B asking its service anything; y, which nobody read,
         // still is.
-        await UntilAsync(async () => await Unread(b, "messenger:x") == 0, "A's private read on B's list");
+        await Until(async () => await Unread(b, "messenger:x") == 0, "A's private read on B's list");
         Check(await Unread(b, "messenger:y") == 2 && b.Marks.Through("messenger:x") == at && b.Service.Reads == 0);
         // The service still says unread, which is what the other person and the phone see; only the marks differ.
         Check((await b.Ui.ReadAsync(() => b.List.AllLoadedChats.Single(chat => chat.Id == "messenger:x"))).UnreadCount == 1);
@@ -387,7 +389,7 @@ internal static class ProtocolSharedReadChecks
         host.Down = false;
         await Until(() => a.Lines.Count("^shared sync reset=true") == 2, "the snapshot of the new space");
         release.SetResult();
-        await UntilAsync(async () => await a.Device.Replica.PendingCountAsync() == 0, "the write being answered");
+        await Until(async () => await a.Device.Replica.PendingCountAsync() == 0, "the write being answered");
         Check(await HostChoiceAsync(host, ReadService.Messenger) == true, "a choice made against the old space turned reading off in the new one");
         await Until(() => a.Reading.IsOn(ReadService.Messenger), "the device showing the host's private row");
         Console.WriteLine("PASS A \"not private\" choice made against a row of one space is queued with that space's epoch, so a snapshot of a new space between the choice and the queue cannot make it match the new space's row of the same number");
@@ -715,10 +717,9 @@ internal static class ProtocolSharedReadChecks
         a.Shared.Writer = real;
         await a.Shared.RefreshAsync();
         await a.SettledAsync("the kept choice sent");
-        await Until(() => b.Reading.IsOn(ReadService.Instagram), "the kept private choice on B");
-        // Waited for, not read once: read once right after B's answer, the host's rows failed this once on a loaded PC
-        // and passed alone (#5).
-        await UntilAsync(async () => await HostChoiceAsync(host, ReadService.Instagram) == true && await HostChoiceAsync(host, ReadService.GoogleVoice) is null,
+        // Waited for at the host, which is where the kept choice is written: B holds no Instagram row, which reads as
+        // private already, and A's replica can report nothing pending before the kept write is queued (#5).
+        await host.RowsWhenAsync(rows => Choice(rows, ReadService.Instagram) == true && Choice(rows, ReadService.GoogleVoice) is null,
             "the kept private choice on the host and no \"not private\" one");
         Console.WriteLine("PASS A private choice is always written (even over \"no row\"), a \"not private\" one is written against the rev it was chosen against and loses to a newer write, a private one that failed to write is kept and tried again, and a \"not private\" one that failed is let go");
     }
@@ -1179,7 +1180,7 @@ internal static class ProtocolSharedReadChecks
         await Until(() => a.Device.Client.IsConnected && a.Device.Replica.ServerNow.Settling, "a connection that is not settled");
         await a.Marks.EnsureLoadedAsync();
         held.Release();
-        await UntilAsync(async () => await HostMarksAsync(host) is { Count: 2 }, "A's marks from the run before on the host");
+        await Until(async () => await HostMarksAsync(host) is { Count: 2 }, "A's marks from the run before on the host");
         await a.Marks.Settled.WaitAsync(Deadline);
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
@@ -1219,7 +1220,7 @@ internal static class ProtocolSharedReadChecks
         await b.SettledAsync("B's marks sent");
         using var a = new Peer(host, root.Sub("a"), adapter: failFirstFold);
         await a.Device.SyncedAsync();
-        await UntilAsync(async () => await a.Device.Replica.PendingCountAsync() == 0, "A's saved marks offered and answered");
+        await Until(async () => await a.Device.Replica.PendingCountAsync() == 0, "A's saved marks offered and answered");
         if (failFirstFold)
         {
             _ = a.Device.Adapter.FailNextWrite(ReadHereKey);
@@ -1238,7 +1239,7 @@ internal static class ProtocolSharedReadChecks
         Check(kept is not null && kept.Count == expected.Length && expected.All(pair => kept[pair.Item1] == pair.Item2), "the host's row is not the fold");
         Check(a.Told.Count == 0 && !a.Lines.Has("^shared local replaced"), "a replacement of the marks was told");
         // Folded in and written, the copy goes, so a later load does not fold it in again over another device's row.
-        await UntilAsync(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once folded in");
+        await Until(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once folded in");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS Marks made against a host below version 7 and replaced by another device's row in the first sync after the upgrade, before anything read them, are kept and folded in at the load{(failFirstFold ? ", the copy kept through a failed write of the fold until the server holds it" : "")} ({clock.ElapsedMilliseconds} ms)");
     }
@@ -1258,7 +1259,7 @@ internal static class ProtocolSharedReadChecks
         await a.ReadyAsync();
         delayed.Arm();
         a.Marks.Mark("messenger:x", At(10));
-        await UntilAsync(async () => (await HostMarksAsync(host))?.ContainsKey("messenger:x") == true, "A's mark committed");
+        await Until(async () => (await HostMarksAsync(host))?.ContainsKey("messenger:x") == true, "A's mark committed");
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(ReadHereKey, JsonSerializer.SerializeToElement(new Dictionary<string, DateTimeOffset>
         {
             ["messenger:other"] = At(5),
@@ -1291,7 +1292,7 @@ internal static class ProtocolSharedReadChecks
             await first.ReadyAsync();
             delayed.Arm();
             first.Marks.Mark("messenger:x", At(10));
-            await UntilAsync(async () => (await HostMarksAsync(host))?.ContainsKey("messenger:x") == true, "A's mark committed");
+            await Until(async () => (await HostMarksAsync(host))?.ContainsKey("messenger:x") == true, "A's mark committed");
             await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(ReadHereKey, JsonSerializer.SerializeToElement(new Dictionary<string, DateTimeOffset>
             {
                 ["messenger:other"] = At(5),
@@ -1343,12 +1344,12 @@ internal static class ProtocolSharedReadChecks
         using (var second = new Peer(host, root.Sub("a")))
         {
             await second.Device.SyncedAsync();
-            await UntilAsync(async () => await second.Device.Replica.PendingCountAsync() == 0
+            await Until(async () => await second.Device.Replica.PendingCountAsync() == 0
                 && await second.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is not null, "A's saved marks offered, lost and kept");
             // The fold's write lands on A, and the host cannot take it before A quits.
             puts.Fail = true;
             await second.Marks.EnsureLoadedAsync();
-            await UntilAsync(async () => await second.Device.Replica.PendingCountAsync() == 1 && second.Lines.Has("^shared put failed"), "the fold waiting for the host");
+            await Until(async () => await second.Device.Replica.PendingCountAsync() == 1 && second.Lines.Has("^shared put failed"), "the fold waiting for the host");
         }
         puts.Fail = false;
         b.Marks.Mark("messenger:z", At(6));
@@ -1368,7 +1369,7 @@ internal static class ProtocolSharedReadChecks
         var kept = await HostMarksAsync(host);
         Check(kept is not null && kept.Count == expected.Length && expected.All(pair => kept[pair.Item1] == pair.Item2), "the host's row lost A's kept marks");
         Check(a.Told.Count == 0, "a replacement of the marks was told");
-        await UntilAsync(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
+        await Until(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS A fold of kept marks that waits for the host across a restart keeps its copy until the host holds it, so the write losing to another device's newer row loses none of them ({clock.ElapsedMilliseconds} ms)");
     }
@@ -1424,7 +1425,7 @@ internal static class ProtocolSharedReadChecks
         var kept = await HostMarksAsync(host);
         Check(kept is not null && kept.Count == expected.Length && expected.All(pair => kept[pair.Item1] == pair.Item2), "the host's row lost A's mark made behind the offer");
         Check(a.Told.Count == 0, "a replacement of the marks was told");
-        await UntilAsync(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
+        await Until(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS An offer of saved marks that loses after a restart keeps the marks made behind it too, and folds them all into the other device's row ({clock.ElapsedMilliseconds} ms)");
     }
@@ -1457,11 +1458,11 @@ internal static class ProtocolSharedReadChecks
         using (var second = new Peer(host, root.Sub("a")))
         {
             await second.Device.SyncedAsync();
-            await UntilAsync(async () => await second.Device.Replica.PendingCountAsync() == 0
+            await Until(async () => await second.Device.Replica.PendingCountAsync() == 0
                 && await second.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is not null, "A's saved marks offered, lost and kept");
             puts.Fail = true;
             await second.Marks.EnsureLoadedAsync();
-            await UntilAsync(async () => await second.Device.Replica.PendingCountAsync() == 1 && second.Lines.Has("^shared put failed"), "the fold waiting for the host");
+            await Until(async () => await second.Device.Replica.PendingCountAsync() == 1 && second.Lines.Has("^shared put failed"), "the fold waiting for the host");
         }
         puts.Fail = false;
         b.Marks.Mark("messenger:z", At(6));
@@ -1480,7 +1481,7 @@ internal static class ProtocolSharedReadChecks
         await b.SettledAsync("B caught up");
         var kept = await HostMarksAsync(host);
         Check(kept is not null && kept.Count == expected.Length && expected.All(pair => kept[pair.Item1] == pair.Item2), "the host's row lost A's kept marks");
-        await UntilAsync(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
+        await Until(async () => await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is null, "the copy let go once the host held it");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS A write that loses and stops before the host's row is taken leaves that row to be read back, so the next run folds the kept marks into it ({clock.ElapsedMilliseconds} ms)");
     }
@@ -1651,7 +1652,7 @@ internal static class ProtocolSharedReadChecks
         });
         a.Mend();
         // The reload's write holds A's mark made again over the other device's row, and the server takes it.
-        await UntilAsync(async () => await HostMarksAsync(host) is { } held && held.GetValueOrDefault("messenger:r2") == At(2) && held.GetValueOrDefault("messenger:other") == At(5),
+        await Until(async () => await HostMarksAsync(host) is { } held && held.GetValueOrDefault("messenger:r2") == At(2) && held.GetValueOrDefault("messenger:other") == At(5),
             "the reload's recovery write on the host");
         await marks.Settled.WaitAsync(Deadline);
         Check(marks.Through("messenger:r2") == At(2) && marks.Through("messenger:other") == At(5) && marks.Through("messenger:r1") == At(1) && marks.Unconfirmed == 0, "A's marks are not the host's");

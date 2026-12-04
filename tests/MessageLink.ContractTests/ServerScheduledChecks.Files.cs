@@ -83,8 +83,8 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled.Ended("messenger", null, began);
         Check((await host.RowsAsync()).Select(row => row.Id).Order().SequenceEqual(new[] { kept.Id!, later.Id! }.Order()), "a message made after the end began went with it, or one made before stayed");
         await host.Scheduled.Ended("messenger", null);
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ } left] && left.Id == kept.Id, "the removed account's message to go");
-        await UntilAsync(async () => (await host.Files.HeldAsync()) is [{ } held] && held.Id == kept.Id, "its files to go with it");
+        await Until(async () => (await host.RowsAsync()) is [{ } left] && left.Id == kept.Id, "the removed account's message to go");
+        await Until(async () => (await host.Files.HeldAsync()) is [{ } held] && held.Id == kept.Id, "its files to go with it");
         await host.MoveAsync(TimeSpan.FromMinutes(5));
         lock (host.Provider.Frames) Check(!host.Provider.Frames.Any(frame => frame.Chat == MessengerChat),"a message of the removed account went");
         Console.WriteLine("PASS Scheduled files: an account removed from the server takes its scheduled messages and their files with it; another service's stay");
@@ -102,14 +102,14 @@ internal static partial class ServerScheduledChecks
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => host.Provider.Sends == 2, "the second photo to be asked");
         await host.CrashAsync();
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed, SentFiles: 2, TextSent: false }],
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed, SentFiles: 2, TextSent: false }],
             "what was never asked to be kept as not sent");
-        await UntilAsync(async () => (await Unsettled(host)).Any(record => record.ScheduledId == created.Id), "the interrupted attempt's record");
+        await Until(async () => (await Unsettled(host)).Any(record => record.ScheduledId == created.Id), "the interrupted attempt's record");
         Check(await HeldFilesAsync(host) == 1, "the files of a message with something left went");
         var kept = await host.RowAsync(created.Id!);
         host.Provider.Hold = 0;
         Check((await host.Scheduled!.SendNowAsync(new ScheduledCommandParams("n-restart", created.Id!, kept.Rev))).Status == ScheduledStatuses.Done);
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
         // Two before the stop, then the third photo with the words as its caption: nothing asked twice.
         lock (host.Provider.Frames) Check(host.Provider.Frames.Count == 3 && host.Provider.Frames[^1] == (Chat, Words, null), string.Join(" / ", host.Provider.Frames.Select(frame => frame.Text)));
         Console.WriteLine("PASS Scheduled files: a server that stops mid-message keeps what it never asked as not sent, records the attempt, and Send now sends only that");
@@ -134,7 +134,7 @@ internal static partial class ServerScheduledChecks
         await Until(() => host.Provider.Sends == 1, "the first photo");
         host.Scopes = () => [new AccountScope("account", "messenger:" + NotificationIdentity.Hash("someone else"))];
         host.Provider.Hold = 0;
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account, SentFiles: 1 }], "the rest to be held");
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account, SentFiles: 1 }], "the rest to be held");
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 1, "a piece went from another account");
         Console.WriteLine("PASS Scheduled files: a message whose account changes between pieces holds the rest as not sent, never sending it from the other account");
@@ -166,7 +166,7 @@ internal static partial class ServerScheduledChecks
         host.LiveKey = () => LocalKey;
         host.Scopes = () => [new AccountScope("account", "messenger:" + NotificationIdentity.Hash("someone else"))];
         save!.SetResult();
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account, SentFiles: 1 }], "the rest to be held");
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account, SentFiles: 1 }], "the rest to be held");
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 1, "a piece went from the account signed in while its progress was saved");
         Console.WriteLine("PASS Scheduled files: an account that changes while a piece's progress is saved holds that piece, never sending it from the other account");
@@ -205,12 +205,12 @@ internal static partial class ServerScheduledChecks
         Check((await host.RowsAsync()) is [{ State: ScheduledSendState.Sending, SentFiles: 2, TextSent: false, Asking: { Number: 1, Files: 1, Words: false } }]);
         host.Provider.ChatGate = null;
         await host.CrashAsync();
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed, SentFiles: 1, TextSent: false, Asking: null }],
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed, SentFiles: 1, TextSent: false, Asking: null }],
             "the photo never asked to be still to go");
         Check((await Unsettled(host)).Length == 0 && host.Provider.Sends == 1, "a piece never asked was recorded as one that may have gone");
         var kept = await host.RowAsync(created.Id!);
         Check((await host.Scheduled!.SendNowAsync(new ScheduledCommandParams("n-unasked-piece", created.Id!, kept.Rev))).Status == ScheduledStatuses.Done);
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
         lock (host.Provider.Frames) Check(host.Provider.Frames.Count == 2 && host.Provider.Frames[^1] == (MessengerChat, Words, null), string.Join(" / ", host.Provider.Frames.Select(frame => frame.Text)));
         account.SetResult();
         Console.WriteLine("PASS Scheduled files: a server that stops after a piece's progress is saved, before the piece is asked, keeps that piece still to go and sends it once");
@@ -237,7 +237,7 @@ internal static partial class ServerScheduledChecks
             && host.JournalBlob is { } blob && Regex.IsMatch(Encoding.UTF8.GetString(blob), $"\"id\":\"{piece}\",\"fp\":\"[0-9A-F]+\",\"state\":\"failed\""), "the refusal on disk and the correction held");
         host.LiveKey = () => LocalKey;
         await host.CrashAsync();
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, SentFiles: 1, TextSent: false, Asking: null }],
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, SentFiles: 1, TextSent: false, Asking: null }],
             "the refused photo to be still to go");
         Check((await Unsettled(host)).Length == 0 && host.Provider.Sends == 2, "a refused piece was recorded as one that may have gone, or something was sent again");
         // Told as the live refusal is: no hold notice (a push to the phones).
@@ -302,11 +302,11 @@ internal static partial class ServerScheduledChecks
         Check(await host.Scheduled.ReadFileAsync(created.Id!, 2) is { } third && third.AsSpan().SequenceEqual(Bytes(2)), "a kept file reads back as it was sent up");
         Check(File.ReadAllBytes(Path.Combine(host.Root, "scheduled-files.db")).AsSpan().IndexOf(Bytes(2).AsSpan(0, 64)) < 0, "a file is kept in the clear");
         await host.MoveAsync(TimeSpan.FromMinutes(5));
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the message to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the message to go");
         // An album, then the words as their own message (an album carries no caption), each under its own piece id.
         lock (host.Provider.Frames) Check(host.Provider.Frames is [(Chat, "Synthetic album", null), (Chat, Words, null)], "the pieces went as Send sends them");
         Check(host.Journal.Lookup(ServerScheduledSendsPieceId(created.Id!, 1, 0)).State == OpState.Done && host.Journal.Lookup(ServerScheduledSendsPieceId(created.Id!, 1, 1)).State == OpState.Done);
-        await UntilAsync(async () => await HeldFilesAsync(host) == 0, "the files to go with the message");
+        await Until(async () => await HeldFilesAsync(host) == 0, "the files to go with the message");
         Check(await host.Scheduled.ReadFileAsync(created.Id!, 0) is null);
         await host.MoveAsync(TimeSpan.FromHours(6));
         Check(host.Provider.Sends == 2, "a piece went again");
@@ -345,7 +345,7 @@ internal static partial class ServerScheduledChecks
         {
             var left = (await host.RowsAsync()).Length - 1;
             await host.MoveAsync(TimeSpan.FromMinutes(minutes));
-            await UntilAsync(async () => (await host.RowsAsync()).Length == left, "the message to go");
+            await Until(async () => (await host.RowsAsync()).Length == left, "the message to go");
         }
         lock (host.Provider.Frames)
             Check(host.Provider.Frames is [(Chat, Words, null), (Chat, "Synthetic attachment", null), (Chat, Words, "quoted"), (Chat, "Synthetic attachment", null)],
@@ -399,7 +399,7 @@ internal static partial class ServerScheduledChecks
         // The second photo is refused: the first went, the rest did not.
         host.Provider.Fail = number => number == 2 ? new BackendException(BackendFailure.Forbidden, "The service refused it.") : null;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, SentFiles: 1, TextSent: false }],
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, SentFiles: 1, TextSent: false }],
             "the message to be kept with what is left");
         var kept = await host.RowAsync(created.Id!);
         Check(kept.Item.FilesLeft.Select(left => left.Place).SequenceEqual([1, 2]) && kept.Item.Attachments.Count == 2, "what is left is not the files that did not go");
@@ -409,14 +409,14 @@ internal static partial class ServerScheduledChecks
         host.Provider.Fail = null;
         var now = await host.Scheduled.SendNowAsync(new ScheduledCommandParams("n-partly", created.Id!, kept.Rev));
         Check(now.Status == ScheduledStatuses.Done);
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
         lock (host.Provider.Frames) Check(host.Provider.Frames.Count == 5 && host.Provider.Frames[^1] == (Chat, Words, null), "Send now sent again what had gone");
         Check(host.Journal.Lookup(ServerScheduledSendsPieceId(created.Id!, 1, 1)).State == OpState.Failed && host.Journal.Lookup(ServerScheduledSendsPieceId(created.Id!, 2, 0)).State == OpState.Done);
         // A piece's request names the place it sends, not its position among what was left, so a server that stops
         // mid-piece and starts on newer code repeats the same request under its id: the journal answers that repeat,
         // and would refuse any other request.
         await RepeatPieceAsync(host, created.Id!, 2, 0, 1, null);
-        await UntilAsync(async () => await HeldFilesAsync(host) == 0, "the files to go");
+        await Until(async () => await HeldFilesAsync(host) == 0, "the files to go");
         Console.WriteLine("PASS Scheduled files: a message sent part of the way is kept as not sent with only what is left, never goes on by itself, and Send now sends only that, under new ids");
     }
 
@@ -430,12 +430,12 @@ internal static partial class ServerScheduledChecks
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         // The first photo's outcome is unknown: recorded, counted as gone, and the second photo and the words wait as
         // not sent.
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, SentFiles: 1 }], "the rest to be kept");
-        await UntilAsync(async () => (await Unsettled(host)).Any(record => record.OperationId == ServerScheduledSendsPieceId(created.Id!, 1, 0)), "the unknown piece's record");
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, SentFiles: 1 }], "the rest to be kept");
+        await Until(async () => (await Unsettled(host)).Any(record => record.OperationId == ServerScheduledSendsPieceId(created.Id!, 1, 0)), "the unknown piece's record");
         host.Provider.Fail = null;
         var kept = await host.RowAsync(created.Id!);
         Check((await host.Scheduled.SendNowAsync(new ScheduledCommandParams("n-unknown", created.Id!, kept.Rev))).Status == ScheduledStatuses.Done);
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the rest to go");
         // The one photo left carries the words as its caption: two frames in all.
         lock (host.Provider.Frames) Check(host.Provider.Frames is [_, (Chat, Words, null)], "the piece of unknown outcome was sent again: " + string.Join(" / ", host.Provider.Frames.Select(frame => frame.Text)));
         Console.WriteLine("PASS Scheduled files: a piece of unknown outcome is recorded and counted as gone, never sent again; what follows it waits as not sent for Send now");
@@ -449,7 +449,7 @@ internal static partial class ServerScheduledChecks
         var crashed = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-crash", Chat, Words, Start.AddMinutes(1), Files: await PhotosAsync(host, 1)));
         Check(await HeldFilesAsync(host) == 2 && (await host.Files.HeldAsync()).All(held => !held.Pending), "a made message's files were left pending");
         Check((await host.CancelNowAsync(cancelled.Id!)).Status == ScheduledStatuses.Done);
-        await UntilAsync(async () => await HeldFilesAsync(host) == 1, "a cancelled message's files to go");
+        await Until(async () => await HeldFilesAsync(host) == 1, "a cancelled message's files to go");
         // A server that dies mid-send: the message is carried as interrupted, never sent, and its files go with its
         // row.
         host.Provider.SendGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -458,8 +458,8 @@ internal static partial class ServerScheduledChecks
         // Files a create kept just before the server died, for a message it never made: removed at the next start.
         await host.Files.PutAsync("host:scheduled:never-made", [Bytes(5)]);
         await host.CrashAsync();
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the interrupted message to leave");
-        await UntilAsync(async () => await HeldFilesAsync(host) == 0, "the files of an interrupted message and of one never made to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the interrupted message to leave");
+        await Until(async () => await HeldFilesAsync(host) == 0, "the files of an interrupted message and of one never made to go");
         Check(host.Provider.Sends == 1);
         Console.WriteLine("PASS Scheduled files: a message's files go with its row (cancelled, interrupted), and files kept for a message the server never made are removed at its next start");
     }
@@ -489,7 +489,7 @@ internal static partial class ServerScheduledChecks
         // nothing of it.
         var taken = await current.Client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, new(ProtocolClient.NewOperationId(), created.Id!, rev));
         Check(taken is { Status: ScheduledStatuses.Done, Text: { Text: Words, ReplyToId: "quoted", Files: [{ Place: 0 }, { Place: 1, File.Name: "photo-1.jpg" }] } }, taken.Message);
-        await UntilAsync(async () => await HeldFilesAsync(host) == 0, "the files of a message taken back to go");
+        await Until(async () => await HeldFilesAsync(host) == 0, "the files of a message taken back to go");
         Check(await host.Scheduled.ReadFileAsync(created.Id!, 0) is null);
         Console.WriteLine("PASS Scheduled files: a client reads a scheduled file by its id through media.read; a client of 36's edit of a message with files is refused, and one of 37's hands back the words, reply and files by place");
     }

@@ -19,27 +19,6 @@ internal static class SharedRig
 {
     internal const string LocalKey = "google-direct:synthetic-device";
     internal static readonly string Profile = NotificationIdentity.ProfileOf(LocalKey)!;
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
-    internal static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
-    internal static async Task UntilAsync(Func<Task<bool>> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
 
     internal sealed class Folder : IDisposable
     {
@@ -163,7 +142,28 @@ internal static class SharedRig
         public void UseProfile(string filedUnder)
         {
             profile = filedUnder;
-            Store.Attach(change => Log.AppendShared(change), _ => Task.FromResult<string?>(filedUnder));
+            Store.Attach(change =>
+            {
+                Log.AppendShared(change);
+                Interlocked.Exchange(ref committed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+            }, _ => Task.FromResult<string?>(filedUnder));
+        }
+
+        // Completed by the store's next commit (its continuations run outside the store's gate).
+        private TaskCompletionSource committed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The host's rows once <paramref name="holds"/> says they hold what a check waits for: read now, then
+        /// again after each commit the store makes.</summary>
+        public async Task<IReadOnlyList<SharedRow>> RowsWhenAsync(Func<IReadOnlyList<SharedRow>, bool> holds, string what)
+        {
+            while (true)
+            {
+                // Taken before the read, so a commit made during it is not missed.
+                var next = Volatile.Read(ref committed).Task;
+                var rows = await RowsAsync();
+                if (holds(rows)) return rows;
+                await Within(next, what);
+            }
         }
 
         /// <summary>The server started again: another event log, so a client's feed cannot resume and is handed a
@@ -389,11 +389,11 @@ internal static class SharedRig
         /// applied, and the stores read the server's rows. The view must show that connection up: its number moves
         /// before it is, and in between the view is the one with none, settled by the connection before.
         /// </summary>
-        public Task ConnectedAsync(int after) => UntilAsync(async () => Client.ConnectionNumber > after
+        public Task ConnectedAsync(int after) => Until(async () => Client.ConnectionNumber > after
             && (await Replica.ServerKnownAsync()) is { Connected: not null, Settling: false }, "a connection to settle");
 
         /// <summary>Nothing of this device's waits for the server.</summary>
-        public Task SettledAsync(string what) => UntilAsync(async () => await Replica.PendingCountAsync() == 0, what);
+        public Task SettledAsync(string what) => Until(async () => await Replica.PendingCountAsync() == 0, what);
 
         public virtual void Dispose()
         {

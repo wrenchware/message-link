@@ -343,7 +343,7 @@ internal static class ScheduledSendTraceChecks
         await rig.MoveAsync(TimeSpan.FromMinutes(5));
         Check(rig.Sender.Calls == 1 && rig.Scheduled.Find(item.Id)?.State == ScheduledSendState.Sending);
         rig.Sender.Block.SetResult(new SendReceipt(Chat, "pending-blocked"));
-        await Settle(() => rig.Scheduled.Find(item.Id) is null);
+        await Until(() => rig.Scheduled.Find(item.Id) is null);
         trace.Expect("sending refuses",
             "00:00:00 changed *",
             "00:00:00 ask",
@@ -399,7 +399,7 @@ internal static class ScheduledSendTraceChecks
             var asking = new TaskCompletionSource();
             rig.Sender.PermissionGate = asking.Task;
             rig.Clock.Advance(TimeSpan.FromMinutes(1));
-            await Settle(() => rig.Sender.Asked > 0);
+            await Until(() => rig.Sender.Asked > 0);
             var pressed = ui.Run(() => rig.Scheduled.SendNowAsync(item.Id));
             await ui.Drain();
             Check(trace.Count("log send_now") == 1 && rig.Sender.Calls == 0);
@@ -429,7 +429,7 @@ internal static class ScheduledSendTraceChecks
             rig.Sender.Block.SetResult(new SendReceipt(Chat, "pending-once"));
             // Polled: the blocked call's answer runs its continuations on the thread pool first
             // (RunContinuationsAsynchronously), and only from there reaches the interface thread.
-            await Settle(() => rig.Scheduled.All.Count == 0);
+            await Until(() => rig.Scheduled.All.Count == 0);
             Check(rig.Sender.Calls == 1);
         }
         Console.WriteLine("PASS Send later trace: the alarm, Send now and a connection coming back together send a message once");
@@ -450,7 +450,7 @@ internal static class ScheduledSendTraceChecks
             var write = rig.Store.HoldNext();
             rig.Clock.Advance(TimeSpan.FromMinutes(1));
             // Polled: the alarm's pass reaches the interface thread through the thread pool.
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1);
             trace.Mark("sending held");
             Check(!await ui.Run(() => rig.Scheduled.SendNowAsync(item.Id)));
             Check(!await ui.Run(() => rig.Scheduled.CancelAsync(item.Id)));
@@ -545,7 +545,7 @@ internal static class ScheduledSendTraceChecks
             var write = rig.Store.HoldNext();
             rig.Clock.Advance(TimeSpan.FromMinutes(20));
             // Polled: the alarm's pass reaches the interface thread through the thread pool.
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1);
             trace.Mark("hold held");
             var pressed = ui.Run(() => rig.Scheduled.SendNowAsync(item.Id));
             await ui.Drain();
@@ -588,7 +588,7 @@ internal static class ScheduledSendTraceChecks
             var write = rig.Store.HoldNext();
             rig.Clock.Advance(TimeSpan.FromMinutes(20));
             // Polled: the alarm's pass reaches the interface thread through the thread pool.
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1);
             trace.Mark("hold held");
             var edited = ui.Run(() => rig.Scheduled.TakeForEditAsync(item.Id));
             await ui.Drain();
@@ -682,7 +682,7 @@ internal static class ScheduledSendTraceChecks
             var gate = new TaskCompletionSource();
             rig.Store.Gate = gate.Task;
             rig.Clock.Advance(TimeSpan.FromMinutes(1));
-            await Settle(() => rig.Store.Waiting > 0);
+            await Until(() => rig.Store.Waiting > 0);
             rig.Scheduled.Stop();
             rig.Store.Gate = null;
             gate.SetResult();
@@ -741,7 +741,7 @@ internal static class ScheduledSendTraceChecks
             await rig.Scheduled.ScheduleAsync(Chat, "outcome words", rig.Clock.GetUtcNow().AddMinutes(1));
             arrange(rig);
             await rig.MoveAsync(TimeSpan.FromMinutes(1));
-            if (during is not null) { during(rig); await Settle(() => rig.Scheduled.All.Count == 0); }
+            if (during is not null) { during(rig); await Until(() => rig.Scheduled.All.Count == 0); }
             await rig.MoveAsync(TimeSpan.FromMinutes(1));
             Check(rig.Sender.Calls <= 1);
             return trace.Lines(skip: 5);
@@ -786,12 +786,6 @@ internal static class ScheduledSendTraceChecks
             "00:01:00 log overdue_held m1 reason=refused",
             "00:01:00 changed c");
         Console.WriteLine("PASS Send later trace: rejected, uncertain or cleared by the outbox the schedule ends; refused before submitting it is held, never retried");
-    }
-
-    private static async Task Settle(Func<bool> done)
-    {
-        for (var wait = 0; wait < 400 && !done(); wait++) await Task.Delay(5);
-        Check(done());
     }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

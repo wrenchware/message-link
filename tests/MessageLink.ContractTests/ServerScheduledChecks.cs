@@ -537,10 +537,10 @@ internal static partial class ServerScheduledChecks
         catch (SendException ex) when (ex.OutcomeUnknown) { }
         Check(host.Provider.Sends == 1);
         // Published behind the answer, never before it, so the row is waited for.
-        await UntilAsync(async () => (await Unsettled(host)).Length > 0, "the shared warning row");
+        await Until(async () => (await Unsettled(host)).Length > 0, "the shared warning row");
         Check((await Unsettled(host)).SingleOrDefault() is { OperationId: "ordinary-unknown", ChatId: Chat, State: UnsettledStates.Unknown, ScheduledId: null },
             "an ordinary uncertain send has no shared warning for the second device");
-        await UntilAsync(async () => (await second.Link.ReadUnsettledAsync()).Count == 1, "the second device's uncertain send warning");
+        await Until(async () => (await second.Link.ReadUnsettledAsync()).Count == 1, "the second device's uncertain send warning");
         // Changed redraws the composer, so it is raised on the interface thread that asked: dismissing from the pool
         // crashes the app.
         using var ui = new UiThread();
@@ -567,13 +567,13 @@ internal static partial class ServerScheduledChecks
         catch (SendException ex) when (ex.OutcomeUnknown) { }
         await ui.Run(async () => { asked.Value = true; await second.Interrupted.DismissAsync(Chat); return true; });
         Check(offThread == 0, "a server warning's refresh or dismissal redrew the composer off the interface thread");
-        await UntilAsync(async () => (await first.Link.ReadUnsettledAsync()).Count == 0, "dismissal on the first device");
+        await Until(async () => (await first.Link.ReadUnsettledAsync()).Count == 0, "dismissal on the first device");
         Check(host.Provider.Sends == 1 && host.Provider.ReadMarks == 0 && first.Sender.Sends == 0 && second.Sender.Sends == 0);
         // Replies use the same record, and a definite refusal remains definite rather than becoming an uncertain send.
         host.Provider.Fail = _ => new SendException(false, "Synthetic refusal");
         try { await first.Client.MutateAsync<ReplyParams, SendReceipt>(ProtocolMethods.MessagesReply, new("ordinary-refused-reply", Chat, "prior", Words)); Check(false); }
         catch (SendException ex) when (!ex.OutcomeUnknown) { }
-        await UntilAsync(async () => (await Unsettled(host)).Length > 0, "the refused reply's shared warning row");
+        await Until(async () => (await Unsettled(host)).Length > 0, "the refused reply's shared warning row");
         Check((await Unsettled(host)).Single() is { OperationId: "ordinary-refused-reply", State: UnsettledStates.Failed, Text: null });
         await second.Link.DismissUnsettledAsync("ordinary-refused-reply");
         host.Provider.Fail = null;
@@ -589,7 +589,7 @@ internal static partial class ServerScheduledChecks
         catch (SendException ex) when (ex.OutcomeUnknown) { }
         try { await first.Client.MutateAsync<AttachmentBatchParams, SendReceipt>(ProtocolMethods.AttachmentsSendBatch, new("ordinary-album", Chat, [await Upload(), await Upload()])); Check(false); }
         catch (SendException ex) when (ex.OutcomeUnknown) { }
-        await UntilAsync(async () => (await second.Link.ReadUnsettledAsync()).Count == 2, "the second device's attachment warnings");
+        await Until(async () => (await second.Link.ReadUnsettledAsync()).Count == 2, "the second device's attachment warnings");
         Check((await Unsettled(host)).All(row => row.State == UnsettledStates.Unknown && row.Text is null) && host.Uploads.Count == 0
             && host.Provider.Sends == 5 && host.Provider.ReadMarks == 0);
         NoWords(host, first, second);
@@ -685,7 +685,7 @@ internal static partial class ServerScheduledChecks
         Check(System.Text.Encoding.UTF8.GetString(host.JournalBlob!).Contains("sendChatId", StringComparison.Ordinal), "send metadata must precede the provider call");
         await host.CrashAsync();
         try { await send; Check(false); } catch (SendException ex) when (ex.OutcomeUnknown) { }
-        await UntilAsync(async () => (await second.Link.ReadUnsettledAsync()).Any(row => row.OperationId == "ordinary-crash"), "the restarted host's shared warning");
+        await Until(async () => (await second.Link.ReadUnsettledAsync()).Any(row => row.OperationId == "ordinary-crash"), "the restarted host's shared warning");
         Check(host.Journal.Lookup("ordinary-crash").Error is { OutcomeUnknown: true });
         await second.Link.DismissUnsettledAsync("ordinary-crash");
         // The pre-publication journal can still be on disk when a user dismisses. Replaying it cannot bring back the
@@ -907,7 +907,7 @@ internal static partial class ServerScheduledChecks
         Check(host.Provider.Frames[0].Text == Words && host.Provider.Frames[1].Text == "second synthetic words", "the interrupted message was handed over again");
         host.Provider.SendGate.SetResult();
         await host.MoveAsync(TimeSpan.FromHours(6));
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the settled row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the settled row to go");
         Check(host.Provider.Sends == 2 && host.Provider.Frames.Count(frame => frame.Text == Words) == 1);
         // A restart says so once, with a word and a tag.
         Check(host.Lines.Count("^scheduled interrupted id=[0-9a-f]{10}$") == 1);
@@ -933,7 +933,7 @@ internal static partial class ServerScheduledChecks
         await Task.Delay(30);
         await host.MoveAsync(TimeSpan.FromMinutes(20));
         await Until(() => host.Provider.Sends == 1, "the host to send by itself");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go with its receipt");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go with its receipt");
         // A reply goes as a reply, once, at its time.
         Check(host.Provider.Frames.Single() is { Text: Words, Reply: "quoted-message" });
         await host.MoveAsync(TimeSpan.FromHours(2));
@@ -1000,7 +1000,7 @@ internal static partial class ServerScheduledChecks
             var fresh = await host.RowAsync(created.Id!);
             Check((await host.Scheduled.CancelAsync(new ScheduledCommandParams("c-2", created.Id!, fresh.Rev))).Status == ScheduledStatuses.AlreadySending);
             host.Provider.SendGate.SetResult();
-            await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+            await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
             // Gone: a cancel at any rev is a conflict, the redraw from the replica, never a failure.
             Check((await host.Scheduled.CancelAsync(new ScheduledCommandParams("c-3", created.Id!, fresh.Rev))).Status == ScheduledStatuses.Conflict);
             Check(host.Provider.Sends == 1);
@@ -1131,7 +1131,7 @@ internal static partial class ServerScheduledChecks
         var taken = await device.Sends.TakeForEditAsync(plain.Id);
         Check(taken is { Text: Words, ReplyToId: "quoted-message", ReplyPreview: "Quoted preview" } && taken.ChatId == Chat && taken.Due == Start.AddHours(1));
         Check(device.Sends.Find(plain.Id) is null, "the row stays drawn after an edit took it");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to leave the host");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to leave the host");
         Check(await device.Sends.TakeForEditAsync(plain.Id) is null);
 
         // A row that is sending is refused its edit and its cancel, and keeps its words.
@@ -1146,7 +1146,7 @@ internal static partial class ServerScheduledChecks
         Check(answer.Status == ScheduledStatuses.AlreadySending && answer.Text is null, "an edit of a message that is sending gave its words back");
         Check(await device.Sends.TakeForEditAsync(item.Id) is null && !await device.Sends.CancelAsync(item.Id) && (await host.RowAsync(item.Id)).Item.State == ScheduledSendState.Sending);
         host.Provider.SendGate.SetResult();
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
         Check(host.Provider.Sends == 1);
         Console.WriteLine("PASS Scheduled sends: an edit takes a waiting row back whole and unschedules it, and an edit or cancel of one that is sending is refused as already sending, whichever client asks");
     }
@@ -1283,14 +1283,14 @@ internal static partial class ServerScheduledChecks
             var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-refused", Chat, Words, Start.AddMinutes(1)));
             host.Provider.Fail = number => number == 1 ? new BackendException(BackendFailure.Forbidden, "The service refused it.") : null;
             await host.MoveAsync(TimeSpan.FromMinutes(1));
-            await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, Attempt: 1 }], "the refused message to be kept");
+            await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, Attempt: 1 }], "the refused message to be kept");
             await host.MoveAsync(TimeSpan.FromHours(1));
             Check(host.Provider.Sends == 1, "a refused message was sent again by itself");
             var kept = await host.RowAsync(created.Id!);
             var now = await host.Scheduled.SendNowAsync(new ScheduledCommandParams("n-1", created.Id!, kept.Rev));
             Check(now.Status == ScheduledStatuses.Done);
             await Until(() => host.Provider.Sends == 2, "the second attempt");
-            await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+            await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
             Check(host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 1)).State == OpState.Failed && host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 2)).State == OpState.Done);
             await host.MoveAsync(TimeSpan.FromHours(6));
             Check(host.Provider.Sends == 2);
@@ -1302,8 +1302,8 @@ internal static partial class ServerScheduledChecks
             var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unknown", Chat, Words, Start.AddMinutes(1)));
             host.Provider.Fail = _ => new SendException(true, "The service did not say.");
             await host.MoveAsync(TimeSpan.FromMinutes(1));
-            await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
-            await UntilAsync(async () => (await Unsettled(host)).Any(record => record.ScheduledId == created.Id), "the record");
+            await Until(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
+            await Until(async () => (await Unsettled(host)).Any(record => record.ScheduledId == created.Id), "the record");
             await host.MoveAsync(TimeSpan.FromHours(6));
             Check(host.Provider.Sends == 1 && host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 1)).State == OpState.Failed);
             Check((await Unsettled(host)).Single() is { State: UnsettledStates.Unknown, Text: Words });
@@ -1327,7 +1327,7 @@ internal static partial class ServerScheduledChecks
         // A different account is signed in by its time: held for the user, never sent from the other one.
         host.Scopes = () => [new AccountScope("account", "messenger:" + NotificationIdentity.Hash("someone else"))];
         await host.MoveAsync(TimeSpan.FromMinutes(5));
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account }], "the message to be held");
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Account }], "the message to be held");
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 0);
         Console.WriteLine("PASS Scheduled sends: a message written from one Messenger account is held, never sent, when another is signed in at its time");
@@ -1346,7 +1346,7 @@ internal static partial class ServerScheduledChecks
         var item = await device.Sends.ScheduleAsync(Chat, Words, Start.AddMinutes(1));
         host.Provider.Fail = _ => new SendException(true, "The service did not say.");
         await host.MoveAsync(TimeSpan.FromMinutes(1));
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
         // A send of unknown outcome is a row of the shared state: the server's own record, no file of the in-process
         // app's (it is given none), drawn by every client.
         var records = await Unsettled(host);
@@ -1604,7 +1604,7 @@ internal static partial class ServerScheduledChecks
         // message not sent.
         host.Provider.Fail = _ => new SendException(false, "It went, but the copy could not be found.") { Done = true };
         await host.MoveAsync(TimeSpan.FromMinutes(1));
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to leave the schedule");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to leave the schedule");
         await host.MoveAsync(TimeSpan.FromHours(3));
         Check(host.Provider.Sends == 1 && (await host.RowsAsync()).Length == 0, "a send that was done was kept to be sent again");
         Console.WriteLine("PASS Scheduled sends: a send the provider did and only the follow-up failed is never kept as not sent");
@@ -1661,7 +1661,7 @@ internal static partial class ServerScheduledChecks
         var sent = await device.Client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledSendNow, new(ProtocolClient.NewOperationId(), made.Id!, made.Rev));
         Check(sent.Status == ScheduledStatuses.Done);
         await Until(() => host.Provider.Sends == 1, "the send");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
         // A day later the journal has forgotten the create; the same operation id must not make the message again.
         host.Clock.Advance(TimeSpan.FromHours(25));
         await host.Scheduled.Idle;
@@ -1706,7 +1706,7 @@ internal static partial class ServerScheduledChecks
         // A week after it was recorded, it goes: at the next start, which does not wait for it.
         host.Clock.Advance(TimeSpan.FromDays(8));
         await host.CrashAsync();
-        await UntilAsync(async () => (await Unsettled(host)).Length == 0, "the week-old warning expired at the start");
+        await Until(async () => (await Unsettled(host)).Length == 0, "the week-old warning expired at the start");
         Console.WriteLine("PASS Scheduled sends: a warning recorded at this start is never pruned, and one is pruned a week after it was recorded");
     }
 
@@ -1805,7 +1805,7 @@ internal static partial class ServerScheduledChecks
         var made = await host.Scheduled.CreateAsync(request);
         Check((await host.Scheduled.SendNowAsync(new(ProtocolClient.NewOperationId(), made.Id!, made.Rev))).Status == ScheduledStatuses.Done);
         await Until(() => host.Provider.Sends == 1, "the send");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
         // A device that was away longer than 400 days comes back with its stand-in; the server restarted meanwhile.
         host.Clock.Advance(TimeSpan.FromDays(401));
         await host.CrashAsync();
@@ -1832,7 +1832,7 @@ internal static partial class ServerScheduledChecks
         var made = await host.Scheduled.CreateAsync(request);
         Check((await host.Scheduled.SendNowAsync(new(ProtocolClient.NewOperationId(), made.Id!, made.Rev))).Status == ScheduledStatuses.Done);
         await Until(() => host.Provider.Sends == 1, "the send");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
         Check(await host.Store.IsRetiredAsync(made.Id!), "the id was not retired");
         // The server stops (the command needs the server stopped) and the person resets the space.
         host.Scheduled.Dispose();
@@ -2038,7 +2038,7 @@ internal static partial class ServerScheduledChecks
         host.JournalStore.Dying = null;
         await host.CrashAsync();
         await host.MoveAsync(TimeSpan.FromSeconds(1));
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0 && host.Provider.Sends == 1, "the message to go after the restart");
+        await Until(async () => (await host.RowsAsync()).Length == 0 && host.Provider.Sends == 1, "the message to go after the restart");
         Check(host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 2)).State == OpState.Done && (await Unsettled(host)).Length == 0);
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 1);
@@ -2057,7 +2057,7 @@ internal static partial class ServerScheduledChecks
         Check(created.Status == ScheduledStatuses.Done, created.Message);
         host.JournalStore.FailWrites = true;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
-        await UntilAsync(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused }], "the message to be held");
+        await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused }], "the message to be held");
         host.JournalStore.FailWrites = false;
         Check(host.Provider.Sends == 0 && (await Unsettled(host)).Length == 0, "a send whose start was never written went, or was recorded as may not have gone");
         Console.WriteLine("PASS Scheduled sends: a send whose start the journal can't write is never asked of the service, and is held as not sent");
@@ -2175,7 +2175,7 @@ internal static partial class ServerScheduledChecks
         host.Provider.Connected = true;
         await host.MoveAsync(ScheduledSendEngine.RetryInterval);
         await Until(() => host.Provider.Sends == 1, "the send once the service is back");
-        await UntilAsync(async () => (await host.RowsAsync()).Length == 0, "the row to go");
+        await Until(async () => (await host.RowsAsync()).Length == 0, "the row to go");
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 1 && device.Sender.Sends == 0);
         // The window closes on an unreachable service: held as not sent, with Send now, which the client can press and

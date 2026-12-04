@@ -309,7 +309,7 @@ internal static class SharedRowConvergenceChecks
         ServerView? server = null;
         try
         {
-            await UntilAsync(async () =>
+            await Until(async () =>
             {
                 server = await CaughtUpAsync(devices, host);
                 return server is not null && devices.All(device => ShapesOf(device) == server.Shapes);
@@ -350,7 +350,7 @@ internal static class SharedRowConvergenceChecks
         string? untold = null;
         try
         {
-            await UntilAsync(() => Task.FromResult((untold = Untold(devices, view, goneLabels, goneMerges)) is null),
+            await Until(() => Task.FromResult((untold = Untold(devices, view, goneLabels, goneMerges)) is null),
                 $"seed {seed} round {round}: every device told of what it lost");
         }
         catch (TimeoutException)

@@ -80,7 +80,7 @@ internal static class SignInReviewChecks
             File.WriteAllText(Path.Combine(folder, "Default", "History"), "typed-synthetic");
             block = Block(sessions, session);
             await rig.Fake.NavigateAsync(Config);
-            var failure = await Catch(() => Within(run, 40));
+            var failure = await Catch(() => Within(run));
             // Each store is scrubbed on its own: the one that could not be deleted does not stop the others.
             Check(!File.Exists(Path.Combine(folder, "Default", "History")), "a store that could be deleted was left because another could not");
             // And the sign-in does not go on with a profile that still holds typed form state: not paired, not kept,
@@ -110,7 +110,7 @@ internal static class SignInReviewChecks
             await rig.StartAsync(out var run);
             await rig.BrowserReadyAsync();
             await rig.Fake.NavigateAsync(Config);
-            var failure = await Catch(() => Within(run, 30));
+            var failure = await Catch(() => Within(run));
             Check(failure is InvalidOperationException { Message: "sign_in_unsaved" }, failure?.GetType().Name + " " + failure?.Message);
             Check(rig.Account.SignIns.Count == 0 && rig.Output.SignedInCount == 0, "the phone was asked with a profile that was not written");
             Check(GoogleMessagesBrowserProfile.Id == previous && Kept(previous) && !Kept(rig.Profile), "the working profile was replaced or the attempt kept");

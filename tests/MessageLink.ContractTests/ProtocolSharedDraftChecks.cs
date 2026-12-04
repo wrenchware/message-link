@@ -134,7 +134,7 @@ internal static class ProtocolSharedDraftChecks
         // The draft this device's replica holds for a chat (null: none).
         public async Task<string?> ReplicaTextAsync(string chat) => (await State.ReadAsync<Draft>(Profile, "draft", chat))?.Text;
 
-        public Task SettledAsync(string what) => UntilAsync(async () => await Device.Replica.PendingCountAsync() == 0, what);
+        public Task SettledAsync(string what) => Until(async () => await Device.Replica.PendingCountAsync() == 0, what);
 
         public void Dispose()
         {
@@ -148,7 +148,7 @@ internal static class ProtocolSharedDraftChecks
         (await host.RowsAsync()).FirstOrDefault(row => row.Key == DraftKey(chat))?.Value is { } value ? value.GetProperty("Text").GetString() : null;
 
     private static Task HostHoldsAsync(TestServer host, string chat, string? text, string what) =>
-        UntilAsync(async () => await HostTextAsync(host, chat) == text, what);
+        Until(async () => await HostTextAsync(host, chat) == text, what);
 
     private static Task SwitchAwayAsync(ComposerViewModel composer) => composer.SelectAsync(OtherA);
 
@@ -197,7 +197,7 @@ internal static class ProtocolSharedDraftChecks
         onA.Text = "never held on B";
         await SwitchAwayAsync(onA);
         await HostHoldsAsync(host, fresh, "never held on B", "A's second draft on the host");
-        await UntilAsync(async () => await b.ReplicaTextAsync(fresh) == "never held on B", "B's replica");
+        await Until(async () => await b.ReplicaTextAsync(fresh) == "never held on B", "B's replica");
         var later = b.Composer();
         await later.SelectAsync(fresh);
         Check(later.Text == "never held on B");
@@ -389,7 +389,7 @@ internal static class ProtocolSharedDraftChecks
             await Until(() => b.Lines.Has("^drafts remote applied="), "B's composer to take it");
             await Task.Delay(200);
             Check(await HostTextAsync(host, chat) == "A's draft", (quit ? "quit" : "leave") + " deleted the draft another device wrote");
-            await UntilAsync(async () => await b.ReplicaTextAsync(chat) == "A's draft", "B's replica");
+            await Until(async () => await b.ReplicaTextAsync(chat) == "A's draft", "B's replica");
         }
         Console.WriteLine("PASS Quitting or leaving while another device's draft is being taken does not write the old empty draft over it");
     }
@@ -439,10 +439,10 @@ internal static class ProtocolSharedDraftChecks
         var composer = a.Composer(TimeSpan.FromSeconds(30));
         await composer.SelectAsync(chat);
         composer.Text = "one";
-        await UntilAsync(async () => await a.ReplicaTextAsync(chat) == "one", "the first save");
+        await Until(async () => await a.ReplicaTextAsync(chat) == "one", "the first save");
         composer.Text = "two";
         var clock = Stopwatch.StartNew();
-        await UntilAsync(async () => await a.ReplicaTextAsync(chat) == "two", "the second save, not held back");
+        await Until(async () => await a.ReplicaTextAsync(chat) == "two", "the second save, not held back");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5));
         await Task.Delay(100);
         Check((await host.RowsAsync()).All(row => !row.Key.StartsWith("draft", StringComparison.Ordinal)) && !a.Lines.Has("^shared put "), "a draft reached a host of 5");
@@ -454,7 +454,7 @@ internal static class ProtocolSharedDraftChecks
         // Another device then sees it.
         using var b = new Rig(host, root.Sub("b"));
         await b.ReadyAsync();
-        await UntilAsync(async () => await b.ReplicaTextAsync(chat) == "two", "B's replica");
+        await Until(async () => await b.ReplicaTextAsync(chat) == "two", "B's replica");
         Console.WriteLine("PASS A host of 5 keeps no drafts: they stay on the device, at the usual pace, and go once the host keeps them");
     }
 
@@ -484,9 +484,9 @@ internal static class ProtocolSharedDraftChecks
         onA.Text = "words written as S";
         await SwitchAwayAsync(onA);
         var filedKey = PrivateState.KeyOf(DraftOwners.FileUnder(Profile, group, scopeS), "draft", group);
-        await UntilAsync(async () => (await host.RowsAsync()).Any(row => row.Key == filedKey), "S's draft on the host");
+        await Until(async () => (await host.RowsAsync()).Any(row => row.Key == filedKey), "S's draft on the host");
         Check(!(await host.RowsAsync()).Any(row => row.Key == DraftKey(group)), "the draft was filed under the profile alone");
-        await UntilAsync(async () => (await b.State.ReadAsync<Draft>(DraftOwners.FileUnder(Profile, group, scopeS), "draft", group))?.Text == "words written as S", "S's draft on B");
+        await Until(async () => (await b.State.ReadAsync<Draft>(DraftOwners.FileUnder(Profile, group, scopeS), "draft", group))?.Text == "words written as S", "S's draft on B");
         await onB.SelectAsync(group);
         Check(onB.Text == "words written as S", onB.Text);
         await onC.SelectAsync(group);
@@ -497,8 +497,8 @@ internal static class ProtocolSharedDraftChecks
         await a.State.WriteAsync(Profile, "draft", legacy, new Draft("Old listed draft", null, null));
         Check(await a.Owners.ClaimAsync(Profile, [legacy]));
         var marker = PrivateState.KeyOf(Profile, DraftOwners.OwnerCategory, "marker");
-        await UntilAsync(async () => (await host.RowsAsync()).Any(row => row.Key == marker), "the attribution marker on the host");
-        await UntilAsync(async () => await b.State.ReadAsync<JsonElement>(Profile, DraftOwners.OwnerCategory, "marker") is { ValueKind: JsonValueKind.Object }, "the marker on B");
+        await Until(async () => (await host.RowsAsync()).Any(row => row.Key == marker), "the attribution marker on the host");
+        await Until(async () => await b.State.ReadAsync<JsonElement>(Profile, DraftOwners.OwnerCategory, "marker") is { ValueKind: JsonValueKind.Object }, "the marker on B");
 
         // Words kept for no account name a composer of this device and never leave it.
         await onD.SelectAsync(noAccount);
@@ -563,9 +563,9 @@ internal static class ProtocolSharedDraftChecks
         composer.Text = "hello";
         // The first save after the pause in typing, and a second one straight after it: neither waits for an interval.
         var clock = Stopwatch.StartNew();
-        await UntilAsync(() => Task.FromResult(store.Seen.Length == 1), "the first save");
+        await Until(() => Task.FromResult(store.Seen.Length == 1), "the first save");
         composer.Text = "hello there";
-        await UntilAsync(() => Task.FromResult(store.Seen.Length == 2), "the second save");
+        await Until(() => Task.FromResult(store.Seen.Length == 2), "the second save");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), "a save waited for an interval in process");
         // Leaving rewrites what is stored and an untouched empty conversation is removed; quitting
         // writes every conversation seen.

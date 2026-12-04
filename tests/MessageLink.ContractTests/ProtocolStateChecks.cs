@@ -44,16 +44,6 @@ internal static class ProtocolStateChecks
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private const string VoiceKey = "0123456789abcdef", OtherVoiceKey = "fedcba9876543210";
     private static string VoiceScope => ProviderScopes.Voice(VoiceKey);
 

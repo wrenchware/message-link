@@ -152,7 +152,7 @@ internal static class ProtocolSharedListChecks
         .Select(match => long.Parse(match.Groups[1].Value)).DefaultIfEmpty(0).Max();
 
     private static async Task UntilRowAsync(Window window, string id, Func<ChatSummary, bool> holds, string what) =>
-        await UntilAsync(async () => holds(await window.RowAsync(id)), what);
+        await Until(async () => holds(await window.RowAsync(id)), what);
 
     private static readonly IReadOnlyList<ChatSummary> List =
     [
@@ -209,10 +209,10 @@ internal static class ProtocolSharedListChecks
         // The pinned order: A pins a second and orders the two; B shows A's order, then A's reorder.
         await a.Preferences.SetAsync(Profile, "messenger:plain", ChatSetting.Pinned, true);
         await a.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:plain", "messenger:pin" });
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:plain", "messenger:pin"])),
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:plain", "messenger:pin"])),
             "A's pinned order on B's list");
         await a.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:pin", "messenger:plain" });
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin", "messenger:plain"])
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin", "messenger:plain"])
             && window.List.PinnedOrderIds.SequenceEqual(["messenger:pin", "messenger:plain"])), "A's reorder on B's list");
 
         // Ends: unpin, unmute, snooze over, name taken off (the provider's title back, on the row and in the header),
@@ -222,7 +222,7 @@ internal static class ProtocolSharedListChecks
         await a.Snoozes.SetAsync(Profile, "messenger:snoozed", null);
         await a.Names.SetAsync(Profile, AvatarOverrideIdentity.ForChat(List[5]), null);
         await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, false);
-        await UntilAsync(async () =>
+        await Until(async () =>
         {
             var rows = await window.Ui.ReadAsync(() => window.List.AllLoadedChats.ToDictionary(chat => chat.Id));
             return !rows["messenger:pin"].IsPinned && !rows["messenger:timed"].IsMuted && rows["messenger:timed"].MutedUntil is null && rows["messenger:snoozed"].SnoozedUntil is null
@@ -259,7 +259,7 @@ internal static class ProtocolSharedListChecks
         var pinned = JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}");
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [.. chats.Select(chat => new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chat.Id, nameof(ChatSetting.Pinned)), pinned))]));
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Count) == count, "the burst on B's list");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Count) == count, "the burst on B's list");
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 1 && b.Lines.Has($"^shared list applied rows={count} chats={count} ms=\\d+$"),
             string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
@@ -271,7 +271,7 @@ internal static class ProtocolSharedListChecks
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chats[7].Id, nameof(ChatSetting.Pinned)), pinned)]));
         host.Sever();
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 2 && b.Lines.Has("^shared sync reset=true"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
         Check(Volatile.Read(ref window.PinnedChanges) == pinnedChanges + 2);
@@ -378,7 +378,7 @@ internal static class ProtocolSharedListChecks
         window.Ui.Release();
         // The copy taken before the read is not put over it: that row is left, and the burst is applied again from the
         // newer copy.
-        await UntilAsync(async () => b.Lines.Count(AppliedLine) > 0 && await window.Ui.ReadAsync(() => true), "the held apply");
+        await Until(async () => b.Lines.Count(AppliedLine) > 0 && await window.Ui.ReadAsync(() => true), "the held apply");
         await Task.Delay(Quiet * 10);
         Check((await window.RowAsync("messenger:plain")) is { IsPinned: true, Title: "Renamed by the provider" }, "an older copy's title went over the newer row");
         Check(b.Lines.Has("^shared list applied .* stale=1 ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared list", StringComparison.Ordinal))));
@@ -403,7 +403,7 @@ internal static class ProtocolSharedListChecks
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
         await held.Read.Task.WaitAsync(TimeSpan.FromSeconds(10));
         await a.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
-        await UntilAsync(async () => (await b.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "B holding A's pin");
+        await Until(async () => (await b.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "B holding A's pin");
         await Task.Delay(Quiet * 10);
         held.Hold.SetResult();
         await refresh;
@@ -428,7 +428,7 @@ internal static class ProtocolSharedListChecks
         window.Attach();
         window.Source.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
         Check(window.Reader.CopyVersion("messenger:pin") == 0, "the reader has a copy of a row it never read");
         // A's pin reaches the saved row itself; A's name waits for the row's read (its provider title is not on it to
         // put back).
@@ -555,7 +555,7 @@ internal static class ProtocolSharedListChecks
         await a.SyncedAsync();
         await b.SyncedAsync();
         await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, true);
-        await UntilAsync(async () => (await b.Preferences.GetAsync(Profile, "instagram:archived")).ArchivedAt is not null, "B holding A's archive here");
+        await Until(async () => (await b.Preferences.GetAsync(Profile, "instagram:archived")).ArchivedAt is not null, "B holding A's archive here");
         // B's saved list from its last run, drawn while the provider's page has not come: the Instagram row as it was
         // shown then, archived here.
         await b.State.WriteAsync(Profile, "cache", "chats", List.Select(chat => chat.Id == "instagram:archived" ? chat with { IsArchived = true } : chat).ToArray());
@@ -563,7 +563,7 @@ internal static class ProtocolSharedListChecks
         window.Attach();
         window.Source.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await UntilAsync(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
         Check((await window.RowAsync("instagram:archived")).IsArchived && window.Reader.CopyVersion("instagram:archived") == 0);
         // A lifts it: B's saved row comes back to the inbox at once, not at the provider's read.
         await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, false);

@@ -39,16 +39,6 @@ internal static class ProtocolPipeChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolPipeChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     // Bytes pass through changed, so a protected file is never the token itself and a file of the wrong length can be
     // told from one that was written.
     private sealed class Xor : IStateProtector
@@ -70,9 +60,8 @@ internal static class ProtocolPipeChecks
     // real.
     private sealed class PipeWire : IAsyncDisposable
     {
-        private readonly object gate = new();
         private readonly System.Threading.Channels.Channel<WebSocketFrameChannel> accepted = System.Threading.Channels.Channel.CreateUnbounded<WebSocketFrameChannel>();
-        private readonly List<IFrameChannel> ends = [];
+        private readonly RealPairs pairs;
         private readonly Folder folder = new();
 
         public string Name { get; } = TestPipeName();
@@ -80,7 +69,7 @@ internal static class ProtocolPipeChecks
         public PipeServer Host { get; }
         public List<string> Log { get; } = [];
         public int Served;
-        public int Pairs;
+        public int Pairs => pairs.Pairs;
         public Func<CancellationToken, Task<IFrameChannel>> Connect { get; }
 
         private PipeWire()
@@ -93,6 +82,7 @@ internal static class ProtocolPipeChecks
                 return Task.CompletedTask;
             }, line => { lock (Log) Log.Add(line); });
             Connect = PipeEndpoint.Connector(Name, Token, line => { lock (Log) Log.Add(line); });
+            pairs = new RealPairs(Connect, accepted.Reader);
         }
 
         public static async Task<PipeWire> StartAsync()
@@ -102,30 +92,18 @@ internal static class ProtocolPipeChecks
             return wire;
         }
 
-        public (IFrameChannel Client, IFrameChannel Server) CreatePair()
-        {
-            lock (gate)
-            {
-                var pair = Task.Run(async () =>
-                {
-                    var client = await Connect(CancellationToken.None);
-                    var server = await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
-                    return (client, (IFrameChannel)server);
-                }).GetAwaiter().GetResult();
-                ends.Add(pair.client); ends.Add(pair.Item2);
-                Pairs++;
-                return pair;
-            }
-        }
+        public (IFrameChannel Client, IFrameChannel Server) CreatePair() => pairs.CreatePair();
+
+        public Task<(IFrameChannel Client, IFrameChannel Server)> CreatePairAsync() => pairs.CreatePairAsync();
 
         public bool Logged(string pattern) { lock (Log) return Log.Any(line => Regex.IsMatch(line, pattern)); }
 
         /// <summary>The server's end of the next connection nobody has taken yet.</summary>
-        public async Task<IFrameChannel> NextAsync() => await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
+        public async Task<IFrameChannel> NextAsync() => await Within(accepted.Reader.ReadAsync().AsTask());
 
         public async ValueTask DisposeAsync()
         {
-            foreach (var end in ends) end.Close();
+            pairs.CloseAll();
             await Host.DisposeAsync();
             folder.Dispose();
         }
@@ -315,7 +293,7 @@ internal static class ProtocolPipeChecks
     private static async Task FramesAsync()
     {
         await using var wire = await PipeWire.StartAsync();
-        var (client, server) = wire.CreatePair();
+        var (client, server) = await wire.CreatePairAsync();
         // Both ways, in order, exactly as sent, including text a naive transport would damage.
         var texts = new[] { "{\"t\":\"hello\"}", "", "é 😀 " + (char)0x2028 + " line\nbreak", new string('x', 70_000), new string('y', 1_000_000) };
         foreach (var text in texts) await client.SendAsync(text);
@@ -345,7 +323,7 @@ internal static class ProtocolPipeChecks
 
         // A connection that is dropped without a close is the same to both: the end of the stream and sends that fail
         // as closed.
-        var (client2, server2) = wire.CreatePair();
+        var (client2, server2) = await wire.CreatePairAsync();
         ((WebSocketFrameChannel)server2).Abort();
         Check(!await Within(client2.Incoming.WaitToReadAsync().AsTask()), "an abort was not seen as an end");
         Check(await Catch(() => client2.SendAsync("x").AsTask()) is System.Threading.Channels.ChannelClosedException);
@@ -404,7 +382,7 @@ internal static class ProtocolPipeChecks
         lock (wire.Log) Check(!wire.Log.Any(line => line.Contains("qqqq")));
         // The client end of the same cap: the server refusing it is how the app sees an over-cap frame, as a lost
         // connection.
-        var (client, server2) = wire.CreatePair();
+        var (client, server2) = await wire.CreatePairAsync();
         await client.SendAsync(new string('w', WebSocketFrameChannel.MaxMessageBytes + 1));
         Check(!await Within(server2.Incoming.WaitToReadAsync().AsTask()) && !await Within(client.Incoming.WaitToReadAsync().AsTask()), "both ends see it close");
         Console.WriteLine("PASS A message over 4 MiB, whole or in fragments, a binary message and text that is not UTF-8 each close the connection without delivering anything and are logged by reason only");
@@ -555,7 +533,7 @@ internal static class ProtocolPipeChecks
             HarnessIsolation.Passes.Tag = null;
         }
         Console.WriteLine($"PASS The protocol suites ran over {wire.Pairs} real pipe connections, each admitted by the token");
-        Check(wire.Pairs > 100, "the suites made " + wire.Pairs + " connections");
+        Check(Only.Active || wire.Pairs > 100, "the suites made " + wire.Pairs + " connections");
 
         // And the suites that build their fixture as the app wires it (Wired) once more, with the proxies made by the
         // window's own client half (ProtocolSeams.Over, what MESSAGELINK_PROTOCOL=local hands the window) instead of
@@ -577,6 +555,6 @@ internal static class ProtocolPipeChecks
             HarnessIsolation.Passes.Tag = null;
         }
         Console.WriteLine($"PASS The suites that wire a fixture as the app does ran again through the window's client half over {wire.Pairs - before} real pipe connections");
-        Check(wire.Pairs - before > 30, "the client half's re-run made " + (wire.Pairs - before) + " connections");
+        Check(Only.Active || wire.Pairs - before > 30, "the client half's re-run made " + (wire.Pairs - before) + " connections");
     }
 }

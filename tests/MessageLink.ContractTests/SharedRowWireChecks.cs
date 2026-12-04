@@ -136,7 +136,7 @@ internal static class SharedRowWireChecks
 
     // The first connection has settled on the server's version, so the stores load the server's rows (none yet) and the
     // replica shares them.
-    private static Task ConnectedAsync(TestClient client) => UntilAsync(async () => (await client.Replica.ServerKnownAsync()) is { Settling: false, Version: >= ProtocolVersion.SharedReading },
+    private static Task ConnectedAsync(TestClient client) => Until(async () => (await client.Replica.ServerKnownAsync()) is { Settling: false, Version: >= ProtocolVersion.SharedReading },
         "the first connection to settle");
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider

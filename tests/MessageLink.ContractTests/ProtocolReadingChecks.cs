@@ -47,16 +47,6 @@ internal static class ProtocolReadingChecks
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     // ---- What this suite owns ----
 
     private static readonly string[] Methods =

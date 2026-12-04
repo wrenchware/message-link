@@ -35,16 +35,6 @@ internal static class ServerPipeChecks
         if (!value) throw new Exception($"Assertion failed at ServerPipeChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     // Whether the call fails, however it does: a connection that is not there fails as an IO error, a timeout or a
     // refusal, depending on the moment.
     private static async Task<bool> Fails(Func<Task> call)

@@ -299,9 +299,6 @@ internal static class ProtocolTransportChecks
 
     internal static string Json(object? value) => JsonSerializer.Serialize(value, ProtocolJson.Options);
 
-    internal static async Task<T> Within<T>(Task<T> task) => await task.WaitAsync(Patience);
-    internal static Task Within(Task task) => task.WaitAsync(Patience);
-
     // ---- Conformance ----
 
     private static async Task ConformanceAsync()

@@ -33,6 +33,9 @@ internal static class ProtocolEventChecks
         await ProxyBackpressureAsync();
         await ProxyResumeAsync();
         await ProxyRedeliversAsync();
+        // Once, in memory: it is the feed's own wait, which the transport does not change, and it holds an answer past
+        // the default grace.
+        if (HarnessIsolation.Passes.Tag is null) await ProxyUnsubscribeGraceAsync();
         await ProxyCancelAsync();
         await ProxyConnectionLostAsync();
         await ProxyOverflowAsync();
@@ -45,16 +48,6 @@ internal static class ProtocolEventChecks
 
     private static RealtimeEvent Full(int n) => new(RealtimeKind.MessageChanged, "chat-" + n, [$"m-{n}", $"m-{n}b"], n % 2 == 0, new DateTimeOffset(2026, 10, 12, 8, 0, n % 60, TimeSpan.Zero),
         "messenger:", ReceiptOnly: n % 3 == 0, SignInOnly: n % 5 == 0, IsHistory: n % 7 == 0);
-
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
 
     // Reads `count` items, each within the patience.
     private static async Task<List<EventItem>> Read(EventSubscription subscription, int count)
@@ -496,6 +489,95 @@ internal static class ProtocolEventChecks
         public void Close() => inner.Close();
     }
 
+    // The host's end of a connection whose server is too busy to take the client's unsubscribe yet: that frame, and
+    // everything after it, reaches the dispatcher only once the check releases it. It counts subscribes the client sent
+    // meanwhile.
+    private sealed class UnsubscribeHeld : IFrameChannel
+    {
+        private readonly IFrameChannel inner;
+        private readonly Channel<string> seen = Channel.CreateUnbounded<string>(), passed = Channel.CreateUnbounded<string>();
+        private readonly TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private string? held;
+        public TaskCompletionSource Arrived { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public int SubscribedWhileHeld;
+
+        public UnsubscribeHeld(IFrameChannel inner)
+        {
+            this.inner = inner;
+            _ = ReadAsync();
+            _ = PassAsync();
+        }
+
+        public ChannelReader<string> Incoming => passed.Reader;
+        public ValueTask SendAsync(string frame, CancellationToken cancellationToken = default) => inner.SendAsync(frame, cancellationToken);
+        public void Close() => inner.Close();
+        public void Release() => release.TrySetResult();
+
+        private async Task ReadAsync()
+        {
+            await foreach (var text in inner.Incoming.ReadAllAsync())
+            {
+                Frames.TryParse(text, out var frame, out _);
+                if (frame is RequestFrame { Method: ProtocolMethods.EventsUnsubscribe } && held is null) { held = text; Arrived.TrySetResult(); }
+                else if (frame is RequestFrame { Method: ProtocolMethods.EventsSubscribe } && held is not null && !release.Task.IsCompleted) Interlocked.Increment(ref SubscribedWhileHeld);
+                await seen.Writer.WriteAsync(text);
+            }
+            seen.Writer.TryComplete();
+        }
+
+        private async Task PassAsync()
+        {
+            await foreach (var text in seen.Reader.ReadAllAsync())
+            {
+                if (ReferenceEquals(text, held)) await release.Task;
+                await passed.Writer.WriteAsync(text);
+            }
+            passed.Writer.TryComplete();
+        }
+    }
+
+    // A feed whose handling failed waits for the server to take its unsubscribe, as long as its grace says, before it
+    // subscribes again: the host serves each request on its own task, so a subscribe sent first could be undone by the
+    // unsubscribe it serves after it. The checks set the grace long, so a loaded PC's slow answer never starts the next
+    // subscription early. (Past the grace the client still waits its cancel grace for the answer; this check shortens
+    // that, as a server that answers the cancel at once would.)
+    private static async Task ProxyUnsubscribeGraceAsync()
+    {
+        var source = new Source();
+        using var log = new EventLog(source);
+        var (clientWire, hostWire) = LoopbackChannel.CreateInProcessPair();
+        var host = new UnsubscribeHeld(hostWire);
+        _ = new ProtocolDispatcher(host, new ProtocolServices(Events: log), "9.9.9").Start();
+        using var client = new ProtocolClient(clientWire, "test");
+        var feed = new RealtimeFeedProxy(client) { RetryDelay = TimeSpan.FromMilliseconds(20), UnsubscribeGrace = Patience };
+        var receiver = new Receiver();
+        var failed = false;
+        receiver.Before = (change, _) =>
+        {
+            if (change.ChatId == "chat-1" && !failed) { failed = true; throw new InvalidOperationException("handling failed"); }
+            return Task.CompletedTask;
+        };
+        var cancelGrace = ProtocolClient.CancelGrace;
+        ProtocolClient.CancelGrace = TimeSpan.FromMilliseconds(100);
+        try
+        {
+            using var stop = new CancellationTokenSource();
+            var running = feed.RunAsync(receiver.Receive, stop.Token);
+            await Until(() => receiver.Count == 1, "the opening resync");
+            await source.Emit(Full(1));
+            await Within(host.Arrived.Task, "the unsubscribe reaching the host");
+            // Held past the grace a feed starts with: a fixed wait, since a feed giving up sends nothing to wait for.
+            await Task.Delay(TimeSpan.FromSeconds(2.4));
+            host.Release();
+            await Until(() => receiver.Received.Count(change => change.ChatId == "chat-1") == 1, "the failed event delivered again");
+            Check(host.SubscribedWhileHeld == 0, "the feed subscribed again while its unsubscribe was still on its way");
+            stop.Cancel();
+            await Within(running);
+        }
+        finally { ProtocolClient.CancelGrace = cancelGrace; }
+        Console.WriteLine("PASS A feed whose handling failed subscribes again only once the server has taken its unsubscribe, however long that takes within its grace");
+    }
+
     private static async Task WireSlowConnectionAsync()
     {
         var source = new Source();
@@ -546,7 +628,7 @@ internal static class ProtocolEventChecks
         {
             Log = new EventLog(Source, capacity, subscriberQueue, line => { lock (Lines) Lines.Add(line); });
             Protocol = LoopbackProtocol.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
-            Feed = new RealtimeFeedProxy(Protocol.Client) { RetryDelay = TimeSpan.FromMilliseconds(20) };
+            Feed = new RealtimeFeedProxy(Protocol.Client) { RetryDelay = TimeSpan.FromMilliseconds(20), UnsubscribeGrace = Patience };
         }
 
         public void Dispose()
@@ -669,6 +751,8 @@ internal static class ProtocolEventChecks
         var running = rig.Feed.RunAsync(receiver.Receive, stop.Token);
         await Until(() => receiver.Count == 1);
         await rig.Source.Emit(Enumerable.Range(1, 5).Select(Full));
+        // The second subscription, made once the first was taken down, resumes before the failed event.
+        await Until(() => { lock (rig.Lines) return rig.Lines.Count(line => line.StartsWith("protocol events subscribed ", StringComparison.Ordinal)) == 2; }, "the feed subscribing again");
         await Until(() => receiver.Received.Count(change => change.ChatId == "chat-5") == 1, "the events being delivered again");
         // The event whose handling failed is delivered again after the pause, never skipped.
         var ids = receiver.Received.Where(change => change.ChatId is not null).Select(change => change.ChatId!).ToArray();

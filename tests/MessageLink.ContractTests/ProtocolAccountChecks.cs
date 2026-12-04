@@ -76,16 +76,6 @@ internal static class ProtocolAccountChecks
     private static string Describe(IReadOnlyDictionary<string, string>? cookies) =>
         cookies is null ? "<saved>" : string.Join(",", cookies.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => pair.Key + "=" + pair.Value));
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     // ---- The fakes: each action is counted by its wire name and keeps the arguments it was handed ----
 
     private sealed class Calls

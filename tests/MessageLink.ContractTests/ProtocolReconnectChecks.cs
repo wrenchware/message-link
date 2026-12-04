@@ -34,16 +34,6 @@ internal static class ProtocolReconnectChecks
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     // The least a send's fake backend does that matters here: it stops where the test says, and finishes whether or not
     // it was cancelled.
     private sealed class Idle : IRealtimeFeed

@@ -52,19 +52,6 @@ internal static class RemoteSignInChecks
 
     // ---- Helpers ----
 
-    internal static async Task Until(Func<bool> condition, string what, int seconds = 10)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(seconds)) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
-    internal static async Task<T> Within<T>(Task<T> task, int seconds = 15) => await task.WaitAsync(TimeSpan.FromSeconds(seconds));
-    internal static async Task Within(Task task, int seconds = 15) => await task.WaitAsync(TimeSpan.FromSeconds(seconds));
-
     internal static async Task<Exception?> Catch(Func<Task> call)
     {
         try { await call(); return null; }

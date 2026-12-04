@@ -38,16 +38,6 @@ internal static class ProtocolClientStateChecks
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     private static readonly string[] Methods = [ProtocolMethods.ClientStateSet];
 
     /// <summary>Whether a catalogue method is one of these: the other protocol suites leave it to this one.</summary>

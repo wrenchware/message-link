@@ -47,16 +47,6 @@ internal static class ServerLocalFixChecks
         if (!value) throw new Exception($"Assertion failed at ServerLocalFixChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     // Lets the scheduler run everything that can run, so "has not completed" means it is waiting, not that it has not
     // been given a turn.
     private static async Task Settle()

@@ -61,16 +61,6 @@ internal static class ProtocolNetworkChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolNetworkChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     private static async Task<Exception?> Catch(Func<Task> action)
     {
         try { await action().WaitAsync(Patience); return null; }
@@ -1518,36 +1508,6 @@ internal static class ProtocolNetworkChecks
 
     // ---- The whole conformance run, over TCP, TLS and a WebSocket ----
 
-    // A host whose connections the test pairs itself: CreatePair is what LoopbackChannel.Transport points at, the
-    // client end and the host's end of one new, real connection, admitted by a paired device's token.
-    private sealed class NetworkWire(Wire wire, byte[] token, System.Threading.Channels.Channel<WebSocketFrameChannel> accepted)
-    {
-        private readonly object gate = new();
-        private readonly List<IFrameChannel> ends = [];
-        public int Pairs;
-
-        public (IFrameChannel Client, IFrameChannel Server) CreatePair()
-        {
-            lock (gate)
-            {
-                var pair = Task.Run(async () =>
-                {
-                    var client = await wire.Connector(token)(CancellationToken.None);
-                    var server = await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
-                    return (client, (IFrameChannel)server);
-                }).GetAwaiter().GetResult();
-                ends.Add(pair.client); ends.Add(pair.Item2);
-                Pairs++;
-                return pair;
-            }
-        }
-
-        public void CloseAll()
-        {
-            lock (gate) foreach (var end in ends) end.Close();
-        }
-    }
-
     private static async Task ConformanceAsync()
     {
         var accepted = System.Threading.Channels.Channel.CreateUnbounded<WebSocketFrameChannel>();
@@ -1556,7 +1516,8 @@ internal static class ProtocolNetworkChecks
             accepted.Writer.TryWrite(admitted.Channel);
             return admitted.Channel.Completion;
         });
-        var network = new NetworkWire(wire, await wire.PairAsync(), accepted);
+        // Each connection admitted by a paired device's token.
+        var network = new RealPairs(wire.Connector(await wire.PairAsync()), accepted.Reader);
         LoopbackChannel.Transport = network.CreatePair;
         HarnessIsolation.Passes.Tag = "[over TCP+TLS]";
         try

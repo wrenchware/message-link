@@ -168,11 +168,11 @@ internal static partial class WholeHistoryChecks
             var beforeReconnect = (await history.SyncAsync(new(A, patched.Revision))).Revision;
             // A page the service is still loading puts the catch-up off and changes nothing; the next one joins.
             service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
-            await UntilAsync(() => Task.FromResult(service.RefreshingSeen > 0), "the catch-up met a page still loading");
+            await Within(service.RefreshingServed.Task, "the catch-up meeting a page still loading");
             Check(!(await history.SyncAsync(new(A, beforeReconnect))).Reset, "a page still loading never starts a conversation over");
             service.RefreshingOlder = false;
             service.Emit(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: "svc:"));
-            await UntilAsync(async () => (await history.SyncAsync(new(A, beforeReconnect))).Messages.Count >= 12, "the missed messages after a reconnect");
+            await Until(async () => (await history.SyncAsync(new(A, beforeReconnect))).Messages.Count >= 12, "the missed messages after a reconnect");
             var caught = await history.SyncAsync(new(A, beforeReconnect));
             Check(!caught.Reset && Enumerable.Range(100, 12).All(i => caught.Messages.Any(m => m.Id == "m" + i)), "every missed message is in the copy, none skipped by the live one");
             Console.WriteLine("PASS Whole history reads back past a live message after a reconnect, and a page still loading changes nothing");
@@ -183,14 +183,14 @@ internal static partial class WholeHistoryChecks
             service.Add(A, Enumerable.Range(14, 20).Select(i => "a" + i).ToArray());
             var beforeGap = (await history.SyncAsync(new(A, patched.Revision))).Revision;
             service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
-            await UntilAsync(async () => (await history.SyncAsync(new(A, beforeGap))).Messages.Count == 20, "joined after a reconnect");
+            await Until(async () => (await history.SyncAsync(new(A, beforeGap))).Messages.Count == 20, "joined after a reconnect");
             var joined = await history.SyncAsync(new(A, beforeGap));
             Check(!joined.Reset && joined.Messages.Select(m => m.Id).Order().SequenceEqual(Enumerable.Range(14, 20).Select(i => "a" + i).Order()), "the gap's messages, no reset");
             // A message gone on the service (unsent elsewhere) is gone from the copy when a page that spans it lacks
             // it.
             service.Remove(A, "a30");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, null));
-            await UntilAsync(async () => (await history.SyncAsync(new(A, joined.Revision))).Removed.Contains("a30"), "absent from a spanning page");
+            await Until(async () => (await history.SyncAsync(new(A, joined.Revision))).Removed.Contains("a30"), "absent from a spanning page");
             var absent = await history.SyncAsync(new(A, joined.Revision));
             // What a read found that no event announced is said as events too, marked as history, so a client that
             // keeps its own copy (the PC) hears of it: the twenty the reconnect joined, and the one that went.
@@ -205,6 +205,7 @@ internal static partial class WholeHistoryChecks
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a-late"], true));
             await UntilRealtimeAsync(feed, change => change.Ids?.Contains("a-late") == true, "the late message's event");
             var lateAsk = history.GetMessagesAsync(A);
+            // Fixed: nothing signals that the page has reached the event's read and is waiting there.
             await Task.Delay(150);
             Check(!lateAsk.IsCompleted, "a page asked during an event's read waits for it");
             service.ReleaseResolves();
@@ -214,13 +215,14 @@ internal static partial class WholeHistoryChecks
             // itself.
             service.Add(A, Enumerable.Range(40, HistoryCopy.MaxCatchUpPages * 5 + 5).Select(i => "a" + i).ToArray());
             service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
-            await UntilAsync(async () => (await history.SyncAsync(new(A, absent.Revision))).Reset, "a gap too long starts over");
+            await Until(async () => (await history.SyncAsync(new(A, absent.Revision))).Reset, "a gap too long starts over");
             var restarted = await history.SyncAsync(new(A, absent.Revision));
             Check(restarted.Messages.Count == WholeHistoryLimits.DefaultPage && restarted.MoreOlder && !restarted.Complete, "the newest of the restarted conversation");
             Console.WriteLine("PASS Whole history joins a reconnect's missed messages, drops what went on the service, and starts over past a long gap");
 
             // A conversation the budget does not allow is not filled by an arrival, and nothing is read for it.
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, B, ["b3"], true));
+            // Fixed: the walker re-queues work the budget refuses, so no state says the arrival was taken and put off.
             await Task.Delay(300);
             Check(service.ReadsOf(B) == 0 && history.Queued == 1, "a background fill waits for the budget");
             // Opening it is a read someone asked for.
@@ -234,7 +236,7 @@ internal static partial class WholeHistoryChecks
             Check((await history.GetMessagesAsync(C)).Items.Count == 0, "an empty conversation fills empty");
             service.Add(C, Enumerable.Range(1, 8).Select(i => "c" + i).ToArray());
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, C, null));
-            await UntilAsync(async () => (await history.GetMessagesAsync(C)).Items.Count == 5, "the empty conversation's first messages");
+            await Until(async () => (await history.GetMessagesAsync(C)).Items.Count == 5, "the empty conversation's first messages");
             var cFirst = await history.GetMessagesAsync(C);
             Check(cFirst.HasMore && cFirst.Items[0].Id == "c4", "an empty fill that gains messages knows there is more");
             Check((await history.GetMessagesAsync(C, cFirst.OldestCursor)).Items.Select(m => m.Id).SequenceEqual(["c1", "c2", "c3"]), "and reads further back from them");
@@ -257,7 +259,7 @@ internal static partial class WholeHistoryChecks
                 Check(remote.Reset && remote.Messages.Count == 3, "history.sync over the wire");
                 service.Add(B, "b4");
                 service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, B, ["b4"], true));
-                await UntilAsync(() => Task.FromResult(heard.Any(h => h.ChatId == B && h.Messages.Any(m => m.Id == "b4"))), "a client of 24 hears the change");
+                await Until(() => (heard.Any(h => h.ChatId == B && h.Messages.Any(m => m.Id == "b4"))), "a client of 24 hears the change");
                 var olderRemote = await wire.Client.CallAsync<HistoryOlderParams, HistoryOlderResult>(ProtocolMethods.HistoryOlder,
                     new(A, restarted.Messages[0].Timestamp, restarted.Messages[0].SortKey, restarted.Messages[0].Id, 5));
                 Check(olderRemote.Messages.Count == 5 && olderRemote.More, "history.older over the wire");
@@ -426,12 +428,13 @@ internal static partial class WholeHistoryChecks
             wire.Client.HistoryChanged += (_, change) => { if (change.ChatId == A && change.Messages.Any(m => m.Id == "a13")) changed.TrySetResult(); };
             service.Add(A, "a13");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a13"], true));
-            await changed.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(changed.Task);
             Check(proxy.Copies.Find(A, "a13") is null && proxy.Copies.Find(A, "a10") is null, "a change does not settle the event before it");
             service.React(A, "a13", "x");
             service.HoldResolves();
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a13"], false));
             var resolving = proxy.ResolveMessageAsync(A, "a13");
+            // Fixed: nothing signals that the resolve has reached the held read.
             await Task.Delay(100);
             service.ReleaseResolves();
             Check((await resolving).Reactions?.Count == 1 && Served(ProtocolMethods.MessagesResolve) == 1, "the second event's resolve asks the server, which waits for its read");
@@ -445,7 +448,7 @@ internal static partial class WholeHistoryChecks
             wire.Client.HistoryChanged += (_, change) => { if (change.ChatId == A && change.Messages.Any(m => m.Id == "a14")) arrived.TrySetResult(); };
             service.Add(A, "a14");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a14"], true));
-            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(arrived.Task);
             var syncs = Served(ProtocolMethods.HistorySync);
             var both = await Task.WhenAll(proxy.GetMessagesAsync(A), proxy.GetMessagesAsync(A), proxy.GetMessagesAsync(A));
             Check(both.All(page => page.Items.Count == 14 && page.Items[^1].Id == "a14" && !page.HasMore) && Served(ProtocolMethods.HistorySync) <= syncs + 2,
@@ -471,7 +474,7 @@ internal static partial class WholeHistoryChecks
             wire.Client.HistoryChanged += (_, change) => { if (change.ChatId == "svc:h" && change.Removed.Count > 0) emptied.TrySetResult(); };
             foreach (var id in gone) service.Remove("svc:h", id);
             service.Emit(new RealtimeEvent(RealtimeKind.MessageDeleted, "svc:h", gone));
-            await emptied.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(emptied.Task);
             var after = await proxy.GetMessagesAsync("svc:h");
             Check(after.Items.Select(m => m.Id).SequenceEqual(["h1", "h2", "h3", "h4", "h5", "h6", "h7"]) && !after.HasMore,
                 "a copy emptied by removals read again from the newest: " + string.Join(",", after.Items.Select(m => m.Id)) + " more=" + after.HasMore);
@@ -495,11 +498,11 @@ internal static partial class WholeHistoryChecks
             // A resync, and a service's own reconnect: every copy it may concern asks once more before answering.
             Check(proxy.Copies.Find(A, "a10") is not null, "settled before the resync");
             await wire.Client.SubscribeEventsAsync(999_999, "another");
-            await UntilAsync(() => Task.FromResult(proxy.Copies.Find(A, "a10") is null), "a resync unsettles every copy");
+            await Until(() => (proxy.Copies.Find(A, "a10") is null), "a resync unsettles every copy");
             await proxy.GetMessagesAsync(A);
             Check(proxy.Copies.Find(A, "a10") is not null, "a sync after it settles the copy again");
             service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
-            await UntilAsync(() => Task.FromResult(proxy.Copies.Find(A, "a10") is null), "a service's reconnect unsettles its copies");
+            await Until(() => (proxy.Copies.Find(A, "a10") is null), "a service's reconnect unsettles its copies");
             Console.WriteLine("PASS The PC's copy keeps older pages up to its size, and asks again after a resync or a service's reconnect");
 
             // A conversation the service changed with no event (as Google Voice can): a sync once it is stale reads
@@ -513,9 +516,10 @@ internal static partial class WholeHistoryChecks
             stale.Client.HistoryChanged += (_, change) => { if (change.Messages.Any(m => m.Id == "a7")) found.TrySetResult(); };
             stale.Client.RealtimeRead += (_, change) => { if (change.Kind == RealtimeKind.MessageChanged && change.Ids?.Contains("a7") == true) told.TrySetResult(); };
             quiet.Add(A, "a7");
+            // Fixed: staleness here is real time since the last read.
             await Task.Delay(300);
             await staleProxy.GetMessagesAsync(A);
-            await Task.WhenAll(found.Task, told.Task).WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(Task.WhenAll(found.Task, told.Task));
             Check((await staleProxy.GetMessagesAsync(A)).Items[^1].Id == "a7", "the message the service had all along");
             Console.WriteLine("PASS A sync of a stale conversation reads it again, and what that finds reaches the copy and the window");
 
@@ -530,10 +534,12 @@ internal static partial class WholeHistoryChecks
             capped.Start();
             await capped.Opened;
             foreach (var id in stales) await capped.SyncAsync(new(id));
+            // Fixed: staleness here is real time since the last read.
             await Task.Delay(250);
             var filled = stales.ToDictionary(id => id, many.ReadsOf);
             foreach (var id in stales) await capped.SyncAsync(new(id));
-            await UntilAsync(() => Task.FromResult(stales.Sum(many.ReadsOf) >= filled.Values.Sum() + 2), "the first stale syncs read again");
+            await Until(() => (stales.Sum(many.ReadsOf) >= filled.Values.Sum() + 2), "the first stale syncs read again");
+            // Fixed: no signal says the syncs asked no more reads.
             await Task.Delay(400);
             Check(stales.Sum(many.ReadsOf) == filled.Values.Sum() + 2 && many.ReadsOf("instagram:z") == filled["instagram:z"],
                 "a burst of syncs read every stale conversation again: " + string.Join(",", stales.Select(id => many.ReadsOf(id) - filled[id])));
@@ -552,9 +558,10 @@ internal static partial class WholeHistoryChecks
             await sentRig.SyncAsync(new("instagram:i"));
             await sentRig.SyncAsync(new("svc:s"));
             var sent = await sentRig.SendTextAsync("instagram:i", "synthetic");
-            await UntilAsync(async () => (await sentRig.SyncAsync(new("instagram:i"))).Messages.Any(m => m.Id == sent.PendingMessageId), "the sent message in the copy");
+            await Until(async () => (await sentRig.SyncAsync(new("instagram:i"))).Messages.Any(m => m.Id == sent.PendingMessageId), "the sent message in the copy");
             var otherReads = sending.ReadsOf("svc:s");
             await sentRig.SendTextAsync("svc:s", "synthetic");
+            // Fixed: no signal says the send was not read back.
             await Task.Delay(300);
             Check(sending.ReadsOf("svc:s") == otherReads, "a service that announces its own sends is not read back");
             Console.WriteLine("PASS A message sent to Instagram through the host is read back into the copy");
@@ -611,12 +618,12 @@ internal static partial class WholeHistoryChecks
             Check(newest.Items.Count == 5 && newest.HasMore, $"the newest five of twenty: {newest.Items.Count}");
             older.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
             var first = proxy.GetMessagesAsync(chat, newest.OldestCursor);
-            await older.Holding.Task.WaitAsync(TimeSpan.FromSeconds(2));
-            var second = await proxy.GetMessagesAsync(chat, newest.OldestCursor).WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(older.Holding.Task);
+            var second = await Within(proxy.GetMessagesAsync(chat, newest.OldestCursor));
             string[] expected = [.. Enumerable.Range(1, 15).Select(i => "r" + i.ToString(System.Globalization.CultureInfo.InvariantCulture))];
             Check(second.Items.Select(m => m.Id).SequenceEqual(expected) && !second.HasMore, $"the second page, from the server's copy into the PC's: {second.Items.Count}");
             older.Hold.SetResult();
-            var page = await first.WaitAsync(TimeSpan.FromSeconds(2));
+            var page = await Within(first);
             Check(page.Items.Select(m => m.Id).SequenceEqual(expected) && !page.HasMore,
                 $"the first page, answered empty after the copy was extended: {page.Items.Count} more={page.HasMore}");
         }
@@ -723,13 +730,13 @@ internal static partial class WholeHistoryChecks
             fake.HoldBeforeEnd = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var sent = await backend.SendTextAsync(chat, "A new question");
             ChatMessage? reply = null;
-            await UntilAsync(async () => (reply = (await history.SyncAsync(new(chat, whole.Revision))).Messages.LastOrDefault(m => !m.IsOutgoing)) is { Text: "Hello" }, "the reply half done in the copy");
+            await Until(async () => (reply = (await history.SyncAsync(new(chat, whole.Revision))).Messages.LastOrDefault(m => !m.IsOutgoing)) is { Text: "Hello" }, "the reply half done in the copy");
             fake.HoldBeforeEnd.SetResult();
-            await UntilAsync(async () => (await history.SyncAsync(new(chat))).Messages.SingleOrDefault(m => m.Id == reply!.Id) is { Text: "Hello there" }, "the reply whole in the copy");
+            await Until(async () => (await history.SyncAsync(new(chat))).Messages.SingleOrDefault(m => m.Id == reply!.Id) is { Text: "Hello there" }, "the reply whole in the copy");
             Check((await history.SyncAsync(new(chat))).Messages.Any(m => m.Id == sent.PendingMessageId && m.IsOutgoing && m.Text == "A new question"), "the question in the copy");
             // The row moves to the reply for a connected client (its row event; the apps also read the row again on the
             // realtime event) and for one that joins later.
-            await UntilAsync(() => Task.FromResult(HeardRow(chat) is { Preview.Text: "Hello there" } moved && moved.LastActivity == reply!.Timestamp), "the row heard with the whole reply");
+            await Until(() => (HeardRow(chat) is { Preview.Text: "Hello there" } moved && moved.LastActivity == reply!.Timestamp), "the row heard with the whole reply");
             Check(heard.Any(item => item.Event is { Kind: RealtimeKind.ChatChanged } change && change.Ids?.Contains(chat) == true), "the row's change heard");
             Check((await history.GetChatAsync(chat)) is { Preview.Text: "Hello there" } read && read.LastActivity == reply!.Timestamp && read.LastActivity > seeded[^1].At,
                 "a read of the row after the event says the reply");
@@ -739,7 +746,7 @@ internal static partial class WholeHistoryChecks
             // A profile added now comes to the top: its first answer's line gives the row an activity, heard by every
             // client, once.
             await backend.ConfigureAsync("http://hermes.test:8642/", [new("mltest", null), new("default", "key-default")]);
-            await UntilAsync(() => Task.FromResult(HeardRow("hermes:default") is { LastActivity: not null, Preview.Text: MessageLink.App.Services.Hermes.HermesBackend.Greeting }),
+            await Until(() => (HeardRow("hermes:default") is { LastActivity: not null, Preview.Text: MessageLink.App.Services.Hermes.HermesBackend.Greeting }),
                 "the new profile's row heard with an activity");
             Check((await history.GetChatsAsync()).Items.Single(row => row.Id == "hermes:default").LastActivity is { } added && added > reply!.Timestamp,
                 "a client joining later lists the new profile first");
@@ -748,10 +755,10 @@ internal static partial class WholeHistoryChecks
 
             // Starting over is a line of ours; a refused send's message is taken out, and the thread says why.
             await backend.NewConversationAsync(chat);
-            await UntilAsync(async () => (await history.SyncAsync(new(chat))).Messages.LastOrDefault() is { Type: "system", Text: "New conversation" }, "the new conversation's line");
+            await Until(async () => (await history.SyncAsync(new(chat))).Messages.LastOrDefault() is { Type: "system", Text: "New conversation" }, "the new conversation's line");
             fake.Keys["mltest"] = "another-key";
             try { await backend.SendTextAsync(chat, "Refused one"); Check(false, "a refused key sent"); } catch (SendException) { }
-            await UntilAsync(async () => (await history.SyncAsync(new(chat))).Messages.LastOrDefault() is { Type: "system" } note && note.Text!.Contains("rejected", StringComparison.Ordinal), "the refusal's line");
+            await Until(async () => (await history.SyncAsync(new(chat))).Messages.LastOrDefault() is { Type: "system" } note && note.Text!.Contains("rejected", StringComparison.Ordinal), "the refusal's line");
             var copy = (await history.SyncAsync(new(chat, Limit: WholeHistoryLimits.MaxPage))).Messages;
             var thread = new List<string>();
             cursor = null;
@@ -813,13 +820,14 @@ internal static partial class WholeHistoryChecks
             reader.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
             // As a first message's read-back does: the conversation read again, whole, as it is kept on this server.
             history.Started(chat);
-            await reader.Holding.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(reader.Holding.Task);
             var older = history.GetMessagesAsync(chat, newest.OldestCursor);
             // The page reads what is held (nothing older yet), then waits for the conversation behind the whole read.
+            // Fixed: nothing signals that the page is waiting behind the whole read.
             await Task.Delay(100);
             Check(!older.IsCompleted, "the older page did not wait for the whole read");
             reader.Hold.SetResult();
-            var page = await older.WaitAsync(TimeSpan.FromSeconds(2));
+            var page = await Within(older);
             Check(page.Items.Select(m => m.Id).SequenceEqual(seeded[20..70].Select(m => m.Id)) && page.HasMore, $"the older page after the whole read: {page.Items.Count} more={page.HasMore}");
         }
         finally
@@ -862,12 +870,12 @@ internal static partial class WholeHistoryChecks
             var start = (await history.FeedAsync(new())).Revision;
             await history.SyncAsync(new(Refused));
             await history.SyncAsync(new(Deleted));
-            await UntilAsync(async () => (await history.FeedAsync(new(start))).Rows.Select(row => row.Id).Order().SequenceEqual([Deleted, Refused]), "both rows in the feed");
+            await Until(async () => (await history.FeedAsync(new(start))).Rows.Select(row => row.Id).Order().SequenceEqual([Deleted, Refused]), "both rows in the feed");
             using var feed = events.Subscribe();
 
             // The one the service deleted, for comparison.
             service.Emit(new RealtimeEvent(RealtimeKind.ChatDeleted, Deleted, [Deleted]));
-            await UntilAsync(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Deleted), "the deleted conversation's row leaves");
+            await Until(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Deleted), "the deleted conversation's row leaves");
 
             // Refused on four days and then on the fifteenth: forgotten, and not before.
             service.Refused.Add(Refused);
@@ -876,10 +884,10 @@ internal static partial class WholeHistoryChecks
                 clock.Day = day;
                 try { await history.GetChatAsync(Refused); throw new Exception("The refused conversation was answered."); }
                 catch (NoSuchChatException) { }
-                await history.RefusalsCounted.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(history.RefusalsCounted);
                 if (day < 14) Check(await db.CountAsync(Refused) > 0, $"forgotten before the rule held, day {day}");
             }
-            await UntilAsync(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Refused), "the refused conversation's row leaves");
+            await Until(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Refused), "the refused conversation's row leaves");
             await UntilRealtimeAsync(feed, change => change is { Kind: RealtimeKind.ChatDeleted, ChatId: Refused } && change.Ids?.SingleOrDefault() == Refused,
                 "the deletion event for the refused conversation");
             foreach (var chat in new[] { Refused, Deleted })
@@ -939,20 +947,22 @@ internal static partial class WholeHistoryChecks
                 Check(newest.Items.Count == 5 && newest.HasMore, $"{chat}: the newest page, from the copy filled on opening: {newest.Items.Count}");
                 reader.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
                 history.Started(chat);
-                await reader.Holding.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                await Within(reader.Holding.Task);
                 using var feed = events.Subscribe();
                 service.Emit(new RealtimeEvent(RealtimeKind.ChatDeleted, chat, [chat]));
                 // The history takes the event before it goes on, starting its forget, which queues for the conversation
                 // behind the refresh; the page reads the four messages held below the newest page's newest, and queues
                 // behind both.
                 while ((await NextRealtimeAsync(feed)).Kind != RealtimeKind.ChatDeleted) { }
+                // Fixed: the forget starts on the history's own task, with no signal that it has queued.
                 await Task.Delay(200);
                 var at = HistoryPosition.Of(newest.Items[^1]);
                 var older = history.OlderAsync(new(chat, new DateTimeOffset(at.Ticks, TimeSpan.Zero), at.SortKey, at.Id, 50));
+                // Fixed: nothing signals that the page is waiting behind the conversation.
                 await Task.Delay(100);
                 Check(!older.IsCompleted, $"{chat}: the older page did not wait for the conversation");
                 reader.Hold.SetResult();
-                var page = await older.WaitAsync(TimeSpan.FromSeconds(2));
+                var page = await Within(older);
                 Check(page.Messages.Count == 0 && !page.More && !page.Complete,
                     $"{chat}: a page of a conversation forgotten while it waited: {page.Messages.Count} more={page.More} complete={page.Complete}");
             }
@@ -1056,7 +1066,7 @@ internal static partial class WholeHistoryChecks
                 Messages = [.. thread.Messages.Select(m => m.Id != pictureMessage ? m : m with { Files = [m.Files![0] with { Deleted = DateTimeOffset.UtcNow }] })],
             });
             await Running(TimeSpan.Zero, async history =>
-                await UntilAsync(async () => (await Held(history, pictureMessage))?.Attachments.SingleOrDefault()?.Availability == AttachmentAvailability.Deleted,
+                await Until(async () => (await Held(history, pictureMessage))?.Attachments.SingleOrDefault()?.Availability == AttachmentAvailability.Deleted,
                     "the deletion in the copy after the start's walk"));
             Console.WriteLine("PASS Whole history takes a Hermes change whose event was lost with the server at the next start's walk, however old its message");
         }
@@ -1087,11 +1097,11 @@ internal static partial class WholeHistoryChecks
                 // later. Nor is a client's first read told a list is ready on it alone.
                 service.ListUnavailable = true;
                 first.Start();
-                await UntilAsync(() => Task.FromResult(Rows().Length >= 2), "two reads with the service down");
+                await Until(() => (Rows().Length >= 2), "two reads with the service down");
                 Check(Rows().All(line => line.Contains(" deep=1", StringComparison.Ordinal)), "a read no service answered counted as the day's: " + string.Join("|", Rows()));
                 lock (lines) lines.Clear();
                 service.ListUnavailable = false;
-                await UntilAsync(() => Task.FromResult(Rows().Length >= 3), "three walks of the list");
+                await Until(() => (Rows().Length >= 3), "three walks of the list");
                 var said = Rows();
                 Check(said[0].Contains(" pages=4 deep=1", StringComparison.Ordinal) && said[0].Contains("listed=4", StringComparison.Ordinal), "the first walk reads deep: " + said[0]);
                 Check(said[1].Contains(" pages=2 deep=0", StringComparison.Ordinal) && said[2].Contains(" pages=2 deep=0", StringComparison.Ordinal), "a later walk reads only the newest: " + said[1]);
@@ -1114,7 +1124,7 @@ internal static partial class WholeHistoryChecks
             using (var again = Walker())
             {
                 again.Start();
-                await UntilAsync(() => Task.FromResult(Rows().Length >= 1), "a walk after a restart");
+                await Until(() => (Rows().Length >= 1), "a walk after a restart");
                 Check(Rows()[0].Contains(" pages=2 deep=0", StringComparison.Ordinal), "a restart read deep again: " + Rows()[0]);
             }
             Console.WriteLine("PASS A walk reads the list's newest pages, the rest once a day across restarts, and a read that stopped short drops nothing");
@@ -1148,7 +1158,7 @@ internal static partial class WholeHistoryChecks
             };
             history.Start();
             // The first walk reads deep, so every row is held; the routine reads after it take the newest four.
-            await UntilAsync(() => Task.FromResult(Rows().Any(line => line.Line.Contains(" deep=1", StringComparison.Ordinal))), "the first deep read");
+            await Until(() => (Rows().Any(line => line.Line.Contains(" deep=1", StringComparison.Ordinal))), "the first deep read");
             var start = await history.FeedAsync(new());
             Check(start.Rows.Select(row => row.Id).Order(StringComparer.Ordinal).SequenceEqual(made.Order(StringComparer.Ordinal)), "every row held: " + string.Join(",", start.Rows.Select(row => row.Id)));
             lock (lines) lines.Clear();
@@ -1157,19 +1167,20 @@ internal static partial class WholeHistoryChecks
             // failed to load leaves it out).
             foreach (var chat in new[] { voice + "v4", "instagram:i2", voice + "v1", "messenger:m2", "instagram:s1" }) service.Drop(chat);
             async Task<string[]> Removed() => [.. (await history.FeedAsync(new(start.Revision))).RemovedRows.Order(StringComparer.Ordinal)];
-            await UntilAsync(async () => (await Removed()).Length >= 2 && Rows().Any(line => !line.Line.Contains(" gone=0 ", StringComparison.Ordinal)), "the stale rows leaving");
+            await Until(async () => (await Removed()).Length >= 2 && Rows().Any(line => !line.Line.Contains(" gone=0 ", StringComparison.Ordinal)), "the stale rows leaving");
             // Not at the second read that missed them, but once the wait ran out after the first.
             var said = Rows();
             var missed = Array.FindIndex(said, line => System.Text.RegularExpressions.Regex.IsMatch(line.Line, " gone=0 missing=[12] "));
             var left = Array.FindIndex(said, line => !line.Line.Contains(" gone=0 ", StringComparison.Ordinal));
             Check(missed >= 0 && left > missed && said[left].At - said[missed].At >= 550, "the rows left before the wait ran out: " + string.Join("|", said.Select(line => line.Line)));
+            // Fixed: no signal says no more rows will leave.
             await Task.Delay(300);
             string[] expected = [.. new[] { voice + "v4", "instagram:i2" }.Order(StringComparer.Ordinal)];
             var removed = await Removed();
             Check(removed.SequenceEqual(expected), "the rows that left: " + string.Join(",", removed));
             // Listed again, it comes back.
             service.Thread(voice + "v4", 1);
-            await UntilAsync(async () => (await history.FeedAsync(new(start.Revision))).Rows.Any(row => row.Id == voice + "v4"), "the row listed again coming back");
+            await Until(async () => (await history.FeedAsync(new(start.Revision))).Rows.Any(row => row.Id == voice + "v4"), "the row listed again coming back");
             Console.WriteLine("PASS A Voice or Instagram row newer than the oldest a read returned of its list, missed by reads a wait apart, leaves the list; an older one, Messenger's, an Instagram spam row with no spam read, and one listed again stay");
         }
         finally
@@ -1206,14 +1217,14 @@ internal static partial class WholeHistoryChecks
             service.Previews[A] = Message(A, "svc:a:preview", 500, "words of a9");
             var behind = await history.GetChatAsync(A);
             Check(behind.Preview?.Id == "a8", "a list line the copy does not hold yet is not shown: " + behind.Preview?.Id);
-            await UntilAsync(async () => (await history.GetChatAsync(A)).Preview?.Id == "a9", "the conversation read so the row and the thread meet");
+            await Until(async () => (await history.GetChatAsync(A)).Preview?.Id == "a9", "the conversation read so the row and the thread meet");
             service.Previews[B] = Message(B, "svc:b:preview", 600, "❤ to \"b3\"");
             Check((await history.GetChatAsync(B)).Preview?.Id == "svc:b:preview", "a reaction's line in the service's words stays");
             Console.WriteLine("PASS The list row's last message is the copy's, a line the thread lacks is read for, and a reaction's line stays the service's");
 
             // The feed from nothing: every row, paged, with no messages; then only what changed, rows and messages
             // together in one order.
-            await UntilAsync(() => Task.FromResult(lines.Any(line => line.StartsWith("history rows listed=", StringComparison.Ordinal))), "the first whole read of the list");
+            await Until(() => (lines.Any(line => line.StartsWith("history rows listed=", StringComparison.Ordinal))), "the first whole read of the list");
             var start = await history.FeedAsync(new(Limit: 2));
             var rows = start.Rows.Select(row => row.Id).ToList();
             var next = start.Next;
@@ -1230,8 +1241,8 @@ internal static partial class WholeHistoryChecks
             var copyOfA = await history.SyncAsync(new(A));
             service.Add(A, "a10");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a10"], true));
-            await UntilAsync(async () => (await history.FeedAsync(new(revision))).Changes.Any(change => change.Messages.Any(m => m.Id == "a10")), "the arrival in the feed");
-            await UntilAsync(async () => (await history.FeedAsync(new(revision))).Rows.Any(row => row.Id == A && row.Preview?.Id == "a10"), "the row with it in the feed");
+            await Until(async () => (await history.FeedAsync(new(revision))).Changes.Any(change => change.Messages.Any(m => m.Id == "a10")), "the arrival in the feed");
+            await Until(async () => (await history.FeedAsync(new(revision))).Rows.Any(row => row.Id == A && row.Preview?.Id == "a10"), "the row with it in the feed");
             var feed = await history.FeedAsync(new(revision));
             var forA = feed.Changes.Single(change => change.ChatId == A);
             Check(!feed.Reset && !feed.More && Seq(forA.From) <= Seq(copyOfA.Revision) && Seq(forA.To) > Seq(copyOfA.Revision), "a copy at its revision takes the change");
@@ -1253,10 +1264,10 @@ internal static partial class WholeHistoryChecks
             service.Thread("svc:late", 3);
             var before = (await history.FeedAsync(new(feed.Revision))).Revision;
             var lateCopy = await history.SyncAsync(new("svc:late"));
-            await UntilAsync(() => Task.FromResult(announced.Any(row => row.ChatId == "svc:late" && row.Row?.Preview?.Id == "e3")), "the late conversation's row announced");
+            await Until(() => (announced.Any(row => row.ChatId == "svc:late" && row.Row?.Preview?.Id == "e3")), "the late conversation's row announced");
             service.Add("svc:late", "e4");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, "svc:late", ["e4"], true));
-            await UntilAsync(async () => (await history.FeedAsync(new(before))).Changes.Any(change => change.ChatId == "svc:late" && change.Messages.Any(m => m.Id == "e4")),
+            await Until(async () => (await history.FeedAsync(new(before))).Changes.Any(change => change.ChatId == "svc:late" && change.Messages.Any(m => m.Id == "e4")),
                 "the late conversation's message in the feed");
             var late = (await history.FeedAsync(new(before))).Changes.Single(change => change.ChatId == "svc:late");
             Check(!late.Reset && Seq(late.From) <= Seq(lateCopy.Revision) && late.Messages.All(m => m.Id == "e4"),
@@ -1282,7 +1293,7 @@ internal static partial class WholeHistoryChecks
 
             // A conversation that left the list leaves the feed.
             service.Emit(new RealtimeEvent(RealtimeKind.ChatDeleted, "svc:c", ["svc:c"]));
-            await UntilAsync(async () => (await history.FeedAsync(new(feed.Revision))).RemovedRows.Contains("svc:c"), "a deleted conversation's row leaves");
+            await Until(async () => (await history.FeedAsync(new(feed.Revision))).RemovedRows.Contains("svc:c"), "a deleted conversation's row leaves");
             Console.WriteLine("PASS A conversation deleted on the service leaves the feed's list");
 
             // A client's copy compared by fingerprint: the same, one that differs, one behind.
@@ -1312,7 +1323,7 @@ internal static partial class WholeHistoryChecks
             // The mirror check: a reaction the service made with no event is found, counted and read into the copy.
             service.React(B, "b2", "y");
             var report = await history.MirrorAsync(new(Start: true));
-            await UntilAsync(async () => (await history.MirrorAsync(new())).Reports.Any(r => r.Service == "svc" && r.Checked >= 2), "the check's report");
+            await Until(async () => (await history.MirrorAsync(new())).Reports.Any(r => r.Service == "svc" && r.Checked >= 2), "the check's report");
             var found = (await history.MirrorAsync(new())).Reports.Single(r => r.Service == "svc");
             Check(found.Differed >= 1 && found.Changed >= 1 && found.Skipped == 0, $"the change counted: differed={found.Differed} changed={found.Changed} skipped={found.Skipped}");
             Check((await history.SyncAsync(new(B))).Messages.Single(m => m.Id == "b2").Reactions.Count == 1, "and read into the copy");
@@ -1326,8 +1337,8 @@ internal static partial class WholeHistoryChecks
             service.Remove(B, "b2");
             service.React(B, "b3", "silent");
             await history.MirrorAsync(new(Start: true));
-            await UntilAsync(async () => (await history.SyncAsync(new(B, beforeSilentChange.Revision))).Removed.Contains("b2"), "the mirror's silent removal");
-            await UntilAsync(async () => (await history.MirrorAsync(new())).Reports.Any(r => r.Service == "svc" && r.At > found.At), "the second mirror report");
+            await Until(async () => (await history.SyncAsync(new(B, beforeSilentChange.Revision))).Removed.Contains("b2"), "the mirror's silent removal");
+            await Until(async () => (await history.MirrorAsync(new())).Reports.Any(r => r.Service == "svc" && r.At > found.At), "the second mirror report");
             var silentReport = (await history.MirrorAsync(new())).Reports.Single(r => r.Service == "svc");
             Check(silentReport.Differed >= 1 && silentReport.Extra >= 1 && silentReport.Changed >= 1, "the mirror did not count the silent removal and reaction");
             var changedCopy = await history.SyncAsync(new(B));
@@ -1343,7 +1354,7 @@ internal static partial class WholeHistoryChecks
             // A conversation a first message made is filled at once.
             service.Thread("svc:new", 1);
             history.Started("svc:new");
-            await UntilAsync(() => Task.FromResult(service.ReadsOf("svc:new") > 0), "the new conversation read");
+            await Until(() => (service.ReadsOf("svc:new") > 0), "the new conversation read");
 
             // Over the wire: 25 is served the feed, 24 is refused at its greeting.
             var services = new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events);
@@ -1491,15 +1502,18 @@ internal static partial class WholeHistoryChecks
                     new(N, DateTimeOffset.UtcNow, "", "", HeldOnly: true));
             }
             catch (BackendException failure) { refused = failure.Failure; }
+            // Fixed: the walker's queued work is not part of SettledAsync.
             await Task.Delay(150);
             await history.SettledAsync();
             Check(refused == BackendFailure.NotReady && service.ReadsOf(N) == 0, $"a held older read of one not held is refused, and the service is not read ({refused}, reads {service.ReadsOf(N)})");
 
             var opened = await wire.Client.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync, new(E));
+            // Fixed: the walker's queued work is not part of SettledAsync.
             await Task.Delay(150);
             await history.SettledAsync();
             var reads = service.ReadsOf(E);
             var held = await wire.Client.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync, new(E, HeldOnly: true));
+            // Fixed: the walker's queued work is not part of SettledAsync.
             await Task.Delay(150);
             await history.SettledAsync();
             Check(held.Reset && held.Messages.Select(m => m.Id).SequenceEqual(opened.Messages.Select(m => m.Id)) && service.ReadsOf(E) == reads,
@@ -1532,41 +1546,26 @@ internal static partial class WholeHistoryChecks
 
     private static async Task<HistoryChange> NextHistoryAsync(EventSubscription feed)
     {
-        while (await feed.ReadAsync().WaitAsync(TimeSpan.FromSeconds(5)) is { } item)
+        while (await Within(feed.ReadAsync()) is { } item)
             if (item.History is { } change) return change;
         throw new Exception("The feed ended before a history change.");
     }
 
     private static async Task UntilRealtimeAsync(EventSubscription feed, Func<RealtimeEvent, bool> wanted, string what)
     {
-        try
-        {
-            while (await feed.ReadAsync().WaitAsync(TimeSpan.FromSeconds(4)) is { } item)
-                if (item.Event is { } change && wanted(change)) return;
-        }
-        catch (TimeoutException) { }
-        throw new Exception("Never came: " + what);
+        while (await Within(feed.ReadAsync(), what) is { } item)
+            if (item.Event is { } change && wanted(change)) return;
+        throw new Exception("The feed ended before " + what);
     }
 
     private static async Task<RealtimeEvent> NextRealtimeAsync(EventSubscription feed, bool skipHistory = true)
     {
-        while (await feed.ReadAsync().WaitAsync(TimeSpan.FromSeconds(5)) is { } item)
+        while (await Within(feed.ReadAsync()) is { } item)
         {
             if (item.Event is { } change) return change;
             if (!skipHistory && item.History is not null) throw new Exception("An unchanged message made a history change.");
         }
         throw new Exception("The feed ended before a realtime event.");
-    }
-
-    private static async Task UntilAsync(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (clock.Elapsed < TimeSpan.FromSeconds(4))
-        {
-            if (await condition()) return;
-            await Task.Delay(25);
-        }
-        throw new Exception("Timed out: " + what);
     }
 
     // A backed-off retry of more urgent work merged into work due now must not take the retry's time and count, which
@@ -1640,13 +1639,14 @@ internal static partial class WholeHistoryChecks
             await Task.Delay(20);
             service.FailNextRead = hold;
             await history.GetMessagesAsync(X);
-            Check(await service.ReadHeld.WaitAsync(TimeSpan.FromSeconds(2)), "an open of a stale conversation reads it again");
+            Check(await service.ReadHeld.WaitAsync(Patience), "an open of a stale conversation reads it again");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, X, null));
-            await UntilAsync(() => Task.FromResult(history.Queued == 1), "the background refresh is queued while the open reads");
+            await Until(() => (history.Queued == 1), "the background refresh is queued while the open reads");
             hold.SetResult();
+            // Fixed: the walker re-queues work the budget refuses, so no state says the refresh was put off.
             await Task.Delay(400);
             Check(service.ReadsOf(X) == reads, "a refresh queued during an open read past the spent budget as the open's retry");
-            await UntilAsync(() => Task.FromResult(service.ReadsOf(X) == reads + 1), "the open's retry reads at its own time");
+            await Until(() => (service.ReadsOf(X) == reads + 1), "the open's retry reads at its own time");
             Console.WriteLine("PASS A refresh queued while an open's read fails waits for the budget; the open's retry reads at its own time");
 
             reads = service.ReadsOf(X);
@@ -1655,13 +1655,14 @@ internal static partial class WholeHistoryChecks
             await Task.Delay(20);
             service.FailNextRead = hold;
             await history.GetMessagesAsync(X);
-            Check(await service.ReadHeld.WaitAsync(TimeSpan.FromSeconds(2)), "the second open reads");
+            Check(await service.ReadHeld.WaitAsync(Patience), "the second open reads");
             hold.SetResult();
-            await UntilAsync(() => Task.FromResult(history.Queued == 1), "the open's retry is queued");
+            await Until(() => (history.Queued == 1), "the open's retry is queued");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, X, null));
+            // Fixed: the walker re-queues work the budget refuses, so no state says the refresh was put off.
             await Task.Delay(400);
             Check(service.ReadsOf(X) == reads, "a refresh queued after an open's retry read past the spent budget as the open");
-            await UntilAsync(() => Task.FromResult(service.ReadsOf(X) == reads + 1), "the open's retry reads at its own time");
+            await Until(() => (service.ReadsOf(X) == reads + 1), "the open's retry reads at its own time");
             Console.WriteLine("PASS A refresh queued after an open's retry waits for the budget; the retry reads at its own time");
         }
         finally
@@ -1694,17 +1695,18 @@ internal static partial class WholeHistoryChecks
             await Task.Delay(20);
             service.FailNextRead = hold;
             await history.GetMessagesAsync(X);
-            Check(await service.ReadHeld.WaitAsync(TimeSpan.FromSeconds(2)), "the open's read");
+            Check(await service.ReadHeld.WaitAsync(Patience), "the open's read");
             hold.SetResult();
-            await UntilAsync(() => Task.FromResult(history.Queued == 1), "the open's retry is queued");
+            await Until(() => (history.Queued == 1), "the open's retry is queued");
             var reads = service.ReadsOf(X);
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, X, null));
-            await UntilAsync(() => Task.FromResult(service.ReadsOf(X) == reads + 1), "the background refresh reads within the budget");
+            await Until(() => (service.ReadsOf(X) == reads + 1), "the background refresh reads within the budget");
             Volatile.Write(ref budget, false);
+            // Fixed: the walker re-queues work the budget refuses, so no state says the retry was put off.
             await Task.Delay(1400);
             Check(service.ReadsOf(X) == reads + 1 && history.Queued == 0, "an open's retry read again after a refresh had read the conversation, past the spent budget");
             await history.GetMessagesAsync(X);
-            await UntilAsync(() => Task.FromResult(service.ReadsOf(X) == reads + 2), "an open asked for anew");
+            await Until(() => (service.ReadsOf(X) == reads + 2), "an open asked for anew");
             Console.WriteLine("PASS A background read retires a failed open's retry still waiting; an open asked for anew still reads");
         }
         finally
@@ -1815,7 +1817,7 @@ internal static partial class WholeHistoryChecks
                 // An older page the service is still loading, as Messenger's are after its helper starts again.
                 if (olderThan is not null && RefreshingOlder)
                 {
-                    Interlocked.Increment(ref RefreshingSeen);
+                    RefreshingServed.TrySetResult();
                     return Task.FromResult(new Page<ChatMessage>([], true, olderThan, null, IsRefreshing: true));
                 }
                 return Task.FromResult(new Page<ChatMessage>(items, begin > 0, begin > 0 ? items[0].Id : null, null));
@@ -1823,7 +1825,8 @@ internal static partial class WholeHistoryChecks
         }
 
         public volatile bool RefreshingOlder;
-        public int RefreshingSeen;
+        // Completed when a page still loading is first handed out.
+        public TaskCompletionSource RefreshingServed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private TaskCompletionSource? held;
 
         public void HoldResolves() => held = new(TaskCreationOptions.RunContinuationsAsynchronously);

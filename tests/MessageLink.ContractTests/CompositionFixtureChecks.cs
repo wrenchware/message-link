@@ -172,7 +172,7 @@ internal static class CompositionFixtureChecks
                 new AccountRevisions(), new ServerIdentity(true, LocalKey, [])));
             // Read without holding the file against its replacement: the save moves a new file over it, which an open
             // handle without delete sharing refuses.
-            await SharedRig.UntilAsync(async () => { await Task.Delay(20); return !Read(identity).SequenceEqual(remembered); }, "the stated identity being remembered");
+            await Until(async () => { await Task.Delay(20); return !Read(identity).SequenceEqual(remembered); }, "the stated identity being remembered");
         }
         client.Dispose();
         SqliteConnection.ClearAllPools();

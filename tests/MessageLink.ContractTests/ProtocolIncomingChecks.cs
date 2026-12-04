@@ -34,16 +34,6 @@ internal static class ProtocolIncomingChecks
 
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
-    private static async Task Until(Func<bool> condition, string what = "a condition the test waits for")
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static MessageAttachment Photo(string id) => new(id + ".jpg", "img", "image/jpeg", 100, false, false, false, Id: id, Width: 600, Height: 286);
     private static MessageAttachment Clip(string id) => new("GIF", "video", "video/mp4", 100, false, true, false, id, "still:" + id, 320, 240);
     private static ChatMessage Message(string id, params MessageAttachment[] attachments) => new(id, "synthetic-chat", "peer", "Synthetic peer",

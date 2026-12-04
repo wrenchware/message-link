@@ -176,7 +176,7 @@ internal static class ProtocolSharedPreferenceChecks
         Check(fromRows.Json == fromFiles.Json, "the rows draw another list than the files: " + fromRows.Json + " | " + fromFiles.Json);
         // Nothing went to the device's files, and everything to the server.
         Check(!Directory.Exists(Path.Combine(device.FilesFolder, "ChatPreferences-v1")) && !Directory.Exists(Path.Combine(device.FilesFolder, "ContactNames-v1")), "a row was written to a file");
-        await UntilAsync(async () => await device.Replica.PendingCountAsync() == 0, "the writes reaching the host");
+        await Until(async () => await device.Replica.PendingCountAsync() == 0, "the writes reaching the host");
         var rows = await host.RowsAsync();
         Check(rows.Count(row => row.Key.StartsWith("chatpref:", StringComparison.Ordinal)) == 5 && rows.Count(row => row.Key.StartsWith("snooze:", StringComparison.Ordinal)) == 1
             && rows.Count(row => row.Key.StartsWith("name:", StringComparison.Ordinal)) == 1, string.Join(",", rows.Select(row => row.Key[..8])));
@@ -216,7 +216,7 @@ internal static class ProtocolSharedPreferenceChecks
 
         await ChooseAsync(a.Preferences, a.Names, a.Snoozes);
         await a.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:pin", "messenger:named" });
-        await UntilAsync(async () => (await b.Preferences.GetAsync(Profile, "messenger:pin")).Pinned && await b.Snoozes.GetAsync(Profile, "messenger:snoozed") == SnoozeEnds
+        await Until(async () => (await b.Preferences.GetAsync(Profile, "messenger:pin")).Pinned && await b.Snoozes.GetAsync(Profile, "messenger:snoozed") == SnoozeEnds
             && await b.Names.GetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6])) == "Named Seven"
             && await b.State.ReadAsync<string[]>(Profile, "preferences", "pinned-order") is ["messenger:pin", "messenger:named"], "B holding A's choices");
         var drawnB = await DrawAsync(readerB);
@@ -229,13 +229,13 @@ internal static class ProtocolSharedPreferenceChecks
         await b.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, false);
         await b.Snoozes.SetAsync(Profile, "messenger:snoozed", null);
         await b.Names.SetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6]), "");
-        await UntilAsync(async () => !(await a.Preferences.GetAsync(Profile, "messenger:pin")).Pinned && await a.Snoozes.GetAsync(Profile, "messenger:snoozed") is null
+        await Until(async () => !(await a.Preferences.GetAsync(Profile, "messenger:pin")).Pinned && await a.Snoozes.GetAsync(Profile, "messenger:snoozed") is null
             && await a.Names.GetAsync(Profile, AvatarOverrideIdentity.ForChat(List[6])) is null, "A following B");
         Check((await a.Snoozes.ListAsync()).Count == 0 && (await host.Snoozes.ListAsync()).Count == 0);
         // Last writer wins per setting: two devices writing different settings of one chat both stand.
         await a.Preferences.SetAsync(Profile, "messenger:plain", ChatSetting.Pinned, true);
         await b.Preferences.SetAsync(Profile, "messenger:plain", ChatSetting.MarkedUnread, true);
-        await UntilAsync(async () => await a.Preferences.GetAsync(Profile, "messenger:plain") is { Pinned: true, MarkedUnread: true }
+        await Until(async () => await a.Preferences.GetAsync(Profile, "messenger:plain") is { Pinned: true, MarkedUnread: true }
             && await b.Preferences.GetAsync(Profile, "messenger:plain") is { Pinned: true, MarkedUnread: true }, "both settings on both");
         // Nothing logged names a key, a name or a conversation.
         foreach (var line in a.Lines.All.Concat(b.Lines.All).Concat(host.Lines.All))
@@ -281,7 +281,7 @@ internal static class ProtocolSharedPreferenceChecks
         // for the migration).
         host.Highest = ProtocolVersion.Current;
         host.Sever();
-        await UntilAsync(async () => await device.Replica.PendingCountAsync() == 0, "the held pinned order going to the upgraded host");
+        await Until(async () => await device.Replica.PendingCountAsync() == 0, "the held pinned order going to the upgraded host");
         Check((await host.RowsAsync()).Single().Key == PrivateState.KeyOf(Profile, "preferences", "pinned-order") && host.Served.Count(ProtocolMethods.StatePut) == 1);
         Check(await device.Source.RowsAsync() && Directory.GetFiles(Path.Combine(device.FilesFolder, "ChatPreferences-v1"), "*.json").Length == 5);
         Check(device.Lines.Has($"^shared preferences source=rows host_protocol={ProtocolVersion.Current}$"));
@@ -309,7 +309,7 @@ internal static class ProtocolSharedPreferenceChecks
         {
             await device.SyncedAsync();
             await device.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
-            await UntilAsync(async () => await device.Replica.PendingCountAsync() == 0, "the pin reaching the host");
+            await Until(async () => await device.Replica.PendingCountAsync() == 0, "the pin reaching the host");
         }
         // The next launch, with the server not there yet: the replica remembers its server keeps the rows, so the list
         // draws them, not the files.
@@ -320,7 +320,7 @@ internal static class ProtocolSharedPreferenceChecks
         await again.Snoozes.SetAsync(Profile, "messenger:snoozed", SnoozeEnds);
         Check(await again.Replica.PendingCountAsync() == 1);
         host.Down = false;
-        await UntilAsync(async () => await again.Replica.PendingCountAsync() == 0, "the snooze reaching the host");
+        await Until(async () => await again.Replica.PendingCountAsync() == 0, "the snooze reaching the host");
         Check((await host.Snoozes.ListAsync()).Single().Until == SnoozeEnds);
         Console.WriteLine("PASS A client whose host kept the rows draws them at its next launch before it connects, and a snooze set then reaches the host once it is back");
     }
@@ -589,7 +589,7 @@ internal static class ProtocolSharedPreferenceChecks
         // (which holds none, so it goes).
         host.Highest = ProtocolVersion.Current;
         host.Sever();
-        await UntilAsync(async () => await device.Replica.PendingCountAsync() == 0 && await device.Replica.ReadAsync(key) is null, "the held write going and the noted row read back");
+        await Until(async () => await device.Replica.PendingCountAsync() == 0 && await device.Replica.ReadAsync(key) is null, "the held write going and the noted row read back");
         Check(host.Served.Count(ProtocolMethods.StateGet) >= 1 && host.Served.Count(ProtocolMethods.StatePut) == 1
             && (await host.RowsAsync()).Single().Value!.Value.GetRawText() == "[\"messenger:2\"]");
         Console.WriteLine("PASS Writes held for a version 2 host fold into one per key as they are queued, and a version 3 row noted to be read back is left alone until a host that knows it answers");

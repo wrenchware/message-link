@@ -165,7 +165,7 @@ internal static class ServerViewFixtureChecks
     };
 
     private static async Task SettledAsync(ProtocolClient client, ReplicatedStateStore replica, string what) =>
-        await UntilAsync(async () => client.IsConnected && !(await replica.ServerKnownAsync()).Settling, what);
+        await Until(async () => client.IsConnected && !(await replica.ServerKnownAsync()).Settling, what);
 
     // ---- One launch ----
 

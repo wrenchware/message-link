@@ -659,9 +659,6 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram's recovery stands aside for a Reconnect that connected after it looked, and a send on the Reconnect's helper completes once");
     }
 
-    // An automatic resume (the launch restore's next try, a recovery) that comes once a Reconnect has connected leaves
-    // that helper in place: a send begun on it completes once, nothing signs in again, and the resume answers the
-    // conversations already shown. The helpers are stand-ins that sign in, connect and list nothing.
     // A recovery that stands aside for a Reconnect's helper, which then stops before the recovery has finished standing
     // aside, leaves the reconnect that helper's stop now expects alone: nothing says Instagram was given up on, it still
     // reads as reconnecting, and the newer recovery connects. The first recovery waits for the start lock, which the
@@ -781,6 +778,9 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS Instagram's launch restore leaves alone the reconnect a stop expects once its helper stopped");
     }
 
+    // An automatic resume (the launch restore's next try, a recovery) that comes once a Reconnect has connected leaves
+    // that helper in place: a send begun on it completes once, nothing signs in again, and the resume answers the
+    // conversations already shown. The helpers are stand-ins that sign in, connect and list nothing.
     private static async Task InstagramAutomaticResumeBesideConnectedAsync()
     {
         const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";

@@ -22,6 +22,7 @@ internal static class TypingChecks
         GoogleArrivals();
         await PumpsAsync();
         await PumpFailuresAsync();
+        await LetGoDisposedAsync();
     }
 
     // A Google message that lands ends its sender's typing, matched from the message's participant id to the number
@@ -269,6 +270,38 @@ internal static class TypingChecks
         Check(failed.SequenceEqual(["held", "removed"]));
         lock (tokens) Check(tokens.Count == 3 && tokens.All(Disposed));
         Console.WriteLine("PASS A typing pump that fails is told when the watch ends, removed or not, and every pump's stop is disposed");
+    }
+
+    // A removed pump that has finished is no longer held only once its stop is disposed: the end, which takes only what
+    // is still held, would otherwise return with that stop not yet disposed. Watched the moment the pump is let go, many
+    // times over, since nothing else shows the moment between the two.
+    private static async Task LetGoDisposedAsync()
+    {
+        using var stop = new CancellationTokenSource();
+        CancellationToken current = default;
+        var pumps = new TypingPumps(async (_, token) =>
+        {
+            current = token;
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            catch (OperationCanceledException) { }
+        }, stop.Token);
+        ITypingService source = new Silent();
+        for (var round = 0; round < 2000; round++)
+        {
+            pumps.Follow([source]);
+            var token = current;
+            pumps.Follow([]);
+            var spins = 0;
+            while (pumps.Held != 0)
+            {
+                if (++spins > 50_000_000) throw new Exception("Typing assertion failed: a removed pump was never let go");
+                Thread.SpinWait(1);
+            }
+            if (!Disposed(token)) throw new Exception($"Typing assertion failed: a let-go pump's stop was not yet disposed (round {round})");
+        }
+        stop.Cancel();
+        await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        Console.WriteLine("PASS A removed typing pump is let go only once its stop is disposed");
     }
 
     // A token whose source has been disposed refuses its wait handle.

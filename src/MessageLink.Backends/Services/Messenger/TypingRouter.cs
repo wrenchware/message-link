@@ -114,11 +114,13 @@ internal sealed class TypingPumps(Func<ITypingService, CancellationToken, Task> 
         {
             // One that EndAsync already took is its to dispose, and its failure its to tell.
             if (!stopping.Remove(stopped)) return;
+            // Disposed before the lock is let go, so a pump no longer held has nothing left undone that an end, which
+            // takes only what is held, could return ahead of.
+            stopped.Stop.Dispose();
             // A stopped pump that failed other than by being stopped is told when the watch ends, as one still running
             // would be.
             if (stopped.Task.Exception is { } failure) failures.AddRange(failure.InnerExceptions);
         }
-        stopped.Stop.Dispose();
     }
 
     /// <summary>

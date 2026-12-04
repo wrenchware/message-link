@@ -40,6 +40,7 @@ sees keep "Messages" where saved data or signatures depend on them (the `message
 3. Read the file in `docs/research/` that covers your area, if there is one. It holds the evidence behind decisions.
 4. Read the area guide: `docs/development.md`, `docs/android.md`, `docs/release.md` or `docs/probes.md`.
 5. Use the words in `docs/GLOSSARY.md` with the meaning given there.
+6. For protocol work, read `docs/protocol.md`, the wire contract, and update it in the same change.
 
 ## Layout
 

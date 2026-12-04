@@ -265,6 +265,7 @@ internal static class SuiteCatalogue
         Of(RepeatRowsChecks.RunAsync, 0.1),
         Of(MlinkPackagingChecks.RunAsync, 0.1),
         Of(HelpGuideChecks.RunAsync, 0.1),
+        Of(ProtocolDocChecks.Run, 0.1),
         Of(RepositoryHygieneChecks.Run, 3.5),
         Of(ListRowChecks.RunAsync, 0.7),
         Of(OneTimeCodeChecks.RunAsync, 0.1),

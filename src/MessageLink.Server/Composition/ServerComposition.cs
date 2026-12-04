@@ -161,18 +161,28 @@ internal static class ServerComposition
         if (feeds.Voice) list.Add((ProviderScopes.VoicePrefix, voice));
         list.Add((ProviderScopes.Hermes, hermes));
         var gate = new GatedRealtimeFeed(new CompositeRealtimeFeed(() => true, [.. list]), connecting);
-        // The first Google account's feed is the gate's own; each added one's runs beside it once its own pairing is.
-        IRealtimeFeed? Hold(ProviderAccounts.Account account, IRealtimeFeed own) => account.Google switch
-        {
-            null => gate.Holding(own),
-            _ when connecting is null => null,
-            var first when ReferenceEquals(first, google) => connecting,
-            var added => connecting.Holding(own, () => added.Files.SessionSaved),
-        };
         string[] scopes = [.. connecting is null ? [] : new[] { ProviderScopes.Google }, ProviderScopes.Messenger,
             .. feeds.Voice ? new[] { ProviderScopes.VoicePrefix } : [], ProviderScopes.Instagram, ProviderScopes.Hermes];
-        return (gate, accounts.Over(gate, Hold), scopes);
+        return (gate, accounts.Over(gate, (account, own) => Hold(accounts, gate, connecting, google, account, own)), scopes);
     }
+
+    /// <summary>
+    /// How the server holds one account's feed (ProviderAccounts.Over): Messenger's and Instagram's by the providers'
+    /// <paramref name="gate"/>, an added Instagram account's also until the start's restore has run through the added
+    /// accounts (its feed starts the inbox poll, which reads Instagram, and a skipped or held restore lets the gate go
+    /// early); each Google Messages account's by Google's own (<paramref name="connecting"/>, null where Google doesn't
+    /// run here, and then not at all), the first's being that gate's own feed and each added one's run beside it once
+    /// its own pairing is saved.
+    /// </summary>
+    internal static IRealtimeFeed? Hold(ProviderAccounts accounts, GatedRealtimeFeed gate, GatedRealtimeFeed? connecting, GoogleMessagesBackend firstGoogle,
+        ProviderAccounts.Account account, IRealtimeFeed own) => account.Google switch
+    {
+        null when account.Instagram is not null && account.Slot.Key is not null => gate.Holding(own, () => accounts.AddedRestored),
+        null => gate.Holding(own),
+        _ when connecting is null => null,
+        var first when ReferenceEquals(first, firstGoogle) => connecting,
+        var added => connecting.Holding(own, () => added.Files.SessionSaved),
+    };
 }
 
 /// <summary>

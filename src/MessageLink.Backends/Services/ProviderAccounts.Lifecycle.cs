@@ -52,6 +52,16 @@ internal sealed partial class ProviderAccounts
         return LoadAsync(stop);
     }
 
+    private volatile bool addedRestored;
+    /// <summary>Whether the start's restore has run through every added account. An added Instagram account's feed
+    /// waits for it, since the feed starts the inbox poll, which reads Instagram.</summary>
+    internal bool AddedRestored => addedRestored;
+    internal void EndAddedRestore()
+    {
+        addedRestored = true;
+        Changed?.Invoke();
+    }
+
     /// <summary>
     /// Every live account's events, the first account of each service and each added one alike, beside
     /// <paramref name="original"/> (Google Voice's and Hermes'). Each account's feed runs as

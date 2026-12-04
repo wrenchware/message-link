@@ -29,7 +29,7 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         }
         // A stop ends the start's restore here, before the first accounts' keeper and steps.
         stop.ThrowIfCancellationRequested();
-        accounts.NotifyChanged();
+        accounts.EndAddedRestore();
     }
 
     /// <summary>The first Messenger and Instagram accounts, side by side.</summary>

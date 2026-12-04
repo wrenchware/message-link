@@ -230,6 +230,22 @@ internal static class MultipleAccountChecks
             }
         }
         Console.WriteLine("PASS An added account's failed feed is said Disconnected under its scope and run again");
+        // An added Instagram account's feed starts its inbox poll, which reads Instagram, so it waits for the start's
+        // restore of the added accounts to have run, even once a skipped or held restore lets the other feeds go. An
+        // added Messenger account's goes with the others. Stand-in feeds say when they are run; nothing polls here.
+        var passive = new GatedRealtimeFeed(new QuietFeed()) { RunsRecheck = TimeSpan.FromMilliseconds(20) };
+        passive.OpenPassive();
+        var instagramRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var messengerRan = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var heldStop = new CancellationTokenSource();
+        var heldFeeds = new[]
+        {
+            ServerComposition.Hold(pool, passive, null, google, instagramAccount, new RunFeed(instagramRan))!.RunAsync((_, _) => Task.CompletedTask, heldStop.Token),
+            ServerComposition.Hold(pool, passive, null, google, heardAccount, new RunFeed(messengerRan))!.RunAsync((_, _) => Task.CompletedTask, heldStop.Token),
+        };
+        await messengerRan.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Task.Delay(200);
+        Check(!instagramRan.Task.IsCompleted, "an added Instagram account's poll ran before its restore");
         // An added account's restore takes its lifecycle lock, as the first account's does, and runs once: a second
         // restore is answered from the first's slot without the lock. Nothing is saved here, so nothing connects.
         var restoreLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -253,6 +269,13 @@ internal static class MultipleAccountChecks
         finally { heardAccount.Lifecycle.Release(); }
         Check(restoreLog.Count(line => line == lockedLine) == 2, "an added account's second restore did not answer from the first");
         Console.WriteLine("PASS An added account's restore waits for its lifecycle lock and runs once");
+        try { await instagramRan.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+        finally
+        {
+            heldStop.Cancel();
+            try { await Task.WhenAll(heldFeeds); } catch (OperationCanceledException) { }
+        }
+        Console.WriteLine("PASS An added Instagram account's feed and poll wait for the added accounts' restore; an added Messenger account's goes once the feeds are let go");
         // An added Instagram account with a saved session in its own slot is restored, whatever the first slot holds.
         // Its pointer here can't be read, so the restore finds nothing to resume and starts no helper.
         var instagramPointer = instagramAccount.Slot.PathFor("Instagram", "active.protected");
@@ -565,6 +588,14 @@ internal static class MultipleAccountChecks
     }
 
     private sealed class Presence : IAppPresence { public bool Present => false; public event Action<bool>? Changed { add { } remove { } } }
+    private sealed class RunFeed(TaskCompletionSource ran) : IRealtimeFeed
+    {
+        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
+        {
+            ran.TrySetResult();
+            return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
     private sealed class QuietFeed : IRealtimeFeed
     {
         public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);

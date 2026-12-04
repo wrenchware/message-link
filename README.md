@@ -23,19 +23,15 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 
 *Screenshots are from the built-in demo. More screenshots are on the [Windows](https://wrenchware.github.io/message-link/windows/) and [Android](https://wrenchware.github.io/message-link/android/) pages.*
 
-## Where to start
+## Get it
 
-- **Want to run a server?** [Install Message Link Server](docker/messages-server/README.md) on Unraid, Proxmox, Docker
-  or Linux with systemd.
-- **Want to use the Windows app?** Build it from source and [install the test package](docs/release.md#installing-the-test-package).
-  It runs its own server on the PC. Press F1 in the app for [the guide](src/MessageLink.Presentation/Help/guide.md).
-- **Want to use the Android app?** Build it from source with [the Android guide](docs/android.md).
-- **Want Hermes Agent to send you reports?** Set up [`ml-report`](integrations/hermes-messagelink/README.md).
-- **Want to build from source?** Start with [the development guide](docs/development.md) and
-  [the architecture](ARCHITECTURE.md).
-- **Looking for a doc?** [`docs/README.md`](docs/README.md) lists every one.
-- **Found a bug?** [Open an issue](https://github.com/wrenchware/message-link/issues/new/choose).
-- **Found a security problem?** Report it privately, as [`SECURITY.md`](SECURITY.md) describes.
+- **Server:** [install it](docker/messages-server/README.md) on Unraid, Proxmox, Docker or Linux. The image is
+  `ghcr.io/wrenchware/messages-server`, and signed Linux packages are on
+  [Releases](https://github.com/wrenchware/message-link/releases).
+- **Windows and Android apps:** [Downloads](https://wrenchware.github.io/message-link/downloads/).
+- **Help:** [the user guide](src/MessageLink.Presentation/Help/guide.md) covers every feature.
+- **Bugs:** [open an issue](https://github.com/wrenchware/message-link/issues/new/choose). Report security problems
+  privately, as [`SECURITY.md`](SECURITY.md) describes.
 
 ## What each client does
 
@@ -58,6 +54,8 @@ On a PC that runs its own server, the Windows app opens the server page in a win
 ## Build
 
 You need Windows 11 x64, the .NET SDK pinned in `global.json`, Go, and the Windows SDK for the Store package.
+[`docs/development.md`](docs/development.md) covers the setup, [`docs/android.md`](docs/android.md) the Android app,
+and [`docs/README.md`](docs/README.md) lists every doc.
 
 ```powershell
 powershell -NoProfile -File helpers\GoogleMessages\Build.ps1   # and Messenger, GoogleVoice, Instagram, Tailnet

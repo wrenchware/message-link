@@ -96,8 +96,9 @@ internal sealed partial class ServerPage
                 if ((offers.Connect ?? offers.Add) is { } more) Action(more);
                 continue;
             }
-            // Without the chooser, a service connected and well isn't offered again; Google Voice still adds a number.
-            if (offers.Add is null && offers.Accounts.Count > 0 && offers.Accounts.All(line => Tone(line.Account.State) == "ok")) continue;
+            // Without the chooser, a service a sign-in wouldn't help (connected, or Google waiting on its phone) isn't offered again;
+            // Google Voice still adds a number.
+            if (offers.Add is null && offers.Accounts.Count > 0 && offers.Accounts.All(line => line.Account.State != ServerAccountStates.Saved)) continue;
             if ((offers.Connect ?? offers.Add ?? offers.Accounts.FirstOrDefault()?.SignInAgain) is { } offer) Action(offer);
         }
         body.Append("</div>");

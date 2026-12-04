@@ -16,15 +16,9 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
     /// <summary>The channel this server names itself by on the page.</summary>
     public const string Channel = "windows";
 
-    // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected", with the sign-in to fix
-    // it), not Paired, so the page never says "Paired" beside Settings' "sign in again" once the phone has removed the
-    // server.
-    private static string GoogleState(bool connected, Func<bool>? needsSignIn) =>
-        connected ? ServerAccountStates.Connected : needsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired;
-
     internal sealed record Parts(string App, DateTimeOffset Started, IMessengerAccount Messenger, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Action<string> Log, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null,
-        Func<bool>? GoogleNeedsSignIn = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
+        Func<GoogleMessagesAccountState>? GoogleState = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
         Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     /// <summary>The administration over a composed server's backends. Its removals of Messenger and Instagram take the
@@ -35,7 +29,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         return new(new Parts(version, DateTimeOffset.UtcNow, backends.Services.GetRequiredService<IMessengerAccount>(),
             backends.Services.GetRequiredService<IInstagramAccount>(), backends.Services.GetRequiredService<IGoogleVoiceAccounts>(), () => MessageLink.App.Services.GoogleMessages.GoogleSessionProfile.HasSavedSession,
             backends.GoogleConnected, log, () => google.OwnNumber, () => backends.Messenger.OwnName,
-            () => google.PairingLost || google.SignInExpired && !google.SignInPresumed, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
+            () => backends.GoogleAccount.State, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
     }
 
     /// <summary>Told of an account removed here, so what the server kept of it goes too
@@ -49,7 +43,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
     {
         var accounts = new List<ServerAccount>();
         if (parts.GooglePaired())
-            accounts.Add(new(ServerAccountProviders.GoogleMessages, GoogleState(parts.GoogleConnected(), parts.GoogleNeedsSignIn), Removable: parts.GoogleRemove is not null, Name: parts.GoogleNumber?.Invoke()));
+            accounts.Add(ServerAccountReasons.Google((parts.GoogleState?.Invoke()).Link(parts.GoogleConnected()), parts.GoogleRemove is not null, parts.GoogleNumber?.Invoke()));
         var messenger = parts.Messenger.State;
         if (messenger.Saved || messenger.Connected)
             accounts.Add(new(ServerAccountProviders.Messenger, messenger.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: parts.MessengerName?.Invoke()));

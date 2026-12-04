@@ -199,7 +199,7 @@ internal static class FirstRunChecks
     private static void SettingsAndNewChat()
     {
         var settings = Source("src/MessageLink.App/MainWindow.Settings.cs");
-        Check(settings.Contains("googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(Connection.IsConnected, googlePaired) ? Visibility.Visible : Visibility.Collapsed;", StringComparison.Ordinal) &&
+        Check(settings.Contains("googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(googleLink, googlePaired) ? Visibility.Visible : Visibility.Collapsed;", StringComparison.Ordinal) &&
             settings.Contains("subtitle.Text = firstRun ? \"Connect an account to get started.\" : \"\";", StringComparison.Ordinal) &&
             settings.Contains("AppLog.Write($\"settings header first_run={firstRun}", StringComparison.Ordinal));
         var view = Source("src/MessageLink.App/SettingsView.xaml");

@@ -15,6 +15,7 @@ internal static class ConnectionRowChecks
     {
         cases = 0;
         GoogleMessages();
+        GoogleInConsole();
         Messenger();
         MessengerEncrypted();
         GoogleVoice();
@@ -24,35 +25,65 @@ internal static class ConnectionRowChecks
         return Task.CompletedTask;
     }
 
-    // (connected, paired, identity, loaded) -> rows. Not paired is No account even when a name is known; paired and not
-    // connected says Paired, amber. With an added account the original row stays only while the phone is paired, so a
+    // (link, paired, identity, loaded) -> rows. Not paired is No account even when a name is known; paired and not
+    // connected says why, amber, in the words of the server's page and the phone link status. With an added account the original row stays only while the phone is paired, so a
     // connected copy that isn't paired lists the added ones alone.
     private static void GoogleMessages()
     {
-        Rows(ConnectionRows.GoogleMessages(false, false, Named(null), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.GoogleMessages(false, false, Named("Ann"), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.GoogleMessages(false, true, Named(null), []), "Paired phone|Paired|!|");
-        Rows(ConnectionRows.GoogleMessages(false, true, Named("+1 555-0100"), []), "+1 555-0100|Paired|!|");
-        Rows(ConnectionRows.GoogleMessages(true, true, Named(null), []), "Paired phone|Connected|-|");
-        Rows(ConnectionRows.GoogleMessages(true, true, Named("Ann"), []), "Ann|Connected|-|");
-        Rows(ConnectionRows.GoogleMessages(true, false, Named("Ann"), []), "Ann|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Away, false, Named(null), []), "No account|Not connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Away, false, Named("Ann"), []), "No account|Not connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Away, true, Named(null), []), "Paired phone|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Away, true, Named("+1 555-0100"), []), "+1 555-0100|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Up, true, Named(null), []), "Paired phone|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), []), "Ann|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Up, false, Named("Ann"), []), "Ann|Connected|-|");
         // The original slot's own loaded account, and another service's added one, add nothing.
-        Rows(ConnectionRows.GoogleMessages(true, true, Named("Ann"), [Original("Google Messages", "Ann"), Added("Messenger", KeyA, "Sal", "Connected")]), "Ann|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), [Original("Google Messages", "Ann"), Added("Messenger", KeyA, "Sal", "Connected")]), "Ann|Connected|-|");
         var work = Added("Google Messages", KeyA, "Work", "Connected");
         var spare = Added("Google Messages", KeyB, "Spare", "Disconnected");
-        Rows(ConnectionRows.GoogleMessages(false, false, Named(null), [work]), $"Work|Connected|-|{work.Id}");
-        Rows(ConnectionRows.GoogleMessages(false, true, Named(null), [work, spare]), "Paired phone|Paired|!|", $"Work|Connected|-|{work.Id}", $"Spare|Signed in|!|{spare.Id}");
-        Rows(ConnectionRows.GoogleMessages(true, false, Named("Ann"), [spare, work]), $"Spare|Signed in|!|{spare.Id}", $"Work|Connected|-|{work.Id}");
-        Rows(ConnectionRows.GoogleMessages(true, true, Named("Ann"), [work]), "Ann|Connected|-|", $"Work|Connected|-|{work.Id}");
+        Rows(ConnectionRows.GoogleMessages(Away, false, Named(null), [work]), $"Work|Connected|-|{work.Id}");
+        Rows(ConnectionRows.GoogleMessages(Away, true, Named(null), [work, spare]), "Paired phone|Phone unavailable|!|", $"Work|Connected|-|{work.Id}", $"Spare|Signed in|!|{spare.Id}");
+        Rows(ConnectionRows.GoogleMessages(Up, false, Named("Ann"), [spare, work]), $"Spare|Signed in|!|{spare.Id}", $"Work|Connected|-|{work.Id}");
+        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), [work]), "Ann|Connected|-|", $"Work|Connected|-|{work.Id}");
         // The name is read off the loaded conversations, so a card with no account never asks for it.
         asked = 0;
-        ConnectionRows.GoogleMessages(false, false, Named("Ann"), []);
+        ConnectionRows.GoogleMessages(Away, false, Named("Ann"), []);
         Check(asked == 0);
-        ConnectionRows.GoogleMessages(false, true, Named("Ann"), []);
+        ConnectionRows.GoogleMessages(Away, true, Named("Ann"), []);
         Check(asked == 1);
-        Check(!ConnectionRows.GoogleStatusLineShown(false, false) && ConnectionRows.GoogleStatusLineShown(false, true)
-            && !ConnectionRows.GoogleStatusLineShown(true, true) && !ConnectionRows.GoogleStatusLineShown(true, false));
+        Check(!ConnectionRows.GoogleStatusLineShown(Away, false) && ConnectionRows.GoogleStatusLineShown(Away, true)
+            && !ConnectionRows.GoogleStatusLineShown(Up, true) && !ConnectionRows.GoogleStatusLineShown(Up, false));
+        // Each way the link can be down, from the account's state, in the words the server's page and the phone link
+        // status use.
+        Rows(ConnectionRows.GoogleMessages(Link(), true, Named("Ann"), []), "Ann|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(settling: true), true, Named("Ann"), []), "Ann|Renewing Google sign-in…|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true, held: true), true, Named("Ann"), []), "Ann|Renewing Google sign-in…|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true), true, Named("Ann"), []), "Ann|Google sign-in needs renewing|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true), true, Named("Ann"), []), "Ann|Not paired|!|");
+        // A pairing the phone removed is not called a paired phone.
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true), true, Named(null), []), "Phone|Not paired|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true, connected: true), true, Named("Ann"), []), "Ann|Not paired|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true, connected: true), true, Named("Ann"), []), "Ann|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(GoogleLinks.Link(null, connected: false), true, Named("Ann"), []), "Ann|Phone unavailable|!|");
     }
+
+    // mlink's Google row says the same, in its own lower case, glyph and ink.
+    private static void GoogleInConsole()
+    {
+        string Drawn(GoogleLink link) => TopApp.State(
+            new("Google Messages", GoogleLinkWords.ConsoleState(link), Word: GoogleLinkWords.ConsoleWord(link))) is var span ? span.Text + "|" + span.Tone : "";
+        Check(Drawn(GoogleLink.Connected) == "● connected|Ok" && Drawn(GoogleLink.PhoneUnavailable) == "○ phone unavailable|Warn"
+            && Drawn(GoogleLink.Renewing) == "○ renewing Google sign-in…|Warn" && Drawn(GoogleLink.SignInNeedsRenewing) == "○ Google sign-in needs renewing|Warn"
+            && Drawn(GoogleLink.NotPaired) == "✗ not paired|Error");
+        Check(new ConsoleProcessStatus("Messenger", ConsoleServiceState.SignInNeeded).Says == "sign-in needed"
+            && TopApp.State(new("Messenger", ConsoleServiceState.SignInNeeded)).Text == "✗ sign in");
+        cases++;
+    }
+
+    private const GoogleLink Up = GoogleLink.Connected, Away = GoogleLink.PhoneUnavailable;
+
+    private static GoogleLink Link(bool lost = false, bool expired = false, bool held = false, bool settling = false, bool connected = false) =>
+        new GoogleMessagesAccountState(lost, expired, held, settling, null, null, false).Link(connected);
 
     // (connected, saved, identity, loaded) -> rows. The original row stands while signed in or connected.
     private static void Messenger()
@@ -161,11 +192,12 @@ internal static class ConnectionRowChecks
             // account is called.
             Check(row.NeedsAttention == (row != ConnectionRows.NoAccount && row.State != ServiceState.Connected));
             Check(row.IsAccount ? row.State != ServiceState.NotConnected : row == ConnectionRows.NoAccount);
-            Check(row.Word == ConnectionRows.Word(row.State) || row.Word is "Paired" || HermesWords.Contains(row.Word));
+            Check(row.Word == ConnectionRows.Word(row.State) || GoogleWords.Contains(row.Word) || HermesWords.Contains(row.Word));
         }
     }
 
     private static readonly string[] HermesWords = ["Ready", "Can't reach Hermes", "Wrong API key", "Not found in Hermes", "Checking"];
+    private static readonly string[] GoogleWords = [.. Enum.GetValues<GoogleLink>().Select(GoogleLinkWords.Word)];
 
     private static void Encrypted(MessengerAccountState state, bool pill, string word, bool? healthy, string description, bool section, bool askAgain)
     {

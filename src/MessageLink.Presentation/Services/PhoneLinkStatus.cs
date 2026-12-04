@@ -6,8 +6,7 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// The phone link status: the small amber status under a Google Messages conversation's title, saying why its composer
-/// is not live ("Reconnecting to phone…", "Phone unavailable", "Renewing Google sign-in…", "Google sign-in needs
-/// renewing" or "Not paired"). The view draws <see cref="Visible"/> and <see cref="Text"/>, and the composer's service
+/// is not live, in <see cref="GoogleLinkWords"/>. The view draws <see cref="Visible"/> and <see cref="Text"/>, and the composer's service
 /// label reads <see cref="LabelConnected"/>.
 /// </summary>
 /// <remarks>
@@ -67,12 +66,11 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         var show = IsGoogleSend && !composer.IsLive && Admitted;
         var text = Text;
         // A pairing the phone removed is not the phone being away, and waiting for it will not help; nor is a sign-in
-        // Google stopped accepting, which renewing fixes and the phone has nothing to do with.
+        // Google stopped accepting, which renewing fixes and the phone has nothing to do with. The composer is not live,
+        // so the link is read as not connected; connected underneath, it is reconnecting.
         var state = google()?.State;
-        if (show) text = state is { PairingLost: true } ? "Not paired"
-            : state is { SignInSettling: true } ? "Renewing Google sign-in…"
-            : state is { SignInExpired: true } ? "Google sign-in needs renewing"
-            : connection.IsConnected ? "Reconnecting to phone…" : "Phone unavailable";
+        var link = state?.Link(connected: false) ?? GoogleLink.PhoneUnavailable;
+        if (show) text = link == GoogleLink.PhoneUnavailable && connection.IsConnected ? GoogleLinkWords.Reconnecting : GoogleLinkWords.Word(link);
         var wasShown = Visible;
         var wasText = Text;
         Visible = show; Text = text;

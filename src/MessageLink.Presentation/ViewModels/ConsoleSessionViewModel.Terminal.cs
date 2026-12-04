@@ -125,7 +125,7 @@ public sealed partial class ConsoleSessionViewModel
         if (status.Processes.Count > 0)
         {
             var chats = targets.Everything();
-            var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 15), new("HELPER", 0), new("EVENT", 5, Right: true),
+            var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 0, Min: 9), new("HELPER", 0), new("EVENT", 5, Right: true),
                 new("SENT", 5, Right: true), new("CHATS", 5, Right: true), new("UNREAD", 6, Right: true));
             foreach (var process in status.Processes)
             {

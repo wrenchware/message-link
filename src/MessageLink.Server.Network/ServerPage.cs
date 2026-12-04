@@ -5,6 +5,7 @@ using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server.Network;
@@ -705,14 +706,6 @@ internal sealed partial class ServerPage
             : When(at);
     }
 
-    // The dot beside an account's state.
-    private static string Tone(string state) => state switch
-    {
-        ServerAccountStates.Connected or ServerAccountStates.Paired => "ok",
-        ServerAccountStates.Saved => "wait",
-        _ => "off",
-    };
-
     private string PairAsk(HttpContext context) => "A pairing code lets a device read every conversation on the server" + AskedAgain(context, PasswordAgain.Pair);
 
     private const string UnpairGoogle = "To remove Google Messages, unpair the server on your phone: Google Messages → Device pairing.";
@@ -799,22 +792,16 @@ internal sealed partial class ServerPage
 
     private static string Provider(string provider) => SignInService.Of(provider).Name;
 
-    private static string State(string state) => state switch
+    // The short word beside an account. Google Messages says why its link to the phone is down, in the words Settings and
+    // a conversation's phone link status use; any account not connected is amber (Warns).
+    private static string Word(ServerAccount account) => ServerAccountReasons.GoogleLinkOf(account) is { } google ? GoogleLinkWords.Word(google) : account.State switch
     {
         ServerAccountStates.Connected => "Connected",
-        ServerAccountStates.Saved => "Signed in, not connected now",
-        ServerAccountStates.Paired => "Paired",
-        _ => "",
-    };
-
-    // The short word beside an account in the walkthrough, where State() is the line under it.
-    private static string Word(string state) => state switch
-    {
-        ServerAccountStates.Connected => "Connected",
-        ServerAccountStates.Paired => "Paired",
         ServerAccountStates.Saved => "Not connected",
         _ => "",
     };
+
+    private static bool Warns(ServerAccount account) => account.State != ServerAccountStates.Connected;
 
     // As Message Link asks for it: the name or address and the port. A browser on the tailnet's own address (443, the
     // door's certificate) names no port, and nothing but the page answers there, so a device or Hermes is given the

@@ -21,6 +21,26 @@ namespace MessageLink.Core.Services;
 public sealed record GoogleMessagesAccountState(bool PairingLost, bool SignInExpired, bool SignInHeld, bool SignInSettling,
     string? LastSignInFailure, string? DefaultSmsLine, bool HistoryIndexing);
 
+/// <summary>Google Messages' link to the phone (<see cref="GoogleLinks.Link"/>): connected, the phone out of reach,
+/// the sign-in being renewed, the sign-in refused, or the pairing removed on the phone.</summary>
+public enum GoogleLink { Connected, PhoneUnavailable, Renewing, SignInNeedsRenewing, NotPaired }
+
+public static class GoogleLinks
+{
+    /// <summary>
+    /// The link to the phone as every place shows it: the server's page, Settings, mlink and a conversation's phone
+    /// link status. A refused sign-in that an invisible refresh may still bring back is renewing, not one that needs
+    /// renewing (<see cref="GoogleMessagesAccountState.SignInHeld"/>). <paramref name="connected"/>: Google Messages is
+    /// connected now. With no state known, not connected is the phone away.
+    /// </summary>
+    public static GoogleLink Link(this GoogleMessagesAccountState? state, bool connected) =>
+        state is { PairingLost: true } ? GoogleLink.NotPaired
+        : connected ? GoogleLink.Connected
+        : state is { SignInSettling: true } or { SignInExpired: true, SignInHeld: true } ? GoogleLink.Renewing
+        : state is { SignInExpired: true } ? GoogleLink.SignInNeedsRenewing
+        : GoogleLink.PhoneUnavailable;
+}
+
 /// <summary>One of a dual-SIM phone's SIMs as the composer's chip names it: "SIM 2 · Carrier", and its colour
 /// (#RRGGBB).</summary>
 public sealed record GoogleSimChip(string Label, string? Color)

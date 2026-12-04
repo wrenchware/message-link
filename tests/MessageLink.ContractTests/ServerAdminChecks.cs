@@ -399,17 +399,30 @@ internal static partial class ServerAdminChecks
         rig.Messenger.Saved = rig.Messenger.Connected = rig.Instagram.Saved = false;
         var bare = rig.With(parts => parts with { GoogleRuns = false, VoiceRuns = false });
         Check((await bare.AccountsAsync()).Count == 0);
-        // Not connected: Paired while nothing says otherwise, Saved once the pairing is gone or its sign-in refused.
+        // Not connected: Paired, with why, while waiting can bring it back; Saved once only a sign-in or a pairing can.
         rig.GoogleConnected = false;
-        var needsSignIn = false;
-        var google = rig.With(parts => parts with { GoogleNeedsSignIn = () => needsSignIn });
-        Check((await google.AccountsAsync())[0].State == ServerAccountStates.Paired, "a Google pairing nothing doubts was not listed as paired");
-        needsSignIn = true;
-        Check((await google.AccountsAsync())[0].State == ServerAccountStates.Saved, "a Google pairing that needs signing in again listed as paired");
+        var googleState = GoogleState();
+        var google = rig.With(parts => parts with { GoogleState = () => googleState });
+        async Task<string> Listed() => (await google.AccountsAsync())[0] is var row ? row.State + "/" + row.Reason : "";
+        Check(await Listed() == "paired/phone_unavailable", "a Google pairing nothing doubts was not listed as its phone away");
+        googleState = GoogleState(signInExpired: true, held: true);
+        Check(await Listed() == "paired/renewing", "a refused sign-in a refresh may still bring back was not listed as renewing");
+        googleState = GoogleState(signInExpired: true);
+        Check(await Listed() == "saved/sign_in_expired", "a Google sign-in that needs renewing was not listed as such");
+        googleState = GoogleState(pairingLost: true);
+        Check(await Listed() == "saved/pairing_lost", "a pairing the phone removed was not listed as not paired");
+        rig.GoogleConnected = true;
+        Check(await Listed() == "saved/pairing_lost", "a pairing the phone removed was listed as connected");
+        googleState = GoogleState(signInExpired: true);
+        Check(await Listed() == "connected/", "a connected Google Messages was not listed as connected");
+        rig.GoogleConnected = false;
         rig.GooglePaired = false;
         Check((await rig.Admin.AccountsAsync()).All(account => account.Provider == ServerAccountProviders.GoogleVoice), "an unpaired Google Messages was listed");
         Console.WriteLine("PASS host.accounts lists every account the server holds with its state, and marks Google Messages as not removable");
     }
+
+    private static GoogleMessagesAccountState GoogleState(bool pairingLost = false, bool signInExpired = false, bool held = false) =>
+        new(pairingLost, signInExpired, held, SignInSettling: false, LastSignInFailure: null, DefaultSmsLine: null, HistoryIndexing: false);
 
     private static async Task RemoveMessengerAsync()
     {

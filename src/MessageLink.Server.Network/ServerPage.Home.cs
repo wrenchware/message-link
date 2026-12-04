@@ -260,7 +260,8 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
     // account it is, as Settings on the PC says.
     private static string Who(ServerAccount account) => account.Name is { Length: > 0 } name ? name : account.Provider switch
     {
-        ServerAccountProviders.GoogleMessages => "Paired phone",
+        // A pairing the phone removed is no longer a paired phone.
+        ServerAccountProviders.GoogleMessages => account.Reason == ServerAccountReasons.PairingLost ? "Phone" : "Paired phone",
         ServerAccountProviders.Messenger => "Facebook account",
         ServerAccountProviders.GoogleVoice => "Google Voice account",
         ServerAccountProviders.Instagram => "Instagram account",
@@ -406,7 +407,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
                     if (offers.Add is { } add) items.Add(Draw(add, name, item: true));
                     if (line.Removable) items.Add(Item("/accounts/remove?id=" + Html(Uri.EscapeDataString(id)), "Remove…", "Remove " + AccountLabel(account), danger: true));
                     else if (line.UnpairNote) items.Add(MenuNote(UnpairGoogle));
-                    body.Append(Row(name, Who(account), Word(account.State), Act(Menu("Manage " + AccountLabel(account), open == id, items)), Icon(provider), account.State == ServerAccountStates.Saved, "row-" + id));
+                    body.Append(Row(name, Who(account), Word(account), Act(Menu("Manage " + AccountLabel(account), open == id, items)), Icon(provider), Warns(account), "row-" + id));
                 }
                 // Hermes after Instagram, before any service a newer server lists.
                 if (provider == ServerAccountProviders.Instagram) HermesLine(body);

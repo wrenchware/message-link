@@ -192,6 +192,13 @@ internal static class PhoneLinkStatusChecks
         f.Account.State = f.Account.State with { SignInSettling = false };
         f.Account.Raise();
         await f.Until(() => f.Status.Text == "Google sign-in needs renewing");
+        // A refused sign-in that an invisible refresh may still bring back is renewing, not one to renew by hand.
+        f.Account.State = f.Account.State with { SignInHeld = true };
+        f.Account.Raise();
+        await f.Until(() => f.Status.Text == "Renewing Google sign-in…");
+        f.Account.State = f.Account.State with { SignInHeld = false };
+        f.Account.Raise();
+        await f.Until(() => f.Status.Text == "Google sign-in needs renewing");
         f.Account.State = f.Account.State with { SignInExpired = false };
         f.Account.Raise();
         await f.Until(() => f.Status.Text == "Reconnecting to phone…");

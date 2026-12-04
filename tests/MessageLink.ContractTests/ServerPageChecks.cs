@@ -714,6 +714,24 @@ internal static partial class ServerPageChecks
         // Until a conversation has loaded, the line under a name says what kind of account it is.
         Check(home.Contains("Messenger<small>Facebook account</small>", StringComparison.Ordinal), "an account with no name has no line under it");
 
+        // Google Messages says why its link to the phone is down, amber, in the words Settings and the phone link status
+        // use; connected, it says so plainly.
+        var listed = admin.Accounts;
+        foreach (var (link, word) in new[] { (MessageLink.Core.Services.GoogleLink.PhoneUnavailable, "Phone unavailable"), (MessageLink.Core.Services.GoogleLink.Renewing, "Renewing Google sign-in…"),
+            (MessageLink.Core.Services.GoogleLink.SignInNeedsRenewing, "Google sign-in needs renewing"), (MessageLink.Core.Services.GoogleLink.NotPaired, "Not paired") })
+        {
+            admin.Accounts = [ServerAccountReasons.Google(link, false, null)];
+            var page = (await site.GetAsync("/", cookie)).Body;
+            Check(page.Contains("<span class=\"v warn\"><i class=\"dot wait\"></i>" + WebUtility.HtmlEncode(word) + "</span>", StringComparison.Ordinal),
+                $"Google Messages' row did not say {word}, amber");
+            // A pairing the phone removed is not called a paired phone.
+            Check(page.Contains(link == MessageLink.Core.Services.GoogleLink.NotPaired ? "Google Messages<small>Phone</small>" : "Google Messages<small>Paired phone</small>", StringComparison.Ordinal),
+                $"Google Messages' unnamed row was misnamed beside {word}");
+        }
+        admin.Accounts = [ServerAccountReasons.Google(MessageLink.Core.Services.GoogleLink.Connected, false, null)];
+        Check((await site.GetAsync("/", cookie)).Body.Contains("<span class=\"v\">Connected</span>", StringComparison.Ordinal), "a connected Google Messages was not said plainly");
+        admin.Accounts = listed;
+
         // Asked about first, naming which of the two; nothing goes without the password.
         var (ask, askBody) = await site.GetAsync("/accounts/remove?id=google-voice%3Akey%2Fone", cookie);
         Check(ask.StatusCode == HttpStatusCode.OK && askBody.Contains("Remove Google Voice (First &amp; number) from the server?", StringComparison.Ordinal) && askBody.Contains("type=\"password\"", StringComparison.Ordinal) && admin.Removed.Count == 0,

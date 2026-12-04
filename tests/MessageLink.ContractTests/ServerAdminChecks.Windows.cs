@@ -12,22 +12,24 @@ internal static partial class ServerAdminChecks
         var instagram = new Instagram { Saved = true };
         var voice = new Voice { Accounts = [new GoogleVoiceAccountState("voice-1", "+15550100", "connected", null, true)] };
         var paired = true;
-        var needsSignIn = false;
+        var googleState = GoogleState();
         var ended = new List<string>();
         var admin = new MessageLink.Server.Windows.WindowsServerAdmin(new MessageLink.Server.Windows.WindowsServerAdmin.Parts("1.2.3", DateTimeOffset.UnixEpoch, messenger, instagram, voice,
-            () => paired, () => false, lines.Add, GoogleNeedsSignIn: () => needsSignIn)) { Ended = (account, key) => ended.Add(account + ":" + key) };
+            () => paired, () => false, lines.Add, GoogleState: () => googleState)) { Ended = (account, key) => ended.Add(account + ":" + key) };
         Check((await admin.StatusAsync()) is { App: "1.2.3", Channel: MessageLink.Server.Windows.WindowsServerAdmin.Channel, ChromeSandbox: null, Protocol: ProtocolVersion.Current });
         var accounts = await admin.AccountsAsync();
         Check(accounts.Select(account => account.Provider + "/" + account.State + "/" + account.Removable).SequenceEqual([
             $"{ServerAccountProviders.GoogleMessages}/{ServerAccountStates.Paired}/False", $"{ServerAccountProviders.Messenger}/{ServerAccountStates.Connected}/True",
             $"{ServerAccountProviders.Instagram}/{ServerAccountStates.Saved}/True", $"{ServerAccountProviders.GoogleVoice}/{ServerAccountStates.Connected}/True"]), "the accounts listed");
         Check(accounts[2].Name == "someone" && accounts[3] is { Key: "voice-1", Name: "+15550100" });
-        // Removed on the phone, or its sign-in refused: not "Paired", which would contradict Settings' "sign in
-        // again".
-        needsSignIn = true;
-        Check((await admin.AccountsAsync())[0] is { Provider: ServerAccountProviders.GoogleMessages, State: ServerAccountStates.Saved, Removable: false },
-            "a Google pairing that needs signing in again listed as paired");
-        needsSignIn = false;
+        Check(accounts[0].Reason == ServerAccountReasons.PhoneUnavailable, "a Google pairing nothing doubts was not listed as its phone away");
+        // Removed on the phone, or its sign-in refused: not Paired, which would contradict Settings' "sign in again".
+        googleState = GoogleState(signInExpired: true);
+        Check((await admin.AccountsAsync())[0] is { Provider: ServerAccountProviders.GoogleMessages, State: ServerAccountStates.Saved, Removable: false, Reason: ServerAccountReasons.SignInExpired },
+            "a Google sign-in that needs renewing listed as paired");
+        googleState = GoogleState(pairingLost: true);
+        Check((await admin.AccountsAsync())[0] is { State: ServerAccountStates.Saved, Reason: ServerAccountReasons.PairingLost }, "a pairing the phone removed listed as paired");
+        googleState = GoogleState();
         // Google Messages is unpaired on the phone; the others are their own sign-out here, once.
         var refused = false;
         try { await admin.RemoveAccountAsync(ServerAccountProviders.GoogleMessages, null); }

@@ -151,7 +151,7 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
     private IEnumerable<ConsoleRow> ServiceTable(int width, DateTimeOffset now)
     {
         var chats = Shell.Targets.Everything();
-        var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 13), new("PID", 6, Right: true), new("UPTIME", 9, Right: true),
+        var table = new ConsoleTable(new("SERVICE", 15), new("STATE", 0, Min: 9), new("PID", 6, Right: true), new("UPTIME", 9, Right: true),
             new("RST", 3, Right: true), new("MEM", 6, Right: true), new("CPU%", 5, Right: true), new("EVENT", 5, Right: true),
             new("SENT", 5, Right: true), new("UNREAD", 6, Right: true));
         foreach (var process in status.Processes)
@@ -171,13 +171,14 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
         return table.Render(width).Select(row => new ConsoleRow(row.Spans));
     }
 
-    /// <summary>"● connected" in green, "○ offline" in yellow, "· unconfigured" dim, "✗ sign-in needed" in red.</summary>
+    /// <summary>"● connected" in green, "○ offline" in yellow, "· not set up" dim, "✗ sign in" in red; a service with its own word for its state (Google
+    /// Messages' "○ phone unavailable") says that.</summary>
     public static ConsoleSpan State(ConsoleProcessStatus process) => process.State switch
     {
-        ConsoleServiceState.Connected => new("● connected", ConsoleTone.Ok),
-        ConsoleServiceState.Offline => new("○ offline", ConsoleTone.Warn),
-        ConsoleServiceState.Unconfigured => new("· not set up", ConsoleTone.Dim),
-        _ => new("✗ sign in", ConsoleTone.Error),
+        ConsoleServiceState.Connected => new("● " + process.Says, ConsoleTone.Ok),
+        ConsoleServiceState.Offline => new("○ " + process.Says, ConsoleTone.Warn),
+        ConsoleServiceState.Unconfigured => new("· " + process.Says, ConsoleTone.Dim),
+        _ => new("✗ " + (process.Word ?? "sign in"), ConsoleTone.Error),
     };
 
     public static string NetworkOf(string name) =>

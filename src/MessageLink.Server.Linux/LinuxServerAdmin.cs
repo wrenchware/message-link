@@ -63,7 +63,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     internal sealed record Parts(string App, DateTimeOffset Started, ServerImage Image, Func<string?> ChromeSandbox,
         IMessengerAccount Messenger, Func<Task<string?>> MessengerKey, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice, bool VoiceRuns, bool GoogleRuns,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Func<string, SemaphoreSlim> LoginGate, string MessengerKeysRoot, TimeProvider Time,
-        Action<string> Log, string? EncryptedFlag = null, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null, Func<bool>? GoogleNeedsSignIn = null,
+        Action<string> Log, string? EncryptedFlag = null, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null, Func<GoogleMessagesAccountState>? GoogleState = null,
         Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
@@ -73,10 +73,7 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     {
         var accounts = new List<ServerAccount>();
         if (parts.GoogleRuns && parts.GooglePaired())
-            // A pairing removed on the phone, or a sign-in Google refused, is Saved ("not connected"), not Paired (as
-            // WindowsServerAdmin).
-            accounts.Add(new(ServerAccountProviders.GoogleMessages, parts.GoogleConnected() ? ServerAccountStates.Connected
-                : parts.GoogleNeedsSignIn?.Invoke() == true ? ServerAccountStates.Saved : ServerAccountStates.Paired, Removable: parts.GoogleRemove is not null, Name: parts.GoogleNumber?.Invoke()));
+            accounts.Add(ServerAccountReasons.Google((parts.GoogleState?.Invoke()).Link(parts.GoogleConnected()), parts.GoogleRemove is not null, parts.GoogleNumber?.Invoke()));
         var messenger = parts.Messenger.State;
         if (messenger.Saved || messenger.Connected) accounts.Add(new(ServerAccountProviders.Messenger, messenger.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: parts.MessengerName?.Invoke()));
         var instagram = parts.Instagram.State;

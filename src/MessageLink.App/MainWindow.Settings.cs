@@ -52,10 +52,11 @@ public sealed partial class MainWindow
         StoreUpdateChanged();
         // Connection.Status (the last connect's word) sits at the foot of the card.
         var googlePaired = App.Ports.GooglePaired;
-        ShowServiceAccounts(GoogleAccountsPanel, ConnectionRows.GoogleMessages(Connection.IsConnected, googlePaired,
+        var googleLink = (App.Ports.GoogleAccount?.State).Link(Connection.IsConnected);
+        ShowServiceAccounts(GoogleAccountsPanel, ConnectionRows.GoogleMessages(googleLink, googlePaired,
             () => ServiceIdentity("Google Messages", preferNumber: true), Connection.Accounts));
         if (settingsView?.FindName("GoogleStatusLine") is TextBlock googleStatus)
-            googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(Connection.IsConnected, googlePaired) ? Visibility.Visible : Visibility.Collapsed;
+            googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(googleLink, googlePaired) ? Visibility.Visible : Visibility.Collapsed;
         UpdateSettingsHeader();
         // Said once, here, while the phone says Google Messages is not its default SMS app; nothing when it is or unknown.
         // And, below it, the one sentence a server says when its Chrome has gone unrenewed too long (protocol 14); nothing from any other host.

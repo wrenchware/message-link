@@ -47,7 +47,7 @@ public static class ConnectionRows
 
     public static ConnectionRow NoAccount { get; } = new(NoAccountWord, ServiceState.NotConnected, Word(ServiceState.NotConnected), IsAccount: false);
 
-    /// <summary>A state's usual word. A service may say more than one word for its state (Google Messages is Paired, Hermes names what is wrong), but its dot
+    /// <summary>A state's usual word. A service may say more than one word for its state (Google Messages and Hermes name what is wrong), but its dot
     /// still follows the state.</summary>
     public static string Word(ServiceState state) => state switch
     {
@@ -57,20 +57,21 @@ public static class ConnectionRows
     };
 
     /// <summary>
-    /// Google Messages is paired with a phone, not signed in to an account, so its amber state says Paired. The row's label is also what a screen reader
-    /// announces, so the two stay in step. <paramref name="identity"/> (here and for Messenger) reads the loaded conversations, so it is asked only for a row
-    /// that names an account.
+    /// Google Messages is paired with a phone, not signed in to an account, so its amber state says why the link to the phone is down, in the words the
+    /// server's page and a conversation's phone link status use (<see cref="GoogleLinkWords"/>). The row's label is also what a screen reader announces, so the
+    /// two stay in step. <paramref name="identity"/> (here and for Messenger) reads the loaded conversations, so it is asked only for a row that names an
+    /// account.
     /// </summary>
-    public static IReadOnlyList<ConnectionRow> GoogleMessages(bool connected, bool paired, Func<string?> identity, IEnumerable<ChatAccount> loaded)
+    public static IReadOnlyList<ConnectionRow> GoogleMessages(GoogleLink link, bool paired, Func<string?> identity, IEnumerable<ChatAccount> loaded)
     {
-        var state = connected ? ServiceState.Connected : paired ? ServiceState.SignedIn : ServiceState.NotConnected;
-        var row = state == ServiceState.NotConnected ? NoAccount : Account(identity() ?? "Paired phone", state, state == ServiceState.SignedIn ? "Paired" : null);
+        var state = link == GoogleLink.Connected ? ServiceState.Connected : paired ? ServiceState.SignedIn : ServiceState.NotConnected;
+        var row = state == ServiceState.NotConnected ? NoAccount : Account(identity() ?? (link == GoogleLink.NotPaired ? "Phone" : "Paired phone"), state, GoogleLinkWords.Word(link));
         return WithAdded(row, paired, "Google Messages", loaded);
     }
 
     /// <summary>The line at the foot of Google's card (the last connect's word): a connected card says nothing beyond its row, and one never paired has no
     /// connection to report on.</summary>
-    public static bool GoogleStatusLineShown(bool connected, bool paired) => paired && !connected;
+    public static bool GoogleStatusLineShown(GoogleLink link, bool paired) => paired && link != GoogleLink.Connected;
 
     public static IReadOnlyList<ConnectionRow> Messenger(MessengerAccountState state, Func<string?> identity, IEnumerable<ChatAccount> loaded)
     {

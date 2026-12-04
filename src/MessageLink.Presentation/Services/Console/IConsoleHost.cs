@@ -61,10 +61,15 @@ public static class ConsoleStates
 /// <param name="LastEvent">When the service last sent this PC anything (ConnectionHealth).</param>
 /// <param name="LastSend">When a send on the service was last confirmed (ConnectionHealth).</param>
 /// <param name="ExitHow">How the helper last ended ("exited", "killed", "gone"), with <paramref name="LastExit"/> its code.</param>
+/// <param name="Word">The service's own word for its state, where it has one (Google Messages' link to the phone); otherwise the state's.</param>
 public sealed record ConsoleProcessStatus(string Name, ConsoleServiceState State, bool Running = false, TimeSpan? Uptime = null,
     int Restarts = 0, int? LastExit = null, string Network = "", int? ProcessId = null, long? MemoryBytes = null,
     TimeSpan? CpuTime = null, DateTimeOffset? LastEvent = null, DateTimeOffset? LastSend = null, string? ExitHow = null,
-    DateTimeOffset? ExitAt = null);
+    DateTimeOffset? ExitAt = null, string? Word = null)
+{
+    /// <summary>What the console says of the state.</summary>
+    public string Says => Word ?? State.Word();
+}
 public sealed record ConsoleSystemStatus(string Version, IReadOnlyList<ConsoleProcessStatus> Processes, int PendingSends = 0,
     int Scheduled = 0);
 

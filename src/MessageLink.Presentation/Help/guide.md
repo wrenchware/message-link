@@ -28,7 +28,7 @@ In a narrow window (under 800 pixels wide) Message Link shows one pane at a time
 
 ### Connecting your services {#connecting}
 
-Your accounts are connected on your Message Link Server's page, whether the server is this PC's own or one on your network. Open **Settings** (<kbd>Ctrl+,</kbd>). It opens on **Connections**, where each service has a card with a row for each account and its status: **Connected**, **Signed in** (a saved sign-in that isn't connected right now; Google Messages says **Paired**) or **Not connected**. Choose a service's card to open it on the server's page, then choose **Connect** there. When the server is this PC's own, its page opens in a Message Link window; a server elsewhere opens in your browser.
+Your accounts are connected on your Message Link Server's page, whether the server is this PC's own or one on your network. Open **Settings** (<kbd>Ctrl+,</kbd>). It opens on **Connections**, where each service has a card with a row for each account and its status: **Connected**, **Signed in** (a saved sign-in that isn't connected right now; Google Messages says why instead) or **Not connected**. Choose a service's card to open it on the server's page, then choose **Connect** there. When the server is this PC's own, its page opens in a Message Link window; a server elsewhere opens in your browser.
 
 - **Google Messages**: on your phone, open Google Messages, tap your account picture, then choose **Device pairing**, and follow the server's page. It needs an Android phone; an iPhone can't pair.
 - **Messenger**: sign in to Facebook, then choose **Done**. Encrypted conversations turn on after each new sign-in.
@@ -822,11 +822,11 @@ Open Settings with <kbd>Ctrl+,</kbd>, the tray menu or Commands (which can open 
 
 ### Accounts {#settings-accounts}
 
-Each service's card has a row for each of its accounts, in the same way for every service: the account (the phone's number for Google Messages, the account name for Messenger and Instagram, the number for Google Voice), with a status beside it: **Connected**, **Signed in** (**Paired** for Google Messages) or **Not connected**. A service with no account says **No account**.
+Each service's card has a row for each of its accounts, in the same way for every service: the account (the phone's number for Google Messages, the account name for Messenger and Instagram, the number for Google Voice), with a status beside it: **Connected**, **Signed in** (for Google Messages, why it isn't connected) or **Not connected**. A service with no account says **No account**.
 
 Accounts are connected, signed in again and removed on your Message Link Server's page, not here: choosing a service's card opens that service there. A service the server doesn't run says **Not available on this server yet.**
 
-- **Google Messages**: the paired phone, **Paired** while it isn't connected. A red line warns when Google Messages isn't the default SMS app on your phone.
+- **Google Messages**: the paired phone. While it isn't connected, the row says why: **Phone unavailable**, **Renewing Google sign-in…**, **Google sign-in needs renewing** or **Not paired**. The server's page and mlink use the same words. A red line warns when Google Messages isn't the default SMS app on your phone.
 - **Messenger**: encrypted conversations turn on when you sign in, and the card mentions them only if something is wrong. While they're on but their connection isn't, it reads **Connecting**, **Not connected**, **Removed** (Facebook no longer lists the device) or **Keys missing** (the encrypted-conversation keys are gone; Message Link never adds a Messenger device by itself), with a line saying what to do. While they're off, sign in to Messenger again on the server's page to turn them on.
 - **Google Voice**: a row per number with its status.
 - **Hermes**: a row per assistant with its status: **Ready**, **Checking**, **Can't reach Hermes**, **Wrong API key** or **Not found in Hermes**. Assistants are added on the server's page with **Add an assistant**, and changed with **Change assistants**.

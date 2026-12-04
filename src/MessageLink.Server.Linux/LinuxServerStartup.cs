@@ -74,7 +74,7 @@ internal sealed partial class LinuxServerStartup : IDisposable
                 withGoogle?.VoiceRuns == true, withGoogle is not null, () => GoogleSessionProfile.HasSavedSession, backends.GoogleConnected, backends.LoginGate,
                 keys.HelperFolder, TimeProvider.System, log, Path.Combine(Path.GetDirectoryName(MessengerBackend.SessionPath)!, "encrypted.on"),
                 () => backends.Google.OwnNumber, () => backends.Messenger.OwnName,
-                () => backends.Google.PairingLost || backends.Google.SignInExpired && !backends.Google.SignInPresumed, backends.Google.RemoveAsync,
+                () => backends.GoogleAccount.State, backends.Google.RemoveAsync,
                 withGoogle?.VoiceRuns == true ? backends.Voice.SavedNumberAsync : null)),
             // Messenger's and Instagram's feeds alone: Google's would connect a saved pairing the moment anyone
             // subscribed. Instagram's polls only while its helper is connected, at the "nobody looking" pace while no

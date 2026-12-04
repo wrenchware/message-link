@@ -71,7 +71,7 @@ internal sealed partial class ServerPage
             // One button: Connect, Add account when another can be added, or Sign in again for the one there is.
             var offer = offers.Connect ?? offers.Add ?? offers.Accounts.FirstOrDefault()?.SignInAgain;
             // A connected service names its accounts and their state; one with none says how it signs in.
-            var under = has ? string.Join(", ", offers.Accounts.Select(line => Who(line.Account) + " · " + Word(line.Account.State))) : offers.Offered ? ConnectHint(service) : Elsewhere(service, services);
+            var under = has ? string.Join(", ", offers.Accounts.Select(line => Who(line.Account) + " · " + Word(line.Account))) : offers.Offered ? ConnectHint(service) : Elsewhere(service, services);
             body.Append("<li><span class=\"grow\"><strong>").Append(Html(name)).Append("</strong><span class=\"quiet\">").Append(Html(under)).Append("</span></span>");
             if (offer is not null)
                 body.Append("<a class=\"button").Append(has ? " quiet" : "").Append("\" href=\"").Append(SignInHref(service, offer.Slot)).Append(walkthrough ? "&amp;from=welcome" : "")

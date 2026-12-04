@@ -6,8 +6,10 @@
 #
 # A push to main goes through when:
 # - the pushed commits change only exempt files: *.md outside src/ and tests/ (the in-app guide is checked by
-#   HelpGuideChecks), android/ (checked by android\Build.ps1 and android\Test-Protocol.ps1), and the coding agent's
-#   folder (its settings and skills, which the harness skips); or
+#   HelpGuideChecks), android/ (checked by android\Build.ps1 and android\Test-Protocol.ps1), the coding agent's
+#   folder (its settings and skills, which the harness skips), these hooks, and the GitHub metadata no build reads
+#   (issue forms, FUNDING.yml, CODEOWNERS). .github/workflows and .github/scripts stay gated: they build and sign
+#   the server image. website/ stays gated: SecurityPageChecks reads its security page; or
 # - its tree, or a tree differing from it only in exempt files, has a pass recorded under
 #   <git common dir>/harness-pass/ by tools\Write-HarnessPass.ps1. The harness writes one on its ALL <n> checks passed
 #   line, and tools\Release.ps1 -Suites after its suites pass. The near-tree case covers a release commit (the tested
@@ -26,6 +28,8 @@ exempt() {
             '') ;;
             android/*) ;;
             '.claude'/*) ;;
+            .githooks/*) ;;
+            .github/ISSUE_TEMPLATE/*|.github/FUNDING.yml|.github/CODEOWNERS) ;;
             src/*|tests/*) exit 1 ;;
             *.md) ;;
             *) exit 1 ;;

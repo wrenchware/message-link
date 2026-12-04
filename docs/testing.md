@@ -128,7 +128,9 @@ Messages' builds also test the upstream package they patch.
 **What it catches.** `commit-msg` refuses a subject over 72 characters, a body of 1000 characters or more, an em or en
 dash, and a word from the maintainer's private list. `pre-commit` refuses those words in staged files and dashes in
 added Markdown lines. `pre-push` refuses a push to `main` whose tree has no recorded harness pass. A push that
-changes only Markdown outside `src/` and `tests/`, files under `android/`, or the coding agent's settings needs none.
+changes only Markdown outside `src/` and `tests/`, files under `android/`, the coding agent's settings, the hooks
+themselves, or GitHub metadata no build reads (issue forms, `FUNDING.yml`, `CODEOWNERS`) needs none. Workflows and
+`website/` stay gated.
 Turn the hooks on once per clone with `git config core.hooksPath .githooks`.
 
 **What it leaves out.** Merges on GitHub run no local hook, and `--no-verify` skips them. The harness needs Windows,

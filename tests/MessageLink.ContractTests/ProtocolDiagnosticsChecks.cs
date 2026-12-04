@@ -173,6 +173,8 @@ internal static class ProtocolDiagnosticsChecks
         try
         {
             await Until(() => talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true, "the helper's error text");
+            // Its error text can arrive before its exit is recorded, as it did under load in parallel shards.
+            await Until(() => HelperConnection.Snapshot().Any(status => status.Scope == talking && status is { Running: false, LastExit: not null }), "the helper's recorded exit");
             var read = await source.ReadAsync();
             var snapshot = HelperConnection.Snapshot();
             Check(read.Helpers.Select(helper => helper.Scope).SequenceEqual(snapshot.Select(status => status.Scope)), "the helpers are the registry's, in its order");

@@ -27,7 +27,7 @@ nothing off the device.
 
 - `Test-Protocol.ps1` runs the protocol checks on this PC's JVM against the sample server. It also holds the shared rows
   the phone writes against the fixture the harness reads with the PC's types (`-WriteFixture` after a deliberate
-  change). With `Build.ps1`, this is the gate for a change inside `android/` alone.
+  change). `docs/testing.md` says when it runs.
 - `Emulator.ps1 [-Headless]` starts the Android 17 virtual phone the app is reviewed on. Point it at the sample server
   (`docs/development.md`) at 10.0.2.2:8790.
 - `baselineprofile\Profiles.ps1 -Device emulator-NNNN [-Measure]` regenerates the Baseline and Startup Profiles against

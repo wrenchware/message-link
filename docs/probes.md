@@ -1,7 +1,7 @@
 # Native probes
 
-How to run the native probes. They put windows on your screen and move the pointer, so run them once for a batch of
-changes, picked by the area the changes touch, and never in a loop to chase a flaky failure.
+How to run the native probes. They put windows on your screen and move the pointer. `docs/testing.md` says when they
+run and what to do with a flaky failure.
 
 The probes live in `src\MessageLink.App\Probes` and compile into Debug builds only; the app's own hooks for them stay
 inside `#if DEBUG`. Every Store package build runs `tools\Test-NoProbes.ps1`, which fails a Release build that compiles
@@ -14,7 +14,7 @@ Each probe covers one area:
 - message: the message window.
 - navigation: moving around the app and Settings.
 
-A change that touches none of these areas runs no probe. The layout probes run on synthetic services and never reach a
+The layout probes run on synthetic services and never reach a
 server. The shell, tray and session-end probes run their copy as a client of the solution-built
 `MessageLinkServer.exe` on a scratch root, and end that server afterwards. The tray probe runs that root as its own
 server, as an installed copy does, so the server's own icon shows after Close Message Link. The probe checks that

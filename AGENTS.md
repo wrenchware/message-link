@@ -38,7 +38,8 @@ sees keep "Messages" where saved data or signatures depend on them (the `message
 2. Read the section of `docs/PROVIDERS.md` for the service you touch. It records what each service allows and how it
    behaved.
 3. Read the file in `docs/research/` that covers your area, if there is one. It holds the evidence behind decisions.
-4. Read the area guide: `docs/development.md`, `docs/android.md`, `docs/release.md` or `docs/probes.md`.
+4. Read the area guide: `docs/development.md`, `docs/android.md`, `docs/release.md`, `docs/testing.md` or
+   `docs/probes.md`.
 5. Use the words in `docs/GLOSSARY.md` with the meaning given there.
 6. For protocol work, read `docs/protocol.md`, the wire contract, and update it in the same change.
 
@@ -61,13 +62,8 @@ dotnet run --project tests/MessageLink.ContractTests --no-build -- --serial     
 dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Instagram,Receipt
 ```
 
-- While working, run the suites the change touches (`--only`). A change only under `android/` runs
-  `android\Build.ps1` and `android\Test-Protocol.ps1`. A docs-only change runs nothing.
-- Run the full harness before merging code changes or cutting a Windows release. A change to the Windows app's look
-  alone needs only its own suites.
-- A check that takes over 5 s fails with `SLOW`: shorten the timer property in the check instead of waiting it out.
-- Native probes (`docs/probes.md`) open windows. Pick them by the area a change touches, and don't run them in a
-  loop. Server, protocol, storage and helper changes run no probes.
+- Before running any check, read `docs/testing.md`: which change runs which suites, when the full harness runs, the
+  5 s `SLOW` budget, probes and known flakes.
 - Keep libraries at upstream's latest version, vendored copies and pseudo-version pins included, and say why when one
   can't be. Every project commits `packages.lock.json`, and publishing uses locked restore. NuGet audit findings fail
   the build.

@@ -1,7 +1,8 @@
 # Development
 
 Procedures for working on the Windows app, the server, the helpers and `mlink` on your own Windows PC. The Android app
-is in `docs/android.md`, the native probes in `docs/probes.md`.
+is in `docs/android.md`, the native probes in `docs/probes.md`, and every test layer and the rules for running them in
+`docs/testing.md`.
 
 ## Development copies
 
@@ -48,24 +49,6 @@ node proxy on plain HTTP in front that signs in once, adds the cookie to every r
 CSP and frame headers. `msedge --headless=new --screenshot=<png> --window-size=1000,1000 <url>` takes pictures; for phone
 width (headless stops near 500 px) load it in a 390 px iframe. Rarer states: `$env:MESSAGELINK_PAGE_DUMP = <folder>`
 and `--only ServerPage,ServerFirstRun` save their HTML.
-
-## Checks in practice
-
-- A harness run already in progress locks the harness's bin: `dotnet build` fails MSB3027 and `--no-build` runs the old
-  binaries. Don't kill it; build to a scratch `-p:OutDir=` and run `--only` there (suites that look for the repo root
-  fail there).
-- Trust a log as a gate only if the test dll is newer than the last commit.
-- `Select-String` ignores case and PASS lines contain "failed": gate with `-CaseSensitive`.
-- Don't run the harness beside a publish or another harness run: timed waits fail under that load.
-- A run splits the suites into shard processes (about a third of the cores; `--shards <n>` sets it), each with its own
-  `%TEMP%` and data root, by the times in `SuiteCatalogue.cs`. A new suite goes in that catalogue. `--serial` runs
-  everything in one process, for an ordering or load problem; both count the same checks and print a `SUITE` line per
-  suite. Refresh the catalogue's times from a `--serial --times` run when the shares drift apart.
-- Probes on a stale build pass quietly and skip newer sections: check `MessageLink.dll`'s time, not the exe's.
-  `Run-Probes.ps1` and `Release.ps1` refuse an old build; rebuild with `--no-incremental`.
-- Probe failures that move between runs usually mean someone is using the PC (`app.log` shows activity).
-  `-KnownProbeFailure` matches the FAIL line's text or part name. The merged probe registers its own synthetic avatar and
-  attachment services; light-theme oddities where code reads `Application.Current.Resources` are probe artifacts.
 
 ## Editing files
 
@@ -126,14 +109,6 @@ made-up accounts. `tools\Start-SampleServer.ps1` runs it on 127.0.0.1:8790 (the 
 - It runs from the project's `bin\Debug`, which a solution build writes, so a running copy blocks later builds. Copy
   `tools\MessageLink.SampleServer\bin\Debug\net10.0` to a scratch folder and run that exe with
   `--port 8790 --data <scratch>` instead.
-
-## Windows checks
-
-`dotnet run --project tools\MessageLink.WindowsChecks` checks the app code that needs Windows' own APIs, which the
-harness can't compile: user-bound state protection, the pasted-photo encoder, the protected notification records and
-the count of helpers left running from the install folder. Synthetic data only; it never reads the clipboard or the
-app's data, and leaves its scratch records under `.local\notification-store-check` in the folder it is run from. Run it
-after changing one of those.
 
 ## mlink
 

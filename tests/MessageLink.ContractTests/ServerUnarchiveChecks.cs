@@ -406,7 +406,7 @@ internal static class ServerUnarchiveChecks
         using var host = new Host(provider, merges: shared.Store);
         // As a server runs its log, with nobody connected.
         host.Log.Start();
-        await host.Feed.Started.Task.WaitAsync(Patience);
+        await Within(host.Feed.Started.Task);
         await ArriveAsync(host, "messenger:one", readers: 1);
         await Until(() => shared.MergeNowAsync().Result is { Archived: false }, "the server to return the merge");
         Check(provider.Mutations == 0 && (await shared.MergeNowAsync())!.Members.Length == 2, $"{provider.Mutations} unarchives");
@@ -430,7 +430,7 @@ internal static class ServerUnarchiveChecks
             await shared.MergeAsync(archived: false, one, other);
             using var host = new Host(provider, merges: shared.Store);
             host.Log.Start();
-            await host.Feed.Started.Task.WaitAsync(Patience);
+            await Within(host.Feed.Started.Task);
             await ArriveAsync(host, "messenger:one", readers: 1);
             Check(!provider.Resolved.Contains("messenger:one") && provider.Mutations == 0, "a message was resolved for a merge with nothing to change");
             // A manual Send using choice on one service ends when a newer text arrives on another, archived or not: the
@@ -449,7 +449,7 @@ internal static class ServerUnarchiveChecks
             await shared.Write("not merges");
             using var host = new Host(groups, merges: shared.Store);
             host.Log.Start();
-            await host.Feed.Started.Task.WaitAsync(Patience);
+            await Within(host.Feed.Started.Task);
             await ArriveAsync(host, "messenger:group", readers: 1);
             await host.Feed.Emit(Arrival("messenger:alone"));
             await BarrierAsync(host.Feed, groups, 1);

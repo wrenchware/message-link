@@ -120,8 +120,8 @@ internal static class SendCasesChecks
             outbox.NoteShown(made, item.Copies.Where(copy => send.Held?.Contains(copy.Id) == true).Select(copy => Row(copy, first.Value)), made.CreatedAt);
         }
         // Every answer applied and the quick lookups past (nothing is there to find yet), so the copies below are what settles each.
-        for (var waited = 0; waited < 100 && !Ready(); waited++) await Task.Delay(10);
-        Check(Ready(), $"case \"{item.Name}\": the sends never reached their states");
+        await Until(Ready, $"case \"{item.Name}\": the sends reaching their states");
+        // Fixed: the quick lookups that find nothing give no signal that they are past.
         await Task.Delay(30);
         var read = item.Copies.Select(copy => Row(copy, first!.Value)).ToArray();
         sender.Copies = read;

@@ -49,7 +49,7 @@ internal static class ConversationOpenChecks
         var savedDrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         history.Messages.CollectionChanged += (_, _) => { if (history.Messages.Any(row => row.Message.Id == "old")) savedDrawn.TrySetResult(); };
         held.RecallHold.SetResult();
-        Check(await Task.WhenAny(savedDrawn.Task, Task.Delay(Patience)) == savedDrawn.Task, "the held copy drawn while the service's read is held");
+        await Within(savedDrawn.Task, "the held copy drawn while the service's read is held");
         reader.Release("google:2");
         await open;
         Check(history.Messages.Any(row => row.Message.Id == "old"), "the read draws what the thread copy holds");

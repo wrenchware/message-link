@@ -1293,7 +1293,7 @@ internal static class ProtocolNetworkChecks
         await SendAsync(quitter, RequestFrame.Create("3", NetworkPairing.JoinWaitMethod, new PairJoinWaitParams(quitterStarted.RequestId)));
         await Until(() => wire.Host.Joins.Waiting().Count == 1, "the quitter's wait reaching the server");
         var devicesBefore = wire.Host.Devices.Count;
-        Check((await wire.Host.Joins.ApproveAsync(quitterStarted.RequestId, "app").WaitAsync(Patience)) is { Approved: true, FinishCode: not null });
+        Check((await Within(wire.Host.Joins.ApproveAsync(quitterStarted.RequestId, "app"))) is { Approved: true, FinishCode: not null });
         await NextAsync(quitter);
         await SendAsync(quitter, RequestFrame.Create("4", NetworkPairing.JoinFinishMethod, new PairJoinFinishParams(quitterStarted.RequestId)));
         Check(await NextAsync(quitter) is ResponseFrame { Error: null } quitterFrame && quitterFrame.ResultAs<PairClaimed>() is { } quitterToken && !wire.Host.Devices.Has(quitterToken.DeviceId)

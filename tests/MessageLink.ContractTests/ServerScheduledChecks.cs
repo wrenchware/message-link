@@ -623,36 +623,35 @@ internal static partial class ServerScheduledChecks
         {
             try { await device.Client.MutateAsync<TParams, SendReceipt>(method, request); Check(false); }
             catch (SendException ex) when (ex.OutcomeUnknown) { }
-            if (recorded) await UntilAsync(async () => (await Unsettled(host)).Any(row => row.OperationId == request.ClientOpId), "the uncertain send's record");
+            if (recorded) await Until(async () => (await Unsettled(host)).Any(row => row.OperationId == request.ClientOpId), "the uncertain send's record");
         }
         // A copy with other words, or before the send, settles nothing; the copy with its words does, as a history change.
         await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("unknown-then-copy", Chat, Words));
         host.Log.AppendHistory(new HistoryChange(Chat, "r1", "r2", [OwnCopy("other-words", "other words", Start.AddSeconds(2)), OwnCopy("too-early", Words, Start.AddSeconds(-30))], []));
-        await Task.Delay(200);
-        Check((await Unsettled(host)).Any(row => row.OperationId == "unknown-then-copy"), "a copy with other words or from before the send settled it");
         host.Log.AppendHistory(new HistoryChange(Chat, "r2", "r3", [OwnCopy("the-copy", Words, Start.AddSeconds(3))], []));
-        await UntilAsync(async () => (await Unsettled(host)).Length == 0, "the record settled by its copy");
+        await Until(async () => (await Unsettled(host)).Length == 0, "the record settled by its copy");
         // The journal now answers it as done with the copy as its receipt, so a device that asks after it settles it too.
+        // Changes are taken in order, so naming the-copy also says the copy with other words and the earlier one were passed over.
         Check(host.Journal.Lookup("unknown-then-copy") is { State: OpState.Done, Result: { } settledBy } &&
-            settledBy.Deserialize<SendReceipt>(ProtocolJson.Options) is { ChatId: Chat, PendingMessageId: "the-copy" }, "the journal still called the settled send uncertain");
+            settledBy.Deserialize<SendReceipt>(ProtocolJson.Options) is { ChatId: Chat, PendingMessageId: "the-copy" }, "the journal still called the settled send uncertain, or another copy settled it");
         // A record whose removal could not be written waits for its copy again, and the next change settles it.
         await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("unknown-write-fails", Chat, "written later"));
         Interlocked.Exchange(ref host.KeyFailures, 1);
         host.Log.AppendHistory(new HistoryChange(Chat, "w1", "w2", [OwnCopy("written-copy", "written later", Start.AddSeconds(1))], []));
-        await UntilAsync(() => Task.FromResult(host.Lines.All.Any(line => line.StartsWith("unsettled settle failed", StringComparison.Ordinal))), "the failed removal");
+        await Until(() => host.Lines.All.Any(line => line.StartsWith("unsettled settle failed", StringComparison.Ordinal)), "the failed removal");
         Check((await Unsettled(host)).Any(row => row.OperationId == "unknown-write-fails"));
         host.Log.AppendHistory(new HistoryChange(Chat, "w2", "w3", [OwnCopy("written-copy", "written later", Start.AddSeconds(1))], []));
-        await UntilAsync(async () => (await Unsettled(host)).Length == 0, "the record settled at the next change");
+        await Until(async () => (await Unsettled(host)).Length == 0, "the record settled at the next change");
         // Already in the history when the record is made: settled at once. A reply is a text send too.
         lock (host.Held.Messages) host.Held.Messages.Add(OwnCopy("held-reply-copy", "a reply's words", Start.AddSeconds(1)));
         await Unknown(ProtocolMethods.MessagesReply, new ReplyParams("unknown-reply", Chat, "prior", "a reply's words"), recorded: false);
-        await UntilAsync(() => Task.FromResult(host.Lines.All.Count(line => line == "unsettled record outcome=settled_by_copy") == 3), "the reply's record settled by the copy held already");
+        await Until(() => host.Lines.All.Count(line => line == "unsettled record outcome=settled_by_copy") == 3, "the reply's record settled by the copy held already");
         Check((await Unsettled(host)).Length == 0);
         // Two uncertain sends of the same words and one copy: one settles, the other stays.
         await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("same-words-1", Chat, "twice"));
         await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("same-words-2", Chat, "twice"));
         host.Log.AppendHistory(new HistoryChange(Chat, "r3", "r4", [OwnCopy("one-of-two", "twice", Start.AddSeconds(1))], []));
-        await UntilAsync(async () => (await Unsettled(host)).Length == 1, "one of two records settled by one copy");
+        await Until(async () => (await Unsettled(host)).Length == 1, "one of two records settled by one copy");
         await device.Link.DismissUnsettledAsync((await Unsettled(host)).Single().OperationId);
         // A photo is never matched by its caption, count, kind or time.
         async Task<UploadRef> Upload()
@@ -662,6 +661,7 @@ internal static partial class ServerScheduledChecks
         }
         await Unknown(ProtocolMethods.AttachmentsSend, new AttachmentSendParams("unknown-photo", Chat, await Upload(), Words));
         host.Log.AppendHistory(new HistoryChange(Chat, "r4", "r5", [OwnCopy("photo-copy", Words, Start.AddSeconds(1)) with { Attachments = [new("p.jpg", "img", "image/jpeg", 1, false, false, false, "p")] }], []));
+        // Fixed: a copy passed over writes no line and no later change follows it here; the wait gives the watch time to take it.
         await Task.Delay(200);
         Check((await Unsettled(host)).Single().OperationId == "unknown-photo", "a photo's record was settled by a look-alike");
         // Nothing was sent again, and the words were written nowhere: not in the record, the journal or a log line.

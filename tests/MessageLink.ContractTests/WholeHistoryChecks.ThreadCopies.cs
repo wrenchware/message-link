@@ -77,7 +77,7 @@ internal static partial class WholeHistoryChecks
         // While the app is closed.
         service.Add(A, "a13");
         service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a13"], true));
-        await UntilAsync(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a13"), "the server takes the message");
+        await Until(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a13"), "the server takes the message");
 
         var (second, after, _) = rig.Client(rows);
         var asked = rig.Whole.Count(A);
@@ -99,8 +99,8 @@ internal static partial class WholeHistoryChecks
         second.HistoryChanged += (_, change) => { if (change.ChatId == B && change.Messages.Any(m => m.Id == "b7")) took.TrySetResult(); };
         service.Add(B, "b7");
         service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, B, ["b7"], true));
-        await took.Task.WaitAsync(TimeSpan.FromSeconds(4));
-        await UntilAsync(async () => { await after.Copies.FlushAsync(); return (await rows.Copies.ReadAsync(B))?.Messages.Any(m => m.Id == "b7") == true; }, "the saved copy takes the change");
+        await Within(took.Task);
+        await Until(async () => { await after.Copies.FlushAsync(); return (await rows.Copies.ReadAsync(B))?.Messages.Any(m => m.Id == "b7") == true; }, "the saved copy takes the change");
         Check(after.Copies.Copy(B) is null && (await after.Copies.KeptAsync(B))?.Count == 7, "it is not held for it");
         Check((await rows.Copies.ReadAsync(B))!.Revision != otherRevision, "its revision moves with it");
         var kept = (await after.Copies.KeptAsync(B))!.Select(m => m.Id).ToArray();
@@ -126,16 +126,16 @@ internal static partial class WholeHistoryChecks
         while (await proxy.Copies.OlderAsync(A) is { MoreOlder: true }) { }
         var revision = proxy.Copies.Copy(A)!.Revision;
         door.Cut();
-        await UntilAsync(() => Task.FromResult(!client.IsConnected), "the connection is lost");
+        await Until(() => !client.IsConnected, "the connection is lost");
         var added = Enumerable.Range(13, 10).Select(n => "a" + n.ToString(System.Globalization.CultureInfo.InvariantCulture)).ToArray();
         foreach (var id in added)
         {
             service.Add(A, id);
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, [id], true));
         }
-        await UntilAsync(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a22"), "the server takes every message");
+        await Until(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a22"), "the server takes every message");
         door.Mend();
-        await UntilAsync(async () =>
+        await Until(async () =>
         {
             try { await client.ConnectAsync(); } catch (Exception) { }
             return client.IsConnected;
@@ -167,12 +167,12 @@ internal static partial class WholeHistoryChecks
 
         rig.Whole.HoldSync = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var reading = proxy.GetMessagesAsync(A);
-        await rig.Whole.SyncHeld.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(rig.Whole.SyncHeld.Task);
         var arrived = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.HistoryChanged += (_, change) => { if (change.ChatId == A && change.Messages.Any(m => m.Id == "a7")) arrived.TrySetResult(); };
         service.Add(A, "a7");
         service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a7"], true));
-        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(arrived.Task);
         var syncs = rig.Whole.Count(A);
         rig.Whole.ReleaseSync();
         await reading;
@@ -185,12 +185,12 @@ internal static partial class WholeHistoryChecks
         await proxy.GetMessagesAsync(B);
         rig.Whole.HoldOlder = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var older = proxy.Copies.OlderAsync(B);
-        await rig.Whole.OlderHeld.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(rig.Whole.OlderHeld.Task);
         var reacted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         client.HistoryChanged += (_, change) => { if (change.ChatId == B && change.Messages.Any(m => m.Id == "b3" && m.Reactions?.Count == 1)) reacted.TrySetResult(); };
         service.React(B, "b3", "x");
         service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, B, ["b3"], false));
-        await reacted.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(reacted.Task);
         rig.Whole.ReleaseOlder();
         var view = await older;
         Check(view is not null && view.Messages.Single(m => m.Id == "b3").Reactions?.Count == 1,
@@ -220,7 +220,7 @@ internal static partial class WholeHistoryChecks
         service.Add(A, "a13");
         service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a13"], true));
         var revision = (await rows.Copies.ReadAsync(A))!.Revision;
-        await UntilAsync(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a13"), "the server takes the message");
+        await Until(async () => (await rig.History.SyncAsync(new(A, revision))).Messages.Any(m => m.Id == "a13"), "the server takes the message");
 
         var chat = await rig.History.GetChatAsync(A);
         var (client, proxy, _) = rig.Client(rows);
@@ -230,7 +230,7 @@ internal static partial class WholeHistoryChecks
         history.Timed += (_, line) => lines.Add(line);
         rig.Whole.HoldSync = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var opening = history.OpenAsync(chat);
-        await UntilAsync(() => Task.FromResult(history.Messages.Count == 12 && history.IsShowingSavedHistory), "the saved copy drawn while the read is out");
+        await Until(() => history.Messages.Count == 12 && history.IsShowingSavedHistory, "the saved copy drawn while the read is out");
         Check(!opening.IsCompleted && history.Status == "Cached history · checking for updates…", "said to be checking");
         rig.Whole.ReleaseSync();
         await opening;
@@ -244,7 +244,7 @@ internal static partial class WholeHistoryChecks
         service.Add(A, "a14");
         var arrival = new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a14"], true);
         service.Emit(arrival);
-        await arrived.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(arrived.Task);
         var syncs = rig.Whole.Count(A);
         await history.ApplyEventsAsync(proxy, [arrival], false, default);
         Check(history.Messages[^1].Message.Id == "a14" && history.Messages.Count == 14 && rig.Whole.Count(A) == syncs + 1, "a batch asks once what changed and draws the copy");
@@ -321,7 +321,7 @@ internal static partial class WholeHistoryChecks
     private static async Task<ClientEvents> SubscribedAsync(ProtocolClient client, long? since = null, string? epoch = null)
     {
         var events = await client.SubscribeEventsAsync(since, epoch);
-        if (events.Resync) while (await events.ReadAsync().WaitAsync(TimeSpan.FromSeconds(4)) is { IsResync: false }) { }
+        if (events.Resync) while (await Within(events.ReadAsync()) is { IsResync: false }) { }
         return events;
     }
 
@@ -352,8 +352,8 @@ internal static partial class WholeHistoryChecks
             client.HistoryChanged += (_, change) => { if (change.Messages.Any(m => m.Id == "a7")) arrived.TrySetResult(); };
             service.Add(A, "a7");
             service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, A, ["a7"], true));
-            await arrived.Task.WaitAsync(TimeSpan.FromSeconds(4));
-            await UntilAsync(() => Task.FromResult(drawing.Waiting > 0), "a drawing is asked for");
+            await Within(arrived.Task);
+            await Until(() => drawing.Waiting > 0, "a drawing is asked for");
             drawing.Pump();
             Check(history.Messages[^1].Message.Id == "a7" && history.Messages.Count == drawnBefore + 1, $"a change the copy took after the view's read is drawn with no batch: drawn {string.Join(",", history.Messages.Select(row => row.Message.Id))} copy {string.Join(",", proxy.Copies.Copy(A)!.Messages.Select(m => m.Id))} busy={history.IsBusy}");
 

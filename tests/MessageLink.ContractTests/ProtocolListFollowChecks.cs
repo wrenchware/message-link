@@ -96,6 +96,7 @@ internal static class ProtocolListFollowChecks
                 host.Log.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, Id(30), [Id(30)], Scope: ProviderScopes.Messenger));
                 host.Log.AppendRow(new HistoryRowChange(Id(30), before));
                 await Until(() => window.Rows().All(row => row.Id != Id(30)) && session.Conversations.All(row => row.Id != Id(30)), "the deletion in both lists");
+                // Fixed: a row passed over writes no line, so nothing says the row behind the deletion was taken and refused.
                 await Task.Delay(200);
                 Check(window.Rows().All(row => row.Id != Id(30)) && session.Conversations.All(row => row.Id != Id(30)), "a row built before its deletion brought the conversation back");
                 Console.WriteLine("PASS A row the server built before deleting its conversation does not bring the conversation back");
@@ -163,16 +164,6 @@ internal static class ProtocolListFollowChecks
         static string[] Shape(IEnumerable<ChatSummary> rows) =>
             [.. rows.Select(row => $"{row.Id}|{row.Title}|{row.UnreadCount}|{row.LastActivity:O}|{row.Preview?.Id}").Order(StringComparer.Ordinal)];
         return Shape(window.Rows()).SequenceEqual(Shape(session.Conversations));
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(4);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > deadline) throw new TimeoutException(what + " never held");
-            await Task.Delay(10);
-        }
     }
 
     private static void Check(bool value, string what, [CallerLineNumber] int line = 0)

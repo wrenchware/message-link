@@ -1278,12 +1278,6 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS Merged arrivals paint before a blocked summary, without unrelated history reads; edits, deletions and chat-only reconciliation stay correct");
     }
 
-    private static async Task Eventually(Func<bool> condition)
-    {
-        for (var until = DateTimeOffset.UtcNow.AddSeconds(5); DateTimeOffset.UtcNow < until; await Task.Delay(10))
-            if (condition()) return;
-        Check(condition());
-    }
     private static async Task Throws(Func<Task> action)
     { try { await action(); } catch (InvalidOperationException) { return; } throw new Exception("Expected invalid merge rejection"); }
     private static ChatSummary Chat(string id, string network) => new(id, network, "Synthetic person", network, "single", At, 1, false, false, false,

@@ -28,7 +28,7 @@ internal static class OutboxLifecycleChecks
             var ended = new List<SendEnded>();
             outbox.Ended += (_, end) => ended.Add(end);
             await outbox.SendAsync(Chat, "hello");
-            var item = await Until(outbox, item => item.State == OutgoingState.Unconfirmed);
+            var item = (await Until(() => outbox.ForChat(Chat).SingleOrDefault(), item => item?.State == OutgoingState.Unconfirmed, "the send to be unconfirmed"))!;
             Check(item.PendingId == "receipt-1" && sender.Sends == 1);
             outbox.TakeCopies([Copy("the-copy", "hello", item.CreatedAt.AddSeconds(1))]);
             Check(!outbox.HasUnsettled && ended.Single() is { End: SendEnd.Confirmed, Copy.Id: "the-copy" } && outbox.EndOf(item.LocalId) == SendEnd.Confirmed);
@@ -48,7 +48,7 @@ internal static class OutboxLifecycleChecks
                 };
                 using var outbox = new Outbox(sender, [TimeSpan.FromMilliseconds(5)], TimeSpan.FromMilliseconds(1));
                 await outbox.SendAsync(Chat, "slow");
-                var item = await Until(outbox, item => item.State == OutgoingState.Unconfirmed);
+                var item = (await Until(() => outbox.ForChat(Chat).SingleOrDefault(), item => item?.State == OutgoingState.Unconfirmed, "the send to be unconfirmed"))!;
                 Check(sender.Lookups == 5 && sender.Sends == 1, "the hanging last lookup held the send back from Not confirmed yet");
             }
             finally { Outbox.FinalLookupGrace = grace; }
@@ -149,7 +149,7 @@ internal static class OutboxLifecycleChecks
             var sender = new Sender { Answer = answer };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
             await outbox.SendAsync(Chat, "went");
-            var item = await Until(outbox, item => item.State == OutgoingState.Unconfirmed);
+            var item = (await Until(() => outbox.ForChat(Chat).SingleOrDefault(), item => item?.State == OutgoingState.Unconfirmed, "the send to be unconfirmed"))!;
             Check(item.PendingId is null && !outbox.CanRetry(item.LocalId) && await outbox.AcceptedAsync(item.LocalId) && sender.Sends == 1);
             outbox.TakeCopies([Copy("went-copy", "went", item.CreatedAt)]);
             Check(outbox.EndOf(item.LocalId) == SendEnd.Confirmed);
@@ -206,6 +206,7 @@ internal static class OutboxLifecycleChecks
             Check(outbox.EndOf(localId) == SendEnd.Confirmed);
             // Its submission answering afterwards changes nothing, and it is not sent again.
             never.SetResult(new SendReceipt(Chat, "late"));
+            // Fixed: an answer that changes nothing gives no signal that it was taken.
             await Task.Delay(20);
             Check(!outbox.HasUnsettled && sender.Sends == 1);
         }
@@ -222,8 +223,8 @@ internal static class OutboxLifecycleChecks
             outbox.TakeCopies([Copy("canonical-1", "twice quickly", first.CreatedAt) with { PendingId = "transaction-1" }]);
             Check(outbox.Find(second)?.State == OutgoingState.Sending, "the first send's echo settled the second");
             refusal.SetException(new SendException(false, "No."));
-            await Task.Delay(20);
-            Check(outbox.Find(second) is { State: OutgoingState.Rejected } && outbox.CanRetry(second));
+            await Until(() => outbox.Find(second) is { State: OutgoingState.Rejected }, "the second send to be refused");
+            Check(outbox.CanRetry(second));
         }
         // Words waiting for a photo have not been sent: a look-alike from another device does not settle them.
         {
@@ -294,16 +295,6 @@ internal static class OutboxLifecycleChecks
                 _ => false,
             }, $"mlink lists a {state} send as {queue?.ToString() ?? "nothing"} where the window shows {window}");
         }
-    }
-
-    private static async Task<OutgoingMessage> Until(Outbox outbox, Func<OutgoingMessage, bool> reached)
-    {
-        for (var waited = 0; waited < 200; waited++)
-        {
-            if (outbox.ForChat(Chat).SingleOrDefault() is { } item && reached(item)) return item;
-            await Task.Delay(10);
-        }
-        throw new Exception("Outbox lifecycle: the send never reached the state waited for");
     }
 
     private sealed class Sender : IMessageSender

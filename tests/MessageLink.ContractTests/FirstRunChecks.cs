@@ -106,7 +106,7 @@ internal static class FirstRunChecks
         // Not set up is decided before anything is logged as an attempt, is said once, and is not an authorization
         // failure.
         var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        var connect = backend.IndexOf("private async Task ConnectAsync(CancellationToken token)", StringComparison.Ordinal);
+        var connect = backend.IndexOf("private async Task<HelperConnection> ConnectAsync(CancellationToken token)", StringComparison.Ordinal);
         var skip = backend.IndexOf("ThrowIfNotSetUp();", connect, StringComparison.Ordinal);
         Check(connect > 0 && skip > connect && skip < backend.IndexOf("ThrowIfNotConnectable();", connect, StringComparison.Ordinal) &&
             skip < backend.IndexOf("GoogleMessagesLog.Write($\"connect starting", connect, StringComparison.Ordinal));

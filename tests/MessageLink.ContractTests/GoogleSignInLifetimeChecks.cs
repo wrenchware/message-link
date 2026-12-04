@@ -336,7 +336,7 @@ internal static class GoogleSignInLifetimeChecks
         var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
         var presume = backend.IndexOf("PresumeExpired()) throw GoogleReadFailure.Renewing();", StringComparison.Ordinal);
         Check(presume > 0 && presume < backend.IndexOf("var owner = await Helper.StartAsync(", StringComparison.Ordinal));
-        Check(backend.Contains("else if (state==\"listen_failed\" && !signIn.SignInExpired && !signIn.PairingLost)", StringComparison.Ordinal));
+        Check(backend.Contains("else if (state==\"listen_failed\" && !signIn.SignInExpired && !signIn.PairingLost && Helper.MarkDown(reporter))", StringComparison.Ordinal));
 
         var authentication = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs");
         // The new pairing's bookkeeping (which cannot fail it) first, then the durable write, then nothing that can

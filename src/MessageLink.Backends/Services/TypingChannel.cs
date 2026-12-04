@@ -113,26 +113,32 @@ internal sealed class TypingChannel
         lock (sync) heard.Ended(chatId, personId);
     }
 
-    /// <summary>The connection went: nobody is typing on it. The watchers then say so for every conversation that had
-    /// somebody. For a service that keeps a stopped helper in place until a connect replaces it (Google
-    /// Messages).</summary>
+    /// <summary>The account's connection went, whichever helper it was on: nobody is typing on it. The watchers then say
+    /// so for every conversation that had somebody. For a service that keeps a stopped helper in place until a connect
+    /// replaces it (Google Messages).</summary>
     public void Forget()
     {
         lock (sync) heard.Clear();
     }
 
-    // The slot's news that a helper stopped being current, which forgets what that helper reported. It can come after a
-    // later change (the slot raises it outside its lock), by when a later helper's report has already forgotten the
-    // departed one's, so typing reported on the helper in place now is kept.
-    private void HelperWent(HelperConnection? departed)
+    /// <summary>The connection <paramref name="went"/> served went: what it reported is forgotten. News of it can come
+    /// after a later helper was put in place and reported (the slot raises a change outside its lock, and a backend can
+    /// handle a failure late), by when that helper's report has already forgotten this one's, so typing reported on
+    /// another helper is kept.</summary>
+    public void Forget(HelperConnection went)
     {
-        if (departed is null) return;
         lock (sync)
         {
-            if (heardFrom is not null && !ReferenceEquals(heardFrom, departed)) return;
+            if (heardFrom is not null && !ReferenceEquals(heardFrom, went)) return;
             heard.Clear();
             heardFrom = null;
         }
+    }
+
+    // The slot's news that a helper stopped being current.
+    private void HelperWent(HelperConnection? departed)
+    {
+        if (departed is not null) Forget(departed);
     }
 
     /// <summary>One per open conversation window, all over the one shared set.</summary>

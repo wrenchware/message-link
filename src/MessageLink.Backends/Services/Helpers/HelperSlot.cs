@@ -77,6 +77,8 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public HelperConnection? Current => current;
     public HelperState State => state;
     public bool IsReady => state == HelperState.Ready;
+    /// <summary>The current helper while it is ready, read in one step, or null.</summary>
+    public HelperConnection? ReadyHelper { get { lock (sync) return state == HelperState.Ready ? current : null; } }
     public bool IsRestarting => state == HelperState.Restarting;
     /// <summary>Put down on purpose, for now or for good.</summary>
     public bool IsClosing => closing != HelperClosing.Open;
@@ -199,6 +201,20 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         {
             moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
+        }
+    }
+
+    /// <summary>As <see cref="MarkDown()"/>, only while <paramref name="expected"/> is the current helper, checked and
+    /// marked in one step: true when it was. A replacement put in place meanwhile is never marked down as the one that
+    /// failed.</summary>
+    public bool MarkDown(HelperConnection expected)
+    {
+        lock (sync)
+        {
+            if (!ReferenceEquals(current, expected)) return false;
+            moves++;
+            if (state == HelperState.Ready) state = HelperState.Down;
+            return true;
         }
     }
 

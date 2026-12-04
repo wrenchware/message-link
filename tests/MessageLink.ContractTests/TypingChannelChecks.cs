@@ -54,6 +54,7 @@ internal static class TypingChannelChecks
         Check(Used.SetEquals(Expected.Keys));
         await ReportedBeforeTheChangeIsToldAsync();
         Console.WriteLine("PASS A replaced helper's typing reports go with it, even when its replacement reports before the channel hears of the change");
+        await GoogleReplacedHelperAsync();
     }
 
     // A helper put in place over the current one, with no release first: the slot tells of the change after the new
@@ -97,6 +98,128 @@ internal static class TypingChannelChecks
         string[] expected = ["0.300 A [ann:Ann@10.000]", "1.200 A [bo:Someone@11.000]"];
         if (!actual.SequenceEqual(expected))
             throw new Exception($"Typing regression: replaced in place gave [{string.Join(" | ", actual)}] where [{string.Join(" | ", expected)}] was expected");
+    }
+
+    // Google Messages' realtime loop, its listener and its reads each hear of a failure on the helper they ran on, which
+    // another caller's reconnect or a new pairing can have replaced by then. The helper in place stays ready, and the
+    // typing it reported still shows. The loop's own connect is driven over fake helpers, so the helper it records is
+    // the one its connect put in place, not one read after.
+    private static async Task GoogleReplacedHelperAsync()
+    {
+        var clock = new Clock(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var root = Path.Combine(HarnessIsolation.DataRoot, "typing-google-loop-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var protector = new HookedProtector();
+        List<HelperConnection> opened = [];
+        GoogleMessagesBackend? backend = null;
+        HelperConnection Replace()
+        {
+            var next = HelperConnection.Over(new FakeHelperProcess(Answer), "gmessages-helper");
+            lock (opened) opened.Add(next);
+            backend!.Helper.Adopt(next, default);
+            Check(backend.Helper.MarkReady(next));
+            return next;
+        }
+        Task<object?> Answer(string method, JsonElement _, CancellationToken __)
+        {
+            switch (method)
+            {
+                case "hello": return Task.FromResult<object?>(new { protocol = backend!.Helper.Protocol });
+                // A new pairing put in place while the helper this read went to was still answering it.
+                case "check.stale": Replace(); throw new InvalidOperationException("pairing_lost");
+                default: return Task.FromResult<object?>(new { });
+            }
+        }
+        void Typing(HelperConnection from)
+        {
+            using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = "42", userId = "p9", active = true, expiresAt = clock.Start.AddSeconds(10) }));
+            typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, [from, "typing", report.RootElement]);
+        }
+        async Task<int> ShownAsync(int at)
+        {
+            using var stop = new CancellationTokenSource();
+            await using var updates = backend!.Typing.WatchAsync(stop.Token).GetAsyncEnumerator(stop.Token);
+            var next = updates.MoveNextAsync().AsTask();
+            clock.AdvanceTo(at);
+            try { return await next.WaitAsync(TimeSpan.FromSeconds(1)) ? updates.Current.Participants.Count : 0; }
+            catch (TimeoutException)
+            {
+                stop.Cancel();
+                try { await next; } catch (OperationCanceledException) { }
+                return 0;
+            }
+        }
+        try
+        {
+            FakeHelper? helpers = null;
+            helpers = new FakeHelper((method, parameters, token) =>
+            {
+                // The helper hands over its session during the connect, which the connect then saves.
+                if (method == "ui.chatList") helpers!.Started[^1].Emit("session", new { saved = true });
+                return Answer(method, parameters, token);
+            });
+            backend = new(null!, null!, null!, protector, new ProviderAccountSlot(null, root));
+            backend.Helper.Launcher = helpers;
+            backend.Typing.Clock = clock;
+            Directory.CreateDirectory(Path.GetDirectoryName(backend.Files.SessionFile)!);
+            await File.WriteAllBytesAsync(backend.Files.SessionFile, await protector.ProtectAsync("{}"u8.ToArray()));
+
+            // The loop's connect puts the first helper in place and is ready; while it saves the session, another caller
+            // reconnects. The first helper's pass then fails.
+            HelperConnection? first = null, second = null;
+            protector.OnProtect = () => { first = backend.Helper.Current; second = Replace(); };
+            using var stop = new CancellationTokenSource();
+            var upAfter = false;
+            var run = backend.RunAsync((update, _) =>
+            {
+                if (update.Kind == RealtimeKind.Connected)
+                {
+                    Typing(second!);
+                    throw new InvalidOperationException("consumer_failed");
+                }
+                if (update.Kind == RealtimeKind.Disconnected)
+                {
+                    upAfter = backend.Helper.IsCurrent(second!) && backend.Helper.IsReady;
+                    stop.Cancel();
+                }
+                return Task.CompletedTask;
+            }, stop.Token);
+            try { await run.WaitAsync(TimeSpan.FromSeconds(4)); } catch (OperationCanceledException) { }
+            if (first is not null) lock (opened) opened.Add(first);
+            Check(first is not null && second is not null && upAfter, "the loop's failure took down the helper a reconnect put in place");
+            Check(await ShownAsync(300) == 1, "the loop's failure hid the typing the new helper reported");
+
+            // The first helper's listener says it stopped listening after the reconnect.
+            using (var failed = JsonDocument.Parse("""{"state":"listen_failed"}"""))
+                typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, [first!, "connection", failed.RootElement]);
+            Check(backend.Helper.IsCurrent(second!) && backend.Helper.IsReady, "an old helper's listen_failed took down the helper in place");
+
+            // A read on the second helper is answered pairing_lost after a new pairing put a third in place.
+            var read = (Task<JsonElement>)typeof(GoogleMessagesBackend).GetMethod("ReadAsync", Private)!.Invoke(backend, ["check.stale", null, CancellationToken.None])!;
+            try { await read.WaitAsync(TimeSpan.FromSeconds(4)); Check(false, "a stale read answered"); }
+            catch (MessageLink.Core.Backend.BackendException) { }
+            Check(!backend.Helper.IsCurrent(second!) && backend.Helper.IsReady, "an old helper's pairing_lost took down the new pairing");
+        }
+        finally
+        {
+            backend?.Dispose();
+            foreach (var connection in opened) try { await connection.DisposeAsync(); } catch (Exception) { }
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Google Messages' realtime loop, listener and reads take down only the helper they ran on: one a reconnect or a new pairing put in place since stays ready, and its typing still shows");
+    }
+
+    // Seals nothing; runs a step once, inside the next seal, as a save made during a connect reaches it.
+    private sealed class HookedProtector : MessageLink.Core.Services.IStateProtector
+    {
+        private Action? onProtect;
+        public Action? OnProtect { set => onProtect = value; }
+        public Task<byte[]> ProtectAsync(byte[] value)
+        {
+            Interlocked.Exchange(ref onProtect, null)?.Invoke();
+            return Task.FromResult(value.ToArray());
+        }
+        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 
     private static readonly HashSet<(string Kind, string Scenario)> Used = [];
@@ -285,6 +408,15 @@ internal static class TypingChannelChecks
                 (0, () => { ((GoogleService)s).Report(s.Chat("B"), s.Stranger, true, s.Clock.Start.AddMilliseconds(601)); return Task.CompletedTask; }),
                 (500, () => { s.Clock.StepNextReads(2, TimeSpan.FromMilliseconds(1)); return Task.CompletedTask; }),
             ], 2_000);
+        // The realtime loop handles the failure of the connection it ran on after a reconnect has put the next helper in
+        // place: that helper stays up, and so does the typing it reported.
+        if (kind == "google")
+            yield return ("old connection lost after a reconnect", (s, seen, stop) =>
+            [
+                (0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", s.Known, true)),
+                (1_000, s.CloseAsync), (1_500, s.ConnectAsync), (2_000, Report(s, "A", s.Stranger, true)),
+                (2_500, ((GoogleService)s).FirstConnectionLostAsync),
+            ], 6_000);
         if (kind == "google")
             yield return ("self", (s, seen, stop) => [(0, Watch(s, "w1", seen, stop)), (0, Report(s, "A", "me", true))], 4_000);
     }
@@ -418,6 +550,8 @@ internal static class TypingChannelChecks
             from.CallAsync("check.flush", null, CancellationToken.None).GetAwaiter().GetResult();
             return true;
         }
+
+        protected HelperConnection FirstHelper => helpers[0];
 
         /// <summary>A typing report the first helper made, reaching the backend whenever it does.</summary>
         public void ReportOnFirstHelper(string chat, string person, bool typing) => Report(helpers[0], chat, person, typing);
@@ -664,6 +798,13 @@ internal static class TypingChannelChecks
         }
 
         protected override HelperSlot Helper => backend.Helper;
+
+        /// <summary>The realtime loop's handling of a failure on the connection the first helper served.</summary>
+        public Task FirstConnectionLostAsync()
+        {
+            typeof(GoogleMessagesBackend).GetMethod("ConnectionLost", Private)!.Invoke(backend, [FirstHelper]);
+            return Task.CompletedTask;
+        }
 
         // As its connect lets the last helper go before starting the next.
         public override Task CloseAsync()
@@ -1403,6 +1544,14 @@ internal static class TypingChannelChecks
             ]
         },
         {
+            ("google", "in old connection lost after a reconnect"),
+            [
+                "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "1.200 w1 google-direct:42 []",
+                "2.100 w1 google-direct:42 [p9:Someone@12.000]",
+            ]
+        },
+        {
             ("google", "in self"),
             [
                 "0.300 w1 google-direct:42 []",
@@ -1410,8 +1559,8 @@ internal static class TypingChannelChecks
         },
     };
 
-    private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
-        if (!value) throw new Exception($"Typing channel assertion failed at line {line}");
+        if (!value) throw new Exception($"Typing channel assertion failed at line {line}" + (what is null ? "" : ": " + what));
     }
 }

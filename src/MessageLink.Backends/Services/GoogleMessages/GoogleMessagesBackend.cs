@@ -120,16 +120,18 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
     }
     internal static string? AccountIdentity(JsonElement session) => GooglePairingIdentity.Identity(session).Item2 is { } account ? ProviderAccounts.Identity("google", account) : null;
-    private async Task ConnectAsync(CancellationToken token)
+    // Returns the helper it connected, or the one already ready, read in the same step that found it ready: the helper
+    // read after the lock is let go may be another caller's.
+    private async Task<HelperConnection> ConnectAsync(CancellationToken token)
     {
-        if (connected) return;
+        if (Helper.ReadyHelper is { } ready) return ready;
         ThrowIfNotSetUp();
         ThrowIfNotConnectable();
         await Helper.EnterAsync(token);
         var held = true;
         try
         {
-            if (connected) return;
+            if (Helper.ReadyHelper is { } readyNow) return readyNow;
             // Another caller's attempt may have failed, or the pairing been lost, while this one waited for the lock.
             ThrowIfNotConnectable();
             // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it
@@ -164,7 +166,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                     return;
                 }
                 Receive(from, kind, data);
-            }, Stopped: stopped => { if (!Helper.IsCurrent(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Helper.MarkDown(); Typing.Forget(); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
+            }, Stopped: stopped => { if (!Helper.MarkDown(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Typing.Forget(stopped); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
             GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
             try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await owner.CallAsync("connect",auth.RootElement,current.Token); }
@@ -183,6 +185,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             NoteConnected();
             GoogleMessagesLog.Write("connect ok");
             if (latestSession is { } refreshed) await PersistSessionAsync(owner,refreshed,"connect");
+            return owner;
         }
         catch (BackendException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         // Pairing ended this attempt: the caller hears that Google is busy pairing, not that it was cancelled.
@@ -233,11 +236,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 else if (state=="logged_out") NoteLogoutMarker();
                 // The library stops listening for good after a fatal error it does not call a refused sign-in (a 403, a
                 // refresh Google answered "not found"), and the app would go on showing Google Messages as connected
-                // with nothing arriving. A reconnect lets the connect's own refusal say which it was.
-                else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost)
+                // with nothing arriving. A reconnect lets the connect's own refusal say which it was. Only while the
+                // helper that said it is still in place: a reconnect made meanwhile has its own listener.
+                else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost && Helper.MarkDown(reporter))
                 {
-                    Helper.MarkDown();
-                    Typing.Forget();
+                    Typing.Forget(reporter);
                     GoogleMessagesLog.Write("listen failed action=reconnect");
                     Publish(new(RealtimeKind.Disconnected));
                 }
@@ -360,13 +363,18 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             GoogleMessagesLog.Write($"read={operation} outcome=failed reason={reason} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(began).TotalMilliseconds}");
             // The helper ended this read because the phone removed the pairing; unlike a lone authentication failure,
             // that is proof, and reconnecting cannot help.
-            if (ex.Message == "pairing_lost") { MarkPairingLost("read"); throw failure; }
+            // Either answer from a helper a reconnect or a new pairing has replaced since says nothing about the one in
+            // place now.
+            if (ex.Message == "pairing_lost")
+            {
+                if (!Helper.IsCurrent(owner!)) throw GoogleReadFailure.Map("connection_closed");
+                MarkPairingLost("read"); throw failure;
+            }
             if (failure.Failure == BackendFailure.AuthenticationRequired)
             {
-                if (!ReferenceEquals(owner,helper)) throw GoogleReadFailure.Map("connection_closed");
                 // A single failed operation is not proof that saved credentials are dead.
                 // Reconnect validates them with config + an authenticated chat read.
-                Helper.MarkDown();
+                if (!Helper.MarkDown(owner!)) throw GoogleReadFailure.Map("connection_closed");
                 // Once Google refused the sign-in, that refusal is what the notice says, or holds back while the window
                 // renews it; "disconnected" on top would replace the one or show under the other.
                 if (!signIn.SignInExpired) Publish(new(RealtimeKind.Disconnected));
@@ -450,9 +458,10 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 await Task.Delay(TimeSpan.FromSeconds(3),cancellationToken);
                 continue;
             }
+            HelperConnection? on = null;
             try
             {
-                await ConnectAsync(cancellationToken);
+                on = await ConnectAsync(cancellationToken);
                 await receive(new(RealtimeKind.Connected),cancellationToken);
                 GoogleMessagesLog.Write("realtime connected");
                 StartHistoryIndexing();
@@ -465,13 +474,20 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             // never Google.
             catch(BackendException ex) when(ex.Failure == BackendFailure.AuthenticationRequired)
             {
-                Helper.MarkDown(); Typing.Forget();
+                ConnectionLost(on);
                 if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await receive(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
             }
-            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); Helper.MarkDown(); Typing.Forget(); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
+            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); ConnectionLost(on); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
             // Not before the pause after a failed attempt, which a call in the meantime would only be refused.
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }
+    }
+    // A pass of the realtime loop failed on the helper its connect put in place: that helper stops taking calls and what
+    // it reported is forgotten. A failed connect made no helper ready, so it takes nothing down. A reconnect another
+    // caller made before the loop got here keeps its helper and the typing that helper reported.
+    private void ConnectionLost(HelperConnection? on)
+    {
+        if (on is not null && Helper.MarkDown(on)) Typing.Forget(on);
     }
     public async Task StopAsync()
     {

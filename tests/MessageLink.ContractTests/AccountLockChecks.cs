@@ -1,5 +1,6 @@
 using MessageLink.Core.Services;
 using MessageLink.Server;
+using MessageLink.Protocol;
 
 // The server's Messenger and Instagram ports behind their provider's lifecycle lock (LockedAccounts): a sign-in
 // finishing in another tab waits for a removal on the server's page, which holds the same lock across reading the
@@ -35,6 +36,7 @@ internal static class AccountLockChecks
         Check(host.Contains("new LockedMessengerAccount(messengerAccount,", StringComparison.Ordinal) && host.Contains("new LockedInstagramAccount(instagramAccount,", StringComparison.Ordinal)
             && host.Contains("LockRestarts(", StringComparison.Ordinal), "the host serves an account port or a restart outside the lock");
         Console.WriteLine("PASS The server's Messenger and Instagram sign-ins, restores, restarts and sign-outs wait for a removal on its page, one at a time");
+        await SignInHoldAsync();
     }
 
     private sealed class CountingMessenger : IMessengerAccount
@@ -65,4 +67,43 @@ internal static class AccountLockChecks
 
     private static void Check(bool condition, string what, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Account lock regression at AccountLockChecks.cs:{line}: {what}"); }
+
+    // A sign-in in the server's own browser holds an added account's lifecycle lock across the connect and the
+    // encryption after it, as one step: nothing that takes the lock (a restore, a restart, a removal) comes between them.
+    private static async Task SignInHoldAsync()
+    {
+        var lifecycle = new SemaphoreSlim(1, 1);
+        var inner = new HeldMessenger(lifecycle);
+        var services = new ProtocolServices { SignInLock = lifecycle } with { MessengerAccount = inner };
+        var result = await RemoteSignInFinish.ConnectAsync(services, RemoteSignInServices.Messenger, new Dictionary<string, string> { ["c_user"] = "1" },
+            new Progress<string>(), null, default).WaitAsync(TimeSpan.FromSeconds(2));
+        Check(inner.Connected && inner.Encrypted && inner.HeldThroughout && lifecycle.CurrentCount == 1,
+            "an added account's connect and encryption were not one hold of its lock, or the lock was kept");
+        Console.WriteLine("PASS A sign-in in the server's own browser holds an added account's lock across its connect and encryption");
+    }
+
+    private sealed class HeldMessenger(SemaphoreSlim lifecycle) : IMessengerAccount
+    {
+        public bool Connected, Encrypted, HeldThroughout = true;
+        public MessengerAccountState State => new(Connected, Connected, false, MessengerEncryption.Off);
+        public event EventHandler? Changed { add { } remove { } }
+        public Task<bool> HasUsableSavedSessionAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<string> DescribeAsync(CancellationToken cancellationToken = default) => Task.FromResult("");
+        public Task<bool> RefreshEncryptedStateAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
+        public Task<int> ConnectAsync(Dictionary<string, string>? cookies, CancellationToken cancellationToken = default)
+        {
+            HeldThroughout &= lifecycle.CurrentCount == 0;
+            Connected = true;
+            return Task.FromResult(1);
+        }
+        public Task<AccountRestore> RestoreAsync(Func<bool> stopped) => Task.FromResult(new AccountRestore(null, Skipped: true));
+        public Task<string?> EnableEncryptedAsync(CancellationToken cancellationToken = default) => Task.FromResult<string?>(null);
+        public Task<string?> EnableEncryptedAfterSignInAsync()
+        {
+            HeldThroughout &= lifecycle.CurrentCount == 0;
+            Encrypted = true;
+            return Task.FromResult<string?>(null);
+        }
+        public Task SignOutAsync() => Task.CompletedTask;
+    }
 }

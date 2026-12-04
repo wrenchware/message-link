@@ -293,6 +293,33 @@ internal static class MultipleAccountChecks
         }
         finally { File.Delete(instagramPointer); }
         Console.WriteLine("PASS An added Instagram account is restored from its own slot's saved session");
+        // A restart of an added account asked while its lifecycle is held (a restore, a sign-in) is answered busy at
+        // once, as the helper's own refusal answered it before the lock: waiting, it would stop the helper the restore
+        // just started and sign in again. A free one goes through holding the lock. The first account's still waits.
+        var restarter = new CountingRestarter();
+        var restarts = ProtocolServer.LockRestarts(restarter, pool.FirstLifecycle, pool);
+        await heardAccount.Lifecycle.WaitAsync();
+        try
+        {
+            var refused = await restarts.RestartAsync(heardAccount.Scope.ToString(), false, false).WaitAsync(TimeSpan.FromSeconds(2));
+            Check(refused is { Outcome: "refused", Code: "busy" } && restarter.Calls == 0, "an added account's restart waited for its lifecycle, or went past it");
+        }
+        finally { heardAccount.Lifecycle.Release(); }
+        restarter.Held = heardAccount.Lifecycle;
+        Check((await restarts.RestartAsync(heardAccount.Scope.ToString(), false, false).WaitAsync(TimeSpan.FromSeconds(2))).Outcome == "reconnected"
+            && restarter.Calls == 1 && restarter.HeldWhileCalled && heardAccount.Lifecycle.CurrentCount == 1, "a free added account's restart did not hold its lock");
+        var firstLock = pool.FirstLifecycle("messenger");
+        await firstLock.WaitAsync();
+        Task<HelperRestartResult> waiting;
+        try
+        {
+            waiting = restarts.RestartAsync("messenger:", false, false);
+            await Task.Delay(100);
+            Check(!waiting.IsCompleted, "the first account's restart no longer waits for its lifecycle");
+        }
+        finally { firstLock.Release(); }
+        await waiting.WaitAsync(TimeSpan.FromSeconds(2));
+        Console.WriteLine("PASS A restart of an added account is answered busy while its lifecycle is held, and holds the lock when it runs");
         await BackupAsync(root, protector, pool);
         await NativeAuthenticationChecks.RunAsync();
         await MultipleAccountProtocolChecks.RunAsync();
@@ -594,6 +621,18 @@ internal static class MultipleAccountChecks
         {
             ran.TrySetResult();
             return Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+    }
+    private sealed class CountingRestarter : IHelperRestarter
+    {
+        public int Calls;
+        public SemaphoreSlim? Held;
+        public bool HeldWhileCalled = true;
+        public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)
+        {
+            Calls++;
+            if (Held is { } held) HeldWhileCalled &= held.CurrentCount == 0;
+            return Task.FromResult(new HelperRestartResult("reconnected", null, 0));
         }
     }
     private sealed class QuietFeed : IRealtimeFeed

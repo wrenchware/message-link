@@ -17,6 +17,13 @@ public static class RemoteSignInFinish
     public static async Task<RemoteSignInResult> ConnectAsync(ProtocolServices services, string service, Dictionary<string, string> cookies, IProgress<string> progress, Action<string>? log,
         CancellationToken cancellationToken)
     {
+        // An added account's connect and encryption are one hold of its lifecycle lock (ProtocolServices.SignInLock).
+        var held = services.SignInLock;
+        try
+        {
+            if (held is not null) await held.WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch { cookies.Clear(); throw; }
         try
         {
             progress.Report(RemoteSignIn.ConnectingProgress);
@@ -54,7 +61,11 @@ public static class RemoteSignInFinish
             log?.Invoke(Line(service, "encryption", encrypted));
             return new RemoteSignInResult(conversations, encrypted);
         }
-        finally { cookies.Clear(); }
+        finally
+        {
+            held?.Release();
+            cookies.Clear();
+        }
     }
 
     /// <summary>The one line shape every face of the sign-in logs: fixed words only.</summary>

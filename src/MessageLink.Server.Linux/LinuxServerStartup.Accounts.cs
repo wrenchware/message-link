@@ -45,9 +45,10 @@ internal sealed partial class LinuxServerStartup
                     selected = selected with { GoogleAccount = port, RemoteSignIn = browser.SignIn(port, log, google.Guard, g.Files.BrowserProfile),
                         GoogleSignedIn = () => { account.Keeper!.SignedIn(); accounts.NotifyChanged(); } };
                 }
-                // Behind the account's own lifecycle lock, as the first account's ports are behind its own.
-                if (account.Messenger is { } m) selected = selected with { MessengerAccount = new LockedMessengerAccount(new MessengerAccount(m), () => account.Lifecycle) };
-                if (account.Instagram is { } i) selected = selected with { InstagramAccount = new LockedInstagramAccount(new InstagramAccountLifecycle(i), () => account.Lifecycle) };
+                // The connect and the encryption after it are one hold of the account's own lifecycle lock
+                // (RemoteSignInFinish), so its ports are not behind the lock themselves.
+                if (account.Messenger is { } m) selected = selected with { MessengerAccount = new MessengerAccount(m), SignInLock = account.Lifecycle };
+                if (account.Instagram is { } i) selected = selected with { InstagramAccount = new InstagramAccountLifecycle(i), SignInLock = account.Lifecycle };
                 return selected;
             }, ct);
         });

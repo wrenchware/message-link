@@ -50,12 +50,19 @@ internal sealed class LockedInstagramAccount(IInstagramAccount inner, Func<Semap
 
 /// <summary>A helper restart reconnects from the saved session, so a Messenger or Instagram account's takes that
 /// account's lifecycle lock too (<paramref name="locks"/> answers null for a scope with none); every other scope is the
-/// inner restarter's own.</summary>
-internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, SemaphoreSlim?> locks) : IHelperRestarter
+/// inner restarter's own. The first account's waits for its lock. An added account's takes it only if it is free and is
+/// otherwise answered busy at once, as the helper's own refusal answered it while a restore or sign-in held the helper:
+/// waiting, it would stop the helper that restore just started and sign in again.</summary>
+internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, (SemaphoreSlim Lock, bool Waits)?> locks) : IHelperRestarter
 {
-    public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false) =>
-        locks(scope) is { } held ? AccountLock.Under(() => held, () => inner.RestartAsync(scope, signingIn, force, token, settle))
-            : inner.RestartAsync(scope, signingIn, force, token, settle);
+    public async Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)
+    {
+        if (locks(scope) is not { } held) return await inner.RestartAsync(scope, signingIn, force, token, settle).ConfigureAwait(false);
+        if (held.Waits) await held.Lock.WaitAsync().ConfigureAwait(false);
+        else if (!held.Lock.Wait(0)) return new HelperRestartResult("refused", MessageLink.App.Services.HelperRestarts.Busy, 0);
+        try { return await inner.RestartAsync(scope, signingIn, force, token, settle).ConfigureAwait(false); }
+        finally { held.Lock.Release(); }
+    }
 }
 
 internal static class AccountLock

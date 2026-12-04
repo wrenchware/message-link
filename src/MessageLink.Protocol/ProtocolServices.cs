@@ -97,4 +97,8 @@ public sealed record ProtocolServices(
     // Server-page administration only; paired clients cannot select or create account slots.
     public Func<string, string, CancellationToken, Task<ProtocolServices>>? AccountSignIn { get; init; }
     public Action? AccountSignInEnded { get; init; }
+    /// <summary>An added account's lifecycle lock, for a sign-in in the server's own browser whose ports are not
+    /// behind it: held across the connect and the encryption that follows (<see cref="RemoteSignInFinish"/>), so a
+    /// restore, a restart or a removal never comes between them.</summary>
+    public SemaphoreSlim? SignInLock { get; init; }
 }

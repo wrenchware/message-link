@@ -164,10 +164,11 @@ internal sealed class ProtocolServer : IDisposable
     /// most once.</summary>
     public OperationJournal Journal { get; }
 
-    // The first Messenger and Instagram accounts' restarts take their provider's lock, and each added one's its own.
-    private static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim>? locks, ProviderAccounts accounts) => locks is null ? restarter
-        : new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? locks(RestoreOnce.Messenger) : scope == ProviderScopes.Instagram ? locks(RestoreOnce.Instagram)
-            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? account.Lifecycle : null);
+    // The first Messenger and Instagram accounts' restarts wait for their provider's lock; each added one's takes its own
+    // only when it is free (LockedHelperRestarter).
+    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim>? locks, ProviderAccounts accounts) => locks is null ? restarter
+        : new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
+            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? (account.Lifecycle, false) : null);
 
     public static ProtocolServer Create(ProtocolServerOptions options)
     {

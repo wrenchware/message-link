@@ -362,7 +362,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             refused = null;
             startRefused = null;
             ReleaseHold();
-            readySince = new(started, DateTimeOffset.UtcNow);
+            readySince = new(started, UptimeClock.GetUtcNow());
             // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
             // say.
             lock (reconnectGate) reconnectComing = false;
@@ -857,7 +857,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
         var since = readySince;
         var reached = since is not null && ReferenceEquals(since.Helper, stopped);
-        var uptime = reached ? DateTimeOffset.UtcNow - since!.At : TimeSpan.Zero;
+        var uptime = reached ? UptimeClock.GetUtcNow() - since!.At : TimeSpan.Zero;
         string? state;
         lock (realtimeGate) state = realtimeState;
         // A session Instagram refused, by the poll or on the realtime connection, is the user's to sign in again.
@@ -904,7 +904,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                     StoodAside(attempt, expected);
                     return;
                 }
-                if (shown < 0) { last = "saved_session_" + (SavedSessionProblem ?? "unreadable"); break; }
+                if (shown < 0) { last = InstagramConnectionFailure.SavedSession(SavedSessionProblem); break; }
                 InstagramLog.Write($"instagram helper recovered attempt={attempt} conversations={shown}");
                 return;
             }

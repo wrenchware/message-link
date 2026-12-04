@@ -86,7 +86,7 @@ public sealed partial class MainWindow
         catch (Exception) { result = new("failed", "unexpected", 0); }
         line.Running = false;
         line.Question = null;
-        line.Text = $"{DateTime.Now:t} · {HelperRestarts.Describe(result)}";
+        line.Text = $"{DateTime.Now:t} · {HelperRestarts.Describe(result, scope)}";
         RestartLinesChanged();
         if (closed) return;
         UpdateSettingsStatus();

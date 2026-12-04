@@ -13,6 +13,10 @@ internal sealed partial class InstagramBackend
     /// <summary>This backend's helper: the one current now, its state, and Connection health's Restart of it.</summary>
     internal HelperSlot Helper { get; }
 
+    /// <summary>What a connected helper's uptime is measured by, which decides when the recovery budget comes back;
+    /// the checks age it.</summary>
+    internal TimeProvider UptimeClock { get; set; } = TimeProvider.System;
+
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may. Takes nothing from the
     /// budget.</summary>
     internal string? RestartRefusal()
@@ -60,7 +64,7 @@ internal sealed partial class InstagramBackend
                 // the resume gives up before starting anything, and the closed-off helper would be left refusing every
                 // call.
                 var (probe, problem) = await store.ReadSessionAsync();
-                if (probe is null) return "saved_session_" + (problem ?? "unreadable");
+                if (probe is null) return InstagramConnectionFailure.SavedSession(problem);
                 System.Security.Cryptography.CryptographicOperations.ZeroMemory(probe);
             }
             // A resume that failed before its start closed anything (the helper file gone, an account check, a held
@@ -76,7 +80,7 @@ internal sealed partial class InstagramBackend
                     // automatic: a close somebody asked for (signing out, quitting) still wins over this.
                     shown = await ResumeLockedAsync(StartLockedAsync, automatic: true, CancellationToken.None);
                     // It changed between the look above and the resume.
-                    if (shown < 0) return "saved_session_" + (SavedSessionProblem ?? "unreadable");
+                    if (shown < 0) return InstagramConnectionFailure.SavedSession(SavedSessionProblem);
                     InstagramLog.Write($"instagram helper restarted conversations={shown}");
                     return null;
                 }
@@ -144,7 +148,7 @@ internal sealed partial class InstagramBackend
     {
         var since = readySince;
         var reached = IsConnected && since is not null && ReferenceEquals(since.Helper, helper);
-        return (reached, reached ? DateTimeOffset.UtcNow - since!.At : TimeSpan.Zero);
+        return (reached, reached ? UptimeClock.GetUtcNow() - since!.At : TimeSpan.Zero);
     }
 
     private string? Budget(Func<InstagramRecovery, string?> decide)

@@ -47,7 +47,7 @@ internal static class InstagramRestore
                     // Which step found nothing tells a store that failed apart from a helper that refused.
                     if (resumed < 0)
                     {
-                        InstagramLog.Write(InstagramLog.Connection("restore", "saved_session_" + (problem() ?? "unreadable")));
+                        InstagramLog.Write(InstagramLog.Connection("restore", InstagramConnectionFailure.SavedSession(problem())));
                         return new(null, Unreadable: true);
                     }
                     return new(resumed);

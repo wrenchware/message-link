@@ -158,8 +158,10 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         _ => "Restarting…",
     };
 
-    /// <summary>What a row says once a restart has ended.</summary>
-    public static string Describe(HelperRestartResult result) => result.Outcome switch
+    /// <summary>What a row says once the restart of the helper serving <paramref name="scope"/> has ended. The scope
+    /// says whose code it is: Instagram and Messenger answer some of the same codes, each worded by its own
+    /// service.</summary>
+    public static string Describe(HelperRestartResult result, string scope) => result.Outcome switch
     {
         "reconnected" => "Restarted and reconnected.",
         "cancelled" => "Restart canceled.",
@@ -167,10 +169,21 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         "settled" => Describe(HelperRestartStep.Restarting),
         "waiting" => Describe(HelperRestartStep.Waiting),
         "failed" when SignInRefused(result.Code) => "Sign in again in Settings. A restart can't fix this.",
-        // Otherwise the code is for the log (helper restart outcome=), never the row.
+        // A state only the person can change, which the account's own sentence already says what to do about.
+        "failed" when result.Code is { } code && AccountSentence(scope, code) is { } account => account,
+        // Otherwise the code is for the log (helper restart outcome=), never the row: trying again can work.
         "failed" => "The restart didn't work. Try again in a minute.",
+        // Instagram turns a suspended account away before it starts, by its own code.
+        _ when ServiceTags.Instagram.Owns(scope) && result.Code is { } refusal && InstagramConnectionFailure.AccountSentence(refusal) is { } account => account,
         _ => Refused(result.Code),
     };
+
+    // Instagram's account check or suspension, Messenger's checks at facebook.com, or Messenger's saved sign-in that
+    // can't be read, as Settings says each; null for any other code.
+    private static string? AccountSentence(string scope, string code) =>
+        ServiceTags.Instagram.Owns(scope) ? InstagramConnectionFailure.AccountSentence(code)
+        : ServiceTags.Messenger.Owns(scope) ? MessengerFailure.AccountSentence(code)
+        : null;
 
     /// <summary>Whether a failed restart's code says the service refused the saved sign-in, by each service's own
     /// codes for that: trying again can't help.</summary>

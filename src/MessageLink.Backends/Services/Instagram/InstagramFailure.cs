@@ -23,13 +23,18 @@ internal static class InstagramConnectionFailure
         "invalid_response", "session_failed", "internal_error",
     };
 
-    // Answers that cannot change until the user acts — an account check, an ended or foreign session, cookies without
-    // an account — so asking again only repeats the question, and on a flagged account repeats it to Instagram.
-    // login_required is not one: it can mean the helper lost its client after an earlier close, which a retry mends.
-    private static readonly HashSet<string> Settled = new(StringComparer.Ordinal)
+    /// <summary>
+    /// The one reading of an answer that cannot change until the user acts, so asking again only repeats the question,
+    /// and on a flagged account repeats it to Instagram: an account check, a suspension, or a session Instagram ended,
+    /// refused or never had (an ended or foreign session, cookies without an account). Null for any other answer.
+    /// login_required is not one: it can mean the helper lost its client after an earlier close, which a retry mends.
+    /// </summary>
+    public static InstagramSettled? Settled(string? code) => code switch
     {
-        "challenge_required", "checkpoint_required", "consent_required", "session_expired", "account_suspended",
-        "invalid_session", "identity_mismatch", "invalid_cookies", "missing_cookies",
+        "challenge_required" or "checkpoint_required" or "consent_required" => InstagramSettled.AccountCheck,
+        "account_suspended" => InstagramSettled.Suspended,
+        "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies" => InstagramSettled.SignedOut,
+        _ => null,
     };
 
     /// <summary>The fixed code for a failure, or one word naming its kind where it carried none.</summary>
@@ -45,17 +50,30 @@ internal static class InstagramConnectionFailure
     {
         OperationCanceledException => true,
         BackendException { Failure: BackendFailure.Unsupported or BackendFailure.Unavailable } => true,
-        InvalidOperationException => Settled.Contains(failure.Message),
+        InvalidOperationException => NeedsUser(failure.Message),
         _ => false,
     };
 
     /// <summary>Whether an answer means the account needs the user, so nothing reconnects it behind their
     /// back.</summary>
-    public static bool NeedsUser(string? code) => code is not null && Settled.Contains(code);
+    public static bool NeedsUser(string? code) => Settled(code) is not null;
 
     /// <summary>Instagram ended the saved session or refused its cookies: only signing in again helps. An account check or
     /// a suspension is not one.</summary>
-    public static bool SignedOut(string code) => code is "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies";
+    public static bool SignedOut(string code) => Settled(code) == InstagramSettled.SignedOut;
+
+    private const string SavedSessionPrefix = "saved_session_";
+
+    /// <summary>The code for a saved session this server has none it can read of, naming the step that found nothing
+    /// (InstagramSessionStore's problem word), or unreadable when none was named.</summary>
+    public static string SavedSession(string? problem) => SavedSessionPrefix + (problem ?? "unreadable");
+
+    /// <summary>The sentence Settings shows for an account check, a suspension or a saved session that can't be read,
+    /// which only the person can clear; null for any other code. A restart that ends on one says it too
+    /// (HelperRestarts.Describe).</summary>
+    public static string? AccountSentence(string code) =>
+        Settled(code) is InstagramSettled.AccountCheck or InstagramSettled.Suspended || code.StartsWith(SavedSessionPrefix, StringComparison.Ordinal)
+            ? Sentence(code) : null;
 
     /// <summary>
     /// The realtime state word from a helper frame as it may be logged: one the helper is known to set, or "other".
@@ -73,12 +91,14 @@ internal static class InstagramConnectionFailure
     public static string Sentence(string code, bool firstSignIn = false) => code switch
     {
         "request_timeout" => "Instagram took too long to connect. Try Reconnect again later.",
-        "challenge_required" or "checkpoint_required" or "consent_required" =>
+        _ when Settled(code) == InstagramSettled.AccountCheck =>
             "Instagram requires an account check. Open Instagram to complete it, then choose Sign out and Connect here to sign in again.",
-        var refused when SignedOut(refused) && firstSignIn => "The Instagram sign-in didn't finish. Choose Connect to try again.",
-        var refused when SignedOut(refused) =>
+        _ when Settled(code) == InstagramSettled.SignedOut && firstSignIn => "The Instagram sign-in didn't finish. Choose Connect to try again.",
+        _ when Settled(code) == InstagramSettled.SignedOut =>
             "Instagram has signed Message Link out. Sign in again on your Message Link Server's page.",
-        "account_suspended" => "Instagram reports that this account is suspended.",
+        _ when Settled(code) == InstagramSettled.Suspended => "Instagram reports that this account is suspended.",
+        _ when code.StartsWith(SavedSessionPrefix, StringComparison.Ordinal) =>
+            "Message Link can't read its saved Instagram sign-in. Sign in again on your Message Link Server's page.",
         // Message Link already reloads once from the saved sign-in when Instagram asks for this, so reaching here means
         // that reload did not finish either; another launch gets its own.
         "resnapshot_required" => "Instagram asked to load this account again from the start, and that did not finish. Restart Message Link to try again.",
@@ -92,6 +112,9 @@ internal static class InstagramConnectionFailure
     public static string SentenceFor(Exception failure, bool firstSignIn = false) =>
         failure is BackendException backend ? backend.Message : Sentence(Code(failure), firstSignIn);
 }
+
+/// <summary>What only the person can change about an Instagram account (<see cref="InstagramConnectionFailure.Settled"/>).</summary>
+internal enum InstagramSettled { AccountCheck, Suspended, SignedOut }
 
 /// <summary>
 /// What a refused Instagram action tells the person, and whether it may already have happened.
@@ -324,8 +347,14 @@ internal sealed class InstagramRecovery
 
     private string? Decide(bool reachedReady, TimeSpan uptime, string? refusedWith)
     {
+        // A suspension is refused as itself: signing in again doesn't lift it.
         if (refusedWith is not null)
-            return refusedWith is "challenge_required" or "checkpoint_required" or "consent_required" ? "account_check" : "needs_sign_in";
+            return InstagramConnectionFailure.Settled(refusedWith) switch
+            {
+                InstagramSettled.AccountCheck => "account_check",
+                InstagramSettled.Suspended => "account_suspended",
+                _ => "needs_sign_in",
+            };
         var spent = reachedReady && uptime > Settles ? 0 : used;
         return spent >= Attempts ? "budget_spent" : null;
     }

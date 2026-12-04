@@ -26,7 +26,7 @@ internal sealed class InstagramAccountLifecycle(InstagramBackend instagram) : II
     {
         var conversations = await instagram.ResumeAsync(cancellationToken: cancellationToken);
         if (conversations < 0)
-            InstagramLog.Write(InstagramLog.Connection("manual", "saved_session_" + (instagram.SavedSessionProblem ?? "unreadable")));
+            InstagramLog.Write(InstagramLog.Connection("manual", InstagramConnectionFailure.SavedSession(instagram.SavedSessionProblem)));
         return conversations;
     }
 

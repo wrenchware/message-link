@@ -70,6 +70,14 @@ internal static class MessengerFailure
     // consent) are done at facebook.com instead.
     public static bool SignedOut(string code) => code is "session_expired" or "missing_cookies";
 
+    // What Settings says for a refusal only the person can clear that isn't a sign-in Facebook ended (its checks at
+    // facebook.com), or for a saved sign-in that can't be read (a restart's saved_session_unreadable, a connect's
+    // session_unusable); null for any other code. A restart that ends on one says it too (HelperRestarts.Describe).
+    public static string? AccountSentence(string code) =>
+        code is "saved_session_unreadable" ? ExplainConnect(SessionUnusable, saved: true)
+        : code == SessionUnusable || IsLoginRefusal(code) && !SignedOut(code) ? ExplainConnect(code, saved: true)
+        : null;
+
     // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install
     // or from another version, or one Windows refused to start (HelperStartFailure).
     public static bool IsDefiniteConnectFailure(Exception failure) => failure is InvalidOperationException { Message: var code } &&

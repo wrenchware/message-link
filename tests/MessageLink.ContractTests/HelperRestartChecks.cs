@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using MessageLink.App.Services;
 using MessageLink.Core.Services;
 using MessageLink.App.Services.Instagram;
+using MessageLink.App.Services.Messenger;
 using MessageLink.App.Services.Helpers;
 
 // Connection health's Restart: it waits for sends on that helper, asks past fifteen seconds, is refused while the
@@ -28,6 +29,7 @@ internal static class HelperRestartChecks
         RestoreOnly();
         await InstagramResumeFailsAsync();
         await InstagramRefusedSealRefundsAsync();
+        await InstagramRefundAfterBudgetReturnedAsync();
         await InstagramRestartBesideStartAsync();
         await InstagramStopDuringRestartAsync();
         await InstagramRecoveryBesideReconnectAsync();
@@ -80,7 +82,7 @@ internal static class HelperRestartChecks
         var asking = await restarts.RunAsync("instagram:", stuck, true, false, null);
         Check(asking is { Outcome: "asking", Code: null, Forced: false, Token: "4" } && asking.WaitedMs == 15000 && stuck.Restarts.Count == 0 && !restarts.IsRunning("instagram:"));
         Check(lines.Last() == "helper restart name=instagram outcome=asking waited_ms=15000" && !lines.Any(line => line.Contains("token", StringComparison.OrdinalIgnoreCase)));
-        Check(HelperRestarts.Describe(asking) == HelperRestarts.Describe(HelperRestartStep.Asking));
+        Check(HelperRestarts.Describe(asking, "instagram:") == HelperRestarts.Describe(HelperRestartStep.Asking));
         // The stop call does not wait: a send in flight is `waiting`, and a yes without the token it was asked with is
         // no yes.
         Check((await restarts.RunAsync("instagram:", stuck, false, false, null)) is { Outcome: "waiting" } && stuck.Now == TimeSpan.FromSeconds(15));
@@ -148,7 +150,7 @@ internal static class HelperRestartChecks
         host.After = (calls, _) => { if (calls == 1) client.Signing = true; };
         var refused = await client.RunAsync();
         Check(refused is { Outcome: "refused", Code: "signing_in" } && Shape(host) == "settle stop" && host.Calls[1].SigningIn && !host.Calls[0].SigningIn);
-        Check(target.Restarts.Count == 0 && client.Holds == 0 && HelperRestarts.Describe(refused).StartsWith("Signing in", StringComparison.Ordinal));
+        Check(target.Restarts.Count == 0 && client.Holds == 0 && HelperRestarts.Describe(refused, "messenger:").StartsWith("Signing in", StringComparison.Ordinal));
 
         // The controls are held only while the stop runs: not through the wait for a send, and not through the
         // question.
@@ -203,7 +205,7 @@ internal static class HelperRestartChecks
         var result = await new HelperRestarts(clock, lines.Enqueue).RunAsync("google-direct:", signing, settle: true, force: false, token: null);
         Check(result is { Outcome: "refused", Code: "signing_in", WaitedMs: 0 } && signing.Restarts.Count == 0 && signing.Now == TimeSpan.Zero);
         Check(lines.SingleOrDefault() == "helper restart name=google_messages outcome=refused waited_ms=0 code=signing_in");
-        Check(HelperRestarts.Describe(result).StartsWith("Signing in", StringComparison.Ordinal));
+        Check(HelperRestarts.Describe(result, "google-direct:").StartsWith("Signing in", StringComparison.Ordinal));
 
         // A sign-in that begins while it waits for a send refuses it too, before anything is stopped.
         var later = new FakeTarget("messenger") { Sending = at => at < TimeSpan.FromSeconds(2) ? 1 : 0, Clock = clock };
@@ -229,7 +231,7 @@ internal static class HelperRestartChecks
         release.SetResult("connection_failed");
         var ended = await first;
         Check(ended is { Outcome: "failed", Code: "connection_failed" } && !restarts.IsRunning("messenger:"));
-        Check(HelperRestarts.Describe(ended) == "The restart didn't work. Try again in a minute.");
+        Check(HelperRestarts.Describe(ended, "messenger:") == "The restart didn't work. Try again in a minute.");
         Console.WriteLine("PASS One restart at a time per helper; a failure is reported with its fixed code");
 
         // A code that is not a fixed word is never written down as it came.
@@ -237,7 +239,7 @@ internal static class HelperRestartChecks
         var odd = await new HelperRestarts(clock, lines.Enqueue).RunAsync("x:", new FakeTarget("gvoice")
         { Clock = clock, Outcome = _ => Task.FromResult<string?>("555 0100 secret@example") }, settle: false, force: false, token: null);
         Check(lines.Single().EndsWith(" code=other", StringComparison.Ordinal) && !lines.Single().Contains("secret", StringComparison.Ordinal));
-        Check(!HelperRestarts.Describe(odd).Contains("secret", StringComparison.Ordinal));
+        Check(!HelperRestarts.Describe(odd, "x:").Contains("secret", StringComparison.Ordinal));
         Console.WriteLine("PASS The restart line carries fixed words only, never a code that could hold an identifier");
     }
 
@@ -307,7 +309,9 @@ internal static class HelperRestartChecks
         Check(fresh.TakeForUser(true, TimeSpan.FromMinutes(5), "checkpoint_required", out _) == "account_check" && fresh.Used == 0);
         Check(fresh.RefuseUser(true, TimeSpan.FromMinutes(5), "challenge_required") == "account_check");
         Check(fresh.RefuseUser(true, TimeSpan.FromMinutes(5), "session_expired") == "needs_sign_in");
-        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "budget_spent", 0)).Contains("protect the account", StringComparison.Ordinal));
+        // A suspension is refused as itself (SignInRefusedWordedAsync words a real one).
+        Check(fresh.TakeForUser(true, TimeSpan.FromMinutes(5), "account_suspended", out _) == "account_suspended" && fresh.Used == 0);
+        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "budget_spent", 0), "instagram:").Contains("protect the account", StringComparison.Ordinal));
         Console.WriteLine("PASS Instagram's restart spends the recovery budget itself, gets it back only after two connected minutes, and never follows an account check");
     }
 
@@ -454,6 +458,50 @@ internal static class HelperRestartChecks
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
         Console.WriteLine("PASS Instagram's restart under a send stops nothing and hands its attempt back to the recovery budget");
+    }
+
+    // The same through a connected helper that has stayed up past two minutes: the restart gives the budget back
+    // whole, as the helper's stop would, before it takes its attempt, so the attempt it hands back is the one taken
+    // after that, not one from before.
+    private static async Task InstagramRefundAfterBudgetReturnedAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-era-" + Guid.NewGuid().ToString("N"));
+        Task<JsonElement>? send = null;
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            var clock = new ManualClock();
+            await using var backend = new InstagramBackend(protector, new Present(), store) { UptimeClock = clock };
+            backend.Helper.Launcher = new FakeHelper(async (method, _, token) =>
+            {
+                if (method == "ui.sendText") await Task.Delay(Timeout.Infinite, token);
+                return method switch
+                {
+                    "hello" => new { protocol = 2 },
+                    "session" => new { accountKey = account, seqID = 1 },
+                    "ui.chats" => Array.Empty<object>(),
+                    _ => new { },
+                };
+            });
+            // Reconnect pressed by hand, which spends an attempt, then connected for three minutes.
+            Check(await backend.ResumeAsync(automatic: false) == 0 && backend.IsConnected && backend.RecoveryAttemptsUsed == 1);
+            clock.Advance(TimeSpan.FromMinutes(3));
+            var running = backend.Helper.Current!;
+            send = running.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
+            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            Check(await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4)) == HelperRestarts.Busy);
+            Check(backend.Helper.IsCurrent(running) && backend.RecoveryAttemptsUsed == 0);
+            await running.DisposeAsync();
+        }
+        finally
+        {
+            if (send is not null) try { await send; } catch (Exception) { }
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Instagram's restart under a send after the budget came back hands back the attempt it took, not one from before");
     }
 
     // A start (the launch restore, a recovery, a Reconnect) that comes in once the restart has read the session it
@@ -913,25 +961,30 @@ internal static class HelperRestartChecks
         var target = rig.Accounts.RestartTarget(key);
         var code = await target.RestartAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
         Check(code == "auth_required" && rig.Browser.Refreshes == asked);
-        Check(HelperRestarts.Describe(new HelperRestartResult("failed", code, 0)) == "Sign in again in Settings. A restart can't fix this.");
+        Check(HelperRestarts.Describe(new HelperRestartResult("failed", code, 0), MessageLink.Protocol.ProviderScopes.Voice(key)) == "Sign in again in Settings. A restart can't fix this.");
         var account = rig.Accounts.Accounts.Single();
         Check(account.NeedsSignIn && !account.IsConnected && rig.Port.Accounts.Single().State == "Sign in again");
         var refused = new HelperRestartResult("refused", target.Refusal(), 0);
-        Check(refused.Code == "needs_sign_in" && HelperRestarts.Describe(refused) == "Needs signing in again in Settings. A restart can't fix that.");
+        Check(refused.Code == "needs_sign_in" && HelperRestarts.Describe(refused, MessageLink.Protocol.ProviderScopes.Voice(key)) == "Needs signing in again in Settings. A restart can't fix that.");
         Console.WriteLine("PASS A Voice restart whose saved sign-in Google refuses stops at Sign in again without renewing it from the browser");
     }
 
     // A restart that failed because the service refused the saved sign-in says to sign in again, for every service, by
     // the code that service's restart answers: Instagram's and Messenger's from a real restart whose login the helper
-    // refuses, Google Messages' from the failures its connect throws, Google Voice's in VoiceRestartRefusedAsync. Every
-    // other failure keeps its sentence, Google's invisible renewal among them, and so does the later refusal.
+    // refuses, Google Messages' from a real restart whose connect the helper refuses, Google Voice's in
+    // VoiceRestartRefusedAsync. One that ended on a state only the person can change, an Instagram account check or
+    // suspension, Messenger's checks at facebook.com or its saved sign-in that can't be read, says what that account's
+    // own sentence says. Every other failure says to try again, Google's invisible renewal among them, and the later
+    // refusal keeps its own sentence.
     private static async Task SignInRefusedWordedAsync()
     {
         const string SignIn = "Sign in again in Settings. A restart can't fix this.";
         const string Again = "The restart didn't work. Try again in a minute.";
-        static string Failed(string? code) => HelperRestarts.Describe(new HelperRestartResult("failed", code, 0));
+        static string Failed(string scope, string? code) => HelperRestarts.Describe(new HelperRestartResult("failed", code, 0), scope);
 
-        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("invalid_cookies", SignIn), ("login_required", Again), ("challenge_required", Again) })
+        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("invalid_cookies", SignIn), ("login_required", Again),
+            ("challenge_required", InstagramConnectionFailure.Sentence("challenge_required")), ("checkpoint_required", InstagramConnectionFailure.Sentence("checkpoint_required")),
+            ("consent_required", InstagramConnectionFailure.Sentence("consent_required")), ("account_suspended", InstagramConnectionFailure.Sentence("account_suspended")) })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-instagram-refused-" + Guid.NewGuid().ToString("N"));
             try
@@ -944,12 +997,46 @@ internal static class HelperRestartChecks
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
                 await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
                 var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
-                Check(code == refusal && Failed(code) == said);
+                Check(code == refusal && Failed("instagram:", code) == said);
+                // The next Restart on a suspended account is turned away before it starts, and says the same.
+                if (refusal == "account_suspended")
+                {
+                    var next = await new HelperRestarts(TimeProvider.System, _ => { }).RunAsync("instagram:", backend.Helper, settle: true, force: false, token: null);
+                    Check(next is { Outcome: "refused", Code: "account_suspended" } && HelperRestarts.Describe(next, "instagram:") == said);
+                }
             }
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         }
 
-        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("missing_cookies", SignIn), ("login_failed", Again), ("checkpoint_required", Again) })
+        // An Instagram restart whose saved session is there but can't be read stops before the helper is touched, and
+        // says to sign in again as Messenger's does.
+        {
+            const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+            var root = Path.Combine(Path.GetTempPath(), "messages-instagram-unreadable-" + Guid.NewGuid().ToString("N"));
+            HelperConnection? running = null;
+            try
+            {
+                var protector = new TestKit.XorProtector();
+                var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+                await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+                await File.WriteAllBytesAsync(Path.Combine(root, "accounts", account, "session.protected"), [1, 2, 3]);
+                await using var backend = new InstagramBackend(protector, new Present(), store);
+                backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
+                running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                Check(code is not null && code.StartsWith("saved_session_", StringComparison.Ordinal) && backend.Helper.IsCurrent(running)
+                    && Failed("instagram:", code) == "Message Link can't read its saved Instagram sign-in. Sign in again on your Message Link Server's page.");
+            }
+            finally
+            {
+                if (running is not null) await running.DisposeAsync();
+                try { Directory.Delete(root, true); } catch (IOException) { }
+            }
+        }
+
+        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("missing_cookies", SignIn), ("login_failed", Again),
+            ("checkpoint_required", MessengerFailure.ExplainConnect("checkpoint_required", saved: true)), ("challenge_required", MessengerFailure.ExplainConnect("challenge_required", saved: true)),
+            ("consent_required", MessengerFailure.ExplainConnect("consent_required", saved: true)), ("saved_session_unreadable", MessengerFailure.ExplainConnect(MessengerFailure.SessionUnusable, saved: true)) })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-messenger-refused-" + Guid.NewGuid().ToString("N"));
             try
@@ -960,22 +1047,53 @@ internal static class HelperRestartChecks
                 await using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
                 { MayConnect = () => true, Helper = { Launcher = helpers } };
                 Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
-                await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+                // A saved session that is there but can't be read is refused before the helper is touched.
+                await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync(refusal == "saved_session_unreadable" ? "{\"cookies\":"u8.ToArray() : "{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
                 var code = await messenger.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
-                Check(code == refusal && Failed(code) == said);
+                Check(code == refusal && Failed("messenger:", code) == said);
             }
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         }
 
-        // What Google Messages' connect throws when Google refused the sign-in or the pairing, when the window is
-        // renewing it invisibly, and when the phone can't be reached.
-        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("authentication_required"))) == SignIn);
-        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("pairing_lost"))) == SignIn);
-        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Renewing())) == Again);
-        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("phone_unavailable"))) == Again);
+        // Google Messages' restart whose connect Google refuses for the sign-in or the pairing, or for a sign-in the
+        // window is renewing invisibly (a listener on the refusal, as the account's keeper is), or that can't reach the
+        // phone.
+        foreach (var (refusal, renewing, answered, said) in new[] { ("authentication_required", false, "backend_authenticationrequired", SignIn),
+            ("pairing_lost", false, "backend_authenticationrequired", SignIn), ("authentication_required", true, "signing_in", Again), ("phone_unavailable", false, null, Again) })
+        {
+            var root = Path.Combine(Path.GetTempPath(), "messages-google-refused-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend? google = null;
+            try
+            {
+                var protector = new StateImportChecks.Protector();
+                var slot = new ProviderAccountSlot(new string('d', 32), root);
+                var tokens = new MessageLink.App.Services.GoogleMessages.GoogleSessionProfile(protector, slot);
+                var state = new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector);
+                google = new MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend(new MessageLink.App.Services.GoogleMessages.GoogleArchive(
+                    new MessageLink.Storage.MessageArchive(Path.Combine(root, "archive.db"), protector)), tokens, new MessageLink.Presentation.Services.PrivateState(state, tokens), protector, slot);
+                google.Helper.Launcher = new FakeHelper((method, _, _) =>
+                    method == "connect" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 7 } : new { }));
+                if (renewing) google.SignInRefused += (_, _) => { };
+                Directory.CreateDirectory(Path.GetDirectoryName(google.Files.SessionFile)!);
+                await File.WriteAllBytesAsync(google.Files.SessionFile, await protector.ProtectAsync("{}"u8.ToArray()));
+                var code = await google.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                Check((answered is null ? code is not null && code != "signing_in" && !HelperRestarts.SignInRefused(code) : code == answered) && Failed("google-direct:", code) == said);
+            }
+            finally
+            {
+                // A refused connect leaves its helper for the next connect to replace; the check closes it instead.
+                if (google?.Helper.Current is { } left) await left.DisposeAsync();
+                google?.Dispose();
+                try { Directory.Delete(root, true); } catch (IOException) { }
+            }
+        }
         // Anything else, a code nobody gave, and the refusal a later restart meets.
-        Check(Failed("connection_failed") == Again && Failed("unreadable") == Again && Failed(null) == Again);
-        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "needs_sign_in", 0)) == "Needs signing in again in Settings. A restart can't fix that.");
+        foreach (var scope in new[] { "instagram:", "messenger:", "google-direct:" })
+            Check(Failed(scope, "connection_failed") == Again && Failed(scope, "unreadable") == Again && Failed(scope, null) == Again);
+        // A code is worded by the service whose restart answered it: Facebook's checkpoint is not Instagram's.
+        Check(Failed("messenger:", "checkpoint_required") != Failed("instagram:", "checkpoint_required") && Failed("google-direct:", "checkpoint_required") == Again);
+        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "needs_sign_in", 0), "messenger:") == "Needs signing in again in Settings. A restart can't fix that.");
         Console.WriteLine("PASS A restart that failed because the saved sign-in was refused says to sign in again, for every service, and every other failure says to try again");
     }
 

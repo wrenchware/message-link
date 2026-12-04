@@ -544,7 +544,7 @@ internal static class ProtocolReadingChecks
             Check((await Within(proxy.RestartAsync("instagram:", false, true))) is { Outcome: "waiting" } && rig.Targets["instagram:"].Restarts.Count == 0, "a yes without the token it was asked with stopped the helper");
             var forced = await Within(proxy.RestartAsync("instagram:", false, true, asking.Token));
             Check(forced is { Outcome: "reconnected", Forced: true } && rig.Targets["instagram:"].Restarts.Single().Force, "a yes did not restart under the sends");
-            Check(HelperRestarts.Describe(await Within(proxy.RestartAsync("instagram:", true, false))).StartsWith("Signing in", StringComparison.Ordinal), "a sign-in under way was not refused in the window's words");
+            Check(HelperRestarts.Describe(await Within(proxy.RestartAsync("instagram:", true, false)), "instagram:").StartsWith("Signing in", StringComparison.Ordinal), "a sign-in under way was not refused in the window's words");
 
             // The flag that says the caller is signing in must be stated, and the scope must be a scope: nothing
             // reaches the port otherwise.
@@ -582,7 +582,7 @@ internal static class ProtocolReadingChecks
         foreach (var scope in new[] { "bogus:", "gvoice:", "gvoice::", new string('x', ServerHelperRestarter.MaxScopeLength + 1), "" })
             Check(await table.RestartAsync(scope, false, false) is { Outcome: "refused", Code: "unknown_scope" } or { Outcome: "refused", Code: "not_started" } && log.IsEmpty, "scope '" + scope + "' was not refused");
         Check(await table.RestartAsync("google-direct:", false, false) is { Outcome: "refused", Code: "not_started" });
-        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "not_started", 0)) == "Not running here. Reconnect it in Settings.");
+        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "not_started", 0), "google-direct:") == "Not running here. Reconnect it in Settings.");
         Console.WriteLine($"PASS Restarting a helper gives the same answer, log lines and calls to the helpers over the wire as in one process in all {scenarios.Length} cases: sends outlasting the wait come back as a question and a yes restarts at once, a sign-in under way is refused, and a request without its flags never reaches the port");
     }
 

@@ -489,7 +489,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Connect calls this before opening its first helper. There is no lost connection in that case.
         if (Helper.Release() is not { } started) return;
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
-        started.Received -= OnHelperEvent;
         try { await started.DisposeAsync(); } catch (Exception) { }
     }
 
@@ -532,7 +531,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         if (!Helper.Release(stopped)) return;
         StopTaken?.Invoke();
         realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
-        stopped.Received -= OnHelperEvent;
         // A helper that stops takes everything it knew with it, pictures included: the ids the app still holds mean
         // nothing to its replacement. Recorded by how long it ran and what kind of ending it was, in fixed words only.
         var now = DateTimeOffset.UtcNow;

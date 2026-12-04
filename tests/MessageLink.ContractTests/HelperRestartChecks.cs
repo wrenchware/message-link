@@ -616,11 +616,10 @@ internal static class HelperRestartChecks
             backend.Helper.Launcher = helpers;
             Check(await backend.ResumeAsync(automatic: true) == 0 && backend.IsConnected);
             var running = helpers.Started[^1];
-            var pausing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            // Completed with its continuations inline, so recovery is waiting for the start lock before the Reconnect
-            // asks for it.
-            var paused = new TaskCompletionSource();
-            backend.RecoveryPause = _ => { pausing.TrySetResult(); return paused.Task; };
+            // No pause: recovery goes straight on to wait for the start lock, which the restart holds, on the stopped
+            // helper's own thread, and only then does its stop record it (Recovering). Waiting for that, rather than for
+            // a signal sent before recovery gets there, puts recovery ahead of the Reconnect in the lock's queue.
+            backend.RecoveryPause = _ => Task.CompletedTask;
             var handedBack = typeof(InstagramBackend).GetField("handedBack", Private)!;
             var reconnecting = new TaskCompletionSource<Task<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
             var sending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -631,8 +630,7 @@ internal static class HelperRestartChecks
                 if (Interlocked.CompareExchange(ref stage, 1, 0) == 0)
                 {
                     running.Kill();
-                    await pausing.Task.WaitAsync(TimeSpan.FromSeconds(2));
-                    paused.SetResult();
+                    for (var i = 0; i < 400 && backend.Recovering.IsCompleted; i++) await Task.Delay(5);
                     reconnecting.SetResult(new InstagramAccountLifecycle(backend).ResumeAsync());
                     return;
                 }

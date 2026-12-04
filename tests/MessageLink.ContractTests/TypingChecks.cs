@@ -12,7 +12,7 @@ internal static class TypingChecks
 {
     private const string Account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
 
-    public static Task RunAsync()
+    public static async Task RunAsync()
     {
         Routing();
         Watchers();
@@ -20,7 +20,7 @@ internal static class TypingChecks
         InstagramReports();
         InstagramCounts();
         GoogleArrivals();
-        return Task.CompletedTask;
+        await PumpsAsync();
     }
 
     // A Google message that lands ends its sender's typing, matched from the message's participant id to the number
@@ -206,6 +206,49 @@ internal static class TypingChecks
         Check(requests.Cancelled == 3 && (requests with { Cancelled = 5 }).Since(requests).Cancelled == 2);
         Check((requests with { Cancelled = 1 }).Since(requests) == requests with { Cancelled = 1 });
         Console.WriteLine("PASS Instagram's typing and cancelled reads are counted apart from its requests, since the last line");
+    }
+
+    // The typing watch's pumps, one per account: a source no longer listed has its pump stopped, and once that pump has
+    // finished it is let go, so accounts removed one after another leave nothing behind; the end waits for all of them.
+    private static async Task PumpsAsync()
+    {
+        using var stop = new CancellationTokenSource();
+        var finished = 0;
+        var pumps = new TypingPumps(async (_, token) =>
+        {
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            catch (OperationCanceledException) { Interlocked.Increment(ref finished); }
+        }, stop.Token);
+        ITypingService[] sources = [new Silent(), new Silent(), new Silent()];
+        pumps.Follow(sources);
+        Check(pumps.Held == 3);
+        for (var removed = 1; removed <= 2; removed++)
+        {
+            pumps.Follow(sources[removed..]);
+            for (var waited = 0; pumps.Held != 3 - removed; waited += 10)
+            {
+                if (waited >= 2000) throw new Exception("Typing assertion failed: a removed account's finished pump is still held");
+                await Task.Delay(10);
+            }
+            Check(Volatile.Read(ref finished) == removed);
+        }
+        stop.Cancel();
+        await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        pumps.Follow(sources);
+        Check(pumps.Held == 0 && Volatile.Read(ref finished) == 3);
+        Console.WriteLine("PASS A removed account's typing pump is stopped and let go once it finishes, and the end waits for every pump");
+    }
+
+    private sealed class Silent : ITypingService
+    {
+        public bool CanReceive => true;
+        public bool CanSend => false;
+        public async IAsyncEnumerable<TypingUpdate> WatchAsync([System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+        public Task SetTypingAsync(string chatId, bool isTyping, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 
     private static void Check(bool value) { if (!value) throw new Exception("Typing assertion failed"); }

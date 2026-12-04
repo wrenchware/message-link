@@ -41,37 +41,13 @@ internal sealed class TypingRouter(ConversationOwners owners,
     {
         var merged = Channel.CreateUnbounded<TypingUpdate>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        async Task Pump(ITypingService source, CancellationToken token)
+        // A window that showed a removed account's typing drops it as each report runs out.
+        var pumps = new TypingPumps(async (source, token) =>
         {
             try { await foreach (var update in source.WatchAsync(token)) await merged.Writer.WriteAsync(update, token); }
             catch (OperationCanceledException) { }
-        }
-        // One pump for each account's typing, started as the account appears and stopped as it goes, as the account
-        // feed does with its own (ProviderAccounts.AccountFeed): a removed account's watch would otherwise keep its
-        // timer polling until this watch ends. A window that showed its typing drops it as each report runs out.
-        var pumps = new Dictionary<ITypingService, (CancellationTokenSource Stop, Task Task)>();
-        List<(CancellationTokenSource Stop, Task Task)> stopped = [];
-        var ended = false;
-        void Changed()
-        {
-            lock (pumps)
-            {
-                // A change heard as the watch ends starts nothing it would not wait for.
-                if (ended) return;
-                var sources = Sources().ToHashSet();
-                foreach (var gone in pumps.Keys.Where(source => !sources.Contains(source)).ToArray())
-                {
-                    pumps[gone].Stop.Cancel();
-                    stopped.Add(pumps[gone]);
-                    pumps.Remove(gone);
-                }
-                foreach (var source in sources.Where(source => !pumps.ContainsKey(source)))
-                {
-                    var own = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                    pumps.Add(source, (own, Pump(source, own.Token)));
-                }
-            }
-        }
+        }, stop.Token);
+        void Changed() => pumps.Follow(Sources());
         var accounts = Accounts;
         if (accounts is not null) accounts.Changed += Changed;
         Changed();
@@ -83,14 +59,72 @@ internal sealed class TypingRouter(ConversationOwners owners,
         {
             if (accounts is not null) accounts.Changed -= Changed;
             stop.Cancel();
-            (CancellationTokenSource Stop, Task Task)[] all;
-            lock (pumps)
-            {
-                ended = true;
-                all = [.. pumps.Values, .. stopped];
-            }
-            await Task.WhenAll(all.Select(pump => pump.Task));
-            foreach (var pump in all) pump.Stop.Dispose();
+            await pumps.EndAsync();
         }
+    }
+}
+
+/// <summary>
+/// One pump for each account's typing, started as the account appears and stopped as it goes, as the account feed does
+/// with its own (ProviderAccounts.AccountFeed): a removed account's watch would otherwise keep its timer polling until
+/// the whole watch ends. A stopped pump is let go once it has finished, so accounts removed one after another leave
+/// nothing behind.
+/// </summary>
+internal sealed class TypingPumps(Func<ITypingService, CancellationToken, Task> pump, CancellationToken stop)
+{
+    private sealed record Running(CancellationTokenSource Stop, Task Task);
+
+    private readonly Dictionary<ITypingService, Running> running = [];
+    // Stopped, and not yet finished.
+    private readonly HashSet<Running> stopping = [];
+    private bool ended;
+
+    /// <summary>Pumps held now: those running, and those stopped that have not yet finished.</summary>
+    public int Held { get { lock (running) return running.Count + stopping.Count; } }
+
+    /// <summary>Starts a pump for each source new here and stops each one no longer listed.</summary>
+    public void Follow(IEnumerable<ITypingService> sources)
+    {
+        lock (running)
+        {
+            // A change heard as the watch ends starts nothing it would not wait for.
+            if (ended) return;
+            var listed = sources.ToHashSet();
+            foreach (var gone in running.Keys.Where(source => !listed.Contains(source)).ToArray())
+            {
+                var stopped = running[gone];
+                running.Remove(gone);
+                stopping.Add(stopped);
+                stopped.Stop.Cancel();
+                _ = stopped.Task.ContinueWith(_ => Finished(stopped), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+            }
+            foreach (var source in listed.Where(source => !running.ContainsKey(source)))
+            {
+                var own = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                running.Add(source, new(own, pump(source, own.Token)));
+            }
+        }
+    }
+
+    private void Finished(Running stopped)
+    {
+        // One that EndAsync already took is its to dispose.
+        lock (running) if (!stopping.Remove(stopped)) return;
+        stopped.Stop.Dispose();
+    }
+
+    /// <summary>Waits for every pump, running or stopping, once the caller has cancelled their shared stop.</summary>
+    public async Task EndAsync()
+    {
+        Running[] all;
+        lock (running)
+        {
+            ended = true;
+            all = [.. running.Values, .. stopping];
+            running.Clear();
+            stopping.Clear();
+        }
+        await Task.WhenAll(all.Select(pump => pump.Task));
+        foreach (var pump in all) pump.Stop.Dispose();
     }
 }

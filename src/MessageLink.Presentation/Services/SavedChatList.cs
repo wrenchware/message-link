@@ -6,7 +6,8 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// The conversation list as last seen, kept for the next launch to draw before any provider connects: one protected row per conversation and an index
-/// row naming them in list order, under <see cref="Category"/>. It is a cache of what was shown, the source of nothing.
+/// row naming them in list order, under <see cref="Category"/>. A list with no server keeps what it showed; a client of a server keeps the server's rows
+/// with where they stand in its feed (ListFollower), which it follows on from at its next start.
 /// </summary>
 /// <remarks>
 /// <para>A save writes only the rows that changed since the last one, with the index when the order or the set moved, all in one batch
@@ -22,6 +23,9 @@ public sealed class SavedChatList(PrivateState state)
     /// <summary>The rows' category. Not under <c>cache</c>, whose rows the store trims to the newest 64 conversation copies; left out of backups.</summary>
     public const string Category = "chat-list";
     internal const string IndexId = "index";
+    // Where a list followed from a server stands in its feed (ListFollower): written in the same batch as the rows it describes, so the two always agree.
+    // A list saved by an earlier build has none, and is followed from the start again.
+    internal const string PositionId = "position";
     internal static string RowId(string chatId) => "row:" + chatId;
     private const string BlobCategory = "cache", BlobId = "chats";
 
@@ -31,6 +35,9 @@ public sealed class SavedChatList(PrivateState state)
     private string? profile;
     private Dictionary<string, (ChatSummary Chat, UInt128 Digest)> saved = new(StringComparer.Ordinal);
     private string[] order = [];
+    // Where the rows on disk stand in their server's feed, once known for this profile (read with them, or written).
+    private string? position;
+    private bool positionKnown;
 
     /// <summary>The list as last saved for <paramref name="profile"/>, in list order; null when nothing was. Moves an older build's blob into rows once.</summary>
     public async Task<ChatSummary[]?> ReadAsync(string profile)
@@ -63,6 +70,8 @@ public sealed class SavedChatList(PrivateState state)
                     chats.Add(chat);
                 }
                 Know(profile, known, index);
+                position = await state.ReadAsync<string>(profile, Category, PositionId).ConfigureAwait(false);
+                positionKnown = true;
                 return chats.ToArray();
             }).ConfigureAwait(false);
         }
@@ -70,16 +79,22 @@ public sealed class SavedChatList(PrivateState state)
         finally { turn.Release(); }
     }
 
-    /// <summary>Saves <paramref name="chats"/> (the caller's own copy, not changed after) as the list for <paramref name="profile"/>.</summary>
-    public async Task SaveAsync(string profile, IReadOnlyList<ChatSummary> chats)
+    /// <summary>Where the list <see cref="ReadAsync"/> last read for <paramref name="profile"/> stands in its server's feed; null when it was saved with none.</summary>
+    public string? PositionOf(string profile) => this.profile == profile ? position : null;
+
+    /// <summary>
+    /// Saves <paramref name="chats"/> (the caller's own copy, not changed after) as the list for <paramref name="profile"/>, with
+    /// <paramref name="followed"/>, where that list stands in its server's feed, in the same batch.
+    /// </summary>
+    public async Task SaveAsync(string profile, IReadOnlyList<ChatSummary> chats, string? followed = null)
     {
         await turn.WaitAsync().ConfigureAwait(false);
-        try { await Task.Run(() => SaveRowsAsync(profile, chats, migrating: false)).ConfigureAwait(false); }
+        try { await Task.Run(() => SaveRowsAsync(profile, chats, migrating: false, followed)).ConfigureAwait(false); }
         catch (Exception) { Forget(); throw; }
         finally { turn.Release(); }
     }
 
-    private async Task SaveRowsAsync(string profile, IReadOnlyList<ChatSummary> chats, bool migrating)
+    private async Task SaveRowsAsync(string profile, IReadOnlyList<ChatSummary> chats, bool migrating, string? followed = null)
     {
         var dropBlob = false;
         if (this.profile != profile)
@@ -94,6 +109,7 @@ public sealed class SavedChatList(PrivateState state)
             }
             dropBlob = named is null;
             Know(profile, new(StringComparer.Ordinal), named ?? []);
+            positionKnown = false;
             foreach (var id in named ?? []) saved.TryAdd(id, (null!, default));
         }
         var changes = new List<(string Category, string Id, byte[]? Json)>();
@@ -113,8 +129,11 @@ public sealed class SavedChatList(PrivateState state)
         foreach (var id in saved.Keys) if (!next.ContainsKey(id)) changes.Add((Category, RowId(id), null));
         if (!ids.SequenceEqual(order, StringComparer.Ordinal)) changes.Add((Category, IndexId, JsonSerializer.SerializeToUtf8Bytes(ids, PrivateStateJson.Options)));
         if (dropBlob) changes.Add((BlobCategory, BlobId, null));
+        if (followed is not null && (!positionKnown || followed != position))
+            changes.Add((Category, PositionId, JsonSerializer.SerializeToUtf8Bytes(followed, PrivateStateJson.Options)));
         if (changes.Count > 0) await state.WriteBatchAsync(profile, changes).ConfigureAwait(false);
         Know(profile, next, ids);
+        if (followed is not null) (position, positionKnown) = (followed, true);
     }
 
     private void Know(string profile, Dictionary<string, (ChatSummary, UInt128)> rows, IReadOnlyList<string> index)

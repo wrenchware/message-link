@@ -123,7 +123,7 @@ public sealed class MlinkSession : IAsyncDisposable
 
         // ---- The conversation list, read as the window reads it (the composition's reader) ----
         var reader = composed.Reader;
-        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks);
+        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks, follower: composed.ListFollower);
         chats.Allocated += (_, line) => log(line);
 
         // ---- Another device's changes, and this terminal's reads, reaching the server's rows (as the window's do) ----

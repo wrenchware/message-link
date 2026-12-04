@@ -31,6 +31,7 @@ IHistoryWindowReader = MergedHistoryWindows
 IIncomingCards = IncomingCardsProxy
 IInstagramAccount = InstagramAccountProxy
 IKeptHistorySearch = KeptHistoryProxy
+IListFollower = ListFollower
 ILocalChatPreferences = ReplicaChatPreferences
 ILocalContactNames = ReplicaContactNames
 IMediaPreparer = MediaPrepareProxy

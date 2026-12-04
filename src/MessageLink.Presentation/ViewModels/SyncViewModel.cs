@@ -5,7 +5,8 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
 
-// Events invalidate REST snapshots. There is no durable server replay cursor.
+// The list follows the server's rows from a position saved with them (ListFollower, through ChatListViewModel); the open conversations follow the
+// realtime events.
 public enum SyncState { Disconnected, Connecting, Waiting, Updating, Live, Interrupted, AuthenticationRequired, PartiallyConnected }
 
 /// <summary>

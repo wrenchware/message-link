@@ -29,7 +29,7 @@ internal static class ViewModelFixChecks
     {
         var reader = new Reader();
         reader.Held.Add("c");
-        using var model = new ChatListViewModel(reader) { ProgressDelay = TimeSpan.Zero };
+        using var model = new ChatListViewModel(reader, follower: new NamedRows()) { ProgressDelay = TimeSpan.Zero };
         await model.RefreshCommand.ExecuteAsync(null);
         Check(reader.HistoryReads == 1 && model.Chats.Count == 1);
         reader.Chats["new"] = Chat("new", minutes: 30);
@@ -221,7 +221,7 @@ internal static class ViewModelFixChecks
     private static async Task CheckMergedDoesNotHoldListAsync()
     {
         var feed = new Feed(); var backend = new LinkedBackend { MergedConnected = true };
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
@@ -248,7 +248,7 @@ internal static class ViewModelFixChecks
     private static async Task CheckCaughtUpNotReappliedAsync()
     {
         var feed = new Feed(); var backend = new LinkedBackend();
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
@@ -319,7 +319,7 @@ internal static class ViewModelFixChecks
         var state = new PrivateState(new MemoryStore(), new Tokens());
         var merges = new MergedConversations(state);
         await merges.MergeAsync("Combined", [reader.Chats["google-direct:a"], reader.Chats["google-direct:b"]]);
-        var model = new ChatListViewModel(reader, state, merges);
+        var model = new ChatListViewModel(reader, state, merges, follower: new NamedRows());
         await model.RefreshCommand.ExecuteAsync(null);
         return (model, merges, reader);
     }

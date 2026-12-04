@@ -117,12 +117,12 @@ internal static class ProtocolSharedListChecks
 
         /// <param name="above">What stands between the composition's reader and the list: a check's hold on the pages
         /// it reads.</param>
-        public Window(TestClient device, IReadOnlyList<ChatSummary> chats, Func<IChatReader, IChatReader>? above = null, TimeSpan? quiet = null)
+        public Window(TestClient device, IReadOnlyList<ChatSummary> chats, Func<IChatReader, IChatReader>? above = null, TimeSpan? quiet = null, MessageLink.Presentation.Services.IListFollower? follower = null)
         {
             Source = new Counted(chats);
             device.Conversations.Inner = Source;
             Reader = device.Composed.SourceReader;
-            List = new ChatListViewModel(above?.Invoke(device.Reader) ?? device.Reader, device.State);
+            List = new ChatListViewModel(above?.Invoke(device.Reader) ?? device.Reader, device.State, follower: follower);
             List.PinnedChatsChanged += (_, _) => Interlocked.Increment(ref PinnedChanges);
             History = new ConversationViewModel(device.Reader, new ConversationCache());
             Shared = device.Followers;
@@ -364,7 +364,7 @@ internal static class ProtocolSharedListChecks
         using var b = new TestClient(host, root.Sub("b"));
         await a.SyncedAsync();
         await b.SyncedAsync();
-        using var window = new Window(b, List);
+        using var window = new Window(b, List, follower: new NamedRows());
         await window.OpenAsync();
         // The drain's first turn (taking the rows) runs; the second (giving the list what was applied off it) waits.
         window.Ui.HoldAfter(1);
@@ -519,7 +519,7 @@ internal static class ProtocolSharedListChecks
         HeldOrder? held = null;
         using var b = new TestClient(host, root.Sub("b"), wrap: replica => held = new HeldOrder(replica, orderKey));
         await b.SyncedAsync();
-        using var window = new Window(b, List, quiet: TimeSpan.FromMilliseconds(100));
+        using var window = new Window(b, List, quiet: TimeSpan.FromMilliseconds(100), follower: new NamedRows());
         var order = held!;
         await window.OpenAsync();
         // One commit pins a conversation and orders it: the list's apply reads the pinned order, and that read is held.

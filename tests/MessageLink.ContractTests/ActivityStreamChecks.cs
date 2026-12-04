@@ -469,7 +469,7 @@ internal static class ActivityStreamChecks
     private static async Task SyncTap()
     {
         var feed = new Feed(); var backend = new Backend();
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);

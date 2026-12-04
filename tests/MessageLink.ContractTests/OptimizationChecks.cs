@@ -97,7 +97,7 @@ internal static class OptimizationChecks
         backend.Connections["google-direct:"] = false;
         backend.Connections["instagram:"] = true;
         var combined = new CompositeRealtimeFeed(() => true, ("google-direct:", google), ("instagram:", instagram));
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
         using var history = new ConversationViewModel(backend, new());
         using var otherHistory = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);

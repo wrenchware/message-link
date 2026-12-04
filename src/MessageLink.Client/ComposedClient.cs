@@ -53,6 +53,7 @@ internal sealed class ComposedClient : IDisposable
     private readonly Part<SharedListChanges>? followers;
     private readonly Part<ScheduledServerLink>? scheduled;
     private readonly Part<RepeatServerLink>? repeats;
+    private readonly Part<ListFollower>? list;
     private readonly Part<SendLater> sendLater;
 
     internal ComposedClient(ClientPorts ports, ClientRows rows, ClientLayout layout, ClientHost host, Func<ReplicatedStateStore, IPrivateStateStore>? wrapReplica)
@@ -87,6 +88,9 @@ internal sealed class ComposedClient : IDisposable
             // The server's repeats (protocol 31), rows of the replica like the scheduled sends; changed only through
             // the port set's repeats.create and repeats.cancel.
             repeats = new(this, () => new RepeatServerLink(Replica!, tokens, ports.Repeats));
+            // The server's list followed from its feed and row events, under the list's reader: the window's list and mlink's take their rows from it
+            // and save them with it.
+            list = new(this, () => new ListFollower(from.Client, ports.Reader, PrivateState, host.Log));
         }
         else
         {
@@ -124,7 +128,7 @@ internal sealed class ComposedClient : IDisposable
     private LocalPreferenceChatReader MakeSources()
     {
         var shared = followers?.Value;
-        var sources = new LocalPreferenceChatReader(ports.Reader, chatPreferences.Value, ports.AccessTokens, contactNames.Value, snoozes.Value, clock: host.Clock,
+        var sources = new LocalPreferenceChatReader((IChatReader?)list?.Value ?? ports.Reader, chatPreferences.Value, ports.AccessTokens, contactNames.Value, snoozes.Value, clock: host.Clock,
             remembersSources: shared is not null);
         shared?.ReappliesWith(sources);
         return sources;
@@ -194,6 +198,8 @@ internal sealed class ComposedClient : IDisposable
     public ScheduledServerLink? Scheduled => scheduled?.Value;
     /// <summary>The server's repeats; null over <c>state.db</c>.</summary>
     public RepeatServerLink? Repeats => repeats?.Value;
+    /// <summary>The server's list as this client follows it, which the host's list takes its rows from; null over <c>state.db</c>.</summary>
+    public ListFollower? ListFollower => list?.Value;
     /// <summary>Send later's client half: the scheduled sends, the interrupted sends and, over a replica, the
     /// reconcile.</summary>
     public SendLater SendLater => sendLater.Value;

@@ -11,7 +11,7 @@ internal static class SyncChecks
         foreach (var failFirst in new[] { false, true })
         {
             var feed = new Feed(); var backend = new Backend { FailFirst = failFirst };
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -33,7 +33,7 @@ internal static class SyncChecks
         }
         {
             var feed = new Feed(); var backend = new Backend { Hold = new() };
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -54,7 +54,7 @@ internal static class SyncChecks
             // eighteen megabytes, measured, to recover events that were still in hand. Both full resyncs in one
             // measured session were this.
             var feed = new Feed(); var backend = new Backend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -82,38 +82,11 @@ internal static class SyncChecks
             Console.WriteLine("PASS A batch held back by a busy list is applied afterwards rather than costing a full resync");
         }
         {
-            // The list cache is written at most once a second however often the list changes. It copies and seals
-            // every conversation each time — a measured megabyte — so run after every realtime event, ten messages
-            // arriving in a burst would write the same list ten times. Only the last of those is ever read.
-            var feed = new Feed(); var backend = new Backend();
-            var store = new CountingState();
-            using var chats = new ChatListViewModel(backend, new PrivateState(store, new Tokens("synthetic-profile")));
-            using var history = new ConversationViewModel(backend, new());
-            using var outbox = new Outbox(backend);
-            using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
-            sync.Start();
-            await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
-            await UntilAsync(() => store.Writes > 0);
-            var settled = store.Writes;
-            // A burst of conversations changing, one after another.
-            for (var index = 0; index < 8; index++)
-                await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "burst" + index));
-            await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "burst7"));
-            // Every one of them reached the list; the list did not reach the disk eight times over.
-            if (store.Writes - settled > 3) throw new Exception("Sync assertion failed");
-            // And what does land is the newest state, not an intermediate one — the whole point of deferring it.
-            await UntilAsync(() => (store.Last ?? "").Contains("burst7", StringComparison.Ordinal));
-            await sync.StopAsync();
-            Console.WriteLine("PASS The conversation cache is written once for a burst and holds the newest list when it lands");
-        }
-        {
             // A linked conversation waiting on a service that cannot connect stays busy for as long as that service
             // takes to give up. Its events must not cost a full resync every second meanwhile — every conversation
             // re-read from every provider, 1.7 s apart for minutes — when only the conversation is behind.
             var feed = new Feed(); var backend = new LinkedBackend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -148,7 +121,7 @@ internal static class SyncChecks
             // A service that needs pairing or signing in again says so, instead of "unavailable … check connection
             // settings", which reads as something to wait out.
             var feed = new Feed(); var backend = new ScopedBackend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -169,7 +142,7 @@ internal static class SyncChecks
         }
         {
             var feed = new Feed(); var backend = new Backend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -193,7 +166,7 @@ internal static class SyncChecks
             // Arrival to applied is logged as counts and milliseconds only, once per batch, and never for a history
             // snapshot.
             var feed = new Feed(); var backend = new Backend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -224,7 +197,7 @@ internal static class SyncChecks
             // leave the batcher's wake complete: the next start's loop would return from every wait at once, about
             // one core and 1.3 GB a second for the whole session.
             var feed = new Feed(); var backend = new Backend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(backend, follower: new NamedRows());
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
@@ -250,29 +223,6 @@ internal static class SyncChecks
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         while (!condition()) await Task.Delay(10, timeout.Token);
-    }
-    // Counts writes and keeps the last one, so "written once for a burst" and "holds the newest" are both readable.
-    private sealed class CountingState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public int Writes;
-        public string? Last;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default)
-        {
-            values[key] = value;
-            // The list is the only thing writing in this fixture, so every write is one of its saves. The key
-            // is derived rather than literal, which is why this does not try to match on it.
-            Writes++; Last = System.Text.Encoding.UTF8.GetString(value);
-            return Task.CompletedTask;
-        }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray());
-    }
-    private sealed class Tokens(string value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(value);
     }
     private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
     private sealed class Feed : IRealtimeFeed

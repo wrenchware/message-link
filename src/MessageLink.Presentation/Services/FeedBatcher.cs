@@ -55,7 +55,7 @@ public sealed class FeedPass
     }
 
     public IReadOnlyList<RealtimeEvent> Events { get; }
-    /// <summary>Whether the list is read whole this pass.</summary>
+    /// <summary>Whether the list catches up this pass: from where its follower stands, or (with no server) its first page read again.</summary>
     public bool Full { get; }
     /// <summary>Why it is (connected, required, reconnected, failed, overflow, start), or "none".</summary>
     public string Reason { get; }
@@ -118,6 +118,40 @@ public sealed class FeedBatcher : IDisposable
     {
         this.feed = feed; this.chats = chats; Outbox = outbox; this.loop = loop; this.connections = connections; this.log = log;
         this.conversations = conversations; this.resyncAtStart = resyncAtStart;
+        chats.RowsWaiting += RowsWaiting;
+    }
+
+    // The server's row events, which arrive with no realtime event of their own: the list takes them on the loop a batch window after the first, so a
+    // burst is taken once, and again a moment later while the list is busy. Outside the passes, which also take whatever is waiting: a pass would tell
+    // the open conversations and the status line of a batch that has nothing for them.
+    private int rowsPosted;
+    private void RowsWaiting(object? sender, EventArgs e)
+    {
+        if (session is not { } current || Interlocked.Exchange(ref rowsPosted, 1) == 1) return;
+        try { _ = TakeRowsAsync(current.Token); }
+        catch (ObjectDisposedException) { Volatile.Write(ref rowsPosted, 0); }
+    }
+
+    private async Task TakeRowsAsync(CancellationToken token)
+    {
+        try
+        {
+            await Task.Delay(BatchWindow, token).ConfigureAwait(false);
+            while (true)
+            {
+                // Rows that arrive while these are taken post again.
+                Volatile.Write(ref rowsPosted, 0);
+                var taken = false;
+                // A batcher stopped meanwhile takes nothing: the next start's first pass takes what waits.
+                await loop.InvokeAsync(async () => taken = token.IsCancellationRequested || await chats.TakeRowsAsync(token));
+                if (taken) return;
+                await Task.Delay(DeferredRetry, token).ConfigureAwait(false);
+                if (Interlocked.Exchange(ref rowsPosted, 1) == 1) return;
+            }
+        }
+        catch (OperationCanceledException) { Volatile.Write(ref rowsPosted, 0); }
+        // The type alone: an exception's message may name anything. The rows wait for the next pass.
+        catch (Exception failure) { Volatile.Write(ref rowsPosted, 0); log($"sync rows failed type={failure.GetType().Name}"); }
     }
 
     internal Outbox Outbox { get; }
@@ -197,7 +231,11 @@ public sealed class FeedBatcher : IDisposable
         await Task.WhenAny(run, Task.Delay(most));
     }
 
-    public void Dispose() { var previous = session; session = null; previous?.Cancel(); previous?.Dispose(); }
+    public void Dispose()
+    {
+        chats.RowsWaiting -= RowsWaiting;
+        var previous = session; session = null; previous?.Cancel(); previous?.Dispose();
+    }
 
     private async Task RunAsync(TimeSpan resyncDelay, CancellationToken token)
     {

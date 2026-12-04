@@ -21,8 +21,12 @@ public enum ChatKind { All, Messages, Calls, Voicemails }
 public enum EmptyListReason { NoService, Filtered, LoadedOnly, Empty }
 public sealed record EmptyListState(string Text, EmptyListReason Reason, bool OffersAddAccount, bool OffersClearFilters);
 
+/// <summary>
+/// The conversation list. As a client of a server it presents what its follower (<see cref="IListFollower"/>) says the server's rows are, read through its
+/// reader's decorators; with no server (the sample conversations, the probes) it reads its reader's pages.
+/// </summary>
 public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? state = null, MergedConversations? merges = null, LabelStore? labels = null,
-    ComposerDrafts? drafts = null, ReadHereMarks? readHere = null) : ObservableObject, IDisposable, INoticeSource
+    ComposerDrafts? drafts = null, ReadHereMarks? readHere = null, IListFollower? follower = null) : ObservableObject, IDisposable, INoticeSource
 {
     // See ProgressIndicator: how long a row works before it says so. Settable so the offline checks can watch both
     // sides of it without waiting out the real delay.
@@ -31,7 +35,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // offline checks, like ProgressDelay.
     public TimeSpan WaitingRedrawReport { get; init; } = TimeSpan.FromSeconds(1);
     private readonly List<ChatSummary> loaded = [];
-    private readonly SavedChatList? savedList = state is null ? null : new SavedChatList(state);
+    // A followed list's rows are saved by its follower, with where they stand in the server's feed.
+    private readonly SavedChatList? savedList = state is null || follower is not null ? null : new SavedChatList(state);
     private readonly HashSet<string> cursors = [];
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? request;
@@ -286,9 +291,16 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                     var profile = await state.ProfileAsync();
                     // Before the cached rows are drawn, so the first rows drawn already say "Draft: …" where they should.
                     var draftsMs = profile is null ? null : await LoadDraftsAsync(profile);
-                    var saved = profile is null ? null : await savedList!.ReadAsync(profile);
+                    // A followed list draws the server's rows its follower saved, with no call; one with no server, what it showed last.
+                    var saved = profile is null ? null : follower is not null ? await HeldRowsAsync(token) : await savedList!.ReadAsync(profile);
                     if (version != generation) return;
-                    if (saved is not null) { loaded.AddRange(saved.Take(2000).Select(ReceiptRules.FromSaved)); Rebuild(); Advisory("Cached conversations · checking for updates…"); }
+                    // A follower holding nothing yet has nothing cached to draw.
+                    if (saved is not null && (saved.Length > 0 || follower is null))
+                    {
+                        loaded.AddRange(saved.Take(2000).Select(ReceiptRules.FromSaved));
+                        Rebuild();
+                        Advisory("Cached conversations · checking for updates…");
+                    }
                     if (draftsMs is { } ms) ReportDrafts(ms);
                 }
                 catch { }
@@ -303,6 +315,15 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             }
             // Nothing on screen to read meanwhile: an empty list is worth explaining whoever started the load.
             if (!announce && loaded.Count == 0) IsListLoading = true;
+            if (follower is not null)
+            {
+                // Caught up from where the follower stands: every row the server keeps is held, so there is never more to load.
+                await FollowAsync([], true, version, token);
+                if (version != generation) return;
+                await ClaimUnownedDraftsAsync();
+                if (loaded.Count >= 2000) Advisory("Showing the 2,000 most recent conversations.");
+                return;
+            }
             var page = await reader.GetChatsAsync(refresh ? null : cursor, token);
             if (version != generation) return;
             // What each row already says, for KeepKnownPreview: a refresh empties the list before adding the page back.
@@ -625,6 +646,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         generation++;
         request?.Cancel(); IsBusy = false; IsListLoading = false;
         var removed = loaded.RemoveAll(chat => matches(chat.Id));
+        // The follower lets go of them too, or the next whole read of what it holds would bring them back.
+        follower?.Forget(matches);
         foreach (var id in previewAttempts.Keys.Where(matches).ToArray()) previewAttempts.Remove(id);
         foreach (var id in previewFallbacks.Keys.Where(matches).ToArray()) previewFallbacks.Remove(id);
         foreach (var id in localReads.Keys.Where(matches).ToArray()) localReads.Remove(id);
@@ -669,90 +692,97 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                 e.ChatId is { } id && Chats.Any(c => c.Chat.Id == id || c.Chat.MemberChatIds.Contains(id))))
             NewMessagesReceived?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>The follower has rows waiting (the server's row events, which come with no realtime event of their own): take them with
+    /// <see cref="TakeRowsAsync"/>. Raised on any thread; never for a list with no server.</summary>
+    public event EventHandler? RowsWaiting
+    {
+        add { if (follower is not null) follower.Waiting += value; }
+        remove { if (follower is not null) follower.Waiting -= value; }
+    }
+
+    /// <summary>Takes the rows the follower has waiting, unless the list is busy, which the caller tries again after: false then.</summary>
+    public async Task<bool> TakeRowsAsync(CancellationToken token)
+    {
+        if (IsBusy) return false;
+        await ApplyEventsAsync([], false, token);
+        return true;
+    }
+
     private async Task ApplyEventsCoreAsync(IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
     {
+        if (follower is not null)
+        {
+            await FollowAsync(events, full, generation, token);
+            return;
+        }
+        // No server: nothing follows events, and a full pass reads the first page again (the sample conversations).
+        if (!full) return;
         var version = generation;
-        // The whole of a synchronization's allocation is this method — nine to thirteen megabytes of it, and
-        // thirteen for a resync carrying no events at all. "The list" is four different things though, so
-        // each says its own share: reading the page, replacing what is loaded, applying the events one at a time,
-        // and writing the list back to the protected store.
+        var page = await reader.GetChatsAsync(cancellationToken: token);
+        if (version != generation) return;
+        var retained = PartialChatPages.Preserve(loaded, page).ToArray();
+        ReplaceLoaded(page.Items.Concat(retained).DistinctBy(chat => chat.Id).ToArray()); cursors.Clear(); restartPaging = false; cursor = page.OldestCursor;
+        if (cursor is not null) cursors.Add(cursor);
+        HasMore = page.HasMore && cursor is not null;
+        Rebuild();
+        if (page.Warning is { Length: > 0 }) Status = page.Warning;
+        _ = FillMissingPreviewsAsync(token);
+        SaveLoadedSoon();
+    }
+
+    // What the follower says changed, read from what it holds through this list's reader (its decorators), and drawn. Each part of it says what it
+    // costs: taking from the follower (with its catch-up), reading and applying the rows.
+    private async Task FollowAsync(IReadOnlyList<RealtimeEvent> events, bool catchUp, int version, CancellationToken token)
+    {
         var mark = GC.GetAllocatedBytesForCurrentThread();
         long Since() { var now = GC.GetAllocatedBytesForCurrentThread(); var grew = now - mark; mark = now; return grew / 1024; }
-        var page = full ? await reader.GetChatsAsync(cancellationToken: token) : null;
+        var changes = await follower!.FollowAsync(events, catchUp, token);
         var fetchKb = Since();
         if (version != generation) return;
-        if (page is not null)
-        {
-            var retained = PartialChatPages.Preserve(loaded, page).ToArray();
-            ReplaceLoaded(page.Items.Concat(retained).DistinctBy(chat => chat.Id).ToArray()); cursors.Clear(); restartPaging = false; cursor = page.OldestCursor;
-            if (cursor is not null) cursors.Add(cursor);
-            HasMore = page.HasMore && cursor is not null;
-        }
         // One rebuild for the batch instead of one per conversation in it, which for a burst of twenty changed
         // conversations would recompute and reconcile the whole list twenty-one times over, on the interface thread.
         Begin(eventBatches);
         try
         {
-            if (page is null)
+            if (changes.Whole)
             {
-                var changes = new Dictionary<string, bool>();
-                foreach (var change in events)
+                var rows = await HeldRowsAsync(token);
+                if (version != generation) return;
+                ReplaceLoaded(rows.Take(2000));
+                cursors.Clear(); cursor = null; restartPaging = false; HasMore = false;
+            }
+            foreach (var id in changes.Removed)
+            {
+                // The server has caught up with a deletion made here: what it says next is its real answer.
+                ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id);
+                if (loaded.RemoveAll(c => c.Id == id) > 0) BatchRebuild();
+            }
+            if (!changes.Whole && changes.Changed.Count > 0)
+            {
+                using var held = follower.Held();
+                foreach (var id in changes.Changed)
                 {
-                    // Existing-message reactions and receipts do not change chat ordering or previews, and refreshing the
-                    // authoritative summary for every one of them would be a burst of reads for nothing.
-                    //
-                    // Except for a conversation this list is still showing as unread. Reading it on the phone reaches
-                    // this app as a receipt against the messages in it, and skipping those would leave a conversation
-                    // read on the phone unread here until something else happened to refresh it. The cost stays bounded because the exception applies only to rows that are unread
-                    // right now, which is the only set where the answer can change. Messenger and Instagram mark their
-                    // receipt-only changes the same way, so the same shortcut serves all three.
-                    //
-                    // Instagram's receipts are only other people's reading; this account's own comes with the poll's
-                    // changed conversations. So one never changes a row, and re-reading an unread row for it would be a
-                    // request to Instagram for nothing.
-                    if (change.ReceiptOnly && change.ChatId?.StartsWith("instagram:", StringComparison.Ordinal) == true) continue;
-                    if (change.Kind == RealtimeKind.MessageChanged && change.IsNewMessage == false &&
-                        (change.ChatId?.StartsWith("google-direct:", StringComparison.Ordinal) == true ||
-                         change.ChatId?.StartsWith("messenger:", StringComparison.Ordinal) == true ||
-                         change.ChatId?.StartsWith("instagram:", StringComparison.Ordinal) == true) &&
-                        !ShowsProviderUnread(change.ChatId)) continue;
-                    if (change.Kind is RealtimeKind.ChatDeleted or RealtimeKind.ChatChanged)
-                        foreach (var id in change.Ids ?? []) changes[id] = change.Kind == RealtimeKind.ChatDeleted;
-                    if (change.ChatId is not null) changes[change.ChatId] = change.Kind == RealtimeKind.ChatDeleted;
-                }
-                foreach (var (id, deleted) in changes)
-                {
-                    if (deleted) { ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id); loaded.RemoveAll(c => c.Id == id); BatchRebuild(); continue; }
-                    // What this conversation's preview should say is remembered against the activity it was read at, so
-                    // nothing is forgotten here: a genuinely new message moves that activity and the fill refetches by
-                    // itself. Forgetting it on every change would make a conversation whose provider sends no snippet —
-                    // the last thing in it was a photo, or an audio message — fetch a whole page of history again for
-                    // every read receipt against it, and swirl for the second that takes, all day.
-                    // One conversation that cannot be read right now leaves its existing row alone. Failing the whole
-                    // batch would put the app into a resync loop over a single unavailable chat.
-                    BeginChatLoading(id);
-                    try
+                    // What this conversation's preview should say is remembered against the activity it was read at, so nothing is forgotten here: a
+                    // genuinely new message moves that activity and the fill reads again by itself.
+                    ChatSummary chat;
+                    try { chat = await reader.GetChatAsync(id, token); }
+                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
+                    catch (Exception) { continue; }
+                    if (version != generation) return;
+                    if (IsHeldRemoved(id))
                     {
-                        ChatSummary chat;
-                        try { chat = await reader.GetChatAsync(id, token); }
-                        catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                        catch (Exception) { continue; }
-                        if (version != generation) return;
-                        if (IsHeldRemoved(id))
-                        {
-                            // Reported through the list's diagnostic line, which the app writes to its log.
-                            Allocated?.Invoke(this, "list kept a deleted conversation out against a stale provider read");
-                            continue;
-                        }
-                        var index = loaded.FindIndex(c => c.Id == id);
-                        if (index >= 0) loaded[index] = chat = KeepKnownPreview(chat, loaded[index]);
-                        else if (loaded.Count < 2000) loaded.Add(chat);
-                        // The row shows what was just read before it stops saying it is reading. Where it belongs in the
-                        // order, and what it does to the unread count, settle when the batch rebuilds.
-                        UpdateRow(chat);
-                        BatchRebuild();
+                        // Reported through the list's diagnostic line, which the app writes to its log.
+                        Allocated?.Invoke(this, "list kept a deleted conversation out against a stale provider read");
+                        continue;
                     }
-                    finally { EndChatLoading(id); }
+                    var index = loaded.FindIndex(c => c.Id == id);
+                    if (index >= 0) loaded[index] = chat = KeepKnownPreview(chat, loaded[index]);
+                    else AddWithinCap(chat);
+                    // The row shows what was just read; where it belongs in the order, and what it does to the unread count, settle when the
+                    // batch rebuilds.
+                    UpdateRow(chat);
+                    BatchRebuild();
                 }
             }
         }
@@ -760,12 +790,28 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         // Always drawn, so a batch ends with the list current whatever else is still reading.
         Rebuild();
         var applyKb = Since();
-        if (page?.Warning is { Length: > 0 }) Status = page.Warning;
-        _ = FillMissingPreviewsAsync(token);
-        SaveLoadedSoon();
-        var saveKb = Since();
-        if (fetchKb + applyKb + saveKb >= SlowApplyKb)
-            Allocated?.Invoke(this, $"list alloc fetch_kb={fetchKb} apply_kb={applyKb} save_kb={saveKb} loaded={loaded.Count} events={events.Count} resync={full}");
+        if (changes.Warning is { Length: > 0 }) Status = changes.Warning;
+        if (changes.Any) _ = FillMissingPreviewsAsync(token);
+        if (fetchKb + applyKb >= SlowApplyKb)
+            Allocated?.Invoke(this, $"list alloc fetch_kb={fetchKb} apply_kb={applyKb} save_kb=0 loaded={loaded.Count} events={events.Count} resync={catchUp}");
+    }
+
+    // A followed list holds every row the server keeps, so at the cap a conversation that has just become active takes the place of the least recently
+    // active one rather than staying out of the list.
+    private void AddWithinCap(ChatSummary chat)
+    {
+        if (loaded.Count < 2000) { loaded.Add(chat); return; }
+        var oldest = 0;
+        for (var i = 1; i < loaded.Count; i++)
+            if ((loaded[i].LastActivity ?? DateTimeOffset.MinValue) < (loaded[oldest].LastActivity ?? DateTimeOffset.MinValue)) oldest = i;
+        if ((chat.LastActivity ?? DateTimeOffset.MinValue) > (loaded[oldest].LastActivity ?? DateTimeOffset.MinValue)) loaded[oldest] = chat;
+    }
+
+    // Every row the follower holds, through this list's reader (its decorators), newest first: no call is made.
+    private async Task<ChatSummary[]> HeldRowsAsync(CancellationToken token)
+    {
+        using var held = follower!.Held();
+        return [.. (await reader.GetChatsAsync(cancellationToken: token)).Items];
     }
 
     // Low enough to catch an ordinary batch as well as a resync: the ordinary ones cost two and a half megabytes
@@ -773,33 +819,25 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private const long SlowApplyKb = 1024;
     // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
     public event EventHandler<string>? Allocated;
-    // Asks the provider again when this list is showing anything as unread.
+    // Asks the server for its newest page when this list is showing anything as unread, when the window comes forward.
     //
-    // Google Messages does not push the reading of a conversation: a conversation read on the phone produces nothing
-    // this app can see, and the badge stands until something re-reads the list. Since there is no event to wait for,
-    // the app asks — when the window comes forward, which is when reading something on the phone has most likely
-    // just happened.
-    //
-    // It asks the whole list, not the unread rows one at a time: a single conversation read is answered from the
-    // backend's own map of conversations, which only a list read refreshes, so asking per row returns the same stale
-    // answer for nothing, and silently — no helper call, no log line, no change. The list read is the question that actually reaches the phone.
+    // Google Messages does not reliably push the reading of a conversation on the phone (docs/PROVIDERS.md), and the
+    // server's rows follow only what is pushed. A read of the list is what asks the phone again: the server's Google
+    // account answers from the list it holds and reads the phone behind it, announcing each conversation the phone says
+    // differently (GoogleMessagesBackend.RefreshListBehind), so what changed comes back as the server's row events. The
+    // window coming forward is when reading something on the phone has most likely just happened.
     //
     // The cost is paid only when there is an answer worth having: nothing unread, nothing asked. A conversation
     // marked unread on this PC does not count, because that mark is this person's own and no answer from the
-    // provider is them changing their mind about it.
+    // provider is them changing their mind about it. A list with no server has no phone to ask.
     public async Task ReconcileUnreadAsync()
     {
-        if (IsBusy || !loaded.Any(chat => chat.UnreadCount > 0 && !chat.IsMarkedUnread)) return;
-        await LoadAsync(true, announce: false);
+        if (follower is null || !loaded.Any(chat => chat.UnreadCount > 0 && !chat.IsMarkedUnread)) return;
+        await follower.ReadNewestAsync(lifetime.Token);
     }
 
-    // Whether the list is currently showing this conversation as unread because the provider says so. The local
-    // "mark as unread" is deliberately not counted: it is this person's own mark on this PC, and a receipt from the
-    // phone is not them changing their mind about it.
-    private bool ShowsProviderUnread(string chatId) =>
-        loaded.Any(chat => chat.Id == chatId && chat.UnreadCount > 0);
-
-    // The list written back to the protected store (SavedChatList), at most once a second however often it changes.
+    // A list with no server written back to the protected store (SavedChatList), at most once a second however often it changes. A followed list's
+    // rows are saved by its follower, with where they stand in the server's feed.
     //
     // This is a cache of what was last seen, read at the next launch so the inbox has something to draw before any
     // provider connects. It is not the source of anything, and nothing waits on it. Copying and sealing all
@@ -821,7 +859,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private bool saveWanted;
     private void SaveLoadedSoon()
     {
-        if (state is null) return;
+        if (savedList is null) return;
         if (saving) { saveWanted = true; return; }
         saving = true;
         var wait = lastSave + SaveInterval - DateTimeOffset.UtcNow;
@@ -844,9 +882,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
 
     private async Task SaveLoadedAsync()
     {
-        if (state is null) return;
+        if (state is null || savedList is null) return;
         var snapshot = loaded.ToArray();
-        try { var profile = await state.ProfileAsync(); if (profile is not null) await savedList!.SaveAsync(profile, snapshot); }
+        try { var profile = await state.ProfileAsync(); if (profile is not null) await savedList.SaveAsync(profile, snapshot); }
         catch { }
     }
     public void Clear()

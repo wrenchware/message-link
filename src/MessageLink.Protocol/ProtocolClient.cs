@@ -937,6 +937,13 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// again.</summary>
     public event EventHandler? HistoryUnreadable;
 
+    /// <summary>
+    /// One conversation's list row as the server keeps it now (<see cref="EventKinds.Row"/>, protocol 25), raised on the
+    /// connection's reader in the server's order with <see cref="RealtimeRead"/>. A row this build cannot read is dropped:
+    /// the follower reads it again from the feed at its next catch-up. A listener queues and returns.
+    /// </summary>
+    public event EventHandler<HistoryRowChange>? RowChanged;
+
     /// <summary>The current connection has an event feed (subscribed, or subscribing): changes reach
     /// <see cref="HistoryChanged"/> as they are made.</summary>
     public bool HasEventFeed => link is { Closed: false } current && Volatile.Read(ref current.Inbox) is not null;
@@ -951,6 +958,16 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
             if (change?.ChatId is null || change.To is null) HistoryUnreadable?.Invoke(this, EventArgs.Empty);
             else HistoryChanged?.Invoke(this, change);
         }
+        catch (Exception) { /* a listener that fails must not fail the connection */ }
+    }
+
+    private void ReceiveRow(EventFrame frame)
+    {
+        HistoryRowChange? change = null;
+        try { change = frame.HasPayload ? frame.Payload.Deserialize<HistoryRowChange>(ProtocolJson.Options) : null; }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
+        if (change?.ChatId is null || change.Row is { } row && row.Id != change.ChatId) return;
+        try { RowChanged?.Invoke(this, change); }
         catch (Exception) { /* a listener that fails must not fail the connection */ }
     }
 
@@ -986,6 +1003,13 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         if (frame.Kind == EventKinds.History)
         {
             ReceiveHistory(frame);
+            return;
+        }
+        // A list row goes to the list's follower (ListFollower) as it is read and takes no place in the inbox either: a
+        // feed that resumes from an earlier position is given it again, which changes nothing.
+        if (frame.Kind == EventKinds.Row)
+        {
+            ReceiveRow(frame);
             return;
         }
         if (frame.Kind == EventKinds.Resync) Raise(FeedResynced);

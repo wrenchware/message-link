@@ -191,18 +191,8 @@ internal static class InstagramReceiptChecks
         var receipt = new RealtimeEvent(RealtimeKind.MessageChanged, chat.Id, [identity.Message("a")], false, DateTimeOffset.UtcNow, ReceiptOnly: true);
         await model.ApplyEventsAsync([receipt], false, default);
         Check(arrivals == 0 && list.ChatReads == reads);
-        // Nor one still shown unread: an Instagram receipt is only other people's reading, so it cannot change the row,
-        // and reading it again would be a request to Instagram for nothing. A change not marked as a receipt is read
-        // again there, as it is for Google and Messenger, which shows the mark is what spared the first.
-        var unread = new ListReader(chat with { UnreadCount = 1 });
-        using var second = new ChatListViewModel(unread);
-        await second.RefreshCommand.ExecuteAsync(null);
-        var before = unread.ChatReads;
-        await second.ApplyEventsAsync([receipt], false, default);
-        Check(unread.ChatReads == before);
-        await second.ApplyEventsAsync([receipt with { ReceiptOnly = false }], false, default);
-        Check(unread.ChatReads == before + 1);
-        Console.WriteLine("PASS An Instagram receipt neither announces a message nor re-reads its conversation, read or unread");
+        // Which Instagram changes are read back, and that a receipt is not, is the server list's follower's rule (ProtocolListFollowChecks).
+        Console.WriteLine("PASS An Instagram receipt neither announces a message nor re-reads its conversation");
     }
 
     private static InstagramMessage Said(string id, string sender, long at, bool outgoing, string chat = "t") =>

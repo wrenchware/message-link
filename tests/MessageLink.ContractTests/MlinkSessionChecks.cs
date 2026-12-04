@@ -249,6 +249,8 @@ internal static class MlinkSessionChecks
         host.Provider.Put(newest);
         host.Provider.Chats = [.. host.Provider.Chats.Select(chat => chat.Id == Bea ? chat with { Preview = newest, LastActivity = newest.Timestamp, UnreadCount = unread } : chat)];
         host.Log.Append(new RealtimeEvent(RealtimeKind.MessageChanged, Bea, [newest.Id], true, DateTimeOffset.UtcNow, Scope: ProviderScopes.Messenger));
+        // The server builds the row again after the event and announces it, which is what the list follows.
+        host.Log.AppendRow(new HistoryRowChange(Bea, host.Provider.Chats.Single(chat => chat.Id == Bea)));
     }
 
     // The connection to the server drops and comes back: each time, what changed meanwhile is read again whole.
@@ -544,7 +546,32 @@ internal static class MlinkSessionChecks
 
         /// <summary>The conversations as the service reports them; a check replaces one to change what the service
         /// says.</summary>
-        public volatile IReadOnlyList<ChatSummary> Chats;
+        public IReadOnlyList<ChatSummary> Chats
+        {
+            get => chats;
+            set
+            {
+                lock (feedGate)
+                {
+                    foreach (var chat in chats) if (!value.Any(kept => kept.Id == chat.Id)) gone.Add(chat.Id);
+                    foreach (var chat in value) gone.Remove(chat.Id);
+                    chats = value;
+                    version++;
+                }
+            }
+        }
+        private readonly object feedGate = new();
+        private readonly HashSet<string> gone = new(StringComparer.Ordinal);
+        /// <summary>When set, the list's first page (chats.list) holds only this many of the newest rows, as a service's does.</summary>
+        public int? FirstPage;
+        /// <summary>While set, the list's pages cannot be read, as a service that is down for a moment.</summary>
+        public volatile bool FailLists;
+        /// <summary>The position the last feed read asked from.</summary>
+        public volatile string? LastSince;
+        public int ChatReads => Volatile.Read(ref chatReads);
+        private int chatReads;
+        private volatile IReadOnlyList<ChatSummary> chats = [];
+        private int version;
         public volatile bool HoldSends;
         public int Syncs => Volatile.Read(ref syncs);
         public int Pages => Volatile.Read(ref pages);
@@ -558,8 +585,15 @@ internal static class MlinkSessionChecks
         private ChatSummary Row(string chatId) => Chats.Single(chat => chat.Id == chatId);
 
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Row(chatId));
+            FailLists ? Task.FromException<Page<ChatSummary>>(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "Down for a moment.")) :
+            Task.FromResult(FirstPage is { } most && olderThan is null && Chats.Count > most
+                ? new Page<ChatSummary>([.. Chats.OrderByDescending(chat => chat.LastActivity).Take(most)], true, "older", null)
+                : new Page<ChatSummary>(olderThan is null ? Chats : [], false, null, null));
+        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref chatReads);
+            return Task.FromResult(Row(chatId));
+        }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref pages);
@@ -646,7 +680,19 @@ internal static class MlinkSessionChecks
         }
         public Task<HistoryOlderResult> OlderAsync(HistoryOlderParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryOlderResult([], false, true));
         public Task<HistoryChangesResult> ChangesAsync(HistoryChangesParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryChangesResult("e1.5", true, []));
-        public Task<HistoryFeedResult> FeedAsync(HistoryFeedParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryFeedResult("e1.5", true, [], [], []));
+        // The server's list as its feed hands it out: every row again whenever the rows moved since the revision asked from, with the rows that left,
+        // and all of them on a start-over.
+        public Task<HistoryFeedResult> FeedAsync(HistoryFeedParams request, CancellationToken cancellationToken = default)
+        {
+            LastSince = request.Since;
+            lock (feedGate)
+            {
+                var revision = "e1." + version.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                if (request.Since == revision) return Task.FromResult(new HistoryFeedResult(revision, false, [], [], []));
+                var reset = request.Since?.StartsWith("e1.", StringComparison.Ordinal) != true;
+                return Task.FromResult(new HistoryFeedResult(revision, reset, chats, reset ? [] : [.. gone], []));
+            }
+        }
         public Task<HistoryVerifyResult> VerifyAsync(HistoryVerifyParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryVerifyResult([]));
         public Task<HistoryMirrorResult> MirrorAsync(HistoryMirrorParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryMirrorResult(false, []));
     }

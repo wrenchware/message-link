@@ -97,7 +97,7 @@ internal static class MessengerIdentityChecks
         Check(chat.IsEncrypted == true && chat.Type == "group" && chat.AvatarUrl == "messenger-media:thread:7" &&
             chat.Preview?.IsOutgoing == true && chat.UnreadCount == 0);
         var reader = new Reader(chat, message);
-        using var list = new ChatListViewModel(reader);
+        using var list = new ChatListViewModel(reader, follower: new NamedRows());
         await list.RefreshCommand.ExecuteAsync(null);
         using var history = new ConversationViewModel(reader, new ConversationCache());
         await history.OpenAsync(chat);

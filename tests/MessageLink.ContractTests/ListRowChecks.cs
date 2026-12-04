@@ -332,7 +332,7 @@ internal static class ListRowChecks
     private static async Task TypingRowsAsync()
     {
         var f = await FixtureAsync();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, new ComposerDrafts());
+        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, new ComposerDrafts(), follower: new NamedRows());
         await list.RefreshCommand.ExecuteAsync(null);
         var typing = new ListTyping(f.Merges.DisplayId);
         list.RowActivity += (_, row) => { if (typing.Activity(row)) list.SetTyping(row, typing.Text(row)); };

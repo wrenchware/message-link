@@ -14,7 +14,7 @@ internal static class IncomingArchiveChecks
             await Test("incoming message returns " + id.Split(':')[0] + " to the inbox without reading it", async () =>
             {
                 var f = new Fixture(id);
-                using var list = new ChatListViewModel(f.Backend);
+                using var list = new ChatListViewModel(f.Backend, follower: new NamedRows());
                 await list.RefreshCommand.ExecuteAsync(null);
                 Check(list.Chats.Count == 0);
                 await f.ConnectAsync();

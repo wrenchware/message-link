@@ -1611,6 +1611,7 @@ await Suite.Run(ChatConsoleChecks.RunAsync);
 await Suite.Run(MlinkTerminalChecks.RunAsync);
 await Suite.Run(MlinkConnectionChecks.RunAsync);
 await Suite.Run(MlinkSessionChecks.RunAsync);
+await Suite.Run(ProtocolListFollowChecks.RunAsync);
 await Suite.Run(MlinkFixtureChecks.RunAsync);
 await Suite.Run(RepeatRowsChecks.RunAsync);
 await Suite.Run(MlinkPackagingChecks.RunAsync);

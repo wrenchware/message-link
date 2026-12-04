@@ -93,9 +93,10 @@ build that ships points at its own source in this repository (`Core\Services\Sou
 
 ## Server image channels
 
-The image has one tag: every build becomes `latest`. A Windows release ships the newest code of `main` right away,
-its server included, so a separate stable channel for the Linux server would hold nothing back. The full harness
-gates every push to `main` either way.
+The image has one moving tag, `latest`, and it moves only at a release the maintainer asks for, usually with a
+Windows release. Builds between releases publish images under their exact tags and change no server and no release.
+Until 0.1.513 every build became `latest` and published a release, which made about fifteen releases a day of one
+version while work went on.
 
 Every workflow runs on GitHub's hosted runners (`ubuntu-24.04`), which a public repository uses at no charge. The
 publishing workflows (image, promote, website, upstream watch) run only in `wrenchware/message-link`, on pushes to
@@ -108,15 +109,20 @@ BuildKit container of its own (`package-linux.sh`).
 
 `.github/workflows/messages-server.yml` publishes an image for every push to `main` that touches the image, and for
 Sunday's Chrome rebuild. It tags the image only with the build's exact tag, `:sha-<commit>-run-<run>-<attempt>`, which
-is the build's fixed name and what a rollback asks for. Once the image is published, the workflow's `stable` job calls
-`messages-server-promote.yml` with that tag. The promote workflow moves `latest` and publishes the Linux package
-(below).
+is the build's fixed name and what a release or a rollback asks for. A build moves no tag and publishes no release.
+
+### Releasing the server
+
+After the release commit is pushed, `tools\Publish-ServerRelease.ps1` waits for that commit's image build, then runs
+`messages-server-promote.yml` on it and waits for the promotion. A commit that built no image releases the newest
+image built before it. `-Commit <sha>` names another commit, and `-DryRun` checks the package without moving anything.
 
 ### Stable
 
 `latest` is the stable tag. The Community Applications template and `install-unraid.sh` follow it. Only
-`.github/workflows/messages-server-promote.yml` moves it. Every build calls that workflow, and a person runs it by hand
-to roll back: Actions, "Message Link Server promote", Run workflow on `main`, with a build's exact tag or digest.
+`.github/workflows/messages-server-promote.yml` moves it, and only when run by hand: by `Publish-ServerRelease.ps1`
+for a release, or to roll back from Actions, "Message Link Server promote", Run workflow on `main`, with a build's
+exact tag or digest.
 
 The promote workflow points `latest` at the image's digest with `docker buildx imagetools create`, without rebuilding,
 and then checks that `latest` names that digest. It refuses:
@@ -182,9 +188,9 @@ the old key still signs.
 
 ### Rebuilds, failures and rollbacks
 
-- Sunday's Chrome rebuild moves `latest` too, so stable carries that week's Chrome. A rebuild of a commit whose Linux
-  release already exists only marks that release latest again.
-- If a build's `stable` job fails, `latest` stays on the last build that passed. Re-run the failed job.
+- Sunday's Chrome rebuild publishes an image like any build and moves nothing; servers get that Chrome at the next
+  release. Releasing a commit whose Linux release already exists only marks that release latest again.
+- If a promotion fails, `latest` stays where it was. Re-run the failed job, or run `Publish-ServerRelease.ps1` again.
 - To roll back, run the promote workflow by hand with an older build that the package registry still holds. The
   cleanup keeps the newest three images, every image from the last ten days, and whatever `latest` names. The older
   build's Linux release becomes the latest again, and is made if it is missing. A Linux host's nightly update refuses a
@@ -229,7 +235,7 @@ server's `messages-server-keys` volume. Try it on another machine.
 
 Before submitting, in order:
 
-1. The image the listing pulls (`latest`) is the newest build (above), from a `main` that has passed the full harness.
+1. The image the listing pulls (`latest`) is the last release (above), from a `main` that has passed the full harness.
 2. The `messages-server` package is public, and the image workflow's "Refuse an existing package that is not public"
    step stops a build if it ever turns private again.
 3. The maintainer creates `wrenchware/unraid-templates` (public, issues on), and copies
@@ -256,3 +262,4 @@ VE, and the website guide offers it first.
 6. Commit focused changes and push `main` without force-pushing.
 7. Tag the release commit `v<version>` and push the tag (`git tag v<version> <commit>`, `git push origin v<version>`):
    Settings > About's "View source" opens it.
+8. Release the Linux server: `tools\Publish-ServerRelease.ps1` ("Releasing the server", above).

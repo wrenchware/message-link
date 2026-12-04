@@ -1,9 +1,8 @@
 name: Message Link Server image
 
-# One tag: every push to main and the weekly Chrome rebuild publish the build's exact tag, then the stable job points latest at the same
-# image and publishes its Linux package, through messages-server-promote.yml's checks. A Windows release ships the newest code with no wait, so the server's
-# stable does not wait for an image to run on a server first; the full harness gates every push to main either way (docs/release.md, "Server image
-# channels").
+# Every push to main that touches the image, and the weekly Chrome rebuild, publish a signed image under the build's exact tag alone. No build
+# moves latest or publishes a release: servers change only at a release the maintainer asks for, when tools\Publish-ServerRelease.ps1 runs
+# messages-server-promote.yml on the newest build (docs/release.md, "Server image channels").
 on:
   push:
     branches: [main]
@@ -54,8 +53,6 @@ jobs:
       contents: read
       packages: write
       id-token: write
-    outputs:
-      exact: ${{ steps.metadata.outputs.exact }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -90,7 +87,7 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
               output.write('image=' + image + '\nversion=' + version + '\n')
               output.write('refresh=' + datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ') + '\n')
-              # The exact tag alone: it is what the stable job (and a rollback by hand) names, and latest is moved by messages-server-promote.yml alone, after its checks.
+              # The exact tag alone: it is what a release (and a rollback) names, and latest is moved by messages-server-promote.yml alone, after its checks.
               output.write('exact=' + exact + '\n')
               output.write('tags<<TAGS\n' + image + ':' + exact + '\nTAGS\n')
           PY
@@ -143,8 +140,8 @@ jobs:
           cosign sign --yes "$IMAGE@$DIGEST"
 
       # The package is public: the source is public, and servers pull the image with no login, since a token's expiry
-      # breaks a pull that needs one. A package that is not public would break those pulls, so the build fails here, before the
-      # stable job can move latest. Asked as a server asks, with no login, of the tag just pushed (so a first publish or a missing latest is no
+      # breaks a pull that needs one. A package that is not public would break those pulls, so the build fails here, before a
+      # release can move latest to it. Asked as a server asks, with no login, of the tag just pushed (so a first publish or a missing latest is no
       # refusal), rather than through the packages API, which the job's own token is not documented to read.
       - name: Refuse an image servers cannot pull without a login
         env:
@@ -252,21 +249,3 @@ jobs:
               removed += 1
           print('Removed ' + str(removed) + ' versions; kept ' + str(len(kept)) + ' images (the newest ' + str(KEEP) + ', those of the last ' + str(WINDOW.days) + ' days and latest).')
           PY
-
-  # latest is every build: the promote workflow's checks, re-tag and Linux package, run for this build's image.
-  # It runs inside this run's concurrency group, so it never meets another build or a rollback; from_build gives it a group of its own, since a called
-  # workflow in its caller's group would deadlock.
-  stable:
-    needs: [image]
-    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'
-    # packages: the promotion moves latest with this run's own token, as the image job pushes; contents: it publishes the Linux
-    # package as this repository's latest release.
-    permissions:
-      contents: write
-      actions: read
-      packages: write
-    uses: ./.github/workflows/messages-server-promote.yml
-    with:
-      image: ${{ needs.image.outputs.exact }}
-      from_build: true
-    secrets: inherit

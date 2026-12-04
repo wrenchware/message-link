@@ -51,11 +51,11 @@ internal static class ServerWorkflowChecks
         Console.WriteLine("PASS Every BuildKit builder, in the workflows and package-linux.sh, runs the same BuildKit release pinned by tag and digest");
     }
 
-    // One channel: a build pushes nightly and its exact tag, and its stable job then calls the promote workflow on that
-    // exact tag, which moves latest (the image's one moving tag, which the Community Applications template and
-    // install-unraid.sh follow) and publishes the Linux package; run by hand, the same workflow rolls stable back. Its
-    // refusals are tested by check_install.py's PromoteChecks (on GitHub, before every move); this reads both workflows
-    // for what keeps them in their lanes. The Linux package and its release are tested by LinuxPackageChecks.
+    // A build pushes its exact tag alone and never moves latest. Only a release moves it: the promote workflow, run by
+    // hand on one build, moves latest (the image's one moving tag, which the Community Applications template and
+    // install-unraid.sh follow) and publishes the Linux package; run on an older build, it rolls back. Its refusals are
+    // tested by check_install.py's PromoteChecks (on GitHub, before every move); this reads both workflows for what
+    // keeps them in their lanes. The Linux package and its release are tested by LinuxPackageChecks.
     private static void StableMovesOnlyByPromotion()
     {
         var root = RepositoryRoot();
@@ -66,52 +66,47 @@ internal static class ServerWorkflowChecks
         Check(image.Contains("tags: ${{ steps.metadata.outputs.tags }}", StringComparison.Ordinal), "the image is pushed under tags other than the metadata step's");
         Check(image.Contains("PROTECTED = {'latest'}", StringComparison.Ordinal)
             && image.Contains("or PROTECTED & set(tags(version))]", StringComparison.Ordinal), "the cleanup could remove the image latest names");
-        // Stable follows the build only through the promote workflow's checks, on the build's own exact tag, after the
-        // image is published.
-        var stableAt = image.IndexOf("\n  stable:\n", StringComparison.Ordinal);
-        var stable = stableAt < 0 ? "" : image[stableAt..];
-        Check(stable.Contains("\n    needs: [image]\n", StringComparison.Ordinal)
-            && stable.Contains("\n    uses: ./.github/workflows/messages-server-promote.yml\n", StringComparison.Ordinal)
-            && stable.Contains("\n      image: ${{ needs.image.outputs.exact }}\n      from_build: true\n", StringComparison.Ordinal)
-            && image.Contains("\n    outputs:\n      exact: ${{ steps.metadata.outputs.exact }}\n", StringComparison.Ordinal)
+        // A build never releases: the image workflow calls no other workflow, publishes no release and moves no tag, so
+        // pushes while work goes on leave servers and the release list alone.
+        Check(!image.Contains("uses: ./.github/workflows/", StringComparison.Ordinal) && !image.Contains("imagetools", StringComparison.Ordinal)
+            && !image.Contains("publish-linux.sh", StringComparison.Ordinal) && !Regex.IsMatch(image, @"^\s+contents: write\b", RegexOptions.Multiline)
             && image.Contains("\nconcurrency:\n  group: messages-server-ghcr\n  cancel-in-progress: false\n", StringComparison.Ordinal),
-            "a build's image is not made stable through the promote workflow on its exact tag, after the image, inside the build's group");
+            "a build moves latest or publishes a release, which only a release asked for may do");
 
         var promote = File.ReadAllText(Path.Combine(root, ".github", "workflows", "messages-server-promote.yml")).ReplaceLineEndings("\n");
         var trigger = promote[promote.IndexOf("\non:\n", StringComparison.Ordinal)..promote.IndexOf("\npermissions:", StringComparison.Ordinal)];
-        Check(trigger.Contains("  workflow_dispatch:", StringComparison.Ordinal) && trigger.Contains("  workflow_call:", StringComparison.Ordinal)
-            && !Regex.IsMatch(trigger, @"^  (push|pull_request\w*|schedule|workflow_run|repository_dispatch):", RegexOptions.Multiline),
-            "the promote workflow runs on something other than a build's call or the owner's dispatch");
+        Check(trigger.Contains("  workflow_dispatch:", StringComparison.Ordinal)
+            && !Regex.IsMatch(trigger, @"^  (push|pull_request\w*|schedule|workflow_run|workflow_call|repository_dispatch):", RegexOptions.Multiline),
+            "the promote workflow runs on something other than the maintainer's dispatch");
         // Only the public repository's main publishes: a fork or the private archive builds and promotes nothing.
         const string Publishes = "    if: github.ref == 'refs/heads/main' && github.repository == 'wrenchware/message-link'\n";
         Check(promote.Contains(Publishes, StringComparison.Ordinal), "the promote workflow runs from a branch other than main or another repository");
-        Check(Regex.Matches(image, Regex.Escape(Publishes)).Count == 2 && !image.Contains("\n  source:\n", StringComparison.Ordinal),
-            "the image workflow's image and stable jobs run from a branch other than main or another repository");
+        Check(Regex.Matches(image, Regex.Escape(Publishes)).Count == 1 && !image.Contains("\n  source:\n", StringComparison.Ordinal),
+            "the image workflow's image job runs from a branch other than main or another repository");
         // Publishing uses each job's own token: no long-lived registry token, which a workflow on any branch could
         // read, is named anywhere.
         foreach (var file in Directory.GetFiles(Path.Combine(root, ".github", "workflows"), "*.yml"))
             Check(!File.ReadAllText(file).Contains("MESSAGES_GHCR_TOKEN", StringComparison.Ordinal), Path.GetFileName(file) + " still names the classic registry token");
-        var imageJob = image[image.IndexOf("\n  image:\n", StringComparison.Ordinal)..stableAt];
+        var imageJob = image[image.IndexOf("\n  image:\n", StringComparison.Ordinal)..];
         Check(imageJob.Contains("\n    permissions:\n      contents: read\n      packages: write\n      id-token: write\n", StringComparison.Ordinal)
             && imageJob.Contains("password: ${{ secrets.GITHUB_TOKEN }}", StringComparison.Ordinal)
             && imageJob.IndexOf("cosign sign --yes \"$IMAGE@$DIGEST\"", StringComparison.Ordinal) > imageJob.IndexOf("docker/build-push-action", StringComparison.Ordinal)
             && imageJob.Contains("DIGEST: ${{ steps.build.outputs.digest }}", StringComparison.Ordinal),
             "the image job does not push with its own token and sign the pushed digest keylessly");
         // A dry run moves nothing and keeps out of the group: GitHub cancels a waiting run when another joins its
-        // group, so one could cancel a waiting build. Called from a build, it takes a group of its own: the build holds
-        // the image workflow's group already, and a called workflow in it deadlocks.
-        const string Group = "concurrency:\n  group: ${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || inputs.from_build && "
-            + "format('messages-server-stable-{0}', github.run_id) || 'messages-server-ghcr' }}\n  cancel-in-progress: false\n";
-        Check(promote.Contains(Group, StringComparison.Ordinal), "a rollback can run beside a build and its cleanup, a dry run joins their group, or a build's call deadlocks");
+        // group, so one could cancel a waiting build.
+        const string Group = "concurrency:\n  group: ${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || 'messages-server-ghcr' }}\n"
+            + "  cancel-in-progress: false\n";
+        Check(promote.Contains(Group, StringComparison.Ordinal), "a promotion can run beside a build and its cleanup, or a dry run joins their group");
         // The image reaches only the checking script's environment: a ${{ }} in a run block is a shell injection. The
-        // dry-run switch is read only by the group and the steps' if: lines, and from_build only by the group.
+        // dry-run switch is read only by the group and the steps' if: lines.
         var imageInput = Regex.Matches(promote, @"inputs\.image\b").Count;
         Check(imageInput == 1 && promote.Contains("          INPUT_IMAGE: ${{ inputs.image }}\n", StringComparison.Ordinal) && !promote.Contains("github.event.inputs", StringComparison.Ordinal),
             "the promote workflow uses its image input outside the checking script's environment");
         var other = promote.Split('\n').Where(line => line.Contains("inputs.", StringComparison.Ordinal) && !line.Contains("INPUT_IMAGE: ${{ inputs.image }}", StringComparison.Ordinal)).ToArray();
         Check(other.Length > 0 && other.All(line => Regex.IsMatch(line, @"^\s*(- )?(if|group): \$\{\{ [^}]*inputs\.dry_run\b")
-                && !Regex.IsMatch(line, @"inputs\.(?!dry_run\b|from_build\b)") && (!line.Contains("inputs.from_build", StringComparison.Ordinal) || line.TrimStart().StartsWith("group:", StringComparison.Ordinal))),
-            "the promote workflow reads its dry-run or from_build input somewhere other than the group and the steps' conditions");
+                && !Regex.IsMatch(line, @"inputs\.(?!dry_run\b)")),
+            "the promote workflow reads its dry-run input somewhere other than the group and the steps' conditions");
         int At(string text) => promote.IndexOf(text, StringComparison.Ordinal);
         var tests = At("check_install.py PromoteChecks");
         var check = At("promote-server-image.py check");
@@ -150,7 +145,7 @@ internal static class ServerWorkflowChecks
             var text = File.ReadAllText(file);
             Check(!text.Contains("messages-server:", StringComparison.Ordinal) && !text.Contains("imagetools", StringComparison.Ordinal), name + " publishes or re-tags the server image");
         }
-        Console.WriteLine("PASS A build pushes with its own job's token and signs the pushed digest keylessly; no workflow names the classic registry token; a promotion moves latest only to an image main's image workflow signed at its commit. A build pushes its exact tag alone, then makes that image latest through the promote workflow inside its own run's group, once the image is published; stable tags move only by that workflow from main (a build's call or a rollback by hand), by digest, after the release token and the Linux package are checked and before that package is published; a dry run moves nothing and stays out of the image workflow's group; a build publishes only its exact tag; the cleanup keeps what latest names");
+        Console.WriteLine("PASS A build pushes with its own job's token and signs the pushed digest keylessly; no workflow names the classic registry token; a promotion moves latest only to an image main's image workflow signed at its commit. A build pushes its exact tag alone and never moves latest or publishes a release; stable tags move only by the promote workflow, run by hand from main (a release or a rollback), by digest, after the release token and the Linux package are checked and before that package is published; a dry run moves nothing and stays out of the image workflow's group; a build publishes only its exact tag; the cleanup keeps what latest names");
     }
 
     // The image workflow runs only for pushes its paths filter names. A file compiled into the Linux server from

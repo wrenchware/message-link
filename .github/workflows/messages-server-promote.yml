@@ -2,26 +2,12 @@ name: Message Link Server promote
 
 # Points stable at one build (docs/release.md, "Server image channels"): latest, the image's one tag, is pointed at that build's
 # digest, with no rebuild, and the image's Linux package (install-proxmox.sh and the Linux nightly update fetch it) becomes this repository's latest
-# release. The image workflow's stable job calls this for every build; run by hand, it rolls stable back to an earlier build.
+# release. Run by hand only: a release (tools\Publish-ServerRelease.ps1) runs it on the newest build, and a rollback on an earlier one.
 on:
-  workflow_call:
-    inputs:
-      image:
-        type: string
-        required: true
-      dry_run:
-        type: boolean
-        required: false
-        default: false
-      # Called by the image workflow's stable job, which already holds the image workflow's group.
-      from_build:
-        type: boolean
-        required: false
-        default: false
   workflow_dispatch:
     inputs:
       image:
-        description: "The build to make stable (to roll back to): its exact tag (sha-<commit>-run-<run>-<attempt>) or its digest (sha256:...)"
+        description: "The build to release (or roll back to): its exact tag (sha-<commit>-run-<run>-<attempt>) or its digest (sha256:...)"
         required: true
         type: string
       dry_run:
@@ -34,11 +20,10 @@ on:
 permissions:
   contents: read
 
-# A rollback takes the image workflow's group: it never runs beside a build or its cleanup of old images. A dry run moves nothing and stays out of it,
-# since GitHub cancels a waiting run when another joins its group and a dry run could cancel a waiting build. Called from a build, the caller holds that
-# group already, and a called workflow in its caller's group deadlocks: it takes a group of its own.
+# A promotion takes the image workflow's group: it never runs beside a build or its cleanup of old images. A dry run moves nothing and stays out of it,
+# since GitHub cancels a waiting run when another joins its group and a dry run could cancel a waiting build.
 concurrency:
-  group: ${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || inputs.from_build && format('messages-server-stable-{0}', github.run_id) || 'messages-server-ghcr' }}
+  group: ${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || 'messages-server-ghcr' }}
   cancel-in-progress: false
 
 jobs:

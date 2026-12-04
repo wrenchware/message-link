@@ -165,3 +165,4 @@ Write-Host 'Left by hand: docs/PROVIDERS.md if something changed there, the note
 Write-Host 'The guide if needed, then a focused commit and push of main (docs/release.md steps 5-6).'
 # Settings > About's "View source" opens this tag (SourceCode.cs), the AGPL offer for the release.
 Write-Host "After the push: git tag v$Version <the release commit>; git push origin v$Version"
+Write-Host "Then release the Linux server: powershell -NoProfile -File tools\Publish-ServerRelease.ps1"

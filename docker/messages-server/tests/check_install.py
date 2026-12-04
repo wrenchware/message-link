@@ -431,7 +431,7 @@ class PublishChecks(unittest.TestCase):
                 if stage != 'token':
                     self.assertEqual(requests[1], ('HEAD', 'https://ghcr.io/v2/example/messages-server/manifests/sha-built', 'Bearer anonymous'))
 
-    # A build pushes its exact tag alone; latest is moved after it by the promote workflow's checks (the stable job), never here.
+    # A build pushes its exact tag alone; latest is moved only by the promote workflow's checks, at a release, never here.
     def test_tag_metadata_and_chrome_refresh(self):
         code = compile(self.python_steps()[0], str(WORKFLOW), 'exec')
         version = ET.parse(ROOT / 'src/MessageLink.App/MessageLink.App.csproj').findtext('.//Version')
@@ -752,25 +752,18 @@ class PromoteChecks(unittest.TestCase):
     def test_only_a_real_promotion_joins_the_image_workflows_group(self):
         text = PROMOTE_WORKFLOW.read_text()
         group = text.split('\nconcurrency:\n  group: ', 1)[1].split('\n', 1)[0]
-        self.assertEqual(group, "${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || inputs.from_build && "
-                                "format('messages-server-stable-{0}', github.run_id) || 'messages-server-ghcr' }}")
-        self.assertIn('\n  workflow_call:\n', text)
-        self.assertIn('\n      from_build:\n        type: boolean\n        required: false\n        default: false\n', text)
+        self.assertEqual(group, "${{ inputs.dry_run && format('messages-server-promote-dry-run-{0}', github.run_id) || 'messages-server-ghcr' }}")
+        self.assertNotIn('workflow_call', text)
         self.assertIn('\n      dry_run:\n', text)
         self.assertIn('\n        default: false\n        type: boolean\n', text)
 
-    # One channel: every build is made stable by the promote workflow, after its image is published.
-    def test_every_build_is_made_stable_through_the_promote_workflow(self):
+    # A build never releases: latest moves and a release is published only when the promote workflow is run by hand.
+    def test_a_build_never_releases(self):
         text = WORKFLOW.read_text()
-        stable = '\n' + text.split('\n  stable:\n', 1)[1]
-        self.assertIn('\n    needs: [image]\n', stable)
-        self.assertIn('\n    uses: ./.github/workflows/messages-server-promote.yml\n', stable)
-        self.assertIn('\n      image: ${{ needs.image.outputs.exact }}\n      from_build: true\n', stable)
-        self.assertIn('\n    secrets: inherit\n', stable)
-        self.assertIn('\n      actions: read\n', stable)
-        image = text.split('\n  image:\n', 1)[1].split('\n  stable:\n', 1)[0]
-        self.assertIn('\n    outputs:\n      exact: ${{ steps.metadata.outputs.exact }}\n', image)
-        # The workflow's own group holds the called promotion too, so a build's stable step never meets another build or a rollback.
+        self.assertNotIn('uses: ./.github/workflows/', text)
+        self.assertNotIn('messages-server-promote.yml\n', text)
+        self.assertNotIn('contents: write', text)
+        # The image workflow and a promotion share one group, so a promotion never meets a build or its cleanup.
         self.assertIn('\nconcurrency:\n  group: messages-server-ghcr\n', text)
 
 

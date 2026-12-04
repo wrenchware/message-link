@@ -21,6 +21,7 @@ internal static class TypingChecks
         InstagramCounts();
         GoogleArrivals();
         await PumpsAsync();
+        await PumpFailuresAsync();
     }
 
     // A Google message that lands ends its sender's typing, matched from the message's participant id to the number
@@ -237,6 +238,44 @@ internal static class TypingChecks
         pumps.Follow(sources);
         Check(pumps.Held == 0 && Volatile.Read(ref finished) == 3);
         Console.WriteLine("PASS A removed account's typing pump is stopped and let go once it finishes, and the end waits for every pump");
+    }
+
+    // A pump that fails other than by being stopped, one already removed and one still held: the end fails with both,
+    // and disposes every pump's stop all the same.
+    private static async Task PumpFailuresAsync()
+    {
+        using var stop = new CancellationTokenSource();
+        ITypingService removed = new Silent(), failing = new Silent(), quiet = new Silent();
+        List<CancellationToken> tokens = [];
+        var pumps = new TypingPumps(async (source, token) =>
+        {
+            lock (tokens) tokens.Add(token);
+            try { await Task.Delay(Timeout.InfiniteTimeSpan, token); }
+            catch (OperationCanceledException) when (source != quiet) { throw new InvalidOperationException(source == removed ? "removed" : "held"); }
+            catch (OperationCanceledException) { }
+        }, stop.Token);
+        pumps.Follow([removed, failing, quiet]);
+        pumps.Follow([failing, quiet]);
+        for (var waited = 0; pumps.Held != 2; waited += 10)
+        {
+            if (waited >= 2000) throw new Exception("Typing assertion failed: a removed account's failed pump is still held");
+            await Task.Delay(10);
+        }
+        stop.Cancel();
+        string[] failed = [];
+        try { await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+        catch (AggregateException all) { failed = [.. all.InnerExceptions.Select(failure => failure.Message).Order()]; }
+        catch (InvalidOperationException one) { failed = [one.Message]; }
+        Check(failed.SequenceEqual(["held", "removed"]));
+        lock (tokens) Check(tokens.Count == 3 && tokens.All(Disposed));
+        Console.WriteLine("PASS A typing pump that fails is told when the watch ends, removed or not, and every pump's stop is disposed");
+    }
+
+    // A token whose source has been disposed refuses its wait handle.
+    private static bool Disposed(CancellationToken token)
+    {
+        try { _ = token.WaitHandle; return false; }
+        catch (ObjectDisposedException) { return true; }
     }
 
     private sealed class Silent : ITypingService

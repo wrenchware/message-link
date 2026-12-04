@@ -132,7 +132,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public void Adopt(HelperConnection started, HelperEvents events)
     {
         if (events.Received is { } received) started.Received += (kind, data) => { if (IsCurrent(started)) received(started, kind, data); };
-        // Typing has its own event, so the frequent counts frames are not cloned for it.
+        // A typing frame arrives on both events (HelperConnection's pump): Instagram takes it from Typing, Google
+        // Messages and Messenger from Received with their other events. Either way it comes with the helper that sent
+        // it.
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(started, data); };
         if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
         HelperConnection? replaced;

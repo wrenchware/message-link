@@ -302,6 +302,7 @@ internal static class TypingChannelChecks
         protected string Root { get; } = Path.Combine(HarnessIsolation.DataRoot, "typing-" + Guid.NewGuid().ToString("N"));
         protected TestKit.XorProtector Protector { get; } = new();
         private readonly List<HelperConnection> helpers = [];
+        private readonly Dictionary<HelperConnection, FakeHelperProcess> processes = [];
 
         protected Service() => Directory.CreateDirectory(Root);
 
@@ -357,6 +358,20 @@ internal static class TypingChannelChecks
         {
             Helper.Release();
             return Task.CompletedTask;
+        }
+
+        /// <summary>
+        /// Says <paramref name="report"/> as a typing event of <paramref name="from"/> when it is the current helper, so
+        /// it reaches the backend through its own dispatch, and returns once the backend has taken it in: the helper's
+        /// frames are read in order, so the answer to a call made after it comes only then. False for a helper let go,
+        /// which nothing reads any more.
+        /// </summary>
+        protected bool Emitted(HelperConnection from, object report)
+        {
+            if (!ReferenceEquals(from, Helper.Current)) return false;
+            processes[from].Emit("typing", report);
+            from.CallAsync("check.flush", null, CancellationToken.None).GetAwaiter().GetResult();
+            return true;
         }
 
         /// <summary>A typing report the first helper made, reaching the backend whenever it does.</summary>
@@ -434,6 +449,7 @@ internal static class TypingChannelChecks
             };
             var connection = HelperConnection.Over(process, "typing-helper");
             helpers.Add(connection);
+            processes[connection] = process;
             return connection;
         }
 
@@ -473,7 +489,10 @@ internal static class TypingChannelChecks
 
         public override void Report(HelperConnection from, string chat, string person, bool typing)
         {
-            using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = identity.NativeChat(chat), sender = person, typing }));
+            var data = new { chatId = identity.NativeChat(chat), sender = person, typing };
+            if (Emitted(from, data)) return;
+            // A helper let go is read no more, so its late report is handed to the backend as its dispatch would.
+            using var report = JsonDocument.Parse(JsonSerializer.Serialize(data));
             typeof(InstagramBackend).GetMethod("ReceiveTyping", Private)!.Invoke(backend, [from, report.RootElement]);
         }
 
@@ -531,7 +550,10 @@ internal static class TypingChannelChecks
 
         public override void Report(HelperConnection from, string chat, string person, bool typing)
         {
-            using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = MessengerModels.Native(chat), sender = person, typing }));
+            var data = new { chatId = MessengerModels.Native(chat), sender = person, typing };
+            if (Emitted(from, data)) return;
+            // A helper let go is read no more, so its late report is handed to the backend as its dispatch would.
+            using var report = JsonDocument.Parse(JsonSerializer.Serialize(data));
             typeof(MessengerBackend).GetMethod("ReceiveTyping", Private)!.Invoke(backend, [from, report.RootElement]);
         }
 
@@ -583,6 +605,8 @@ internal static class TypingChannelChecks
         public void Report(HelperConnection from, string chat, string person, bool typing, DateTimeOffset until)
         {
             using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = chat["google-direct:".Length..], userId = person, active = typing, expiresAt = until }));
+            // Straight into Receive, where its connect's events would hand it: the check puts its helpers in place without
+            // those events, which Google's connect makes inline.
             typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, [from, "typing", report.RootElement]);
         }
 

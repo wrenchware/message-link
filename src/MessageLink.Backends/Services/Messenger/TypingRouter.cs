@@ -77,6 +77,8 @@ internal sealed class TypingPumps(Func<ITypingService, CancellationToken, Task> 
     private readonly Dictionary<ITypingService, Running> running = [];
     // Stopped, and not yet finished.
     private readonly HashSet<Running> stopping = [];
+    // What stopped pumps failed with, other than being stopped, for EndAsync to tell.
+    private readonly List<Exception> failures = [];
     private bool ended;
 
     /// <summary>Pumps held now: those running, and those stopped that have not yet finished.</summary>
@@ -108,12 +110,21 @@ internal sealed class TypingPumps(Func<ITypingService, CancellationToken, Task> 
 
     private void Finished(Running stopped)
     {
-        // One that EndAsync already took is its to dispose.
-        lock (running) if (!stopping.Remove(stopped)) return;
+        lock (running)
+        {
+            // One that EndAsync already took is its to dispose, and its failure its to tell.
+            if (!stopping.Remove(stopped)) return;
+            // A stopped pump that failed other than by being stopped is told when the watch ends, as one still running
+            // would be.
+            if (stopped.Task.Exception is { } failure) failures.AddRange(failure.InnerExceptions);
+        }
         stopped.Stop.Dispose();
     }
 
-    /// <summary>Waits for every pump, running or stopping, once the caller has cancelled their shared stop.</summary>
+    /// <summary>
+    /// Waits for every pump, running or stopping, once the caller has cancelled their shared stop, and disposes them
+    /// all. A pump that failed, other than by being stopped, makes this fail with its exception once all are disposed.
+    /// </summary>
     public async Task EndAsync()
     {
         Running[] all;
@@ -124,7 +135,12 @@ internal sealed class TypingPumps(Func<ITypingService, CancellationToken, Task> 
             running.Clear();
             stopping.Clear();
         }
-        await Task.WhenAll(all.Select(pump => pump.Task));
-        foreach (var pump in all) pump.Stop.Dispose();
+        try { await Task.WhenAll(all.Select(pump => pump.Task)); }
+        catch (Exception) { /* every pump's failure is gathered below */ }
+        finally { foreach (var pump in all) pump.Stop.Dispose(); }
+        Exception[] failed;
+        lock (running) failed = [.. failures, .. all.Where(pump => pump.Task.IsFaulted).SelectMany(pump => pump.Task.Exception!.InnerExceptions)];
+        if (failed.Length == 1) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed[0]);
+        if (failed.Length > 1) throw new AggregateException(failed);
     }
 }

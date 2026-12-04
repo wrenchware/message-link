@@ -63,9 +63,9 @@ internal sealed class TypingChannel
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
     // ---- Others' typing ----
+
     /// <summary><paramref name="from"/> said a person started or stopped typing; a start lasts <paramref name="lasts"/>
     /// from when this takes the report in, unless said again.</summary>
-    /// this takes the report in, unless said again.</summary>
     public void Heard(HelperConnection from, string chatId, string personId, bool typing, TimeSpan lasts)
     {
         lock (sync)
@@ -180,6 +180,9 @@ internal sealed class TypingChannel
         var timer = false;
         lock (sync)
         {
+            // A start reads the time before asking whether its helper is still in place, where it read it before that
+            // question was asked, so the checks' clock reads come in the order they were recorded in; a helper the
+            // checks replace inside that read ("replaced inside a start") is then seen as gone.
             var now = typing ? Clock.GetUtcNow() : default;
             if (!InPlace(sending, helper, chatId)) return;
             if (typing) timer = sending.Stops.Started(chatId, helper, now);

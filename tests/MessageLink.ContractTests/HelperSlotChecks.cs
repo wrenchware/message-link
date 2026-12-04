@@ -79,11 +79,12 @@ internal static class HelperSlotChecks
         var heard = new List<string>();
         var ended = new List<HelperConnection>();
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        HelperConnection? second = null;
         HelperEvents Events() => new(Received: (from, kind, _) => { lock (heard) heard.Add(kind + (slot.IsCurrent(from) ? "" : "-stale")); },
-            Typing: (_, _) => { lock (heard) heard.Add("typed"); },
+            Typing: (from, _) => { lock (heard) heard.Add(ReferenceEquals(from, second) ? "typed" : "typed-by-another"); },
             Stopped: helper => { lock (ended) ended.Add(helper); stopped.TrySetResult(); });
         var first = await slot.StartAsync("messenger:", null, Events(), None);
-        var second = await slot.StartAsync("messenger:", null, Events(), None);
+        second = await slot.StartAsync("messenger:", null, Events(), None);
         Check(slot.IsCurrent(second) && !slot.IsCurrent(first));
         helpers.Started[0].Emit("changed", new { });
         helpers.Started[0].Emit("typing", new { });
@@ -91,7 +92,8 @@ internal static class HelperSlotChecks
         helpers.Started[1].Emit("typing", new { });
         for (var i = 0; i < 200 && heard.Count < 3; i++) await Task.Delay(5);
         await Task.Delay(50);
-        // A typing frame is heard twice from the current helper, as typing and as an event; never from the other.
+        // A typing frame is heard twice from the current helper, as typing (with that helper) and as an event; never
+        // from the other.
         lock (heard) Check(heard.SequenceEqual(["changed", "typed", "typing"]), string.Join(",", heard));
         // The replaced helper's end is heard too; it is not the current one, so Release(expected) leaves the slot
         // alone.

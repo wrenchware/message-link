@@ -274,18 +274,27 @@ internal static class HelperRestartChecks
         Check(recovery.Refuse(true, TimeSpan.FromSeconds(30), false, null) is null && recovery.Take() == 1);
         Check(recovery.Take() == 2);
         Check(recovery.RefuseUser(true, TimeSpan.FromSeconds(30), null) is null);
-        Check(recovery.TakeForUser(true, TimeSpan.FromSeconds(30), null) is null && recovery.Used == 3);
-        Check(recovery.TakeForUser(true, TimeSpan.FromSeconds(30), null) == "budget_spent" && recovery.Used == 3);
+        Check(recovery.TakeForUser(true, TimeSpan.FromSeconds(30), null, out _) is null && recovery.Used == 3);
+        Check(recovery.TakeForUser(true, TimeSpan.FromSeconds(30), null, out _) == "budget_spent" && recovery.Used == 3);
         Check(recovery.RefuseUser(false, TimeSpan.Zero, null) == "budget_spent");
         Check(recovery.Take() == 0);
         // A helper that stayed connected two minutes gives the budget back, as its stop would.
-        Check(recovery.TakeForUser(true, TimeSpan.FromMinutes(3), null) is null && recovery.Used == 1);
+        Check(recovery.TakeForUser(true, TimeSpan.FromMinutes(3), null, out var taken) is null && recovery.Used == 1);
         // A restart that stopped nothing (a send began) hands its attempt back.
-        recovery.Refund();
+        recovery.Refund(taken);
         Check(recovery.Used == 0);
+        // Only its own: a restart takes an attempt, the helper (up more than two minutes) stops, which starts the budget
+        // over, and its recovery takes attempt one; the restart's seal is then refused. Its refund hands back nothing,
+        // and the budget counts the recovery's attempt.
+        var over = new InstagramRecovery();
+        Check(over.Refuse(true, TimeSpan.FromSeconds(30), false, null) is null && over.Take() == 1);
+        Check(over.TakeForUser(true, TimeSpan.FromSeconds(30), null, out var restarts) is null && over.Used == 2);
+        Check(over.Refuse(true, TimeSpan.FromMinutes(3), false, null) is null && over.Take() == 1);
+        over.Refund(restarts);
+        Check(over.Used == 1);
         // Never after an account check, or once Instagram refused the session, whatever the budget.
         var fresh = new InstagramRecovery();
-        Check(fresh.TakeForUser(true, TimeSpan.FromMinutes(5), "checkpoint_required") == "account_check" && fresh.Used == 0);
+        Check(fresh.TakeForUser(true, TimeSpan.FromMinutes(5), "checkpoint_required", out _) == "account_check" && fresh.Used == 0);
         Check(fresh.RefuseUser(true, TimeSpan.FromMinutes(5), "challenge_required") == "account_check");
         Check(fresh.RefuseUser(true, TimeSpan.FromMinutes(5), "session_expired") == "needs_sign_in");
         Check(HelperRestarts.Describe(new HelperRestartResult("refused", "budget_spent", 0)).Contains("protect the account", StringComparison.Ordinal));

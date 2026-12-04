@@ -211,7 +211,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         if (automatic) return;
         var (reached, uptime) = Uptime();
-        if (Budget(recovery => recovery.TakeForUser(reached, uptime, null)) is { } spent)
+        if (Budget(recovery => recovery.TakeForUser(reached, uptime, null, out _)) is { } spent)
         {
             InstagramLog.Write($"instagram resume refused code={spent} automatic=False");
             throw new BackendException(BackendFailure.RateLimited,

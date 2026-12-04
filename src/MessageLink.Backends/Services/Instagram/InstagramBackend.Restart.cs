@@ -45,6 +45,7 @@ internal sealed partial class InstagramBackend
             var (reached, uptime) = Uptime();
             if (Budget(recovery => recovery.RefuseUser(reached, uptime, RefusedWith())) is { } spent) return spent;
             var used = 0;
+            InstagramAttempt attempt = default;
             if (current is not null)
             {
                 // Where the next connection resumes from, as the helper holds it now: the save quitting makes, for the
@@ -84,7 +85,7 @@ internal sealed partial class InstagramBackend
                     InstagramLog.Write($"instagram helper restart failed code={code}");
                     return code;
                 }
-            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(); },
+            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(attempt); },
                 // The session was saved from, and probed for, this helper: one that stopped meanwhile is not sealed, and
                 // this restart stops nothing and takes nothing.
                 preparedFor: new(current),
@@ -95,7 +96,7 @@ internal sealed partial class InstagramBackend
                     var (reachedNow, uptimeNow) = Uptime();
                     lock (recovery)
                     {
-                        if (recovery.TakeForUser(reachedNow, uptimeNow, RefusedWith()) is { } refused) return refused;
+                        if (recovery.TakeForUser(reachedNow, uptimeNow, RefusedWith(), out attempt) is { } refused) return refused;
                         used = recovery.Used;
                         return null;
                     }

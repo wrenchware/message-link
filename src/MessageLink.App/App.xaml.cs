@@ -95,7 +95,7 @@ public partial class App : Application
             sp.GetRequiredService<MergedConversations>(), MessageLink.App.Services.AppLog.Write));
         // Every network reports its changes into the same stream, so one sync loop updates the shared list.
         collection.AddSingleton<IRealtimeFeed>(sp => new ConnectionHealthFeed(new SearchObservingRealtimeFeed(new NotificationRealtimeFeed(
-            PortSet(sp).Events, sp.GetRequiredService<NotificationObserver>(), sp.GetRequiredService<IncomingMessageUnarchiver>()) { Log = MessageLink.App.Services.AppLog.Write },
+            PortSet(sp).Events, sp.GetRequiredService<NotificationObserver>()) { Log = MessageLink.App.Services.AppLog.Write },
             sp.GetRequiredService<LocalSearchCatalog>()), Ports.ConnectionHealth));
         collection.AddSingleton<MessageLink.Presentation.Services.ComposerActivity>();
         // Private reading: every read marker and typing start the app sends passes PrivateReadingGate, which keeps them from
@@ -145,7 +145,6 @@ public partial class App : Application
         // A notification's Mark read is asked for by name, so it tells the service even with private reading on; its
         // button is offered by what the service itself says it can do.
         collection.AddSingleton(sp => ActivatorUtilities.CreateInstance<NotificationObserver>(sp, sp.GetRequiredService<PrivateReadingGate>().Explicit));
-        collection.AddSingleton(sp => IncomingUnarchiver(sp));
         collection.AddSingleton(sp => ActivatorUtilities.CreateInstance<NotificationActionRouter>(sp, sp.GetRequiredService<PrivateReadingGate>().Explicit));
         // What it hands Windows is built from this PC's own copy of each conversation, never a service read (see the class).
         collection.AddSingleton(sp => new NotificationSnoozeService(sp.GetRequiredService<IChatSnoozes>(), sp.GetRequiredService<IChatReader>(),
@@ -350,6 +349,17 @@ public partial class App : Application
         {
             var removed = MessageLink.Presentation.Services.VoiceNoteRules.Sweep(ConversationView.RecordingsFolder);
             if (removed > 0) MessageLink.App.Services.AppLog.Write($"voice note leftovers removed={removed}");
+        });
+        // The incoming unarchive's watermarks this PC kept while it returned conversations itself: the server does it for every
+        // conversation now, and nothing here reads them. Empty after the first launch that finds them.
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var removed = await services!.GetRequiredService<PrivateState>().ForgetCategoryAsync("incoming-unarchive");
+                if (removed > 0) MessageLink.App.Services.AppLog.Write($"incoming unarchive watermarks removed={removed}");
+            }
+            catch (Exception failure) { MessageLink.App.Services.AppLog.Write($"incoming unarchive watermarks error={failure.GetType().Name}"); }
         });
         // Browser profiles an earlier version kept in the temporary folder, which a Store uninstall would never remove.
         _ = Task.Run(MessageLink.App.Services.TempLeftovers.Sweep);

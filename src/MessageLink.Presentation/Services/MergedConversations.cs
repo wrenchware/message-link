@@ -87,11 +87,6 @@ public sealed partial class MergedConversations
     public static bool CanMerge(ChatSummary chat) => !IsMerged(chat.Id) && chat.MemberChatIds.Count == 0 && !HermesThreads.Is(chat) &&
         // Providers classify direct chats; Google may list the same person under several identities.
         chat.Type == "single" && chat.Participants.Any(p => p.IsSelf != true) && !chat.IsSpam;
-    // Whether a conversation is in no merge, without knowing the merges: every way in (CanMerge, a Voice person's other conversations, a call's text
-    // route) takes one-to-one conversations only, so a group never is. Only a type that says group counts; an unknown or missing one might be a member.
-    // The server of the client modes takes the conversations this says yes to whatever it knows of the merges, and the rest only once it reads them from
-    // the shared state (IncomingUnarchiveSplit).
-    public static bool NeverMember(ChatSummary chat) => !IsMerged(chat.Id) && chat.Type == "group";
 
     public Task EnsureLoadedAsync() => LoadAsync(reload: false);
 
@@ -284,13 +279,16 @@ public sealed partial class MergedConversations
 
     // A new incoming text ends the manual preference, including arrivals while the app was closed (MergedRoute.EndsChoice says which): the merge
     // every device shares holds the choice, and the route reads it from here.
-    public Task ObserveIncomingMessagesAsync(string id, IReadOnlyList<ChatMessage> messages)
+    public Task ObserveIncomingMessagesAsync(string id, IReadOnlyList<ChatMessage> messages) =>
+        Ends(Find(id), messages) ? SetAsync(id, group => Ends(group, messages) ? group with { SendingRoute = null } : group) : Task.CompletedTask;
+
+    /// <summary>Whether one of <paramref name="messages"/>, a newer incoming text on one of <paramref name="group"/>'s text routes, ends its
+    /// manual sending choice (<see cref="MergedRoute.EndsChoice"/>): the one rule this device and the server, which sees every arrival, go by.</summary>
+    public bool Ends(MergedConversation? group, IReadOnlyList<ChatMessage> messages)
     {
-        if (Find(id)?.SendingRoute is not { } choice) return Task.CompletedTask;
-        var routes = TextRouteIds(id);
-        if (!messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, choice))) return Task.CompletedTask;
-        return SetAsync(id, group => group.SendingRoute is { } current && messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, current))
-            ? group with { SendingRoute = null } : group);
+        if (group?.SendingRoute is not { } choice) return false;
+        var routes = TextRouteIds(group.Id);
+        return messages.Any(m => routes.Contains(m.ChatId) && MergedRoute.EndsChoice(m, choice));
     }
 
     private HashSet<string> TextRouteIds(string id) => Members(id).Where(c => !IsCall(c) && !c.IsReadOnly).Select(c => c.Id).ToHashSet(StringComparer.Ordinal);

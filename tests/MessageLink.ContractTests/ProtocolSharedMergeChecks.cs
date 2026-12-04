@@ -33,7 +33,6 @@ internal static class ProtocolSharedMergeChecks
         await StartupAsync();
         await AbandonAsync();
         await RemadeAsync();
-        await HostMayHoldAsync();
         await LocalOnlyAsync();
         await LoadRaceAsync();
         await FailedWriteAsync();
@@ -667,31 +666,6 @@ internal static class ProtocolSharedMergeChecks
     }
 
     // ---- An unmerge on its way, and the incoming unarchive ----
-
-    private static async Task HostMayHoldAsync()
-    {
-        using var root = new Folder();
-        using var host = new TestServer();
-        using var a = new Peer(host, root.Sub("a"));
-        using var b = new Peer(host, root.Sub("b"));
-        await a.ReadyAsync();
-        await b.ReadyAsync();
-        var one = Person("messenger:h1");
-        var group = await a.Merges.MergeAsync("G", [one, Person("messenger:h2")]);
-        await Until(() => b.Merges.Find(group) is not null, "A's merge on B");
-        Check(!b.Merges.ServerMayHold(one.Id), "nothing on its way");
-        // B unmerges while cut off: the server still holds the merge, so B takes the conversation's unarchive (the
-        // server leaves it to the merge it holds).
-        b.Cut();
-        await b.Merges.UnmergeAsync(group);
-        Check(b.Merges.ServerMayHold(one.Id) && !b.Merges.ServerMayHold("messenger:elsewhere"));
-        Check(!IncomingUnarchiveSplit.ClientTakes(true, true, one) && (IncomingUnarchiveSplit.ClientTakes(true, true, one) || b.Merges.ServerMayHold(one.Id)));
-        b.Mend();
-        await b.SettledAsync("B's unmerge sent");
-        await Until(() => !b.Merges.ServerMayHold(one.Id), "the unmerge confirmed");
-        Check((await HostMergesAsync(host)).Length == 0);
-        Console.WriteLine("PASS While an unmerge is on its way to the host, the client takes the conversation's incoming unarchive (the host still holds the merge), and gives it back once confirmed");
-    }
 
     // ---- Rows held before sharing ----
 
@@ -1537,8 +1511,7 @@ internal static class ProtocolSharedMergeChecks
             var id = merges.MergeAsync("Plain", [Person("messenger:i1"), Person("messenger:i2")]).GetAwaiter().GetResult();
             var stored = state.ReadAsync<MergedConversation[]>(Profile, "merges", "groups").GetAwaiter().GetResult();
             Check(stored is [{ } group] && group.Id == id && JsonSerializer.Serialize(stored) == JsonSerializer.Serialize(new[] { merges.Find(id) }));
-            // Nothing is ever on its way, so the incoming unarchive is decided as before.
-            Check(!merges.ServerMayHold("messenger:i1") && !state.Shares(Profile, "merges", "groups"));
+            Check(!state.Shares(Profile, "merges", "groups"));
         }
         finally
         {

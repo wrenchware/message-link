@@ -4,38 +4,11 @@ using MessageLink.Core.Services;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// Who returns which archived conversation to the inbox in the client modes (protocols 4 and 5). A server takes group
-/// conversations (protocol 4), once for all its clients, since a group is never in a merge (<see cref="MergedConversations.NeverMember"/>); from protocol 5,
-/// when the merges are a row of its shared state it can read, it also takes the one-to-one conversations outside every merge. Each client takes the rest:
-/// its merges always (a merge's archive is the merges row's, which each client changes itself), and what its server does not take through <c>chats.set</c>.
-/// Against a server below 4 a client takes everything.
+/// Returns an archived conversation, or the archived merge that shows it, to the inbox when a new message arrives in it. The server runs it, once for
+/// every client and whether or not any is running, since every message reaches the server first and the merges are its rows (ServerIncomingUnarchive).
+/// A changed message is not necessarily a new arrival: providers also report edits, receipts and backfill.
 /// </summary>
-public static class IncomingUnarchiveSplit
-{
-    /// <summary>
-    /// Whether a client takes <paramref name="chat"/>, which none of its merges holds, given whether its server takes groups and whether it takes one-to-one
-    /// conversations outside the merges too.
-    /// </summary>
-    public static bool ClientTakes(bool hostTakesGroups, bool hostTakesChats, ChatSummary chat) =>
-        MergedConversations.NeverMember(chat) ? !hostTakesGroups : !hostTakesChats;
-
-    /// <summary>
-    /// Whether the server takes <paramref name="chat"/>: a group always, and, when it takes one-to-one conversations (<paramref name="takesChats"/>), one the
-    /// shared merges do not hold (<paramref name="inMerge"/>).
-    /// </summary>
-    public static bool ServerTakes(ChatSummary chat, bool takesChats = false, bool inMerge = true) => MergedConversations.NeverMember(chat) || takesChats && !inMerge;
-}
-
-/// <summary>What one event came to.</summary>
-/// <param name="Unarchived">This unarchiver returned the conversation to the inbox.</param>
-/// <param name="LeftToServer">An arrival in a conversation archived on its service that this unarchiver does not take (<see cref="IncomingMessageUnarchiver.Takes"/>):
-/// the server returns it to the inbox for this arrival, a moment later, so the arrival's notification is judged as the inbox will show it.</param>
-public readonly record struct UnarchiveOutcome(bool Unarchived, bool LeftToServer);
-
-// Runs serially with notifications, independently of window focus and notification preferences.
-// A changed message is not necessarily a new arrival: providers also report edits, receipts and backfill.
-public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMessageSender messages,
-    PrivateState state, TimeProvider? clock = null, MergedConversations? merges = null)
+public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMessageSender messages, PrivateState state, TimeProvider? clock = null)
 {
     private readonly TimeProvider time = clock ?? TimeProvider.System;
     private readonly Dictionary<string, DateTimeOffset> connections = new(StringComparer.Ordinal);
@@ -46,19 +19,16 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
     private sealed record SeenMessages(DateTimeOffset Timestamp, HashSet<string> Ids);
 
     /// <summary>
-    /// Which conversations this unarchiver returns to the inbox, asked of the provider's own copy (<c>chats.settings</c>) each arrival. Null takes every one,
-    /// as the in-process app and the loopback do. In the client modes it splits them between the host and its clients (<see cref="IncomingUnarchiveSplit"/>).
+    /// The merge that shows a conversation, whose archive is the merge's own rather than its member's at the service, or null. Throws when the merges
+    /// cannot be read, and the arrival is then left alone. Null: no merges.
     /// </summary>
-    public Func<ChatSummary, bool>? Takes { get; init; }
+    public Func<ChatSummary, CancellationToken, Task<MergedConversation?>>? MergeOf { get; init; }
 
     /// <summary>
-    /// As <see cref="Takes"/>, for an answer that has to be read: a server asks its shared merges whether they hold the conversation.
-    /// Asked after <see cref="Takes"/>, and only when that did not say no.
+    /// A new message arrived in a conversation a merge shows (<see cref="MergeOf"/>): its archive goes when the bool says (the arrival passed the
+    /// watermark), and a manual sending choice the message ends goes whatever its archive. True when the merge returned to the inbox.
     /// </summary>
-    public Func<ChatSummary, CancellationToken, Task<bool>>? TakesAsync { get; init; }
-
-    /// <summary>Asked before the provider is read: true leaves the conversation without reading it (the server's known one-to-one conversations).</summary>
-    public Func<string, bool>? Skips { get; init; }
+    public Func<ChatSummary, ChatMessage, bool, CancellationToken, Task<bool>>? MergeArrived { get; init; }
 
     /// <summary>
     /// How the provider's unarchive is asked for, given the conversation and the arrival's id (<see cref="ArrivalId"/>, the same for every reader of the event
@@ -70,13 +40,9 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
     /// <summary>Where counts and fixed words go (an arrival left unasked because its event names no usable message).</summary>
     public Action<string>? Log { get; init; }
 
-    public async Task<bool> ObserveAsync(RealtimeEvent change, CancellationToken token) => (await DecideAsync(change, token)).Unarchived;
-
-    public async Task<UnarchiveOutcome> DecideAsync(RealtimeEvent change, CancellationToken token)
+    /// <summary>Whether this event returned a conversation or a merge to the inbox.</summary>
+    public async Task<bool> ObserveAsync(RealtimeEvent change, CancellationToken token)
     {
-        // A client's own link to its host dropped, not a provider's connection (as NotificationObserver reads it). A feed that resumes brings no new
-        // Connected, so taking this for one would leave every arrival after it unasked, and unnotified while archived, until the next provider connect.
-        if (change.Kind == RealtimeKind.Disconnected && change.Scope is null && change.ClientLink == true) return default;
         if (change.Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired or RealtimeKind.ResyncRequired)
         {
             var scope = change.Scope ?? "";
@@ -90,15 +56,11 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         var since = connections.Where(pair => chatId.StartsWith(pair.Key, StringComparison.Ordinal))
             .OrderByDescending(pair => pair.Key.Length).Select(pair => pair.Value).FirstOrDefault(DateTimeOffset.MaxValue);
         if (since == DateTimeOffset.MaxValue) return default;
-        if (Skips?.Invoke(chatId) == true) return default;
-        if (merges is not null) await merges.EnsureLoadedAsync();
         var chatSettings = await settings.GetSettingsAsync(chatId, token);
-        merges?.Observe([chatSettings.Chat]);
-        var group = merges?.Find(merges.DisplayId(chatId));
+        var group = MergeOf is null ? null : await MergeOf(chatSettings.Chat, token);
         if (chatSettings.Chat.IsSpam || chatSettings.Chat.MemberChatIds.Count != 0 || group is null && !chatSettings.CanArchive) return default;
-        // A conversation another unarchiver takes is left to it, and said to be, when it is archived on its service: that one returns it for this arrival.
-        if (group is null && (Takes?.Invoke(chatSettings.Chat) == false || TakesAsync is not null && !await TakesAsync(chatSettings.Chat, token)))
-            return new(false, LeftToServer: chatSettings.Chat.IsArchived);
+        // A merge an arrival changes nothing in reads no message: resolving one can be a service read (Instagram's is budgeted).
+        if (group is { Archived: false, SendingRoute: null }) return default;
 
         ChatMessage? newest = null;
         foreach (var id in change.Ids.Distinct(StringComparer.Ordinal))
@@ -118,10 +80,11 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
             else seen[chatId] = new(message.Timestamp, [id]);
             if (newest is null || message.Timestamp > newest.Timestamp) newest = message;
         }
-        // A manual sending preference also expires when the merged conversation is not open.
-        if (newest is not null && group is not null) await merges!.ObserveIncomingMessagesAsync(group.Id, [newest]);
+        if (newest is null) return default;
+        // A newer text ends a merge's manual sending choice, in the inbox or not.
+        if (group is { Archived: false }) { await MergeArrived!(chatSettings.Chat, newest, false, token); return default; }
         // Remember arrivals even in the inbox, so a later reaction cannot undo a deliberate archive.
-        if (newest is null || !(group?.Archived ?? chatSettings.Chat.IsArchived)) return default;
+        if (!(group?.Archived ?? chatSettings.Chat.IsArchived)) return default;
         var at = await state.EpochAsync();
         var profile = at.Profile;
         if (profile is null) return default;
@@ -146,14 +109,10 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         await state.WriteAsync(profile, Category, chatId, new Attempt(newest.Timestamp, ids));
         token.ThrowIfCancellationRequested();
         if (!await at.StillAsync()) return default;
-        if (group is not null)
-        {
-            await merges!.SetAsync(group.Id, current => current with { Archived = false });
-            return new(true, false);
-        }
+        if (group is not null) return await MergeArrived!(chatSettings.Chat, newest, true, token);
         var updated = Submit is null ? await settings.SetAsync(chatId, ChatSetting.Archived, false, token)
             : await Submit(chatId, arrival!, token);
-        return new(!updated.IsArchived, false);
+        return !updated.IsArchived;
     }
 
     // The longest message id that names an arrival; a longer one is not a provider's id.

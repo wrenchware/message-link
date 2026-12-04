@@ -209,7 +209,7 @@ class LiveInboxTest {
                 byId["messenger:leo"]?.markedUnread == false && byId["google-direct:book"]?.spam == false && "google-direct:landlord" !in byId
         }
         assertTrue(again.single { it.id == "google-direct:book" }.spam.not())
-        // Someone writes in the archived merge: back to the inbox, from the phone alone.
+        // Someone writes in the archived merge: the server returns it to the inbox, and the phone shows it.
         say("Maya Back in the inbox?")
         second.until("Maya back on her message") { l -> !l.single { it.id == maya }.archived }
         second.close()

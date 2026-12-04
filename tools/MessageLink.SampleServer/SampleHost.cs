@@ -87,9 +87,16 @@ internal sealed class SampleHost : IAsyncDisposable
         // The real server's whole history over the sample's people, unless asked to serve as a server before it did (--no-history).
         var history = options.NoHistory ? null : new MessageLink.Server.ConversationHistory(new MessageLink.Storage.HistoryDatabase(Path.Combine(options.DataFolder, "history.db"), protector),
             provider, provider, null, null, provider, provider, log, provider) { WalkDelay = TimeSpan.FromSeconds(2) };
-        var events = new EventLog(history is null ? provider : history.Over(provider), history is null ? EventLog.DefaultCapacity : EventLog.DefaultCapacity * 2, log: log);
-        history?.Attach(events);
         var shared = new SharedStateStore(Path.Combine(options.DataFolder, "Server", SharedStateStore.FileName), protector, log);
+        // The real server's incoming unarchive over the sample's people, as ProtocolServer.Create puts it in a server's log: an arrival
+        // returns an archived conversation or merge to the inbox with every client closed, asking through the server's one journal.
+        var journal = new OperationJournal(log: log);
+        var watermarks = new PrivateState(new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(options.DataFolder, "Server", "state.db"), protector),
+            () => shared.ProfileAsync());
+        var source = ServerIncomingUnarchive.Over(history is null ? provider : history.Over(provider), provider, provider, journal,
+            new ServerUnarchive(watermarks, Merges: new SharedMergeMembership(shared)), log);
+        var events = new EventLog(source, history is null ? EventLog.DefaultCapacity : EventLog.DefaultCapacity * 2, log: log);
+        history?.Attach(events);
         // As ProtocolServer.Create attaches a server's: rows filed under the pinned space key, and each commit put in the event log for every connection.
         var identity = shared.AttachSpace(change => events.AppendShared(change), new FixedIdentity(LocalKey, world));
         var served = await identity.ReadAsync().ConfigureAwait(false);
@@ -110,7 +117,6 @@ internal sealed class SampleHost : IAsyncDisposable
             repeats.Start();
         }
         // The real server's schedule (ServerScheduledSends), over the sample's people: it keeps and fires Send later with every client closed, as a server does.
-        var journal = new OperationJournal(log: log);
         // And its record of every send refused or of unknown outcome (refused: rows) for every device, as ProtocolServer.Create keeps a server's.
         var unsettled = new ServerUnsettledSends(shared, log: log);
         unsettled.Serve(journal);

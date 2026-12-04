@@ -53,7 +53,7 @@ internal static class LocalStateBackup
     //   draft, preferences, merges, labels, avatar-v2, avatar, saved   carried (the allowlist below)
     //   cache                rebuilt from the providers, so left out
     //   outbox               sends whose outcome is unknown (InterruptedSends): never replayed elsewhere
-    //   incoming-unarchive   unarchive attempts already made (IncomingMessageUnarchiver): the same
+    //   incoming-unarchive   no longer kept on a PC (the server returns archived conversations); swept at launch
     //   scheduled            Send later's messages (ScheduledSends): sends waiting on this PC, never replayed elsewhere
     // A saved message's reminder time travels with it (saved); one restored after its time is raised once, late.
     // This is an allowlist. A category not named here is never exported and never restored, so a new category that

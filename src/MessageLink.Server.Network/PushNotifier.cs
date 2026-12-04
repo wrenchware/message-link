@@ -140,9 +140,9 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
 /// <para><b>Judged as the PC judges.</b> Through the PC's own readers over the rows its clients share:
 /// LocalPreferenceChatReader (a mute set in Message Link, or at the service as Messenger reports one unless it was set
 /// aside in Message Link; a snooze; an Instagram archive kept in Message Link, which an arrival lifts) and
-/// MergedConversations (a merge's mute, archive and snooze over its members'). A conversation archived at its service,
-/// or a merge, is judged as the inbox will show it once the arrival returns it there (the server's incoming unarchive,
-/// or the client that holds the merge), as the PC judges one its server is returning. Not for an outgoing, hidden,
+/// MergedConversations (a merge's mute and snooze over its members'), under the one rule both judge by (ArrivalNotice).
+/// A conversation archived at its service, or a merge, is judged as the inbox will show it once the arrival returns it
+/// there (the server's incoming unarchive). Not for an outgoing, hidden,
 /// deleted, edited or system message, a Hermes repeat's prompt ("scheduled"), spam, a merged row, or one older than a
 /// few minutes. A row that cannot be read leaves the push to go.</para>
 /// <para><b>Off the log's reading.</b> Pushes wait in one bounded queue for Firebase, each send up to its timeout, so
@@ -346,11 +346,10 @@ internal sealed class PushNotifier : IAsyncDisposable
     {
         var chat = await judged.GetChatAsync(chatId, token).ConfigureAwait(false);
         var now = DateTimeOffset.UtcNow;
-        if (await MergeOfAsync(chat).ConfigureAwait(false) is { } group)
-            // A timed mute that has run out notifies again; the merge's archive goes for this arrival as a member's
-            // does (the client holding it returns it).
-            chat = chat with { IsMuted = merges.IsMuted(group.Id, now), IsArchived = false, Title = group.Title, SnoozedUntil = group.SnoozedUntil };
-        return chat.IsMuted || chat.IsArchived || chat.IsSpam || chat.MemberChatIds.Count != 0 || chat.SnoozedUntil > now ? null : chat;
+        // The one rule the PC judges by too (ArrivalNotice): this server returns an archived conversation or merge to
+        // the inbox for the arrival, so archive never quiets it.
+        chat = ArrivalNotice.Announced(chat, merges, await MergeOfAsync(chat).ConfigureAwait(false), now);
+        return ArrivalNotice.Quiet(chat, now) is null ? chat : null;
     }
 
     // The merge that shows this conversation, read from the merges row as it is now; none when the row cannot be read.
@@ -634,10 +633,9 @@ internal sealed class PushNotifier : IAsyncDisposable
         stopping.Dispose();
     }
 
-    // An arrival returns a conversation archived at its service to the inbox, a moment after this reads it: the
-    // server's incoming unarchive (ServerIncomingUnarchive), or a client's. Judged as the inbox will show it, as the
-    // PC's NotificationObserver judges an arrival its server is returning (UnarchiveOutcome.LeftToServer): should that
-    // fail, it was still shown, the safer mistake.
+    // An arrival returns a conversation archived at its service to the inbox, a moment after this reads it (the
+    // server's incoming unarchive, ServerIncomingUnarchive). Judged as the inbox will show it, by the rule the PC judges
+    // by (ArrivalNotice): should the unarchive fail, it was still shown, the safer mistake.
     private sealed class Arriving(IChatReader inner) : IChatReader
     {
         public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>

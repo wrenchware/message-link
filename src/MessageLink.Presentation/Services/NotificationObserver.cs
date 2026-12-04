@@ -75,9 +75,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         }
     }
 
-    /// <param name="unarchiving">The server is returning this conversation to the inbox for this arrival (<see cref="UnarchiveOutcome.LeftToServer"/>), and
-    /// its answer comes after this decision: the arrival is judged as not archived. Should the server's unarchive fail, it was still shown, the safer mistake.</param>
-    public async Task ObserveAsync(RealtimeEvent change, CancellationToken token, bool unarchiving = false)
+    public async Task ObserveAsync(RealtimeEvent change, CancellationToken token)
     {
         // The client's own link to its host dropped (RealtimeFeedProxy), not a provider's connection to its service. The host kept running, and a feed that resumes
         // replays what arrived meanwhile, so the cutoff stays where the providers' last connect put it: what the replay brings is news, not backfill. A feed that
@@ -104,7 +102,6 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         if (at.Profile is not { } profile) return;
         var chat = await chats.GetChatAsync(change.ChatId, token);
         if (readHere is not null) await readHere.EnsureLoadedAsync();
-        if (unarchiving) chat = chat with { IsArchived = false };
         // Judged by the service that received the message, before a merged conversation's settings are laid over it.
         var serviceKey = NotificationOptions.ServiceKey(chat);
         // Recorded only for a change the provider marks as a new message: receipts and status changes from a service
@@ -116,17 +113,16 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         }
         var sourceScope = accountScopes is null ? null : await accountScopes.ForSourceAsync(chat, token);
         if (accountScopes is not null && sourceScope is null) return;
-        if (merges is not null)
-        {
-            await merges.EnsureLoadedAsync();
-            if (merges.Find(merges.DisplayId(chat.Id)) is { } group)
-                // A timed mute that has run out notifies again, as a single conversation's does (see LocalPreferenceChatReader).
-                chat = chat with { IsMuted = merges.IsMuted(group.Id, DateTimeOffset.UtcNow), MutedUntil = merges.MutedUntil(group.Id), IsArchived = group.Archived, Title = group.Title, SnoozedUntil = group.SnoozedUntil };
-        }
-        if (ShownUnread.Of(chat).Silenced || (preferences.RequireUnreadSnapshot && chat.UnreadCount == 0) || chat.MemberChatIds.Count != 0) return;
+        if (merges is not null) await merges.EnsureLoadedAsync();
+        // The shared state's word, as the server's push judges it (ArrivalNotice): the server returns an archived
+        // conversation or merge to the inbox for this arrival, so it is judged as the inbox will show it.
+        var now = DateTimeOffset.UtcNow;
+        chat = ArrivalNotice.Announced(chat, merges, merges?.Find(merges.DisplayId(chat.Id)), now);
+        var quiet = ArrivalNotice.Quiet(chat, now);
+        if (quiet is ArrivalQuiet.Muted or ArrivalQuiet.Spam or ArrivalQuiet.Member || (preferences.RequireUnreadSnapshot && chat.UnreadCount == 0)) return;
         // Snoozed: the conversation stays quiet until its moment, when one reminder covers whatever is unread then.
-        if (chat.SnoozedUntil is { } snoozed && snoozed > DateTimeOffset.UtcNow)
-        { RecordDelivery($"not shown (snoozed until {snoozed.ToLocalTime():t})"); return; }
+        if (quiet is ArrivalQuiet.Snoozed)
+        { RecordDelivery($"not shown (snoozed until {chat.SnoozedUntil!.Value.ToLocalTime():t})"); return; }
         // Nothing is posted while the app window is focused: the conversation list already shows new messages, and
         // Windows holds banners for the focused app and releases them all at once when the window loses focus.
         if (preferences.WindowFocused) return;

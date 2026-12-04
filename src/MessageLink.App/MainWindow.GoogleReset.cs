@@ -220,7 +220,6 @@ public sealed partial class MainWindow
         foreach (var id in histories) App.Ports.ConversationCache.Remove(id);
         if (App.Ports.ThreadCopies is { } copies) foreach (var id in sweep) copies.Forget(id);
         var snapshots = (await App.Ports.State.RemoveIdsAsync(profile, "cache", sweep.Select(id => "thread:" + id).Concat(histories.Select(id => "history:" + id)))).Count;
-        var unarchive = (await App.Ports.State.RemoveIdsAsync(profile, "incoming-unarchive", sweep)).Count;
         var sends = 0;
         foreach (var id in App.Ports.InterruptedSends.ChatIds.Where(GoogleRenumbering.IsGoogleChat).ToArray()) { await App.Ports.InterruptedSends.DismissAsync(id, all: true); sends++; }
         // A refused Google send still on its row would be sent by Retry to whoever has its number now.
@@ -248,7 +247,7 @@ public sealed partial class MainWindow
         LabelsChanged("reset");
         AppLog.Write($"google reset ids={seen.Count} sweep={(limit is { } last ? last.ToString(System.Globalization.CultureInfo.InvariantCulture) : "skipped")} " +
             $"prefs={prefs} pins={pins} merges={merged.Changed.Count} unmerged={merged.Removed.Count} labels={labels} drafts={drafts} " +
-            $"snoozes={snoozes.Length} rows={rows} names={names} photos={photos} legacy_photos={legacyPhotos} avatars={avatars} google_avatars={googleAvatars} snapshots={snapshots} unarchive={unarchive} " +
+            $"snoozes={snoozes.Length} rows={rows} names={names} photos={photos} legacy_photos={legacyPhotos} avatars={avatars} google_avatars={googleAvatars} snapshots={snapshots} " +
             $"sends={sends} refused={refused} scheduled={scheduled} reminders={reminders} notifications={notifications} archive=cleared");
         // Re-read from the phone under its current numbers.
         for (var waited = 0; Chats.IsBusy && waited < 100 && !closed; waited++) await Task.Delay(100);

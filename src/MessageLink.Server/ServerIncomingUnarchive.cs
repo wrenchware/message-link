@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
@@ -11,99 +10,64 @@ namespace MessageLink.Server;
 /// <param name="State">The server's own private state (the backends' <c>BackendServices.ServerTokensKey</c> one,
 /// <c>state.db</c> at the server's root), where its <c>incoming-unarchive</c> watermarks are kept. Never the shared
 /// state: that is no shared category, so no client ever holds or writes these rows.</param>
-/// <param name="Merges">The clients' merges, read from the server's shared state: with them the server also takes the
-/// one-to-one conversations outside every merge, while every connection speaks
-/// <see cref="ProtocolVersion.ServerUnarchivesChats"/> or later. <see cref="ProtocolServer.Create"/> gives them to a
-/// server that keeps a shared state and an identity; without them the server takes groups alone, as at protocol
-/// 4.</param>
+/// <param name="Merges">The clients' merges, the server's shared state's row: an arrival in a conversation a merge
+/// shows returns the merge, whose archive is that row's. <see cref="ProtocolServer.Create"/> gives them to a server
+/// that keeps a shared state and an identity; one without a shared state has no merges.</param>
 internal sealed record ServerUnarchive(PrivateState State, TimeProvider? Clock = null, SharedMergeMembership? Merges = null);
 
 /// <summary>
-/// The incoming unarchive of the client modes for group conversations and, from protocol 5, for the one-to-one
-/// conversations outside every merge, run once by the server over the providers' feed rather than once by every client
-/// (with two clients each would ask). It is the window's own <see cref="IncomingMessageUnarchiver"/>, taking what
-/// <see cref="IncomingUnarchiveSplit.ServerTakes"/> gives the server, in the same queue the window runs it in
-/// (<see cref="NotificationRealtimeFeed"/>, without notifications). A client connected at
-/// <see cref="ProtocolVersion.ServerUnarchives"/> or later takes the rest (its merges always); the in-process app and
-/// the loopback take all.
+/// The incoming unarchive: an archived conversation, or the archived merge that shows it, goes back to the inbox when a
+/// new message arrives in it. Every message reaches the server first and the merges are its rows, so the server does it
+/// for every conversation, once for all its clients and with none running. It is the
+/// <see cref="IncomingMessageUnarchiver"/> in a <see cref="NotificationRealtimeFeed"/> without notifications.
 /// </summary>
 /// <remarks>
-/// <para><b>At most once.</b> The watermark is written before anything is asked (as in the window), so a replay of the
-/// same arrival, in this run or after a restart, stops at it. The ask itself goes through the server's
-/// <see cref="OperationJournal"/> under the arrival's id (the event's, the same id a client uses), like a client's
-/// mutation: a repeat answers the first outcome without asking again, and one that was running when the server died is
-/// <c>outcome_unknown</c> after the restart, never made again. Nothing here retries.</para>
-/// <para><b>Older clients.</b> A client below version 4 returns groups to the inbox itself, and one below 5 its
-/// one-to-one conversations. While one is connected the server leaves those to it (groups below 4, one-to-one
-/// conversations below 5), so the two never both ask. What is left open: an older client connected but not running its
-/// unarchiver at that moment leaves a conversation archived, two older clients both ask (as before protocol 4), and an
-/// arrival the server has begun as an older client connects can be asked for by both.</para>
-/// <para><b>What the window knew.</b> The provider's archive is the router's to say (<c>chats.settings</c>), as it was
-/// for the window. Instagram's "archive on this PC" (<c>chatpref:</c> rows) is never a provider archive and lifts
-/// itself when a client reads a newer arrival, so the server reads no preference row. No merge holds a group, so groups
-/// need no merges. A one-to-one conversation is the server's only when the shared merges row does not hold it: a
-/// merge's archive is that row's, which each client returns itself. A merge made on a client and not yet on the server
-/// can meet an arrival as it goes up: the server then returns the conversation on its service and that client its
-/// merge, which is one provider ask, not two (the merge is the client's own row). An unmerge not yet on the server is
-/// the client's to return (MergedConversations.ServerMayHold), so nobody leaves it archived.</para>
+/// <para><b>At most once.</b> The watermark is written before anything is asked, so a replay of the same arrival, in this
+/// run or after a restart, stops at it. A service's archive is asked through the server's <see cref="OperationJournal"/>
+/// under the arrival's id, like a client's mutation: a repeat answers the first outcome without asking again, and one
+/// that was running when the server died is <c>outcome_unknown</c> after the restart, never made again. A merge's
+/// archive is lifted in the merges row by compare-and-set, so a person's change to the row meanwhile is never written
+/// over. Nothing here retries.</para>
+/// <para><b>What decides.</b> The service's archive is the router's to say (<c>chats.settings</c>). Instagram's "archive on
+/// this PC" (<c>chatpref:</c> rows) is never a service archive and lifts itself when a client reads a newer arrival, so
+/// the server reads no preference row. A conversation a merge shows is the merge's: its member stays as it is at its
+/// service. Merges that cannot be read leave the arrival alone, rather than return a member on its service under an
+/// archived merge.</para>
 /// <para><b>Never holding the feed.</b> Every event goes on to the log at once. The unarchive's own queue drops what
-/// does not fit rather than wait (counted in the log), and while the clients take one-to-one conversations, one seen
-/// once is never read again for it.</para>
+/// does not fit rather than wait (counted in the log).</para>
 /// </remarks>
 internal static class ServerIncomingUnarchive
 {
     /// <summary>
-    /// The start of every journal id the server makes for its own unarchive: the clients' own
-    /// (<see cref="MessagingProxy.UnarchiveOperationPrefix"/>), on purpose. The rest of the id names the arrival alone,
-    /// so when a client and the server both take one arrival (a client's unmerge on its way to a server that already
-    /// holds it, MergedConversations.ServerMayHold) their two asks are one operation in this journal, and the provider
-    /// is asked once.
+    /// The start of every journal id the server makes for its own unarchive. The rest names the arrival alone, as the
+    /// Windows app named its own ask before the server took every conversation (<c>IncomingMessageUnarchiver.ArrivalId</c>), so
+    /// an app installed from before then that still asks for the same arrival makes one operation in this journal with the server's, and the service is
+    /// asked once.
     /// </summary>
-    public const string OperationPrefix = MessagingProxy.UnarchiveOperationPrefix;
-
-    // A bound on the one-to-one conversations remembered as not the server's; past it the memory starts again, which
-    // costs one read each.
-    private const int KnownLimit = 10_000;
+    public const string OperationPrefix = "unarchive:";
 
     /// <summary>The providers' feed with the server's incoming unarchive behind it: every event passes through at once,
     /// and a conversation it unarchived is announced to every client as changed, in the log's own order.</summary>
     public static IRealtimeFeed Over(IRealtimeFeed providers, IChatSettingsBackend settings, IMessageSender messages, OperationJournal journal,
         ServerUnarchive options, Action<string> log)
     {
-        var notGroups = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
         var merges = options.Merges;
-        // Whether the server takes one-to-one conversations: it reads the merges.
-        bool TakesChats() => merges is not null;
         var unarchiver = new IncomingMessageUnarchiver(settings, messages, options.State, options.Clock)
         {
-            // Before the read: one already known not to be a group while the clients take those.
-            Skips = chatId => notGroups.ContainsKey(chatId) && !TakesChats(),
-            Takes = chat =>
+            MergeOf = merges is null ? null : async (chat, cancellationToken) =>
             {
-                if (IncomingUnarchiveSplit.ServerTakes(chat)) return true;
-                // Whether a merge holds it is read next (TakesAsync).
-                if (TakesChats()) return true;
-                if (notGroups.Count >= KnownLimit) notGroups.Clear();
-                notGroups.TryAdd(chat.Id, 0);
-                return false;
-            },
-            TakesAsync = merges is null ? null : async (chat, cancellationToken) =>
-            {
-                if (IncomingUnarchiveSplit.ServerTakes(chat)) return true;
-                // In the inbox on its service, nothing is asked whoever takes it; taken, its arrivals are only noted (a
-                // reaction after an archive then cannot undo it). The merges are read only for a conversation there
-                // could be something to return.
-                if (!chat.IsArchived) return true;
-                bool held;
-                try { held = await merges.HoldsAsync(chat, cancellationToken).ConfigureAwait(false); }
+                try { return await merges.MergeOfAsync(chat, cancellationToken).ConfigureAwait(false); }
                 catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
                 {
-                    // Not knowing, the provider is not asked: an archived conversation stays archived, rather than one
-                    // a merge holds being returned on its service under the merge.
                     Write(log, $"incoming unarchive via=host merges=unreadable error={failure.GetType().Name}");
-                    return false;
+                    throw;
                 }
-                return IncomingUnarchiveSplit.ServerTakes(chat, takesChats: true, inMerge: held);
+            },
+            MergeArrived = async (chat, newest, lift, cancellationToken) =>
+            {
+                var changed = await merges!.ArrivedAsync(chat, newest, lift, cancellationToken).ConfigureAwait(false);
+                Write(log, $"incoming unarchive via=host merge={(changed ? "changed" : "unchanged")} lift={(lift ? "yes" : "no")}");
+                return changed && lift;
             },
             Submit = (chatId, attempt, cancellationToken) => SubmitAsync(settings, journal, chatId, attempt, log, cancellationToken),
             Log = line => Write(log, line),

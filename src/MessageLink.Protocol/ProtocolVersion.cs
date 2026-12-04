@@ -326,18 +326,12 @@ public static class ProtocolVersion
     /// <summary>The first version that shares the chat preferences, names, snoozes and pinned order
     /// (<see cref="SharedCategories"/>).</summary>
     public const int SharedPreferences = 3;
-    /// <summary>The first version whose server returns archived group conversations to the inbox itself, so its clients
-    /// leave them.</summary>
-    public const int ServerUnarchives = 4;
     /// <summary>The first version that shares the merges and the labels (<see cref="SharedCategories"/>), each written
     /// by compare-and-set.</summary>
     public const int SharedMerges = 5;
     /// <summary>The first version that shares the read-here marks and the private reading choice
     /// (<see cref="SharedCategories"/>).</summary>
     public const int SharedReading = 7;
-    /// <summary>The first version whose server also returns archived one-to-one conversations outside every merge to
-    /// the inbox.</summary>
-    public const int ServerUnarchivesChats = 5;
     /// <summary>The first version that shares the drafts and who owns them (<see cref="SharedCategories"/>), each
     /// chat's draft one row, last writer wins.</summary>
     public const int SharedDrafts = 6;
@@ -355,29 +349,6 @@ public static class ProtocolVersion
     /// <summary>The first version that shares the saved messages and the custom avatars
     /// (<see cref="SharedCategories"/>), and whose server keeps the saved photos' originals.</summary>
     public const int SharedSaved = 8;
-
-    /// <summary>
-    /// Whether a client connected at <paramref name="negotiated"/> leaves group conversations' incoming unarchive to
-    /// its server. Not connected counts as yes: a client that cannot reach its server cannot ask a provider either, and
-    /// a no could make a second ask beside the server's.
-    /// </summary>
-    public static bool ServerUnarchivesAt(int? negotiated) => negotiated is not { } version || version >= ServerUnarchives;
-
-    /// <summary>
-    /// Whether a client connected at <paramref name="negotiated"/> also leaves the one-to-one conversations outside its
-    /// merges to its server, which reads the merges from the shared state. Not connected counts as yes, for the reason
-    /// <see cref="ServerUnarchivesAt"/> gives.
-    /// </summary>
-    public static bool ServerUnarchivesChatsAt(int? negotiated) => negotiated is not { } version || version >= ServerUnarchivesChats;
-
-    /// <summary>
-    /// Whether a client leaves the one-to-one conversations outside its merges to its server: the server says it takes
-    /// them (<see cref="ServerLimits.UnarchivesChats"/>, from the last state it pushed), at a version that has the
-    /// duty. The version alone is not enough: a server of any version without a shared state or an identity cannot read
-    /// the merges, takes groups alone, and says so. Until a state says yes the client takes them itself; should the
-    /// server take one as well, both ask under the arrival's one id and its journal makes them one.
-    /// </summary>
-    public static bool ServerUnarchivesChatsFor(int? negotiated, ServerLimits limits) => limits.UnarchivesChats && ServerUnarchivesChatsAt(negotiated);
 
     /// <summary>
     /// The highest version both sides speak, or null when there is none: the client speaks

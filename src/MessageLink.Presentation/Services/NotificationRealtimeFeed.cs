@@ -4,8 +4,8 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-// Incoming-message work does not depend on UI paging or consume a second provider connection. The host of the client modes runs it over the providers'
-// feed with no observer (notifications are each window's), for its incoming unarchive alone.
+// Incoming-message work does not depend on UI paging or consume a second provider connection. A client runs it for its notifications; the server runs it over
+// the providers' feed with no observer (notifications are each window's), for its incoming unarchive alone.
 public sealed class NotificationRealtimeFeed(IRealtimeFeed inner, NotificationObserver? observer,
     IncomingMessageUnarchiver? unarchiver = null) : IRealtimeFeed
 {
@@ -32,8 +32,8 @@ public sealed class NotificationRealtimeFeed(IRealtimeFeed inner, NotificationOb
     /// <summary>Where a notification that failed is told, in fixed words: the exception's type and HRESULT, never its message, which can carry a name.</summary>
     public Action<string>? Log { get; init; }
 
-    // One event of the queue. A retry carries what the first look decided (the arrival is returning to the inbox) and does not decide it again.
-    private sealed record Work(RealtimeEvent Change, int Attempt = 0, bool LeftToServer = false);
+    // One event of the queue, and how many times its notification was looked at.
+    private sealed record Work(RealtimeEvent Change, int Attempt = 0);
 
     // The lookup failed because the connection did, not because of what was looked up.
     private static bool IsConnectionFailure(Exception failure) =>
@@ -67,25 +67,21 @@ public sealed class NotificationRealtimeFeed(IRealtimeFeed inner, NotificationOb
                     try
                     {
                         var restart = new RealtimeEvent(RealtimeKind.ResyncRequired, ReceivedAt: DateTimeOffset.UtcNow);
-                        if (unarchiver is not null) await unarchiver.DecideAsync(restart, lifetime.Token);
+                        if (unarchiver is not null) await unarchiver.ObserveAsync(restart, lifetime.Token);
                         if (observer is not null) await observer.ObserveAsync(restart, lifetime.Token);
                     }
                     catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
                     catch (Exception) { }
-                var outcome = default(UnarchiveOutcome);
                 // The archive change is decided once, with the first look; a retry is only of the notification.
                 if (work.Attempt == 0)
                     try
                     {
-                        if (unarchiver is not null && (outcome = await unarchiver.DecideAsync(change, lifetime.Token)).Unarchived)
+                        if (unarchiver is not null && await unarchiver.ObserveAsync(change, lifetime.Token))
                             await receive(new(RealtimeKind.ChatChanged, change.ChatId, Scope: change.Scope), lifetime.Token);
                     }
                     catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
                     catch (Exception) { /* Keep the provider's state; never retry an uncertain archive change. */ }
-                var leftToServer = work.Attempt == 0 ? outcome.LeftToServer : work.LeftToServer;
-                // Read the confirmed archive state before deciding whether to show this arrival's notification. One the server is returning to the inbox
-                // is still archived here for a moment, and is judged as the inbox will show it.
-                try { if (observer is not null) await observer.ObserveAsync(change, lifetime.Token, unarchiving: leftToServer); }
+                try { if (observer is not null) await observer.ObserveAsync(change, lifetime.Token); }
                 catch (OperationCanceledException) when (lifetime.IsCancellationRequested) { break; }
                 catch (Exception failure)
                 {
@@ -93,7 +89,7 @@ public sealed class NotificationRealtimeFeed(IRealtimeFeed inner, NotificationOb
                     var retry = IsConnectionFailure(failure);
                     try { Log?.Invoke($"notification show failed type={failure.GetType().Name} hresult=0x{failure.HResult:X8} retry={(retry ? "yes" : "no")}"); }
                     catch (Exception) { /* a logger that fails must not fail the feed */ }
-                    if (retry) Retry(work with { LeftToServer = leftToServer });
+                    if (retry) Retry(work);
                 }
             }
         }, CancellationToken.None);

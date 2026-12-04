@@ -43,11 +43,9 @@ public sealed record ScopeState(string Scope, bool Connected, bool Configured, b
 /// it does not run either way.</param>
 /// <param name="VoiceAbsent">The same for Google Voice.</param>
 /// <param name="InstagramAbsent">The same for Instagram.</param>
-/// <param name="UnarchivesChats">This server returns archived one-to-one conversations outside every merge to the inbox
-/// itself: it runs the incoming unarchive and can read the merges from its shared state. A client then leaves them to
-/// it; otherwise (false, which is also what a server from before the flag says) the client returns them itself. Stated
-/// rather than inferred from the protocol version, since a server of any version may lack the shared state or the
-/// identity the merges are read by.</param>
+/// <param name="UnarchivesChats">This server returns every archived conversation and merge to the inbox when a message
+/// arrives in it. No client reads it now; an app installed from before the server took every one reads it to leave
+/// the one-to-one conversations to it.</param>
 /// <param name="FiresScheduled">This server keeps and fires its clients' scheduled sends itself (protocol 9): it serves
 /// <c>scheduled.*</c> and writes the <c>scheduled:</c> rows. False (an in-process host, the loopback, a host from
 /// before the flag) means the client keeps and fires its own. A client of a host of 9 or later never fires one itself

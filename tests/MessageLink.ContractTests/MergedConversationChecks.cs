@@ -158,14 +158,24 @@ internal static class MergedConversationChecks
         Console.WriteLine("PASS A confirmed photo preserves its merged timeline row and source even when another provider uses the same message ID");
 
         await f.Merges.SetAsync(id, g => g with { Archived = true });
-        var unarchiver = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock(), f.Merges);
+        var unarchiver = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock()) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
+            {
+                if (!lift || f.Merges.Find(f.Merges.DisplayId(chat.Id)) is not { Archived: true } held) return false;
+                await f.Merges.SetAsync(held.Id, g => g with { Archived = false });
+                return true;
+            } };
         await unarchiver.ObserveAsync(new(RealtimeKind.Connected, Scope: "google-direct:", ReceivedAt: At.AddMinutes(-1)), default);
         Check(await unarchiver.ObserveAsync(new(RealtimeKind.MessageChanged, a.Id, ["newest"], true), default));
         Check(f.Merges.Find(id)?.Archived == false && f.Backend.SettingsWrites == 0);
         await f.Merges.SetAsync(id, g => g with { Archived = true });
         Check(!await unarchiver.ObserveAsync(new(RealtimeKind.MessageChanged, a.Id, ["newest"], true), default));
         Check(f.Merges.Find(id)?.Archived == true);
-        var restarted = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock(), f.Merges);
+        var restarted = new IncomingMessageUnarchiver(f.Backend, f.Backend, f.State, new Clock()) { MergeOf = (chat, _) => Task.FromResult(f.Merges.Find(f.Merges.DisplayId(chat.Id))), MergeArrived = async (chat, _, lift, _) =>
+            {
+                if (!lift || f.Merges.Find(f.Merges.DisplayId(chat.Id)) is not { Archived: true } held) return false;
+                await f.Merges.SetAsync(held.Id, g => g with { Archived = false });
+                return true;
+            } };
         await restarted.ObserveAsync(new(RealtimeKind.Connected, Scope: "google-direct:", ReceivedAt: At.AddMinutes(-1)), default);
         Check(!await restarted.ObserveAsync(new(RealtimeKind.MessageChanged, a.Id, ["newest"], true), default));
         Console.WriteLine("PASS New incoming unarchives only the local merged row and replay cannot undo a later archive");

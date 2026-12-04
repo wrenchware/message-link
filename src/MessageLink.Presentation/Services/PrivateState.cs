@@ -82,6 +82,13 @@ public sealed class PrivateState
         return values;
     }
     public Task RemoveKeyAsync(string key) => store.DeleteAsync(key);
+    // Every row of a category, whatever profile or conversation it was kept for: a category nothing writes any more. Returns how many went.
+    public async Task<int> ForgetCategoryAsync(string category)
+    {
+        var keys = await store.KeysAsync(category + ":");
+        foreach (var key in keys) await store.DeleteAsync(key);
+        return keys.Count;
+    }
     // Which of these ids have a row for this profile, matched by digest like RemoveIdsAsync: nothing is read or decrypted.
     public async Task<IReadOnlySet<string>> ExistingIdsAsync(string profile, string category, IEnumerable<string> ids)
     {

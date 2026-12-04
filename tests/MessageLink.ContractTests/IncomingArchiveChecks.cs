@@ -44,12 +44,6 @@ internal static class IncomingArchiveChecks
                 Check(!await f.Observer.ObserveAsync(e, default));
             Check(f.Backend.Mutations == 0);
         });
-        await Test("a lost link to the server does not stop later arrivals counting", async () =>
-        {
-            var f = new Fixture(); await f.ConnectAsync();
-            Check(!await f.Observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default));
-            Check(await f.Observer.ObserveAsync(f.Event, default) && f.Backend.Mutations == 1);
-        });
         await Test("spam, merged chats and unavailable archive capability never mutate", async () =>
         {
             foreach (var mode in new[] { "spam", "merged", "unsupported" })
@@ -161,7 +155,9 @@ internal static class IncomingArchiveChecks
                 await done.Task.WaitAsync(stop.Token);
                 Check(f.Backend.Mutations == 1 && f.Backend.Reads == 0 && f.Backend.Sends == 0);
                 Check(refreshed.Task.IsCompleted == (mode != "failure"));
-                Check(presenter.Shown == (mode == "notify" ? 1 : 0));
+                // Announced as the inbox will show it once the arrival returns it; one whose unarchive failed was still shown, the
+                // safer mistake.
+                Check(presenter.Shown == (mode is "notify" or "failure" ? 1 : 0));
                 stop.Cancel();
                 try { await running; } catch (OperationCanceledException) { }
             });

@@ -262,7 +262,7 @@ internal static class NotificationChecks
             var fixture = await Fixture.CreateAsync(); await fixture.Router.HandleAsync("../credentials", "reply", "reply");
             Check(fixture.Backend.Sends == 0);
         });
-        foreach (var suppression in new[] { "outgoing", "muted", "read", "archived", "active", "focused on another chat", "backfill", "edited", "deleted", "disabled", "snoozed" })
+        foreach (var suppression in new[] { "outgoing", "muted", "read", "active", "focused on another chat", "backfill", "edited", "deleted", "disabled", "snoozed" })
             await Test($"Notification policy suppresses {suppression}", async () =>
             {
                 var fixture = await Fixture.CreateAsync(); fixture.Store.Record = null;

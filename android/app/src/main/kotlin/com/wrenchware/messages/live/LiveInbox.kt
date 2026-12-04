@@ -866,7 +866,6 @@ class LiveInbox(
                 if (change.isNewMessage == true && !catchUp.replaying) {
                     // Where the frames carry them, typing ends by the frame that brings the message (historyChanged, rowChanged).
                     if (!framed) typingNotes.landed(chatId, arrived.ifEmpty { listOfNotNull(summaries[chatId]?.preview) })
-                    unarchiveMergeOnArrival(chatId, change.ids.orEmpty())
                 }
                 if (change.isNewMessage == true && !framed && conversation != null && isVisible(chatId)) {
                     val open = visible!!
@@ -883,27 +882,6 @@ class LiveInbox(
             else -> {}
         }
         return null
-    }
-
-    /**
-     * A message just arrived from someone else in a member of an archived merge brings the merge back to the inbox, as the PC's IncomingMessageUnarchiver
-     * does: a merge's archive is the merges row's, which each client changes itself (the server's host returns only the conversations outside merges).
-     * Without this a merge archived from the phone would stay hidden when its person writes, unless the PC is running. Both writing false is the same
-     * row; a message older than [ARRIVAL_WINDOW] (a catch-up, not an arrival) leaves it be.
-     */
-    private suspend fun unarchiveMergeOnArrival(chatId: String, ids: List<String>) {
-        val merge = shared().merges.firstOrNull { m -> m.archived && m.members.any { it.id == chatId } } ?: return
-        val now = Instant.now()
-        // Read back here, though the history frame that follows carries the message: only this event says the message is new, and only for a member of an
-        // archived merge, which is rare.
-        val arrived = ids.any { id ->
-            val message = threadCopy.messagesOf(chatId)?.firstOrNull { it.id == id } ?: resolve(chatId, id, "unarchive")
-            message != null && !message.isOutgoing && !message.isHidden && message.type != "system" &&
-                Duration.between(message.timestamp, now) < ARRIVAL_WINDOW
-        }
-        if (!arrived) return
-        log("live merge unarchived on arrival")
-        writeShared { setMergeFields(merge.id, mapOf("Archived" to JsonPrimitive(false))) }
     }
 
     // ---- Reads ----
@@ -3261,8 +3239,6 @@ class LiveInbox(
         const val CALL_READ_PACE_MS = 200L
         /** A send that went with no receipt and whose copy has not been seen by then says Not confirmed yet (the PC's last lookup, at 120 s). */
         const val UNCONFIRMED_AFTER_MS = 120_000L
-        /** How recent a message must be to count as arriving now, for bringing an archived merge back: older ones are a catch-up being read. */
-        val ARRIVAL_WINDOW: Duration = Duration.ofMinutes(2)
         /** How many copies held are compared with the server's at most ([compareCopies]); CatchUp says how often. */
         const val CHECK_COPIES = 64
         /** The pause between the list's conversations read ahead of opening ([keepAhead]). */

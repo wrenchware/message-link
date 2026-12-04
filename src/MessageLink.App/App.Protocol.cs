@@ -115,30 +115,4 @@ public partial class App
     // The port set every decorator below wraps (ClientPortRegistrations.AddPorts): the server's proxies, or the sample's stand-ins (HostingMode.Sample), and
     // nothing else: no provider, router or helper is ever in this process.
     private static ClientPorts PortSet(IServiceProvider provider) => provider.GetRequiredService<ClientPorts>();
-
-    // Returning an archived conversation to the inbox when a message arrives. In the sample, where nothing arrives, the plain
-    // unarchiver over its refusing settings port. A client of a server leaves group conversations to a server of protocol 4 or later, and the one-to-one
-    // conversations outside its merges to one of 5 or later (which reads the merges), which returns them once for every client; it does the rest itself (its
-    // merges always), deciding by each arrival's connection (IncomingUnarchiveSplit). Its own asks carry an id made from the arriving event alone
-    // (IncomingMessageUnarchiver.ArrivalId), so the server's journal makes every ask for one arrival, two clients' or a client's and its own, one.
-    private static IncomingMessageUnarchiver IncomingUnarchiver(IServiceProvider provider)
-    {
-        var settings = provider.GetRequiredService<IChatSettingsBackend>();
-        var messages = provider.GetRequiredService<IMessageSender>();
-        var state = provider.GetRequiredService<PrivateState>();
-        var merges = provider.GetRequiredService<MergedConversations>();
-        if (provider.GetService<ProtocolSeams>() is not { } seams) return new IncomingMessageUnarchiver(settings, messages, state, merges: merges);
-        return new IncomingMessageUnarchiver(settings, messages, state, merges: merges)
-        {
-            // The version read once, so both answers are the same connection's. Groups go by the version; one-to-one conversations by what the server says
-            // it does (ServerLimits.UnarchivesChats), since a server that cannot read the merges takes none whatever its version. A conversation this client no
-            // longer merges but whose unmerge has not reached the server yet is the client's: the server, reading the merges it holds, still leaves it to the
-            // merge (ServerMayHold).
-            Takes = chat => seams.Client.Version is var version
-                && (IncomingUnarchiveSplit.ClientTakes(ProtocolVersion.ServerUnarchivesAt(version), ProtocolVersion.ServerUnarchivesChatsFor(version, seams.State.Limits), chat)
-                    || merges.ServerMayHold(chat.Id)),
-            Submit = (chatId, attempt, cancellationToken) => seams.Messaging.UnarchiveAsync(attempt, chatId, cancellationToken),
-            Log = AppLog.Write,
-        };
-    }
 }

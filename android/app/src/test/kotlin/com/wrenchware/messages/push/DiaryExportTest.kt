@@ -19,7 +19,6 @@ class DiaryExportTest {
             "live read held back reason=stale members=2",
             "live read early taken back count=1 stayed_ms=-1",
             "live push missing app reported outcome=taken",
-            "live merge unarchived on arrival",
             "live upload type=image/jpeg bytes=482113",
             "live failed type=",
             "session probe slow ms=2500 kept=mutation",

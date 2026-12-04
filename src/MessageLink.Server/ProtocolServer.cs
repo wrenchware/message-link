@@ -206,13 +206,13 @@ internal sealed class ProtocolServer : IDisposable
             ? new ConversationHistory(historyStore, messaging, messaging, messaging, messaging, messaging, messaging, log, messaging)
             : null;
         if (history is not null) source = history.Over(source);
-        // Whether this server returns the one-to-one conversations too, put in its state (ServerLimits.UnarchivesChats)
-        // for its clients to split by.
+        // Whether this server returns archived conversations to the inbox, put in its state (ServerLimits.UnarchivesChats)
+        // for apps installed from before it took every one.
         var unarchivesChats = false;
         if (options.IncomingUnarchive is { } unarchive)
         {
-            // With a shared state and an identity the merges are a row the server can read, and it takes the one-to-one
-            // conversations outside them too; without, groups alone.
+            // With a shared state and an identity the merges are a row the server reads and returns an archived merge in;
+            // without a shared state there are no merges.
             if (options.SharedState is { } rows && options.ServerTokens is not null && unarchive.Merges is null)
                 unarchive = unarchive with
                 {
@@ -221,7 +221,7 @@ internal sealed class ProtocolServer : IDisposable
                     // conversation (it throws).
                     Merges = new SharedMergeMembership(rows),
                 };
-            unarchivesChats = unarchive.Merges is not null;
+            unarchivesChats = true;
             source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, unarchive, log);
             log("incoming unarchive via=host");
             // The Marketplace label: one labeller and one memory for every device, writing the shared book as a client

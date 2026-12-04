@@ -127,19 +127,6 @@ public sealed class MessagingProxy(ProtocolClient client, ServerStateCache state
         client.CallAsync<ChatIdParams, ChatSettings>(ProtocolMethods.ChatsSettings, new(chatId), cancellationToken);
     public Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default) =>
         client.MutateAsync<ChatSetParams, ChatSummary>(ProtocolMethods.ChatsSet, new(ProtocolClient.NewOperationId(), chatId, setting, value), cancellationToken);
-    /// <summary>
-    /// The start of the operation id of an incoming unarchive, a client's (<see cref="UnarchiveAsync"/>) and a server's
-    /// own alike, so that asks for one arrival from either are one operation in the server's journal.
-    /// </summary>
-    public const string UnarchiveOperationPrefix = "unarchive:";
-
-    /// <summary>
-    /// A client of a server's incoming unarchive: <c>chats.set</c> under an id made from the arriving event
-    /// (<paramref name="attempt"/>) rather than a new one, so every reader of the same arrival, another client or the
-    /// server, asks with the same id and the server's journal makes them one.
-    /// </summary>
-    public Task<ChatSummary> UnarchiveAsync(string attempt, string chatId, CancellationToken cancellationToken = default) =>
-        client.MutateAsync<ChatSetParams, ChatSummary>(ProtocolMethods.ChatsSet, new(UnarchiveOperationPrefix + attempt, chatId, ChatSetting.Archived, false), cancellationToken);
     public Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default) =>
         client.MutateAsync(ProtocolMethods.ChatsDelete, new ChatMutationParams(ProtocolClient.NewOperationId(), chatId), cancellationToken);
 

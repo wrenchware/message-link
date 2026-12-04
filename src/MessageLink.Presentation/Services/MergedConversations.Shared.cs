@@ -20,19 +20,6 @@ public sealed partial class MergedConversations
     /// </summary>
     public event EventHandler<MergesDropped>? ChangedElsewhere;
 
-    /// <summary>
-    /// Whether the merges the server last held hold <paramref name="chatId"/> while this device's own changes to them are still on their way (a client of a
-    /// server only). Such a conversation this device no longer merges is the client's to return to the inbox (IncomingUnarchiveSplit): its server, which
-    /// reads the merges it holds, still leaves it to the merge. False whenever nothing is on its way, and always in process.
-    /// </summary>
-    public bool ServerMayHold(string chatId)
-    {
-        if (row.Unconfirmed == 0) return false;
-        foreach (var group in row.ServerValue)
-            if (Members(group).Any(member => member.Id == chatId)) return true;
-        return false;
-    }
-
     /// <summary>Completes once this device's own merge changes are done with (<see cref="SharedRow{T, TNote}.Settled"/>).</summary>
     public Task Settled => row.Settled;
 

@@ -55,7 +55,6 @@ IStateProtector = WindowsStateProtector
 ITypingService = PrivateReadingGate | SampleConversations.Fixture
 IUiDispatcher = UiDispatcher
 IVideoFrameExtractor = WindowsVideoFrameExtractor
-IncomingMessageUnarchiver = IncomingMessageUnarchiver
 InterruptedSends = InterruptedSends
 JumpListIcons = JumpListIcons
 LabelStore = LabelStore

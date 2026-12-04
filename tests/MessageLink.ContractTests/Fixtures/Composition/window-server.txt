@@ -58,7 +58,6 @@ IThreadCopies = ThreadCopies
 ITypingService = PrivateReadingGate
 IUiDispatcher = UiDispatcher
 IVideoFrameExtractor = WindowsVideoFrameExtractor
-IncomingMessageUnarchiver = IncomingMessageUnarchiver
 InterruptedSends = InterruptedSends
 JumpListIcons = JumpListIcons
 LabelStore = LabelStore

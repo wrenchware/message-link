@@ -87,6 +87,7 @@ public sealed class ConsoleSender : IDisposable
         outbox.ItemChanged += Outbox_ItemChanged;
         outbox.Resolved += Outbox_Resolved;
         outbox.BatchResolved += Outbox_BatchResolved;
+        outbox.Ended += Outbox_Ended;
     }
 
     public void Dispose()
@@ -94,6 +95,7 @@ public sealed class ConsoleSender : IDisposable
         outbox.ItemChanged -= Outbox_ItemChanged;
         outbox.Resolved -= Outbox_Resolved;
         outbox.BatchResolved -= Outbox_BatchResolved;
+        outbox.Ended -= Outbox_Ended;
     }
 
     /// <summary>
@@ -200,6 +202,8 @@ public sealed class ConsoleSender : IDisposable
     /// resolved to. Null when it is none of them.</summary>
     public string? ClaimEcho(ChatMessage message)
     {
+        // A copy of a console send with no receipt to say so is known by its words, as the window knows it: the outbox settles it first.
+        outbox.TakeCopies([message]);
         lock (gate)
             foreach (var item in tracked.Values)
                 if (item.ChatId == message.ChatId && item.Ids.Contains(message.Id)) return item.LocalId;
@@ -249,6 +253,14 @@ public sealed class ConsoleSender : IDisposable
         lock (gate)
             foreach (var (localId, _) in early.ToArray())
                 if (outbox.Find(localId) is { ConfirmedId: { } id } found && id == message.Id) early[localId] = found;
+    }
+
+    // Settled by its copy: the copy is its echo.
+    private void Outbox_Ended(object? source, SendEnded ended)
+    {
+        if (ended.Copy is not { } copy) return;
+        lock (gate)
+            if (tracked.TryGetValue(ended.Send.LocalId, out var item)) { item.Ids.Add(copy.Id); item.Confirmed = true; }
     }
 
     private void Outbox_BatchResolved(object? source, ResolvedOutgoingBatch batch)
@@ -305,11 +317,19 @@ public sealed class ConsoleSender : IDisposable
         else
         {
             lock (gate) item.InOutbox = false;
-            bool accepted;
-            lock (gate) accepted = item.Ids.Count > 0;
-            // Removed after the provider accepted it: confirmed. A refusal taken back by the composer stays refused; a send
-            // that vanished before any answer (the account changed under it) has no known outcome.
-            next = accepted ? ConsoleSendState.Sent : item.State == ConsoleSendState.NotSent ? ConsoleSendState.NotSent : ConsoleSendState.Unknown;
+            // How it left the outbox, in the console's words. The account changing under it leaves what it was: accepted is
+            // sent, refused is not, anything else unknown.
+            next = outbox.EndOf(localId) switch
+            {
+                SendEnd.Confirmed => ConsoleSendState.Sent,
+                SendEnd.Removed or SendEnd.Undone or SendEnd.Withheld => ConsoleSendState.NotSent,
+                _ => item.State switch
+                {
+                    ConsoleSendState.Sent or ConsoleSendState.Unconfirmed => ConsoleSendState.Sent,
+                    ConsoleSendState.NotSent => ConsoleSendState.NotSent,
+                    _ => ConsoleSendState.Unknown,
+                },
+            };
             if (next == ConsoleSendState.Unknown && item.State != ConsoleSendState.Unknown)
                 notice = "Outcome unknown. Check the conversation (/msgs) before sending again.";
         }

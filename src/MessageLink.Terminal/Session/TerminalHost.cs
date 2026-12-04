@@ -93,15 +93,7 @@ internal sealed partial class TerminalHost : IConsoleHost
             var items = new List<ConsoleQueueItem>();
             foreach (var sending in parts.Outbox.Unsettled)
             {
-                ConsoleQueueState? state = sending.State switch
-                {
-                    OutgoingState.Sending => ConsoleQueueState.Sending,
-                    OutgoingState.Pending => ConsoleQueueState.Pending,
-                    OutgoingState.Unknown => ConsoleQueueState.Unknown,
-                    OutgoingState.Held => ConsoleQueueState.Held,
-                    _ => null,
-                };
-                if (state is { } inFlight) items.Add(new(inFlight, sending.ChatId, sending.Text, sending.CreatedAt));
+                if (sending.State.Queue() is { } inFlight) items.Add(new(inFlight, sending.ChatId, sending.Text, sending.CreatedAt));
             }
             items.AddRange(serverQueue);
             return [.. items.OrderBy(item => item.Created)];

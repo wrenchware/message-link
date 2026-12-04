@@ -116,7 +116,7 @@ internal static class SendingChecks
             using var history = new ConversationViewModel(new Reader(), new());
             history.AttachOutbox(outbox); await history.OpenAsync(Chat("c"));
             var sending = outbox.SendAsync("c", "hello");
-            Check(outbox.ForChat("c").Single() is { State: OutgoingState.Pending, Unconfirmed: false });
+            Check(outbox.ForChat("c").Single() is { State: OutgoingState.Pending });
             Check(history.Messages.Single() is { Status: "Sending…", AttentionText: "" });
             confirmation.SetResult(Message("c"));
             await sending;
@@ -156,8 +156,8 @@ internal static class SendingChecks
             using var history = new ConversationViewModel(new Reader(), new());
             history.AttachOutbox(outbox); await history.OpenAsync(Chat("c"));
             await outbox.SendAsync("c", "hello");
-            for (var waited = 0; waited < 250 && !outbox.ForChat("c").Single().Unconfirmed; waited++) await Task.Delay(20);
-            Check(outbox.ForChat("c").Single() is { State: OutgoingState.Pending, Unconfirmed: true } && sends == 1 && lookups == 6);
+            for (var waited = 0; waited < 250 && outbox.ForChat("c").Single().State != OutgoingState.Unconfirmed; waited++) await Task.Delay(20);
+            Check(outbox.ForChat("c").Single() is { State: OutgoingState.Unconfirmed } && sends == 1 && lookups == 6);
             // Six: a lookup that throws is "not yet" like any other, so the four quick lookups all run, then the two
             // follow-ups. The outbox knows at once; the row follows within the coalescing window: everything after the
             // message first appearing shares one render. See ConversationViewModel.OutboxChanged.

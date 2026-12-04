@@ -1468,6 +1468,7 @@ await Suite.Run(KeptHistoryChecks.RunAsync);
 await Suite.Run(GoogleResetChecks.RunAsync);
 await Suite.Run(MessageDetailsChecks.Run);
 await Suite.Run(PendingRowsChecks.Run);
+await Suite.Run(OutboxLifecycleChecks.RunAsync);
 await Suite.Run(ConversationReadingChecks.RunAsync);
 await Suite.Run(ComposerPolishChecks.RunAsync);
 await Suite.Run(GifCatalogChecks.RunAsync);

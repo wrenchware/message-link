@@ -106,6 +106,19 @@ public static class ProtocolErrors
     /// does not know becomes a <see cref="BackendFailure.ServerError"/>, so a newer server cannot crash an older
     /// client.
     /// </summary>
+    /// <summary>
+    /// <see cref="ToException"/> for a mutation's error, read for what it says about the outcome: a code this build does
+    /// not know, and the server's own failure (which can follow the provider call, as when its answer cannot be written),
+    /// say nothing certain, so they are unknown. What a client's call throws and what the server's scheduled outlet reads
+    /// (SendAnswer) both come from here.
+    /// </summary>
+    public static Exception OfMutation(ProtocolError error)
+    {
+        if (!IsKnown(error.Code)) return new SendException(true, ProtocolClient.UncertainSentence);
+        var exception = ToException(error);
+        return exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal } ? new SendException(true, ProtocolClient.UncertainSentence) : exception;
+    }
+
     public static Exception ToException(ProtocolError error)
     {
         if (error.OutcomeUnknown || error.Code == ProtocolErrorCodes.OutcomeUnknown) return new SendException(true, error.Message);

@@ -11,13 +11,13 @@ public enum ConsoleVerbosity { Quiet, Normal, All }
 public enum ConsoleServiceState { Connected, Offline, Unconfigured, SignInNeeded }
 
 /// <summary>A send the console lists: one still being followed (<see cref="ConsoleStates.InFlight"/>), one scheduled, or one the server says did not go.</summary>
-public enum ConsoleQueueState { Sending, Pending, Unknown, Held, Scheduled, NotSent }
+public enum ConsoleQueueState { Sending, Pending, Unconfirmed, Unknown, Held, Scheduled, NotSent }
 
 /// <summary>The console states' words, in one place.</summary>
 public static class ConsoleStates
 {
     /// <summary>Still being followed: its outcome is not settled yet, or not known.</summary>
-    public static bool InFlight(this ConsoleQueueState state) => state is ConsoleQueueState.Sending or ConsoleQueueState.Pending or ConsoleQueueState.Unknown or ConsoleQueueState.Held;
+    public static bool InFlight(this ConsoleQueueState state) => state is ConsoleQueueState.Sending or ConsoleQueueState.Pending or ConsoleQueueState.Unconfirmed or ConsoleQueueState.Unknown or ConsoleQueueState.Held;
 
     public static string Word(this ConsoleServiceState state) => state switch
     {
@@ -28,10 +28,23 @@ public static class ConsoleStates
         _ => throw new ArgumentOutOfRangeException(nameof(state)),
     };
 
+    /// <summary>An outbox send as the console's queue lists it: the state its row in the window shows (PendingRows.StateOf), in the
+    /// console's word. Null for a refused send, which the queue leaves to its conversation.</summary>
+    public static ConsoleQueueState? Queue(this OutgoingState state) => state switch
+    {
+        OutgoingState.Sending => ConsoleQueueState.Sending,
+        OutgoingState.Pending => ConsoleQueueState.Pending,
+        OutgoingState.Unconfirmed => ConsoleQueueState.Unconfirmed,
+        OutgoingState.Unknown => ConsoleQueueState.Unknown,
+        OutgoingState.Held => ConsoleQueueState.Held,
+        _ => null,
+    };
+
     public static string Word(this ConsoleQueueState state) => state switch
     {
         ConsoleQueueState.Sending => "sending",
         ConsoleQueueState.Pending => "pending",
+        ConsoleQueueState.Unconfirmed => "unconfirmed",
         ConsoleQueueState.Unknown => "unknown",
         ConsoleQueueState.Held => "held",
         ConsoleQueueState.Scheduled => "scheduled",

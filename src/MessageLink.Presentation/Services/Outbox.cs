@@ -6,14 +6,50 @@ namespace MessageLink.Presentation.Services;
 /// <summary>The outbox would not hold a send (too many pending, or that id already taken): thrown before anything of it was placed or announced.</summary>
 public sealed class OutboxRefusedException(string message) : InvalidOperationException(message);
 
-// Held (appended) is Undo send's wait: on this PC only, nothing has reached the provider yet.
-public enum OutgoingState { Sending, Pending, Rejected, Unknown, Held }
+/// <summary>
+/// Where a send in the outbox is. Its moves are the outbox's alone (<see cref="Outbox"/>'s move table), and every
+/// consumer only shows the state it is in.
+/// </summary>
+public enum OutgoingState
+{
+    /// <summary>Undo send's wait: on this PC only, nothing has reached the provider yet.</summary>
+    Held,
+    /// <summary>Handed to the provider, with no answer yet; or waiting for the photos before it.</summary>
+    Sending,
+    /// <summary>Accepted. With a receipt (<see cref="OutgoingMessage.PendingId"/>) its lookups confirm it; without one, its
+    /// copy's words do.</summary>
+    Pending,
+    /// <summary>Accepted, and every automatic check has ended without the provider knowing it. Still settled by its
+    /// copy or Check again; never sent again.</summary>
+    Unconfirmed,
+    /// <summary>May or may not have gone. Settled by the server's journal or by its copy; never sent again.</summary>
+    Unknown,
+    /// <summary>Refused: certainly not sent. Retry sends it again, once, as a new send.</summary>
+    Rejected,
+}
+
+/// <summary>How a send left the outbox.</summary>
+public enum SendEnd
+{
+    /// <summary>It went: a lookup found it, or its copy came.</summary>
+    Confirmed,
+    /// <summary>Taken back before it reached the provider: Undo send, or quitting during its wait.</summary>
+    Undone,
+    /// <summary>Not sent, because what it waited for was not (a photo before it), or the photo set it was part of stopped.</summary>
+    Withheld,
+    /// <summary>A refused send taken out: removed, given back to edit, or forgotten.</summary>
+    Removed,
+    /// <summary>The account changed under it, whatever it was doing.</summary>
+    Cleared,
+}
+
+/// <summary>A send left the outbox: as it was last, how it ended, and the copy that settled it when one did.</summary>
+public sealed record SendEnded(OutgoingMessage Send, SendEnd End, ChatMessage? Copy = null);
+
 public sealed record OutgoingMessage(string LocalId, string ChatId, string Text, DateTimeOffset CreatedAt,
     OutgoingState State, string? PendingId = null, string? Explanation = null, string? ConfirmedId = null, bool CanRestoreText = true,
     string? ReplyToId = null, IReadOnlyList<MessageAttachment>? Attachments = null,
-    // Set once every automatic confirmation check has finished without the provider knowing the message. Every send is
-    // briefly pending between its receipt and its echo; only one still unknown after the background checks says so.
-    bool Unconfirmed = false, IReadOnlyList<string>? PendingMessageIds = null,
+    IReadOnlyList<string>? PendingMessageIds = null,
     // The server's name for an unknown send whose connection ended before its answer (SendException.OperationId), so the server's journal
     // can later say what became of it. Never shown.
     string? OperationId = null);
@@ -48,25 +84,85 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     // One send by its local id, each time its state changes and once more when it leaves the outbox (Find is then null).
     // Changed names only the conversation, which is all a composer needs; a caller following one send needs this.
     public event EventHandler<string>? ItemChanged;
+    /// <summary>A send left the outbox, with how it ended; raised before the <see cref="ItemChanged"/> that says it is gone.</summary>
+    public event EventHandler<SendEnded>? Ended;
     // One line per send's outcome (send outcome=... ms=...), reported rather than logged: this class is shared presentation
     // and knows nothing about where a log lives. Words and numbers only, never a conversation, message or its text.
     public event EventHandler<string>? Timed;
     // When each send in the outbox began, as a monotonic stamp (Stopwatch.GetTimestamp), by local id. The clock starts when
     // the send is accepted here, and again when a wait that is not the provider's ends: Undo send's hold, and the photos
-    // that words queued behind them wait for. Dropped with the send (Notify), kept while it is unconfirmed so a late echo
+    // that words queued behind them wait for. Dropped with the send (End), kept while it is unconfirmed so a late echo
     // still reports how long it really took.
     private readonly Dictionary<string, long> started = [];
     public OutgoingMessage? Find(string localId) => messages.GetValueOrDefault(localId);
-    private void Notify(string chatId, string localId)
+
+    // ---- The send's moves: the one place its state changes ----
+
+    // Where a send in each state may go next. A change within a state (an id learned) is not a move.
+    private static readonly Dictionary<OutgoingState, OutgoingState[]> Moves = new()
     {
-        if (!messages.ContainsKey(localId))
+        [OutgoingState.Held] = [OutgoingState.Sending, OutgoingState.Rejected],
+        [OutgoingState.Sending] = [OutgoingState.Pending, OutgoingState.Unknown, OutgoingState.Rejected],
+        [OutgoingState.Pending] = [OutgoingState.Unconfirmed],
+        [OutgoingState.Unconfirmed] = [],
+        [OutgoingState.Unknown] = [OutgoingState.Pending, OutgoingState.Rejected],
+        [OutgoingState.Rejected] = [OutgoingState.Sending],
+    };
+    // The states each ending is reached from. Cleared ends any.
+    private static readonly Dictionary<SendEnd, OutgoingState[]> Ends = new()
+    {
+        [SendEnd.Confirmed] = [OutgoingState.Sending, OutgoingState.Pending, OutgoingState.Unconfirmed, OutgoingState.Unknown],
+        [SendEnd.Undone] = [OutgoingState.Held, OutgoingState.Sending],
+        [SendEnd.Withheld] = [OutgoingState.Sending],
+        [SendEnd.Removed] = [OutgoingState.Rejected],
+        [SendEnd.Cleared] = Enum.GetValues<OutgoingState>(),
+    };
+
+    // Changes a send, along a move it can make; anything else is reported and refused. Null when it is not here or the move
+    // was refused.
+    private OutgoingMessage? Move(string localId, Func<OutgoingMessage, OutgoingMessage> change)
+    {
+        if (!messages.TryGetValue(localId, out var item)) return null;
+        var next = change(item);
+        if (next.State != item.State && !Moves[item.State].Contains(next.State))
         {
-            started.Remove(localId); resends.Remove(localId);
-            // A refused send taken out of the conversation (Remove, Edit) is dealt with: its record on the server goes too.
-            if (refusedAs.Remove(localId, out var name)) RefusalSettled?.Invoke(this, name);
+            Timed?.Invoke(this, $"send move refused from={Word(item.State)} to={Word(next.State)}");
+            return null;
         }
-        Changed?.Invoke(this, chatId); ItemChanged?.Invoke(this, localId);
+        messages[localId] = next;
+        Notify(next.ChatId, localId);
+        return next;
     }
+
+    // Takes a send out with how it ended. False when it is not here, or cannot end so from where it is.
+    private bool End(string localId, SendEnd end, ChatMessage? copy = null)
+    {
+        if (!messages.TryGetValue(localId, out var item)) return false;
+        if (!Ends[end].Contains(item.State))
+        {
+            Timed?.Invoke(this, $"send end refused from={Word(item.State)} to={end.ToString().ToLowerInvariant()}");
+            return false;
+        }
+        messages.Remove(localId);
+        started.Remove(localId); resends.Remove(localId);
+        endings[localId] = end;
+        PendingRows.Keep(endings, endingOrder, localId, 256);
+        // A refused send taken out of the conversation (Remove, Edit) is dealt with: its record on the server goes too.
+        if (refusedAs.Remove(localId, out var name)) RefusalSettled?.Invoke(this, name);
+        Ended?.Invoke(this, new(item, end, copy));
+        Notify(item.ChatId, localId);
+        return true;
+    }
+    private readonly Dictionary<string, SendEnd> endings = new(StringComparer.Ordinal);
+    private readonly Queue<string> endingOrder = new();
+
+    /// <summary>How a send that has left the outbox ended, while it is remembered (the last few hundred); null for one still
+    /// here or never known.</summary>
+    public SendEnd? EndOf(string localId) => messages.ContainsKey(localId) ? null : endings.TryGetValue(localId, out var end) ? end : null;
+
+    private static string Word(OutgoingState state) => state.ToString().ToLowerInvariant();
+
+    private void Notify(string chatId, string localId) { Changed?.Invoke(this, chatId); ItemChanged?.Invoke(this, localId); }
 
     // ---- Retry: a refused send goes again from its own row----
     //
@@ -108,14 +204,14 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     {
         if (!CanRetry(localId)) return;
         var version = generation;
-        var item = messages[localId]; var resend = resends[localId];
+        var resend = resends[localId];
         // A new time, so the row moves to the end now rather than when the service's copy confirms it there.
-        var again = item with { State = OutgoingState.Sending, CreatedAt = NextCreated(), Explanation = null, PendingId = null, PendingMessageIds = null,
-            ConfirmedId = null, Unconfirmed = false, OperationId = NewName() };
-        messages[localId] = again;
+        var refusal = refusedAs.Remove(localId, out var name) ? name : null;
+        var again = Move(localId, item => item with { State = OutgoingState.Sending, CreatedAt = NextCreated(), Explanation = null, PendingId = null, PendingMessageIds = null,
+            ConfirmedId = null, OperationId = NewName() });
+        if (again is null) return;
         Restart(localId);
-        if (refusedAs.Remove(localId, out var name)) RefusalSettled?.Invoke(this, name);
-        Notify(item.ChatId, localId);
+        if (refusal is not null) RefusalSettled?.Invoke(this, refusal);
         await RunAsync(again, version, resend.Submit, resend.WaitForConfirmation);
     }
     private void Restart(string localId) => started[localId] = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -133,7 +229,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     public bool HasUnsettled => messages.Count > 0;
     // Sends handed to the provider whose answer has not come back: what a quit waits for before it lets the connection go.
     public int SendingCount => messages.Values.Count(m => m.State == OutgoingState.Sending);
-    // Sends whose outcome is still open (sending, pending or unknown); a rejected send is settled and restorable.
+    // Sends whose outcome is still open (sending, pending, unconfirmed or unknown); a rejected send is settled and restorable.
     public IReadOnlyList<OutgoingMessage> Unsettled => messages.Values.Where(m => m.State != OutgoingState.Rejected).OrderBy(m => m.CreatedAt).ToArray();
 
     public Task SendAsync(string chatId, string text, object? holdFor = null, Func<Task<bool>>? holdEnding = null, string? localId = null) =>
@@ -159,26 +255,28 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     public bool TryUndo(string localId)
     {
         // Held, not just listed: a send already let go stays in holds until it settles, and must not be taken back then.
-        if (!IsHeld(localId) || !holds.TryGetValue(localId, out var holding) || !messages.Remove(localId, out var item)) return false;
+        if (!IsHeld(localId) || !holds.TryGetValue(localId, out var holding)) return false;
+        var item = messages[localId];
+        if (!End(localId, SendEnd.Undone)) return false;
         holding.Undo.Cancel();
-        Notify(item.ChatId, localId);
         Undone?.Invoke(this, new(item, holding.Owner));
         return true;
     }
 
     /// <summary>
     /// Takes back every send still waiting to go, for quitting: each wait ends as Undo's does and nothing reaches the
-    /// provider. Raises nothing; the caller puts the words back (HeldSends). Oldest first, so words that go back to the
-    /// same conversation keep the order they were written in.
+    /// provider. Raises nothing but the sends' own ends; the caller puts the words back (HeldSends). Oldest first, so words
+    /// that go back to the same conversation keep the order they were written in.
     /// </summary>
     public IReadOnlyList<UndoneSend> TakeHeld()
     {
         var taken = new List<UndoneSend>();
         foreach (var (localId, holding) in holds.ToArray())
         {
-            if (!IsHeld(localId) || !messages.Remove(localId, out var item)) continue;
+            if (!IsHeld(localId)) continue;
+            var item = messages[localId];
+            if (!End(localId, SendEnd.Undone)) continue;
             holding.Undo.Cancel();
-            Notify(item.ChatId, localId);
             taken.Add(new(item, holding.Owner));
         }
         return [.. taken.OrderBy(undone => undone.Message.CreatedAt)];
@@ -249,14 +347,13 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                     if (holding.Undo.IsCancellationRequested || version != generation || lifetime.IsCancellationRequested || !messages.ContainsKey(item.LocalId)) return Left(item.LocalId, version);
                     if (!ended)
                     {
-                        messages[item.LocalId] = item with { State = OutgoingState.Rejected, Explanation = "The message wasn't sent. Message Link couldn't update its saved draft." };
-                        Notify(chatId, item.LocalId);
+                        Move(item.LocalId, held => held with { State = OutgoingState.Rejected, Explanation = "The message wasn't sent. Message Link couldn't update its saved draft." });
                         return Left(item.LocalId, version);
                     }
                 }
-                item = item with { State = OutgoingState.Sending };
-                messages[item.LocalId] = item; Restart(item.LocalId); Notify(chatId, item.LocalId);
-                await RunAsync(item, version, submit, waitForConfirmation, retryable: retryable);
+                Restart(item.LocalId);
+                if (Move(item.LocalId, held => held with { State = OutgoingState.Sending }) is not { } going) return Left(item.LocalId, version);
+                await RunAsync(going, version, submit, waitForConfirmation, retryable: retryable);
             }
             finally { holds.Remove(item.LocalId); holding.Undo.Dispose(); }
             return Left(item.LocalId, version);
@@ -272,7 +369,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     /// is pressed: each is a pending send of its own from the start, in order, and each is then submitted once, never
     /// retried, and confirmed in place. Drawn one by one as each went, the strip would empty a photo at a time and the
     /// photos arrive as a procession. submit returns null to stop before a photo without submitting it.
-    /// After a failure the failed photo stays as its send — refused, with Retry on its row, or uncertain — and leaves the
+    /// After a failure the failed photo stays as its send (refused, with Retry on its row, or uncertain) and leaves the
     /// draft either way; the photos after it, never attempted, are withdrawn, and the caller keeps them in its draft.
     /// </summary>
     public async Task<PhotoSetOutcome> SendEachAsync(string chatId, string text, IReadOnlyList<MessageAttachment> attachments,
@@ -296,26 +393,28 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         for (var index = 0; index < items.Length; index++)
         {
             var localId = items[index].LocalId;
-            SendReceipt? receipt;
+            SendAnswer answer;
             try
             {
-                receipt = await Named(items[index], () => submit(index, lifetime.Token));
+                var receipt = await Named(items[index], () => submit(index, lifetime.Token));
                 // Cleared meanwhile (an account change): a photo handed over may have gone, so it leaves the draft.
                 if (version != generation || !messages.ContainsKey(localId)) return new(receipt is null ? index : index + 1, null);
                 if (receipt is null) { Withdraw(index); return new(index, null); }
-                if (receipt.ChatId != chatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId) || receipt.PendingMessageIds is { Count: > 1 })
-                    throw new SendException(true, "Message Link couldn't confirm the photo was sent. Check the conversation before sending it again.");
+                answer = SendAnswer.Of(chatId, receipt, single: true);
             }
             catch (Exception ex)
             {
                 if (version != generation || !messages.ContainsKey(localId)) return new(index + 1, null);
-                var unknown = ex is SendException { OutcomeUnknown: true } || ex is OperationCanceledException;
+                answer = SendAnswer.Of(ex);
+            }
+            if (answer.Kind is SendAnswerKind.Refused or SendAnswerKind.Unknown)
+            {
+                var unknown = answer.Kind == SendAnswerKind.Unknown;
                 Report(messages[localId], unknown ? "unknown" : "failed");
-                var explanation = ex is SendException send ? send.Message : "The photo wasn't sent. Check your connection and try again.";
+                var explanation = answer.Explanation ?? "The photo wasn't sent. Check your connection and try again.";
                 if (!unknown) NoteRefused(localId, messages[localId].OperationId);
-                messages[localId] = messages[localId] with { State = unknown ? OutgoingState.Unknown : OutgoingState.Rejected, Explanation = explanation,
-                    OperationId = unknown ? (ex as SendException)?.OperationId : null };
-                Notify(chatId, localId);
+                Move(localId, photo => photo with { State = unknown ? OutgoingState.Unknown : OutgoingState.Rejected, Explanation = explanation,
+                    OperationId = unknown ? answer.OperationId : null });
                 // The server's answer may have come before the send was marked unknown: what it said is this photo's outcome. A
                 // definite refusal stays on its row with Retry; a definite send goes on to the
                 // next photo (its confirmation already started), as a receipt would have. The verdict is taken from what was
@@ -327,18 +426,29 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                 Withdraw(index + 1);
                 return new(index + 1, refused ? OutgoingState.Rejected : OutgoingState.Unknown, refused ? settled!.Explanation : explanation);
             }
-            messages[localId] = messages[localId] with { State = OutgoingState.Pending, PendingId = receipt.PendingMessageId, OperationId = null };
-            resends.Remove(localId);
-            Notify(chatId, localId);
+            Accept(localId, answer);
             _ = ConfirmAsync(localId, version, lifetime.Token);
         }
         return new(items.Length, null);
 
         void Withdraw(int from)
         {
-            for (var index = from; index < items.Length; index++)
-                if (messages.Remove(items[index].LocalId)) Notify(chatId, items[index].LocalId);
+            for (var index = from; index < items.Length; index++) End(items[index].LocalId, SendEnd.Withheld);
         }
+    }
+
+    // Accepted, with the receipt's ids when it gave readable ones: the name given before sending is dropped, and Retry with it.
+    private OutgoingMessage? Accept(string localId, SendAnswer answer)
+    {
+        var receipt = answer.Receipt;
+        var accepted = Move(localId, item => item with { State = OutgoingState.Pending, PendingId = receipt?.PendingMessageId, OperationId = null, Explanation = null,
+            PendingMessageIds = receipt?.PendingMessageIds?.ToArray() });
+        if (accepted is not null)
+        {
+            resends.Remove(localId);
+            if (receipt is null) Timed?.Invoke(this, "send accepted receipt=none");
+        }
+        return accepted;
     }
 
     /// <summary>
@@ -369,7 +479,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
             finally { queued.Remove(item.LocalId); }
             Restart(item.LocalId);
             return await sender.SendTextAsync(chatId, text, ct);
-        }, waitForConfirmation: true, withheld: () => { if (messages.Remove(item.LocalId)) Notify(chatId, item.LocalId); });
+        }, waitForConfirmation: true, withheld: () => End(item.LocalId, SendEnd.Withheld));
         return item.LocalId;
     }
     private sealed class WithheldException : Exception;
@@ -379,8 +489,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     /// <summary>
     /// Takes back, for quitting, every text still waiting for the photos before it (<see cref="SendWhenReady"/>,
     /// <see cref="SendAfter"/>): none of it has reached the provider, and otherwise the end of a Windows session during an
-    /// upload would leave those words in neither the conversation nor the draft. Raises nothing; the
-    /// caller puts the words back (HeldSends). Oldest first. Synchronous, so nothing can let one go meanwhile.
+    /// upload would leave those words in neither the conversation nor the draft. Raises nothing but the sends' own ends;
+    /// the caller puts the words back (HeldSends). Oldest first. Synchronous, so nothing can let one go meanwhile.
     /// </summary>
     public IReadOnlyList<UndoneSend> TakeQueued()
     {
@@ -389,8 +499,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         {
             queued.Remove(localId);
             taken.TrySetResult();
-            if (!messages.Remove(localId, out var item)) continue;
-            Notify(item.ChatId, localId);
+            if (!messages.TryGetValue(localId, out var item) || !End(localId, SendEnd.Undone)) continue;
             back.Add(new(item, taken));
         }
         return [.. back.OrderBy(undone => undone.Message.CreatedAt)];
@@ -409,9 +518,10 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     }
 
     /// <summary>
-    /// True once the send has its provider's receipt; false when it ends without one: refused, uncertain, withheld,
-    /// taken back or cleared. Asked about one no longer here it says false, which is the safe answer for anything waiting
-    /// on it; <see cref="SendAfter"/> asks before its send can start, so it never misses the outcome.
+    /// True once the send is accepted (pending or not confirmed yet) or has gone; false when it ends otherwise: refused,
+    /// uncertain, withheld, taken back or cleared. Asked about one no longer here and not remembered it says false, which
+    /// is the safe answer for anything waiting on it; <see cref="SendAfter"/> asks before its send can start, so it never
+    /// misses the outcome.
     /// </summary>
     public Task<bool> AcceptedAsync(string localId)
     {
@@ -428,8 +538,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
 
         bool? Verdict(string id) => messages.GetValueOrDefault(id) switch
         {
-            null => false,
-            { PendingId: not null } or { ConfirmedId: not null } => true,
+            null => EndOf(id) == SendEnd.Confirmed,
+            { State: OutgoingState.Pending or OutgoingState.Unconfirmed } => true,
             { State: OutgoingState.Rejected or OutgoingState.Unknown } => false,
             _ => null,
         };
@@ -480,28 +590,39 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
 
     // The one body behind SendOperationAsync and Submit: a single submission, then lookups. Never a second submit.
     private async Task RunAsync(OutgoingMessage item, int version, Func<CancellationToken, Task<SendReceipt>> submit, bool waitForConfirmation,
-        Action? withheld = null, bool retryable = true)
+        Func<bool>? withheld = null, bool retryable = true)
     {
         var chatId = item.ChatId;
         if (retryable) resends.TryAdd(item.LocalId, new(submit, waitForConfirmation));
+        SendAnswer answer;
         try
         {
             var receipt = await Named(item, () => submit(lifetime.Token));
-            if (version != generation) return;
-            if (receipt.ChatId != chatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId) ||
-                receipt.PendingMessageIds is { Count: > 0 } ids &&
-                (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count || !ids.Contains(receipt.PendingMessageId)))
-                throw new SendException(true, "Message Link couldn't confirm the message was sent. Check the conversation before sending it again.");
-            // Accepted: the receipt names it from here, so the name given before sending is dropped.
-            messages[item.LocalId] = item with { State = OutgoingState.Pending, PendingId = receipt.PendingMessageId, OperationId = null,
-                PendingMessageIds = receipt.PendingMessageIds?.ToArray() };
-            resends.Remove(item.LocalId);
-            Notify(chatId, item.LocalId);
-            if (!waitForConfirmation)
-            {
-                _ = ConfirmAsync(item.LocalId, version, lifetime.Token);
-                return;
-            }
+            answer = SendAnswer.Of(chatId, receipt);
+        }
+        catch (WithheldException) { if (version == generation) withheld?.Invoke(); return; }
+        catch (Exception ex) { answer = SendAnswer.Of(ex); }
+        // Settled meanwhile (its copy came first, or the account changed): nothing of the answer is left to apply.
+        if (version != generation || !messages.TryGetValue(item.LocalId, out var now) || now.State != OutgoingState.Sending) return;
+        if (answer.Kind is SendAnswerKind.Refused or SendAnswerKind.Unknown)
+        {
+            var unknown = answer.Kind == SendAnswerKind.Unknown;
+            Report(now, unknown ? "unknown" : "failed");
+            if (!unknown) NoteRefused(item.LocalId, now.OperationId);
+            Move(item.LocalId, sent => sent with { State = unknown ? OutgoingState.Unknown : OutgoingState.Rejected,
+                Explanation = answer.Explanation ?? "The message wasn't sent. Check your connection and try again.",
+                OperationId = unknown ? answer.OperationId : null });
+            SettleEarly(item.LocalId);
+            return;
+        }
+        if (Accept(item.LocalId, answer) is not { PendingId: not null }) { _ = FollowUpAsync(item.LocalId, version, lifetime.Token); return; }
+        if (!waitForConfirmation)
+        {
+            _ = ConfirmAsync(item.LocalId, version, lifetime.Token);
+            return;
+        }
+        try
+        {
             // The HTTP receipt may follow the realtime event; lookup is the authoritative correlation.
             for (var attempt = 0; attempt < 4 && messages.ContainsKey(item.LocalId); attempt++)
             {
@@ -509,30 +630,17 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                 if (version != generation) return;
                 await ResolveOneAsync(item.LocalId, version, lifetime.Token);
             }
-            _ = FollowUpAsync(item.LocalId, version, lifetime.Token);
         }
-        catch (WithheldException) { if (version == generation) withheld?.Invoke(); }
-        catch (Exception ex)
-        {
-            if (version != generation || !messages.ContainsKey(item.LocalId)) return;
-            // A lookup failure after an accepted receipt is still pending, not a failed send.
-            if (messages[item.LocalId].PendingId is not null) { _ = FollowUpAsync(item.LocalId, version, lifetime.Token); return; }
-            var unknown = ex is SendException { OutcomeUnknown: true } || ex is OperationCanceledException;
-            Report(item, unknown ? "unknown" : "failed");
-            if (!unknown) NoteRefused(item.LocalId, item.OperationId);
-            messages[item.LocalId] = item with { State = unknown ? OutgoingState.Unknown : OutgoingState.Rejected,
-                Explanation = ex is SendException send ? send.Message : "The message wasn't sent. Check your connection and try again.",
-                OperationId = unknown ? (ex as SendException)?.OperationId : null };
-            Notify(chatId, item.LocalId);
-            SettleEarly(item.LocalId);
-        }
+        // A lookup failure after an accepted receipt is still pending, not a failed send.
+        catch (Exception) { }
+        _ = FollowUpAsync(item.LocalId, version, lifetime.Token);
     }
 
     // ---- What the server says became of a send whose answer was lost ----
     //
-    // Never a second send: an answer only changes what is shown for the send that was already made. Done gives the send the receipt a
-    // normal answer would have (it is then pending and confirmed by the same lookups); failed makes it a refused send, which the composer
-    // can give back; unknown changes nothing.
+    // Never a second send: an answer only changes what is shown for the send that was already made. Done is accepted (with the
+    // receipt a normal answer would have, then pending and confirmed by the same lookups, or with none, then known by its copy);
+    // failed makes it a refused send, which the composer can give back; unknown changes nothing.
     private bool listening;
     // Answers that came before the send they are for was marked unknown (the reader runs ahead of the caller's continuation).
     private readonly Dictionary<string, OperationOutcome> early = [];
@@ -561,25 +669,19 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
             return null;
         }
         if (item.State != OutgoingState.Unknown) return null;
-        if (outcome.Verdict == OperationVerdict.Failed)
+        // Failed is the server saying it was not done, and an item here is only ever a message send, reply or attachment send (its
+        // OperationId comes from their SendException). Directory and group operations, some of whose refusals say the thing was done, are
+        // never in the outbox; SendExceptionSentenceChecks keeps those sentences out of the send paths.
+        var answer = SendAnswer.Of(item.ChatId, outcome);
+        if (answer.Kind == SendAnswerKind.Refused)
         {
-            // Failed is the server saying it was not done, and an item here is only ever a message send, reply or attachment send (its
-            // OperationId comes from their SendException). Directory and group operations, some of whose refusals say the thing was done, are
-            // never in the outbox; SendExceptionSentenceChecks keeps those sentences out of the send paths.
             NoteRefused(item.LocalId, item.OperationId);
-            var refused = messages[item.LocalId] = item with { State = OutgoingState.Rejected, OperationId = null,
-                Explanation = outcome.Explanation ?? "The message wasn't sent. Check your connection and try again." };
-            Notify(item.ChatId, item.LocalId);
-            return refused;
+            return Move(item.LocalId, unknown => unknown with { State = OutgoingState.Rejected, OperationId = null,
+                Explanation = answer.Explanation ?? "The message wasn't sent. Check your connection and try again." });
         }
-        // Done without a receipt that names this conversation and a message identifies nothing to look up: it stays unknown.
-        if (outcome.Receipt is not { } receipt || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId) ||
-            receipt.PendingMessageIds is { Count: > 0 } ids && (ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Count || !ids.Contains(receipt.PendingMessageId)))
-            return null;
-        var pending = messages[item.LocalId] = item with { State = OutgoingState.Pending, PendingId = receipt.PendingMessageId, OperationId = null, Explanation = null,
-            PendingMessageIds = receipt.PendingMessageIds?.ToArray() };
-        Notify(item.ChatId, item.LocalId);
-        _ = ConfirmAsync(item.LocalId, generation, lifetime.Token);
+        if (answer.Kind == SendAnswerKind.Unknown || Accept(item.LocalId, answer) is not { } pending) return null;
+        if (pending.PendingId is null) _ = FollowUpAsync(item.LocalId, generation, lifetime.Token);
+        else _ = ConfirmAsync(item.LocalId, generation, lifetime.Token);
         return pending;
     }
 
@@ -600,7 +702,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         _ = FollowUpAsync(id, version, token);
     }
 
-    // Lookups only. Realtime reconciliation and Check again can still settle the message at any time.
+    // Lookups only. Realtime reconciliation, its copy and Check again can still settle the message at any time.
     private async Task FollowUpAsync(string localId, int version, CancellationToken token)
     {
         foreach (var delay in followUpDelays ?? DefaultFollowUps)
@@ -615,22 +717,9 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
             catch (OperationCanceledException) { return; }
             catch { /* One failed lookup does not end the later checks. */ }
         }
-        if (version != generation || !messages.TryGetValue(localId, out var item) || item.PendingId is null || item.ConfirmedId is not null || item.Unconfirmed) return;
-        messages[localId] = item with { Unconfirmed = true };
+        if (version != generation || !messages.TryGetValue(localId, out var item) || item.State != OutgoingState.Pending || item.ConfirmedId is not null) return;
         Report(item, "unconfirmed");
-        Notify(item.ChatId, localId);
-    }
-
-    /// <summary>
-    /// A send whose outcome was unknown, now known by its copy (PendingRows): it went, so it is let go here, is no longer carried as
-    /// interrupted, and its server's record retires on the server's own match (ServerUnsettledSends). Nothing for any other state.
-    /// </summary>
-    public void SettleByCopy(string localId)
-    {
-        if (!messages.TryGetValue(localId, out var item) || item.State != OutgoingState.Unknown) return;
-        Timed?.Invoke(this, "send unknown settled via=copy");
-        messages.Remove(localId);
-        Notify(item.ChatId, localId);
+        Move(localId, pending => pending with { State = OutgoingState.Unconfirmed });
     }
 
     public async Task ReconcileAsync(string? chatId = null, CancellationToken cancellationToken = default, IReadOnlyList<RealtimeEvent>? changes = null)
@@ -660,14 +749,14 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                         photo.Delivery.SendState is null or "SUCCESS") return;
                     batch.Add(photo);
                 }
-                if (version != generation || !messages.ContainsKey(localId)) return;
+                if (version != generation || !messages.TryGetValue(localId, out var album)) return;
                 // All members are authoritative before anything changes on screen. The first
-                // accepted photo alone must never replace a six-photo optimistic collage.
-                messages[localId] = messages[localId] with { ConfirmedId = batch[^1].Id };
+                // accepted photo alone must never replace a six-photo optimistic collage. An id learned is not a move.
+                var confirmed = messages[localId] = album with { ConfirmedId = batch[^1].Id };
                 Report(item, "confirmed", via);
-                BatchResolved?.Invoke(this, new(messages[localId], batch));
-                messages.Remove(localId);
-                Notify(item.ChatId, localId);
+                foreach (var photo in batch) Took(photo, localId);
+                BatchResolved?.Invoke(this, new(confirmed, batch));
+                End(localId, SendEnd.Confirmed);
                 return;
             }
             var resolved = await sender.ResolveMessageAsync(item.ChatId, item.PendingId, token);
@@ -679,11 +768,11 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
                 resolved.Delivery.SendState is null or "SUCCESS" or "PENDING") return;
             messages[localId] = messages[localId] with { ConfirmedId = resolved.Id };
             Report(item, "confirmed", via);
+            Took(resolved, localId);
             Resolved?.Invoke(this, resolved);
             if (resolved.Delivery.SendState == "PENDING") return;
             // Even a network-rejected message now has an authoritative row and must not retain a duplicate optimistic row.
-            messages.Remove(localId);
-            Notify(item.ChatId, localId);
+            End(localId, SendEnd.Confirmed);
         }
         // Any failed lookup is "not yet" for this one message, never sent or failed and never a second send. A helper that has the
         // pairing but not the row answers unknown_message, which arrives as InvalidOperationException (in-process) or ProtocolException
@@ -691,21 +780,90 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 
+    // ---- A send known by its copy ----
+    //
+    // A text with no receipt to look it up by, or whose copy does not carry the receipt's id, is known by the account's own message
+    // with its words (SendCopies), and that settles it whatever it was doing: on its way, pending, not confirmed yet or uncertain.
+    // Albums and files never are: a guess by count, kind, size or time would take another device's for a send that may never have gone.
+
+    /// <summary>How soon after a send is made the rows its conversation holds are noted as held at Send (<see cref="NoteShown"/>): a send
+    /// first seen later (made while another conversation showed, or before a window opened) knows none, since its copy may be among them.</summary>
+    public static readonly TimeSpan SeenAtSend = TimeSpan.FromSeconds(2);
+    // The rows a conversation already held when each send was made (or sent again by Retry, which makes it anew), by the send's local
+    // id, with the moment it was made: never taken as its copy.
+    private readonly Dictionary<string, (DateTimeOffset At, HashSet<string> Rows)> shownAtSend = new(StringComparer.Ordinal);
+    private readonly Queue<string> shownOrder = new();
+    // The copies that settled a send, or that a lookup confirmed as one, by copy: never another send's, so a later send of the same
+    // words is never taken for it too (one copy per send).
+    private readonly Dictionary<string, string> taken = new(StringComparer.Ordinal);
+    private readonly Queue<string> takenOrder = new();
+
+    private void Took(ChatMessage copy, string localId)
+    {
+        var key = MessageIdentity.Key(copy);
+        if (taken.TryAdd(key, localId)) PendingRows.Keep(taken, takenOrder, key, 1000);
+    }
+
+    /// <summary>
+    /// A send has just been made while its conversation showed these rows: none of them is its copy, however alike. Noted once,
+    /// the first time the send is seen.
+    /// </summary>
+    public void NoteShown(OutgoingMessage item, IEnumerable<ChatMessage> shown, DateTimeOffset? now = null)
+    {
+        if (Knows(item) || (now ?? DateTimeOffset.UtcNow) - item.CreatedAt > SeenAtSend) return;
+        shownAtSend[item.LocalId] = (item.CreatedAt, shown.Where(m => m.ChatId == item.ChatId && m.IsOutgoing && m.Text == item.Text).Select(MessageIdentity.Key).ToHashSet(StringComparer.Ordinal));
+        PendingRows.Keep(shownAtSend, shownOrder, item.LocalId, 200);
+    }
+
+    /// <summary>Whether this send was seen being made (this time: Retry makes it again), so the rows held then are known.</summary>
+    public bool Knows(OutgoingMessage item) => shownAtSend.TryGetValue(item.LocalId, out var seen) && seen.At == item.CreatedAt;
+
+    /// <summary>
+    /// Messages as they are read now: a conversation's history at each draw, or what mlink's stream brings. A send's own copy among them
+    /// settles that send (<see cref="SendEnd.Confirmed"/>, with the copy). One copy per send, oldest send first.
+    /// </summary>
+    public void TakeCopies(IReadOnlyCollection<ChatMessage> read)
+    {
+        if (messages.Count == 0 || read.Count == 0) return;
+        var chats = read.Select(m => m.ChatId).ToHashSet(StringComparer.Ordinal);
+        var open = messages.Values.Where(item => chats.Contains(item.ChatId)).OrderBy(item => item.CreatedAt).ToArray();
+        // The ids sends were accepted or confirmed under: their copies are theirs, for the lookups to confirm.
+        var claimed = open.SelectMany(item => new[] { item.PendingId, item.ConfirmedId }.OfType<string>().Select(id => MessageIdentity.Key(item.ChatId, id))).ToHashSet(StringComparer.Ordinal);
+        // A copy that names a receipt by its pending id (Google's transaction id) is that send's under its own id too: otherwise a
+        // second send of the same words could take it before the first one's lookup does.
+        foreach (var m in read)
+            if (m.PendingId is { } named && claimed.Contains(MessageIdentity.Key(m.ChatId, named))) claimed.Add(MessageIdentity.Key(m));
+        HashSet<string>? receipts = null;
+        foreach (var item in open)
+        {
+            // Words still waiting for the photos before them have not been sent: a look-alike is someone else's.
+            if (item.Attachments is { Count: > 0 } || item.ConfirmedId is not null || queued.ContainsKey(item.LocalId) ||
+                item.State is not (OutgoingState.Sending or OutgoingState.Pending or OutgoingState.Unconfirmed or OutgoingState.Unknown)) continue;
+            // Its copy known by the receipt is the lookups' to confirm, in place.
+            if (item.PendingId is { } pendingId &&
+                (receipts ??= read.SelectMany(m => new[] { m.Id, m.PendingId }.OfType<string>().Select(id => MessageIdentity.Key(m.ChatId, id))).ToHashSet(StringComparer.Ordinal))
+                    .Contains(MessageIdentity.Key(item.ChatId, pendingId))) continue;
+            var held = shownAtSend.TryGetValue(item.LocalId, out var seen) && seen.At == item.CreatedAt ? seen.Rows : null;
+            var copy = read.FirstOrDefault(m => SendCopies.Resembles(item.ChatId, item.Text, item.CreatedAt, m) && !claimed.Contains(MessageIdentity.Key(m)) &&
+                held?.Contains(MessageIdentity.Key(m)) != true && !taken.ContainsKey(MessageIdentity.Key(m)));
+            if (copy is null) continue;
+            claimed.Add(MessageIdentity.Key(copy));
+            Took(copy, item.LocalId);
+            Report(item, "confirmed", "copy");
+            End(item.LocalId, SendEnd.Confirmed, copy);
+        }
+    }
+
     public string? TakeRejected(string chatId)
         => TakeRejectedOperation(chatId)?.Text;
     public OutgoingMessage? TakeRejectedOperation(string chatId)
     {
         var item = ForChat(chatId).LastOrDefault(m => m.State == OutgoingState.Rejected && m.CanRestoreText);
-        if (item is null) return null;
-        messages.Remove(item.LocalId); Notify(chatId, item.LocalId); return item;
+        return item is not null && End(item.LocalId, SendEnd.Removed) ? item : null;
     }
     /// <summary>Removes one refused send by its local id, for a caller that keeps its text itself. Anything not refused
     /// stays; returns whether it was removed.</summary>
-    public bool DiscardRejected(string localId)
-    {
-        if (!messages.TryGetValue(localId, out var item) || item.State != OutgoingState.Rejected) return false;
-        messages.Remove(localId); Notify(item.ChatId, localId); return true;
-    }
+    public bool DiscardRejected(string localId) => End(localId, SendEnd.Removed);
     /// <summary>
     /// Takes every refused send of the matching conversations out, and ends Retry for any of theirs still open: after Google's
     /// conversations are renumbered, the number a send was made to is someone else's conversation, and Retry would reach them.
@@ -715,21 +873,24 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     {
         foreach (var localId in resends.Keys.Where(id => messages.TryGetValue(id, out var open) && chats(open.ChatId)).ToArray()) resends.Remove(localId);
         var refused = messages.Values.Where(m => m.State == OutgoingState.Rejected && chats(m.ChatId)).ToArray();
-        foreach (var item in refused) { messages.Remove(item.LocalId); Notify(item.ChatId, item.LocalId); }
+        foreach (var item in refused) End(item.LocalId, SendEnd.Removed);
         return refused.Length;
     }
     /// <summary>Takes one refused text out of the conversation by its local id, for Edit on its row; null when it is not a refused text.</summary>
     public OutgoingMessage? TakeRejectedText(string localId)
     {
         if (!messages.TryGetValue(localId, out var item) || item.State != OutgoingState.Rejected || !item.CanRestoreText) return null;
-        messages.Remove(localId); Notify(item.ChatId, localId); return item;
+        return End(localId, SendEnd.Removed) ? item : null;
     }
     public void Clear()
     {
         generation++; lifetime.Cancel(); lifetime.Dispose(); lifetime = new();
-        var removed = messages.Keys.ToArray();
-        messages.Clear(); started.Clear(); resends.Clear(); refusedAs.Clear(); namedHere.Clear(); Changed?.Invoke(this, "");
-        foreach (var localId in removed) ItemChanged?.Invoke(this, localId);
+        var removed = messages.Values.ToArray();
+        messages.Clear(); started.Clear(); resends.Clear(); refusedAs.Clear(); namedHere.Clear();
+        foreach (var item in removed) { endings[item.LocalId] = SendEnd.Cleared; PendingRows.Keep(endings, endingOrder, item.LocalId, 256); }
+        foreach (var item in removed) Ended?.Invoke(this, new(item, SendEnd.Cleared));
+        Changed?.Invoke(this, "");
+        foreach (var item in removed) ItemChanged?.Invoke(this, item.LocalId);
     }
     // Once: a client composition disposes what it made, and the window's container then disposes what its factory returned again.
     private bool disposed;

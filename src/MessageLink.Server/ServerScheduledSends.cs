@@ -763,13 +763,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             try { receipt = await SubmitAsync(item, id).ConfigureAwait(true); }
             catch (Exception failure)
             {
-                // The same reading of the server's answer as a client's outbox makes: only what says plainly that
-                // nothing was done is a refusal; anything else, a cancellation included, is unknown.
-                var refused = IsRefusal(failure) || NotStarted(failure);
+                // The same reading of the server's answer as a client's outbox makes (SendAnswer): only what says plainly
+                // that nothing was done is a refusal; anything else, a cancellation included, is unknown.
+                var answer = Answer(failure);
+                var refused = answer.Kind == SendAnswerKind.Refused || NotStarted(failure);
                 // The provider did it and only what followed failed (SendException.Done): it went, so the row goes as
                 // an accepted send does, and it is neither kept to be sent again nor recorded as one that may not have
                 // gone.
-                if (failure is ProtocolException { Error.Done: true })
+                if (answer.Kind == SendAnswerKind.Accepted)
                 {
                     log($"scheduled fire outcome=done id={ScheduledSendEngine.Tag(item.Id)}");
                     Settle(item.Id, OutgoingState.Pending);
@@ -811,11 +812,10 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             }
         }
 
-        // Only what says plainly that nothing was done is a refusal, as a client's outbox reads the server's answer;
-        // anything else, a cancellation included, is unknown.
-        private static bool IsRefusal(Exception failure) =>
-            failure is ProtocolException { Error: { } error } && ProtocolErrors.IsKnown(error.Code)
-            && error.Code is not (ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown or ProtocolErrorCodes.Cancelled) && !error.OutcomeUnknown && !error.Done;
+        // The journal's answer read as a client's outbox reads the server's (SendAnswer). Anything but the journal's own
+        // error says nothing about the send, so it is unknown.
+        private static SendAnswer Answer(Exception failure) =>
+            failure is ProtocolException { Error: { } error } ? SendAnswer.Of(ProtocolErrors.OfMutation(error)) : new(SendAnswerKind.Unknown);
 
         // The journal's own "never made": its start could not be written (durableStart), or the server was stopping
         // before it was asked. Every attempt and piece has an id of its own, never asked twice, so it can only be this
@@ -834,7 +834,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         private Witness Witnessed(string operationId, DateTimeOffset? saved) => journal.LookupDurable(operationId) switch
         {
             { State: OpState.Failed, Error: { } error } when NeverMade(error) => Witness.NeverAsked,
-            { State: OpState.Failed, Error: { } error } when IsRefusal(new ProtocolException(error)) => Witness.Refused,
+            { State: OpState.Failed, Error: { } error } when Answer(new ProtocolException(error)).Kind == SendAnswerKind.Refused => Witness.Refused,
             { State: OpState.Unknown } when saved is { } at && at > journal.RemembersFrom && at <= clock.GetUtcNow() => Witness.NeverAsked,
             _ => Witness.Maybe,
         };
@@ -962,13 +962,14 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 try { last = await SubmitPieceAsync(item, piece, left, id).ConfigureAwait(true); }
                 catch (Exception failure)
                 {
-                    if (failure is ProtocolException { Error.Done: true })
+                    var answer = Answer(failure);
+                    if (answer.Kind == SendAnswerKind.Accepted)
                     {
                         // The provider has it and only what followed failed: it went.
                         reached[item.Id] = Advance(reached[item.Id], piece);
                         continue;
                     }
-                    var refused = IsRefusal(failure) || NotStarted(failure);
+                    var refused = answer.Kind == SendAnswerKind.Refused || NotStarted(failure);
                     log($"scheduled fire outcome={(refused ? "refused" : "unknown")} id={ScheduledSendEngine.Tag(item.Id)} piece={number} pieces={pieces.Count}");
                     if (!refused)
                     {

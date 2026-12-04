@@ -72,13 +72,22 @@ public sealed partial class ConversationViewModel
     // a decoration on a row already on screen — a tick changing, an id being confirmed — and those share one render.
     private const int OutboxRenderCoalesceMs = 120;
     private bool renderQueued;
+    // Set while a draw hands its history to the outbox (WithOutgoing): a send that copy settles is drawn gone by that draw.
+    private bool takingCopies;
     private void OutboxChanged(object? sender, string chatId)
     {
         if (!ContainsChat(chatId)) return;
-        // A send just made: the rows the conversation holds now are none of them its copy (PendingRows.NoteSent).
+        // A send its copy settled inside a draw: never a draw inside that one, but a redraw after it, since not every pass
+        // that hands the outbox its history draws the list (the link previews' does not).
+        if (takingCopies)
+        {
+            if (!renderQueued) { renderQueued = true; _ = QueueOutboxRenderAsync(generation); }
+            return;
+        }
+        // A send just made: the rows the conversation holds now are none of them its copy (Outbox.NoteShown).
         if (current is not null)
             foreach (var item in outbox!.ForChat(chatId))
-                if (item.State is OutgoingState.Sending or OutgoingState.Held && !pendingRows.Knows(item)) pendingRows.NoteSent(item, current.Messages);
+                if (item.State is OutgoingState.Sending or OutgoingState.Held && !outbox.Knows(item)) outbox.NoteShown(item, current.Messages);
         // A send through a service the filter hides (Send later, the console) is not drawn, so it is not a new row to
         // follow; its changes share the ordinary coalesced render.
         var newSend = ShownChatIds()?.Contains(chatId) != false &&
@@ -250,13 +259,13 @@ public sealed partial class ConversationViewModel
         var targets = IsMerged ? CurrentChat?.MemberChatIds ?? [] : ActiveChatId is null ? [] : new[] { ActiveChatId };
         // Expected route until the phone reports the actual one.
         string? Family(string chatId) => MessageLink.Presentation.Services.ComposeTransport.BubbleFamily(IsMerged ? SourceChat(chatId).ExpectedTransport : ExpectedTransport);
-        List<OutgoingMessage>? arrived = null;
-        var rows = pendingRows.Project(history, confirmations.Values.Where(m => ContainsChat(m.ChatId)), targets.SelectMany(id => outbox?.ForChat(id) ?? []),
+        // A send whose copy is among these is settled now, before its row is drawn: this draw already shows it gone.
+        takingCopies = true;
+        try { outbox?.TakeCopies(history); }
+        finally { takingCopies = false; }
+        return pendingRows.Project(history, confirmations.Values.Where(m => ContainsChat(m.ChatId)), targets.SelectMany(id => outbox?.ForChat(id) ?? []),
             scheduled is null ? [] : targets.SelectMany(scheduled.ForChat).Where(item => outbox?.Find(item.Id) is null), Family,
-            item => outbox?.CanRetry(item.LocalId) == true, item => (arrived ??= []).Add(item));
-        // Let go once the rows are made, so the outbox's change is not raised in the middle of them; it redraws the same rows.
-        if (arrived is not null) foreach (var item in arrived) outbox?.SettleByCopy(item.LocalId);
-        return rows;
+            item => outbox?.CanRetry(item.LocalId) == true);
     }
 
     /// <summary>

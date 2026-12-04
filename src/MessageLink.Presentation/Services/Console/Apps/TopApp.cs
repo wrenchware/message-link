@@ -215,7 +215,7 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
         var queue = Shell.Host.Queue;
         if (queue.Count == 0) return [ConsoleRow.Of("Nothing in flight. Nothing scheduled.", ConsoleTone.Dim)];
         var titles = Shell.Targets.Entries();
-        var table = new ConsoleTable(new("STATE", 10), new("TO", 18), new("WHEN", 9, Right: true), new("TEXT", 0, Flex: true));
+        var table = new ConsoleTable(new("STATE", 11), new("TO", 18), new("WHEN", 9, Right: true), new("TEXT", 0, Flex: true));
         foreach (var item in queue)
         {
             var title = titles.FirstOrDefault(t => t.DisplayId == item.ChatId || t.Members.Any(m => m.Id == item.ChatId))?.Title ?? "Someone";
@@ -223,7 +223,7 @@ public sealed class TopApp(IConsoleAppHost shell, string page = "overview") : Co
             table.Add(new(item.State.Word(), item.State switch
                 {
                     ConsoleQueueState.Unknown or ConsoleQueueState.NotSent => ConsoleTone.Error,
-                    ConsoleQueueState.Held or ConsoleQueueState.Pending => ConsoleTone.Warn,
+                    ConsoleQueueState.Held or ConsoleQueueState.Pending or ConsoleQueueState.Unconfirmed => ConsoleTone.Warn,
                     ConsoleQueueState.Scheduled => ConsoleTone.Accent,
                     _ => ConsoleTone.Default,
                 }),

@@ -520,8 +520,9 @@ internal static class ProtocolMutationChecks
             ("host flags an unknown outcome under another code", r => Fail(r, ProtocolErrorCodes.ServerError, "Maybe.", unknown: true), e => e is SendException { OutcomeUnknown: true }),
             ("host fails internally", r => Fail(r, ProtocolErrorCodes.Internal), e => e is SendException { OutcomeUnknown: true, Message: ProtocolClient.UncertainSentence }),
             ("host sends a code from the future", r => Fail(r, "a_code_from_the_future", "Newer words."), e => e is SendException { OutcomeUnknown: true, Message: ProtocolClient.UncertainSentence }),
-            ("host sends a result that cannot be read", r => new ResponseFrame(r.Id, JsonDocument.Parse("{\"chatId\":5}").RootElement.Clone()), e => e is SendException { OutcomeUnknown: true, Message: ProtocolClient.UncertainSentence }),
-            ("host sends a null result", r => new ResponseFrame(r.Id, JsonDocument.Parse("null").RootElement.Clone()), e => e is SendException { OutcomeUnknown: true, Message: ProtocolClient.UncertainSentence }),
+            // The host said done: a receipt that cannot be read is a send that went with nothing to look it up by (Done), never retried.
+            ("host sends a result that cannot be read", r => new ResponseFrame(r.Id, JsonDocument.Parse("{\"chatId\":5}").RootElement.Clone()), e => e is SendException { OutcomeUnknown: false, Done: true, Message: ProtocolClient.UncertainSentence }),
+            ("host sends a null result", r => new ResponseFrame(r.Id, JsonDocument.Parse("null").RootElement.Clone()), e => e is SendException { OutcomeUnknown: false, Done: true, Message: ProtocolClient.UncertainSentence }),
             ("host refuses the request itself", r => Fail(r, ProtocolErrorCodes.InvalidRequest), e => e is BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.FailedSentence }),
             ("host does not know the method", r => Fail(r, ProtocolErrorCodes.UnknownMethod), e => e is BackendException { Failure: BackendFailure.InvalidResponse }),
             ("host says the backend refused", r => Fail(r, ProtocolErrorCodes.Forbidden, "Not allowed."), e => e is BackendException { Failure: BackendFailure.Forbidden, Message: "Not allowed." }),

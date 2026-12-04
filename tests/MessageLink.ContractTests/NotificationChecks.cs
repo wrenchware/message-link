@@ -106,6 +106,16 @@ internal static class NotificationChecks
                 Check(fixture.Backend.Sends == 1 && fixture.Store.Record is { ReplyText: null } record &&
                     record.ReplyState == (unknown ? NotificationActionState.Unknown : NotificationActionState.Failed));
             });
+        await Test("An inline reply that went with no receipt to read is accepted, never not sent", async () =>
+        {
+            var fixture = await Fixture.CreateAsync();
+            fixture.Backend.BeforeSend = () => throw new SendException(false, "Fixture") { Done = true };
+            var asked = 0;
+            fixture.Router.KeepNotSentWords = (_, _) => { asked++; return Task.FromResult(true); };
+            await fixture.Router.HandleAsync(fixture.Id, "reply", "saved reply");
+            await fixture.Router.HandleAsync(fixture.Id, "reply", "duplicate");
+            Check(fixture.Backend.Sends == 1 && asked == 0 && fixture.Store.Record is { ReplyState: NotificationActionState.Accepted, ReplyText: null });
+        });
         await Test("Reply words go to the draft only when certainly not sent, and the toast says so", async () =>
         {
             foreach (var (unknown, kept) in new[] { (false, true), (false, false), (true, true) })

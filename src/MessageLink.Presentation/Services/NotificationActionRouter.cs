@@ -135,6 +135,12 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
                 result = "Reply accepted. Delivery is pending.";
             }
         }
+        // Read as every send's answer is (SendAnswer): one that went with no receipt to read is accepted, never "not sent".
+        catch (SendException ex) when (SendAnswer.Of(ex).Kind == SendAnswerKind.Accepted)
+        {
+            stateAfter = NotificationActionState.Accepted;
+            result = "Reply accepted. Delivery is pending.";
+        }
         catch (SendException ex)
         {
             stateAfter = ex.OutcomeUnknown ? NotificationActionState.Unknown : NotificationActionState.Failed;

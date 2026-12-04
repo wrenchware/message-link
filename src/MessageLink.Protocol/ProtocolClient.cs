@@ -547,6 +547,9 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
                 if (!ProtocolErrors.IsKnown(error.Code) || error.Code is ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown || error.OutcomeUnknown)
                     return new OperationOutcome(clientOpId, OperationVerdict.Unknown);
                 var exception = ProtocolErrors.ToException(error);
+                // It went and only what followed failed: done, as the send's own answer reads (SendAnswer), never a refusal
+                // that Retry could send again.
+                if (SendAnswer.Of(exception).Kind == SendAnswerKind.Accepted) return new OperationOutcome(clientOpId, OperationVerdict.Done);
                 return new OperationOutcome(clientOpId, OperationVerdict.Failed, null, exception is SendException or BackendException ? exception.Message : null);
             default:
                 return new OperationOutcome(clientOpId, OperationVerdict.Unknown);
@@ -651,9 +654,14 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         if (response.Error is { } error) throw TranslateMutation(error, cancellationToken);
         TResult? value;
         try { value = response.ResultAs<TResult>(); }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw new SendException(true, UncertainSentence); }
-        return value ?? throw new SendException(true, UncertainSentence);
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw Unreadable<TResult>(); }
+        return value ?? throw Unreadable<TResult>();
     }
+
+    // The server answered that the mutation was done, in words this build could not read. A send's receipt is then a send that
+    // went with no receipt to look it up by (Done), as Android reads it; anything else stays uncertain, as before.
+    private static SendException Unreadable<TResult>() =>
+        typeof(TResult) == typeof(SendReceipt) ? new SendException(false, UncertainSentence) { Done = true } : new SendException(true, UncertainSentence);
 
     /// <summary>A mutation whose port returns nothing.</summary>
     public async Task MutateAsync<TParams>(string method, TParams parameters, CancellationToken cancellationToken = default)
@@ -680,16 +688,8 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     // The callers waiting for progress, by the operation id of the call. Only this client's own calls are in it.
     private readonly ConcurrentDictionary<string, IProgress<string>> sinks = new(StringComparer.Ordinal);
 
-    private static Exception TranslateMutation(ProtocolError error, CancellationToken cancellationToken)
-    {
-        // A code this build does not know says nothing certain about whether the thing was done.
-        if (!ProtocolErrors.IsKnown(error.Code)) return new SendException(true, UncertainSentence);
-        var exception = ProtocolErrors.ToException(error);
-        // The server's own failure (not an error the backend raised) can follow the provider call, as when its answer
-        // cannot be written.
-        if (exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal }) return new SendException(true, UncertainSentence);
-        return Translate(exception, cancellationToken);
-    }
+    private static Exception TranslateMutation(ProtocolError error, CancellationToken cancellationToken) =>
+        Translate(ProtocolErrors.OfMutation(error), cancellationToken);
 
     private async Task<ResponseFrame> RoundTripAsync(string method, JsonElement parameters, CancellationToken cancellationToken, Attempt? attempt = null,
         Link? on = null, string? operationId = null)

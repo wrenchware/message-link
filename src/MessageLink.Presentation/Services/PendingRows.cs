@@ -4,10 +4,10 @@ namespace MessageLink.Presentation.Services;
 
 /// <summary>
 /// The sends of this PC's that have not settled, as rows of their conversation: each outbox item drawn with its typed state
-/// (<see cref="LocalSend"/>) until the service's own copy is known to be it, then that copy in its place; the scheduled
-/// messages after everything; and the reactions, edits and deletes made here shown at once while their service makes them.
-/// One for each conversation view. What it knows beyond its inputs is when each confirmed send was made here, and which
-/// rows a conversation already held when each send was made.
+/// (<see cref="LocalSend"/>) until it leaves the outbox (its copy found by the outbox, or confirmed by a lookup), the copy
+/// known by its receipt waiting behind it meanwhile; the scheduled messages after everything; and the reactions, edits and
+/// deletes made here shown at once while their service makes them. One for each conversation view. It only draws: what
+/// becomes of a send is the outbox's. What it knows beyond its inputs is when each confirmed send was made here.
 /// </summary>
 public sealed class PendingRows
 {
@@ -15,24 +15,13 @@ public sealed class PendingRows
     // drawn after what was sent before it, never after what was sent after it (Project).
     private readonly Dictionary<string, DateTimeOffset> sentAt = [];
     private readonly Queue<string> sentOrder = new();
-    // The rows a conversation already held when each send was made (or sent again by Retry, which makes it anew), by the
-    // send's local id, with the moment it was made: never taken as its copy.
-    private readonly Dictionary<string, (DateTimeOffset At, HashSet<string> Rows)> known = new(StringComparer.Ordinal);
-    private readonly Queue<string> knownOrder = new();
-    // The copies taken by the words of a send, by copy, with the send: still that send's once it has settled and left the
-    // outbox, so a later send of the same words is never taken for it too (one copy per send).
-    private readonly Dictionary<string, string> taken = new(StringComparer.Ordinal);
-    private readonly Queue<string> takenOrder = new();
-    /// <summary>How soon after a send is made the rows its conversation holds are noted as held at Send: a send first seen
-    /// later (made while another conversation showed, or before a window opened) knows none, since its copy may be among them.</summary>
-    public static readonly TimeSpan SeenAtSend = TimeSpan.FromSeconds(2);
 
-    /// <summary>The state a send's row shows.</summary>
+    /// <summary>The state a send's row shows: the outbox's own, one for one.</summary>
     public static LocalSend StateOf(OutgoingMessage item, bool canRetry = false) => new(item switch
     {
         { State: OutgoingState.Rejected, CanRestoreText: false } => LocalSendState.AttachmentRejected,
         { State: OutgoingState.Rejected } => LocalSendState.Rejected,
-        { State: OutgoingState.Pending, Unconfirmed: true } => LocalSendState.Unconfirmed,
+        { State: OutgoingState.Unconfirmed } => LocalSendState.Unconfirmed,
         { State: OutgoingState.Pending } => LocalSendState.Pending,
         { State: OutgoingState.Held } => LocalSendState.Held,
         { State: OutgoingState.Unknown } => LocalSendState.Unknown,
@@ -62,20 +51,6 @@ public sealed class PendingRows
         Keep(sentAt, sentOrder, key, 1000);
     }
 
-    /// <summary>
-    /// A send has just been made while its conversation showed these rows: none of them is its copy, however alike. Noted
-    /// once, the first time the send is seen.
-    /// </summary>
-    public void NoteSent(OutgoingMessage item, IEnumerable<ChatMessage> shown, DateTimeOffset? now = null)
-    {
-        if (Knows(item) || (now ?? DateTimeOffset.UtcNow) - item.CreatedAt > SeenAtSend) return;
-        known[item.LocalId] = (item.CreatedAt, shown.Where(m => m.ChatId == item.ChatId && m.IsOutgoing && m.Text == item.Text).Select(MessageIdentity.Key).ToHashSet(StringComparer.Ordinal));
-        Keep(known, knownOrder, item.LocalId, 200);
-    }
-
-    /// <summary>Whether this send was seen being made (this time: Retry makes it again), so the rows held then are known.</summary>
-    public bool Knows(OutgoingMessage item) => known.TryGetValue(item.LocalId, out var seen) && seen.At == item.CreatedAt;
-
     /// <summary>A deleted conversation's own entries.</summary>
     public void Forget(string chatId)
     {
@@ -89,19 +64,12 @@ public sealed class PendingRows
     /// messages, in the order drawn. <paramref name="items"/> are the outbox's for the conversation (or each member of a merge);
     /// <paramref name="scheduled"/> the schedule's not taken by the outbox yet.
     /// </summary>
-    /// <param name="arrived">Told of each send whose outcome was unknown and whose copy has come: it went, and the outbox lets it go
-    /// (<see cref="Outbox.SettleByCopy"/>).</param>
     public IEnumerable<ChatMessage> Project(IReadOnlyList<ChatMessage> history, IEnumerable<ChatMessage> confirmations, IEnumerable<OutgoingMessage> items,
-        IEnumerable<ScheduledSend> scheduled, Func<string, string?> bubbleFamily, Func<OutgoingMessage, bool>? canRetry = null, Action<OutgoingMessage>? arrived = null)
+        IEnumerable<ScheduledSend> scheduled, Func<string, string?> bubbleFamily, Func<OutgoingMessage, bool>? canRetry = null)
     {
         var rows = history.ToDictionary(MessageIdentity.Key);
         foreach (var message in confirmations) rows[MessageIdentity.Key(message)] = message;
-        // The network's copy of a sent message can arrive before the send call has returned its id, and for that moment
-        // nothing links the two: drawn as two, one would vanish and the list jump. A still-unlinked pending message
-        // is also matched to an outgoing message with the same text sent around the same time — each such message
-        // matching at most one pending copy, oldest first, so two identical sends in a row still show as two.
         var pendingItems = items.OrderBy(item => item.CreatedAt).ToArray();
-        var claimed = pendingItems.SelectMany(item => new[] { item.PendingId, item.ConfirmedId }.OfType<string>().Select(id => MessageIdentity.Key(item.ChatId, id))).ToHashSet();
         // The account's own copies that carry the id their receipt named them by (Google's transaction id), by that id.
         Dictionary<string, string>? byReceipt = null;
         if (pendingItems.Any(item => item.ConfirmedId is null && (item.PendingId is not null || item.PendingMessageIds is not null)))
@@ -117,7 +85,6 @@ public sealed class PendingRows
         foreach (var item in pendingItems)
         {
             var pendingPhotoSet = item.Attachments is { Count: > 1 } && item.ConfirmedId is null;
-            var copyHidden = false;
             if (pendingPhotoSet)
             {
                 // Only receipt-identified copies are covered by the still-pending collage. Albums and files are never
@@ -130,18 +97,8 @@ public sealed class PendingRows
             // for a photo, a new tile that downloads the PC's own picture again, an empty box and a spinner where the photo had
             // been. Known exactly by its receipt, the copy waits behind the pending message instead, and the confirmation
             // hands the message its identity in place (OutboxResolved).
-            else if (item is { ConfirmedId: null, PendingId: { } single }) copyHidden = HideCopy(item.ChatId, single);
-            // Linked only by a pending id the network's copy does not carry (Google's transaction id) counts as unlinked too:
-            // that gap, between the send call returning and the copy being confirmed, would draw a second copy for half a second.
-            // A send whose outcome is unknown is matched the same way: its copy says it went.
-            if (!copyHidden && item.Attachments is not { Count: > 0 } && item.ConfirmedId is null && item.State is OutgoingState.Sending or OutgoingState.Pending or OutgoingState.Unknown &&
-                EchoOf(item, history, claimed) is { } echo)
-            {
-                claimed.Add(MessageIdentity.Key(echo));
-                if (!taken.ContainsKey(MessageIdentity.Key(echo))) { taken[MessageIdentity.Key(echo)] = item.LocalId; Keep(taken, takenOrder, MessageIdentity.Key(echo), 1000); }
-                if (item.State == OutgoingState.Unknown) arrived?.Invoke(item);
-                continue;
-            }
+            else if (item is { ConfirmedId: null, PendingId: { } single }) HideCopy(item.ChatId, single);
+            // A text whose copy has no receipt to say so is not here: the outbox let it go when the copy came (Outbox.TakeCopies).
             drawn.Add(item);
         }
         // A send still on its way is drawn after everything sent before it. Its time is this PC's moment of sending, and a
@@ -166,17 +123,6 @@ public sealed class PendingRows
             .OrderBy(item => item.Due).ThenBy(item => item.Id, StringComparer.Ordinal)
             .Select(item => ScheduledSendRows.Row(item, bubbleFamily(item.ChatId)))];
         return waiting.Length == 0 ? ordered : ordered.Concat(waiting);
-    }
-
-    // The service's copy of a text send with no receipt (SendCopies), not one the conversation held when Send was pressed, and
-    // not one an earlier send took.
-    private ChatMessage? EchoOf(OutgoingMessage item, IReadOnlyList<ChatMessage> history, HashSet<string> claimed)
-    {
-        var held = known.TryGetValue(item.LocalId, out var seen) && seen.At == item.CreatedAt ? seen.Rows : null;
-        return history.FirstOrDefault(m => SendCopies.Resembles(item.ChatId, item.Text, item.CreatedAt, m) &&
-            !claimed.Contains(MessageIdentity.Key(m)) && held?.Contains(MessageIdentity.Key(m)) != true &&
-            // Taken by another send already, or confirmed as one (its time noted when it was).
-            (taken.TryGetValue(MessageIdentity.Key(m), out var by) ? by == item.LocalId : !sentAt.ContainsKey(MessageIdentity.Key(m))));
     }
 
     // A send's row. A captioned photo is drawn as it will be confirmed: the services that take captions (Messenger, Google

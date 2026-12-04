@@ -605,16 +605,24 @@ internal static class ProtocolReconnectChecks
             Check(source.Listeners == 1);
         }
         Check(source.Listeners == 0, "the outbox kept listening after it was disposed");
-        // Answers for other operations, a done with no receipt, and a receipt for another conversation change nothing.
+        // Answers for other operations, and an unknown one, change nothing. A done with no receipt this conversation can use
+        // (none, another conversation's, a blank one) went all the same, as Android reads it: accepted with nothing to look it
+        // up by, and a later answer changes nothing.
+        foreach (var done in new[] { null, new SendReceipt("chat-2", "p"), new SendReceipt("chat-1", " ") })
+            using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, "Lost.") { OperationId = "op-x" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+            {
+                await outbox.SendAsync("chat-1", "x");
+                source.Raise(new OperationOutcome("op-other", OperationVerdict.Failed, null, "Words."));
+                source.Raise(new OperationOutcome("op-x", OperationVerdict.Unknown));
+                Check(outbox.ForChat("chat-1").Single() is { State: OutgoingState.Unknown, OperationId: "op-x" });
+                source.Raise(new OperationOutcome("op-x", OperationVerdict.Done, done));
+                Check(outbox.ForChat("chat-1").Single() is { State: OutgoingState.Pending, PendingId: null, OperationId: null }, "a done with no usable receipt was not accepted");
+                source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
+                Check(outbox.ForChat("chat-1").Single().State == OutgoingState.Pending);
+            }
         using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, "Lost.") { OperationId = "op-x" } },[TimeSpan.FromHours(1)], null, source, new Dispatcher()))
         {
             await outbox.SendAsync("chat-1", "x");
-            source.Raise(new OperationOutcome("op-other", OperationVerdict.Failed, null, "Words."));
-            source.Raise(new OperationOutcome("op-x", OperationVerdict.Done));
-            source.Raise(new OperationOutcome("op-x", OperationVerdict.Done, new SendReceipt("chat-2", "p")));
-            source.Raise(new OperationOutcome("op-x", OperationVerdict.Done, new SendReceipt("chat-1", " ")));
-            source.Raise(new OperationOutcome("op-x", OperationVerdict.Unknown));
-            Check(outbox.ForChat("chat-1").Single() is { State: OutgoingState.Unknown, OperationId: "op-x" });
             source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
             Check(outbox.ForChat("chat-1").Single() is { State: OutgoingState.Rejected, OperationId: null, Explanation: { Length: > 0 } });
             // A settled send is not changed by a second answer.

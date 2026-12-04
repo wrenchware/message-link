@@ -319,7 +319,7 @@ internal static class SharedRig
             Calls = new ProtocolCallStats("protocol calls", Lines.Add);
             // The rig's server stands in for older ones (TestServer.Highest) to keep the paths other issues still own covered;
             // a client's own floor (ProtocolVersion.OldestServer) is ProtocolTransportChecks'.
-            Client = new ProtocolClient(door.ConnectAsync, "0.0.0-test", stats: Calls, log: Lines.Add, protocol: protocol, minProtocol: ProtocolVersion.Minimum)
+            Client = new ProtocolClient(door.ConnectAsync, "0.0.0-test", stats: Calls, log: Lines.Add, protocol: protocol, minProtocol: ProtocolVersion.Original)
             {
                 ReconnectDelay = TimeSpan.FromMilliseconds(5), MaxReconnectDelay = TimeSpan.FromMilliseconds(40), CallRetryInterval = TimeSpan.FromMilliseconds(5),
             };

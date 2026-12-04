@@ -288,7 +288,7 @@ internal static class ProtocolIncomingChecks
             await foreach (var text in serverEnd.Incoming.ReadAllAsync())
             {
                 Frames.TryParse(text, out var frame, out _);
-                if (frame is HelloFrame) await serverEnd.SendAsync(Frames.Serialize(new HelloFrame(1, "9.9.9", Server: HelloFrame.ServerName)));
+                if (frame is HelloFrame) await serverEnd.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName)));
                 if (frame is not RequestFrame request) continue;
                 await serverEnd.SendAsync(Frames.Serialize(ResponseFrame.Success(request.Id, new EventsSubscribed("epoch-x", 10, false))));
                 await serverEnd.SendAsync("{\"t\":\"event\",\"seq\":11,\"epoch\":\"epoch-x\",\"kind\":\"caughtUp\",\"payload\":{\"chatId\":5,\"ids\":\"nope\"}}");

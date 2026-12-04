@@ -197,7 +197,6 @@ internal sealed class ProtocolServer : IDisposable
         var journal = new OperationJournal(log: log, store: options.JournalStore);
         // Each connection's version: the incoming unarchive leaves groups to a connected client older than the version
         // that gave them to the server.
-        var roster = new ConnectionRoster();
         // A server runs the incoming unarchive in the log's source, so it sees every provider event once however many
         // clients read the log.
         var source = options.ProviderFeed;
@@ -223,7 +222,7 @@ internal sealed class ProtocolServer : IDisposable
                     Merges = new SharedMergeMembership(rows),
                 };
             unarchivesChats = unarchive.Merges is not null;
-            source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, roster, unarchive, log);
+            source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, unarchive, log);
             log("incoming unarchive via=host");
             // The Marketplace label: one labeller and one memory for every device, writing the shared book as a client
             // would.
@@ -320,7 +319,7 @@ internal sealed class ProtocolServer : IDisposable
             Diagnostics: options.Diagnostics,
             HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), options.AccountLocks, accounts), KeptHistory: options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
             MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
-            GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Connections: roster, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
+            GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
             AccountEnded: (account, key) => _ = Forget(account, key),
             // A PC's choices taken into the shared state once: only a server with a shared state and an identity, and a
             // key it adopts is put in its state.

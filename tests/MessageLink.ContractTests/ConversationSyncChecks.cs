@@ -161,20 +161,19 @@ internal static class ConversationSyncChecks
 
     private static async Task OlderAsync(Rows source)
     {
+        // A client of 22 is refused at its greeting, by a server of today.
         var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
-        var serving = new ProtocolDispatcher(serverEnd, new ProtocolServices(Chats: source, ConversationSync: new(source)), "0-test").Start();
+        _ = new ProtocolDispatcher(serverEnd, new ProtocolServices(Chats: source, ConversationSync: new(source)), "0-test").Start();
         using var client = new ProtocolClient(clientEnd, "0-test", protocol: 22);
-        await client.ConnectAsync();
-        Check((await client.CallAsync<ChatsListParams, Page<ChatSummary>>(ProtocolMethods.ChatsList, new())).Items.Count > 0);
-        try { await client.CallAsync<ChatsSyncParams, ChatsSyncResult>(ProtocolMethods.ChatsSync, new()); throw new Exception("Old connection accepted sync"); }
-        catch (NotSupportedException) { }
+        try { await client.ConnectAsync(); throw new Exception("A host took a client of 22"); }
+        catch (MessageLink.Core.Backend.BackendException refused) when (refused.Message == ProtocolClient.VersionSentence) { }
         var (newEnd, oldEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(oldEnd, new ProtocolServices(Chats: source), "0-test") { HighestProtocol = 22 }.Start();
         // A client of today refuses a host that old (ProtocolVersion.OldestServer).
         using var newer = new ProtocolClient(newEnd, "0-test");
         try { await newer.ConnectAsync(); throw new Exception("A client took a host of 22"); }
         catch (MessageLink.Core.Backend.BackendException refused) when (refused.Message == ProtocolClient.VersionSentence) { }
-        Console.WriteLine("PASS Protocol 22 clients keep listing; sync is gated at 23; a client of today refuses a host of 22");
+        Console.WriteLine("PASS A host of today refuses a client of 22, and a client of today refuses a host of 22");
     }
 
     private sealed class Rows(int count = 2001, string pad = "", int pageSize = 73) : IChatReader

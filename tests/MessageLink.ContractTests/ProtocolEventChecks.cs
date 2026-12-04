@@ -372,7 +372,7 @@ internal static class ProtocolEventChecks
             await Task.Delay(milliseconds);
             return !wire.Incoming.TryPeek(out _);
         }
-        public async Task HelloAsync() { await SendAsync(new HelloFrame(1, "1.0.0")); Check(await NextAsync() is HelloFrame { Error: null }); }
+        public async Task HelloAsync() { await SendAsync(new HelloFrame(ProtocolVersion.Minimum, "1.0.0")); Check(await NextAsync() is HelloFrame { Error: null }); }
         public async Task<ResponseFrame> AskAsync(string id, string method, string? parameters = null)
         {
             await SendAsync(parameters is null ? $"{{\"t\":\"req\",\"id\":\"{id}\",\"method\":\"{method}\"}}" : $"{{\"t\":\"req\",\"id\":\"{id}\",\"method\":\"{method}\",\"params\":{parameters}}}");
@@ -788,7 +788,7 @@ internal static class ProtocolEventChecks
             await foreach (var text in serverEnd.Incoming.ReadAllAsync())
             {
                 Frames.TryParse(text, out var frame, out _);
-                if (frame is HelloFrame) await serverEnd.SendAsync(Frames.Serialize(new HelloFrame(1, "9.9.9", Server: HelloFrame.ServerName)));
+                if (frame is HelloFrame) await serverEnd.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName)));
                 if (frame is not RequestFrame request) continue;
                 await serverEnd.SendAsync(Frames.Serialize(ResponseFrame.Success(request.Id, new EventsSubscribed("epoch-x", 10, false))));
                 await serverEnd.SendAsync("{\"t\":\"event\",\"seq\":11,\"epoch\":\"epoch-x\",\"kind\":\"somethingNew\",\"payload\":{\"a\":1}}");

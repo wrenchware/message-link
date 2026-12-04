@@ -95,7 +95,6 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             // The media this connection was reading: left to its wake, the bytes stay up to 30 s after the close, and
             // each reconnect makes another.
             readCache.Dispose();
-            services.Connections?.Closed(this);
             channel.Close();
         }
     }
@@ -203,7 +202,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 var frame = item.IsResync ? new EventFrame(item.Seq, subscription.Epoch, kind)
                     : new EventFrame(item.Seq, subscription.Epoch, kind, item.History is { } history ? ProtocolJson.ToElement(history)
                         : item.Row is { } row ? ProtocolJson.ToElement(row)
-                        : item.State is { } state ? ProtocolJson.ToElement(ForConnection(state))
+                        : item.State is { } state ? ProtocolJson.ToElement(state)
                         : item.Signal is { } signal ? ProtocolJson.ToElement(signal)
                         : item.CaughtUp is { } caughtUp ? ProtocolJson.ToElement(caughtUp)
                         // Only the rows of the categories this version knows (SharedCategory.Since).
@@ -233,17 +232,6 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
     // with no version of its own goes to the newest only.
     private bool Sends(string kind, AccountSignal? signal) =>
         negotiated >= EventKinds.Since[kind] && (signal is null || negotiated >= AccountSignals.Since.GetValueOrDefault(signal.Name, ProtocolVersion.Current));
-
-    // The state as this connection's version can read it. A client below 16 has no "deviceMissing" among the encrypted
-    // states, and the word in a state frame would make the whole frame unreadable to it (it would keep no state at
-    // all). It is given Down: encrypted conversations are on and carry nothing, which is true, says "can't send or
-    // receive here right now" without claiming Facebook removed the device (DeviceGone) and without the "turn it on
-    // again to register" prompt that Facebook's removal gets, and is never the healthy "On" that Ready and Unknown
-    // show. The server's own state, and a client of 16, keep the real word.
-    private ServerState ForConnection(ServerState state) =>
-        negotiated < ProtocolVersion.AccountMove && state.Messenger is { Encrypted: MessengerEncryption.DeviceMissing } messenger
-            ? state with { Messenger = messenger with { Encrypted = MessengerEncryption.Down } }
-            : state;
 
     /// <summary>
     /// How far this connection's feed has written: the highest sequence number in the channel. An answer that must
@@ -430,7 +418,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private async Task GreetAsync(HelloFrame hello)
     {
-        if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol, HighestProtocol) is not { } version || version < (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Minimum))
+        if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol, HighestProtocol) is not { } version || version < (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Original))
         {
             log?.Invoke("protocol hello refused reason=version");
             await SendAsync(new HelloFrame(Math.Min(HighestProtocol, ProtocolVersion.Current), appVersion, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
@@ -439,8 +427,6 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         }
         greeted = true;
         negotiated = version;
-        // Before the answer, so the server goes by this connection's version before it can ask for anything.
-        services.Connections?.Opened(this, version);
         // The peer's version word is logged only when it looks like one.
         log?.Invoke($"protocol hello version={version} app={(VersionWord().IsMatch(hello.App) ? hello.App : "other")}");
         try { Greeted?.Invoke(hello); }
@@ -493,7 +479,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private bool Compatible()
     {
-        if (negotiated >= (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Minimum)) return true;
+        if (negotiated >= (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Original)) return true;
         channel.Close();
         return false;
     }

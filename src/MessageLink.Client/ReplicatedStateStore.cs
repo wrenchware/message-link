@@ -947,7 +947,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             hostLacks = true;
             log?.Invoke($"shared state unavailable host_protocol={client.Version} reason=not_supported");
-            await SettleAsync(number, ProtocolVersion.Minimum, token).ConfigureAwait(false);
+            await SettleAsync(number, ProtocolVersion.Original, token).ConfigureAwait(false);
             return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
@@ -1332,7 +1332,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 hostLacks = true;
                 log?.Invoke($"shared state unavailable host_protocol={client.Version} reason=not_supported");
-                await SettleAsync(Volatile.Read(ref connections), ProtocolVersion.Minimum, token).ConfigureAwait(false);
+                await SettleAsync(Volatile.Read(ref connections), ProtocolVersion.Original, token).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)

@@ -355,7 +355,7 @@ internal static class ProtocolReconnectChecks
                     await foreach (var text in server.Incoming.ReadAllAsync())
                     {
                         if (!Frames.TryParse(text, out var frame, out _)) continue;
-                        if (frame is HelloFrame) await server.SendAsync(Frames.Serialize(new HelloFrame(1, "9.9.9", Server: HelloFrame.ServerName)));
+                        if (frame is HelloFrame) await server.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName)));
                         else if (frame is RequestFrame { Method: ProtocolMethods.MessagesSend })
                         {
                             if (Interlocked.Increment(ref sends) == sendsBeforeDrop) server.Close();

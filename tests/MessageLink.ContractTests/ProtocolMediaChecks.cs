@@ -184,7 +184,7 @@ internal static partial class ProtocolMediaChecks
 
         public async Task HelloAsync()
         {
-            await wire.SendAsync(Frames.Serialize(new HelloFrame(1, "1.0.0")));
+            await wire.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Minimum, "1.0.0")));
             Check(await NextFrameAsync() is HelloFrame { Error: null });
         }
 

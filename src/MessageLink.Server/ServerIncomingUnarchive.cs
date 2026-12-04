@@ -68,19 +68,16 @@ internal static class ServerIncomingUnarchive
     /// <summary>The providers' feed with the server's incoming unarchive behind it: every event passes through at once,
     /// and a conversation it unarchived is announced to every client as changed, in the log's own order.</summary>
     public static IRealtimeFeed Over(IRealtimeFeed providers, IChatSettingsBackend settings, IMessageSender messages, OperationJournal journal,
-        ConnectionRoster roster, ServerUnarchive options, Action<string> log)
+        ServerUnarchive options, Action<string> log)
     {
         var notGroups = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal);
-        int deferredLogged = 0, chatsLogged = 0;
         var merges = options.Merges;
-        // Whether the server takes one-to-one conversations now: it reads the merges, and no client below 5 is taking
-        // them itself.
-        bool TakesChats() => merges is not null && !Deferred(roster, ProtocolVersion.ServerUnarchivesChats, "chats ", ref chatsLogged, log);
+        // Whether the server takes one-to-one conversations: it reads the merges.
+        bool TakesChats() => merges is not null;
         var unarchiver = new IncomingMessageUnarchiver(settings, messages, options.State, options.Clock)
         {
-            // Before the read: any conversation while an older client does them all itself, or one already known not to
-            // be a group while the clients take those.
-            Skips = chatId => Deferred(roster, ProtocolVersion.ServerUnarchives, "", ref deferredLogged, log) || notGroups.ContainsKey(chatId) && !TakesChats(),
+            // Before the read: one already known not to be a group while the clients take those.
+            Skips = chatId => notGroups.ContainsKey(chatId) && !TakesChats(),
             Takes = chat =>
             {
                 if (IncomingUnarchiveSplit.ServerTakes(chat)) return true;
@@ -112,16 +109,6 @@ internal static class ServerIncomingUnarchive
             Log = line => Write(log, line),
         };
         return new NotificationRealtimeFeed(providers, null, unarchiver) { Skipped = count => Write(log, $"incoming unarchive via=host skipped={count}") };
-    }
-
-    // Whether a client older than `version` is connected, logged when the count changes. Called only from the
-    // unarchive's one worker.
-    private static bool Deferred(ConnectionRoster roster, int version, string what, ref int logged, Action<string> log)
-    {
-        var older = roster.Below(version);
-        if (older != logged) Write(log, $"incoming unarchive via=host {what}older_clients={older}");
-        logged = older;
-        return older > 0;
     }
 
     // As chats.set would be served: the same params and fingerprint, through the same journal, so a repeat of the same

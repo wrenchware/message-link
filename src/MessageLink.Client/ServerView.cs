@@ -24,7 +24,7 @@ namespace MessageLink.Client;
 internal readonly record struct ServerView(int? Connected, bool KeepsNone, bool Told, bool Settled, bool EverSettled, int LastHeard)
 {
     // The connection's version as the rows go by it: the first version for a server that keeps no shared state.
-    private int? Connection => Connected is null ? null : KeepsNone ? ProtocolVersion.Minimum : Connected;
+    private int? Connection => Connected is null ? null : KeepsNone ? ProtocolVersion.Original : Connected;
 
     /// <summary>
     /// The rows held here are not known to be the server's now: a connection is up that the replica has not been told

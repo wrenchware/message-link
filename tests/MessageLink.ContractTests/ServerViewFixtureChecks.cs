@@ -44,7 +44,7 @@ internal static class ServerViewFixtureChecks
             await PassAsync($"server-view-across-{threshold}.txt", $"an upgrade and a downgrade across {what} ({threshold})",
                 [new($"up-{threshold}", threshold - 1, threshold), new($"down-{threshold}", threshold, threshold - 1)]);
         await PassAsync("server-view-keeps-none.txt", "a server that keeps no shared state, and one that answers not supported",
-            [new("keeps-none", ProtocolVersion.Current, ProtocolVersion.Minimum), new("not-supported", ProtocolVersion.Current, ProtocolVersion.Current, Serving.None)]);
+            [new("keeps-none", ProtocolVersion.Current, ProtocolVersion.Original), new("not-supported", ProtocolVersion.Current, ProtocolVersion.Current, Serving.None)]);
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
@@ -159,7 +159,7 @@ internal static class ServerViewFixtureChecks
     }
 
     // The fixture's server stands in for older ones too (Highest); a client's own floor is ProtocolTransportChecks'.
-    private static ProtocolClient Client(ViewServer server) => new(server.Connect, "0.0.0-test", minProtocol: ProtocolVersion.Minimum)
+    private static ProtocolClient Client(ViewServer server) => new(server.Connect, "0.0.0-test", minProtocol: ProtocolVersion.Original)
     {
         ReconnectDelay = TimeSpan.FromMilliseconds(5), MaxReconnectDelay = TimeSpan.FromMilliseconds(40), CallRetryInterval = TimeSpan.FromMilliseconds(5),
     };

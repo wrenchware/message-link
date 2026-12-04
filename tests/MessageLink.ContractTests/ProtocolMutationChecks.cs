@@ -493,7 +493,7 @@ internal static class ProtocolMutationChecks
                     await foreach (var text in host.Incoming.ReadAllAsync())
                     {
                         if (!Frames.TryParse(text, out var frame, out _)) continue;
-                        if (frame is HelloFrame) await host.SendAsync(Frames.Serialize(new HelloFrame(1, "9.9.9", Server: HelloFrame.ServerName)));
+                        if (frame is HelloFrame) await host.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName)));
                         else if (frame is RequestFrame request)
                         {
                             Interlocked.Increment(ref Requests);

@@ -492,7 +492,7 @@ internal static class ProtocolTransportChecks
             await Task.Delay(milliseconds);
             return !wire.Incoming.TryPeek(out _);
         }
-        public async Task HelloAsync() { await SendAsync(new HelloFrame(1, "1.0.0")); Check(await NextAsync() is HelloFrame { Error: null }); }
+        public async Task HelloAsync() { await SendAsync(new HelloFrame(ProtocolVersion.Minimum, "1.0.0")); Check(await NextAsync() is HelloFrame { Error: null }); }
         public void Dispose() => wire.Close();
     }
 
@@ -508,18 +508,19 @@ internal static class ProtocolTransportChecks
         // The server picks the version, names itself and says which app it is.
         using (var raw = new Raw())
         {
-            await raw.SendAsync(new HelloFrame(1, "0.1.391", Client: "windows"));
+            await raw.SendAsync(new HelloFrame(ProtocolVersion.Minimum, "0.1.391", Client: "windows"));
             var hello = await raw.NextAsync() as HelloFrame;
-            Check(hello is { Protocol: 1, App: "9.9.9", Server: HelloFrame.ServerName, Error: null });
-            lock (raw.Log) Check(raw.Log.Contains("protocol hello version=1 app=0.1.391"));
+            Check(hello is { Protocol: ProtocolVersion.Minimum, App: "9.9.9", Server: HelloFrame.ServerName, Error: null });
+            lock (raw.Log) Check(raw.Log.Contains($"protocol hello version={ProtocolVersion.Minimum} app=0.1.391"));
         }
-        // A client that speaks only a newer or an older version is refused, in a hello of its own.
-        foreach (var (version, minimum) in new (int, int?)[] { (ProtocolVersion.Current + 1, null), (0, null), (-1, null), (ProtocolVersion.Current + 3, ProtocolVersion.Current + 1), (int.MaxValue, int.MaxValue) })
+        // A client that speaks only a newer or an older version is refused, in a hello of its own: one of 24, before the
+        // ordered feed, among them, which every client says as its update refusal.
+        foreach (var (version, minimum) in new (int, int?)[] { (ProtocolVersion.WholeHistory, null), (ProtocolVersion.WholeHistory, 1), (ProtocolVersion.Current + 1, null), (0, null), (-1, null), (ProtocolVersion.Current + 3, ProtocolVersion.Current + 1), (int.MaxValue, int.MaxValue) })
         {
             using var raw = new Raw();
             await raw.SendAsync(new HelloFrame(version, "0.1.391", MinProtocol: minimum));
             var refusal = await raw.NextAsync() as HelloFrame;
-            Check(refusal is { Error.Code: ProtocolErrorCodes.ProtocolUnsupported, Server: HelloFrame.ServerName });
+            Check(refusal is { Error.Code: ProtocolErrorCodes.ProtocolUnsupported, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum }, $"a client of {version} was taken");
             // A refused client is still not greeted: its requests are refused too.
             Check((await AskAsync(raw, "r1", ProtocolMethods.AccountsList)).Error?.Code == ProtocolErrorCodes.InvalidRequest);
         }
@@ -545,14 +546,14 @@ internal static class ProtocolTransportChecks
         Check(ex is BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence });
         Check(await Catch(() => newer.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover)) is BackendException { Failure: BackendFailure.InvalidResponse });
         // A server older than the oldest a client accepts (24, before the ordered feed) is refused the same way, with
-        // nothing called on it, as the phone refuses one; its own floor for clients does not move.
+        // nothing called on it, as the phone refuses one.
         var (oldClient, oldServer) = LoopbackChannel.CreatePair();
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         _ = new ProtocolDispatcher(oldServer, new ProtocolServices(), "9.9.9") { HighestProtocol = ProtocolVersion.OldestServer - 1 }.Start();
         using var older = new ProtocolClient(oldClient, "1.0.0", log: lines.Enqueue);
         Check(await Catch(() => older.ConnectAsync()) is BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence }
             && older.Version is null && lines.Contains("protocol refused reason=version"), "a server of 24 was taken");
-        Check(ProtocolVersion.OldestServer == 25 && ProtocolVersion.Negotiate(ProtocolVersion.Original) == ProtocolVersion.Original, "the server's own floor moved");
+        Check(ProtocolVersion.OldestServer == 25, "the oldest server a client takes moved");
         // And one in range connects and learns the version the server chose.
         var (okClient, okServer) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(okServer, new ProtocolServices(), "9.9.9").Start();

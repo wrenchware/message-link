@@ -34,15 +34,14 @@ internal static class JoinSession
                     switch (frame)
                     {
                         case HelloFrame hello when step == 0:
-                            // Only a client that knows asking to join gets further; an older one would never have
-                            // opened this connection.
-                            if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol) is not { } chosen || chosen < ProtocolVersion.JoinRequests)
+                            // A client older than the server answers gets no further (ProtocolVersion.Minimum): every one that
+                            // asks to join proves the approval with a finish code.
+                            if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol) is not { } chosen)
                             {
-                                await channel.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, version, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.JoinRequests,
+                                await channel.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, version, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
                                     Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot ask this server to join."))), limit.Token).ConfigureAwait(false);
                                 return;
                             }
-                            request.Protocol = chosen;
                             step = 1;
                             await channel.SendAsync(Frames.Serialize(new HelloFrame(chosen, version, Server: HelloFrame.ServerName)), limit.Token).ConfigureAwait(false);
                             break;
@@ -132,14 +131,9 @@ internal static class JoinSession
                 log("server join outcome=withdrawn");
                 return;
         }
-        var answering = wait;
-        if (request.Protocol >= ProtocolVersion.JoinFinish)
-        {
-            if (await FinishAsync().ConfigureAwait(false) is not { } finish) return;
-            answering = finish;
-            // A code typed at the last moment still leaves the hand-over and its acknowledgement their own time.
-            limit.CancelAfter(StepDeadline + StepDeadline);
-        }
+        if (await FinishAsync().ConfigureAwait(false) is not { } answering) return;
+        // A code typed at the last moment still leaves the hand-over and its acknowledgement their own time.
+        limit.CancelAfter(StepDeadline + StepDeadline);
         (string Id, byte[] Token)? added;
         try { added = devices.BeginJoin(request.Name); }
         catch (Exception ex) when (ex is not OperationCanceledException)

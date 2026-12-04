@@ -23,7 +23,6 @@ internal static partial class ServerAdminChecks
         await AccountNamesAsync();
         await AccountsLocalAsync();
         AccountsOnServerPage();
-        await OlderClientAsync();
         await RenameAsync();
         await RenameKeptOrRestoredAsync();
         Status();
@@ -140,37 +139,6 @@ internal static partial class ServerAdminChecks
         Check(admin.Calls.SequenceEqual(["status", "accounts", "status", "accounts"]), string.Join("|", admin.Calls));
         Check(server.Lines.Count("^protocol server admin refused reason=on_page$") == 2 && !server.Lines.All.Any(line => line.Contains("not_owner", StringComparison.Ordinal)), "no refusal lines");
         Console.WriteLine("PASS Every paired device, whichever paired first, is served host.status and host.accounts; host.removeAccount is refused to all of them in fixed words before the port is reached, in one line each");
-    }
-
-    // Every client older than the administration (protocol 18 or 19) never reaches any of it: each
-    // method is not supported to a connection that negotiated less, and the port is never asked: the version is what
-    // refuses.
-    private static async Task OlderClientAsync()
-    {
-        var admin = new CountingAdmin();
-        await using var server = new NetworkRig.Server(extend: services => services with { Admin = admin });
-        await server.StartAsync();
-        var lines = new StateImportChecks.Lines();
-        for (var version = ProtocolVersion.Supported; version < ProtocolVersion.ServerAdmin; version++)
-        {
-            using var pc = new Pc();
-            using var client = ClientAt(pc, server, lines, version);
-            await client.ConnectAsync().WaitAsync(Patience);
-            Check(client.Version == version);
-            var proxy = new ServerAdminProxy(client);
-            var devices = new PairedDevicesProxy(client);
-            var own = (await devices.ListAsync().WaitAsync(Patience)).Single(device => device.Current);
-            foreach (var call in new Func<Task>[] { () => proxy.StatusAsync(), () => proxy.AccountsAsync(), () => proxy.RemoveAccountAsync(ServerAccountProviders.Messenger, null),
-                () => devices.RenameAsync(own.Id, "Renamed") })
-            {
-                var unsupported = false;
-                try { await call().WaitAsync(Patience); }
-                catch (NotSupportedException) { unsupported = true; }
-                Check(unsupported, $"a client of {version} was served a method of {ProtocolVersion.ServerAdmin}");
-            }
-            Check(admin.Calls.Count == 0 && (await devices.ListAsync().WaitAsync(Patience)).Single(device => device.Current).Name == own.Name, "the port or the name was reached");
-        }
-        Console.WriteLine($"PASS Every client from protocol {ProtocolVersion.Supported} to {ProtocolVersion.ServerAdmin - 1} is answered not supported for every administration method and devices.rename, and nothing is reached or renamed");
     }
 
     // ---- Renaming a device ----

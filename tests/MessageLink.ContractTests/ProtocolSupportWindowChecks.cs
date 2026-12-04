@@ -207,7 +207,8 @@ internal static class ProtocolSupportWindowChecks
     // The comparison catches each kind of break, made on a copy of the fixture, and lets through what only adds.
     private static void Detects()
     {
-        var fixture = JsonNode.Parse(File.ReadAllText(FixturePath(ProtocolVersion.Supported)))!.AsObject();
+        // Made on the oldest fixture kept, whatever the window: a sample of every kind of thing the comparison reads.
+        var fixture = JsonNode.Parse(File.ReadAllText(FixturePath(18)))!.AsObject();
         JsonObject Copy() => JsonNode.Parse(fixture.ToJsonString())!.AsObject();
         List<string> Broken(Action<JsonObject> change)
         {

@@ -32,7 +32,6 @@ internal static class ProtocolSharedPreferenceChecks
         await LaunchAsync();
         await ImportAsync();
         await UnreadableImportAsync();
-        await OldClientAsync();
         await SpaceAsync();
         await HeldAsync();
         await SettledAsync();
@@ -447,37 +446,6 @@ internal static class ProtocolSharedPreferenceChecks
         await Start().ListAsync();
         Check(lines.Has("^shared import kind=snoozes outcome=before$") && lines.Count("^shared import kind=snoozes added=") == 2);
         Console.WriteLine("PASS A snooze file locked during the import leaves it unfinished (what was read comes in, nothing is recorded done, unreadable=1 is logged); the next start takes the missed one in, never a key taken in before, and finishes");
-    }
-
-    // ---- A client from before protocol 3 ----
-
-    private static async Task OldClientAsync()
-    {
-        using var root = new Folder();
-        using var host = new TestServer();
-        using var current = new TestClient(host, root.Sub("current"));
-        await current.SyncedAsync();
-        // A version 2 client asks snoozes.* as it always did, and is never given a snooze row.
-        using var old = new ProtocolClient(host.Connect, "0.0.0-test", protocol: 2) { ReconnectDelay = TimeSpan.FromMilliseconds(5) };
-        var heard = 0;
-        old.SharedChanged += (_, change) => Interlocked.Add(ref heard, change.Rows.Count);
-        using var oldFeedStop = new CancellationTokenSource();
-        var oldFeed = new RealtimeFeedProxy(old) { RetryDelay = TimeSpan.FromMilliseconds(20) }.RunAsync((_, _) => Task.CompletedTask, oldFeedStop.Token);
-        var proxy = new SnoozeProxy(old);
-        await proxy.SetAsync(Profile, "messenger:old", SnoozeEnds);
-        Check(old.Version == 2);
-        // Served from the rows: the current client hears it as a row and draws it with no call.
-        await UntilAsync(async () => await current.Snoozes.GetAsync(Profile, "messenger:old") == SnoozeEnds, "the current client holding the old client's snooze");
-        await current.Snoozes.SetAsync(Profile, "messenger:current", SnoozeEnds.AddHours(1));
-        await UntilAsync(async () => await current.Replica.PendingCountAsync() == 0, "the current client's snooze reaching the host");
-        Check(await proxy.GetAsync(Profile, "messenger:current") == SnoozeEnds.AddHours(1) && (await proxy.ListAsync()).Count == 2, "the old client does not see the row");
-        await proxy.SetAsync(Profile, "messenger:current", null);
-        await UntilAsync(async () => await current.Snoozes.GetAsync(Profile, "messenger:current") is null, "the old client's end reaching the current client");
-        Check(Volatile.Read(ref heard) == 0 && (await new SharedStateProxy(old).SyncAsync(new StateSyncParams())).Rows.Count == 0, "a version 2 client was given a snooze row");
-        Check(current.Calls.Count(ProtocolMethods.SnoozesGet) == 0 && current.Calls.Count(ProtocolMethods.SnoozesSet) == 0);
-        oldFeedStop.Cancel();
-        try { await oldFeed.WaitAsync(TimeSpan.FromSeconds(2)); } catch (Exception) { }
-        Console.WriteLine("PASS A version 2 client's snoozes.get, set and list are served from the rows: a version 3 client hears its snooze as a row and the other way round, and the version 2 client is never given a row it does not know");
     }
 
     // ---- A server's space key beside the imported snoozes ----

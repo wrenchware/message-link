@@ -382,19 +382,6 @@ internal static class StateImportChecks
 
     private static async Task VersionAndPortAsync()
     {
-        // A connection that negotiated below 11 is answered as if the method did not exist, and nothing is claimed or
-        // kept.
-        using (var rig = new Rig())
-        {
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
-            var dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", null, rig.Lines.Add, rig.Journal);
-            _ = dispatcher.Start();
-            using var client = new ProtocolClient(clientEnd, "0.0.0-test", protocol: ProtocolVersion.ScheduledDiscard);
-            var upload = await UploadAsync(client, Bundle().ToBytes(), CancellationToken.None);
-            var failure = await Catch(() => new StateImportProxy(client).ImportAsync(new StateImportParams("op-old", upload)));
-            Check(failure is not null && (await rig.RowsAsync()).Count == 0 && !File.Exists(rig.SpaceFile), "a version 10 connection imported: " + failure?.GetType().Name);
-            Check(client.Version == ProtocolVersion.ScheduledDiscard, "the connection negotiated " + client.Version);
-        }
         // A host with no import port (the app's in-process host and the loopback) answers as not supported.
         using (var rig = new Rig(withImports: false))
         {
@@ -403,7 +390,7 @@ internal static class StateImportChecks
             var failure = await Catch(() => new StateImportProxy(protocol.Client).ImportAsync(new StateImportParams("op-none", upload)));
             Check(failure is not null && (await rig.RowsAsync()).Count == 0, "a host with no port imported");
         }
-        Console.WriteLine("PASS state.import is refused to a connection below version 11 and by a host with no shared state, keeping nothing");
+        Console.WriteLine("PASS state.import is refused by a host with no shared state, keeping nothing");
     }
 
     // A bundle handed up as a client hands up a photo (media.upload*): in chunks, under a handle the import then names.

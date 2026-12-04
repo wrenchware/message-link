@@ -36,7 +36,7 @@ internal static class ProtocolVisibilityChecks
         Check(ProtocolDispatcher.Mismatches() is [], "the routes and the catalogue disagree: " + string.Join("; ", ProtocolDispatcher.Mismatches()));
         Check(ProtocolMethods.Catalog.All(entry => entry.Since is >= ProtocolVersion.Original and <= ProtocolVersion.Current && ProtocolMethods.SinceOf(entry.Name) == entry.Since));
         // The refusal of a version left out is a problem Mismatches names.
-        Check(ProtocolVersion.Original == ProtocolVersion.Minimum, "the first protocol is not the lowest a host speaks");
+        Check(ProtocolVersion.Original <= ProtocolVersion.Minimum && ProtocolVersion.Minimum <= ProtocolVersion.Supported, "the lowest a host speaks is outside the protocols");
         var kinds = Constants(typeof(EventKinds)).ToHashSet(StringComparer.Ordinal);
         Check(kinds.SetEquals(EventKinds.Since.Keys), "an event kind has no version it came with, or a version names no kind");
         Check(EventKinds.Since.Values.All(since => since is >= ProtocolVersion.Original and <= ProtocolVersion.Current));
@@ -192,7 +192,7 @@ internal static class ProtocolVisibilityChecks
         var services = EveryPort(events, uploads);
         var problems = new List<string>();
         var calls = 0;
-        for (var version = ProtocolVersion.Supported; version <= ProtocolVersion.Current; version++)
+        for (var version = ProtocolVersion.Minimum; version <= ProtocolVersion.Current; version++)
         {
             var (connection, serving) = await OpenAsync(services, version);
             await using (connection)
@@ -235,7 +235,7 @@ internal static class ProtocolVisibilityChecks
         // and one of each signal.
         var pumped = new[] { EventKinds.Realtime, EventKinds.State, EventKinds.CaughtUp, EventKinds.Shared, EventKinds.History, EventKinds.Row };
         Check(pumped.Concat([EventKinds.Account, EventKinds.Resync, EventKinds.Typing, EventKinds.Progress]).ToHashSet().SetEquals(EventKinds.Since.Keys), "a kind the sequence carries is not tried");
-        for (var version = ProtocolVersion.Supported; version <= ProtocolVersion.Current; version++)
+        for (var version = ProtocolVersion.Minimum; version <= ProtocolVersion.Current; version++)
         {
             var (connection, serving) = await OpenAsync(services, version);
             await using (connection)
@@ -271,6 +271,6 @@ internal static class ProtocolVisibilityChecks
             await serving.WaitAsync(TimeSpan.FromSeconds(4)).ContinueWith(_ => { });
         }
         Check(problems.Count == 0, "the feed does not follow the versions: " + string.Join("; ", problems.Take(40)));
-        Console.WriteLine($"PASS A client of each protocol from {ProtocolVersion.Supported} to {ProtocolVersion.Current} is sent every event kind and account signal from the version that brought it, and none before");
+        Console.WriteLine($"PASS A client of each protocol from {ProtocolVersion.Minimum} to {ProtocolVersion.Current} is sent every event kind and account signal from the version that brought it, and none before");
     }
 }

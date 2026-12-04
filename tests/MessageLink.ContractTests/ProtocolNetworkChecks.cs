@@ -1208,7 +1208,7 @@ internal static class ProtocolNetworkChecks
 
         // A client older than asking to join is told so in a hello and let go.
         var old = await OpenAsync();
-        await SendAsync(old, new HelloFrame(ProtocolVersion.JoinRequests - 1, "0.0.0-test"));
+        await SendAsync(old, new HelloFrame(ProtocolVersion.WholeHistory, "0.0.0-test"));
         Check(await NextAsync(old) is HelloFrame { Error.Code: ProtocolErrorCodes.ProtocolUnsupported } && await EndedAsync(old), "an older client got further than its hello");
 
         // Anything but the three steps, in their order, is refused and ends the connection: a method of the protocol,
@@ -1242,10 +1242,9 @@ internal static class ProtocolNetworkChecks
                 : RequestFrame.Create("2", NetworkPairing.JoinNonceMethod, new PairJoinNonceParams(nonce.Item1 == "other" ? "someone-else" : id, nonce.Item2)));
             Check(await NextAsync(channel) is ResponseFrame { Error.Code: ProtocolErrorCodes.Forbidden } && await EndedAsync(channel), "a bad nonce was taken: " + nonce.Item1);
         }
-        // A request with no name is still a request (as "Device"); the server's nonce is the one it committed to. A
-        // device of 21 is answered as 21 was: its token on the wait.
+        // A request with no name is still a request (as "Device"); the server's nonce is the one it committed to.
         var honest = await OpenAsync();
-        await SendAsync(honest, new HelloFrame(ProtocolVersion.JoinRequests, "0.0.0-test"));
+        await SendAsync(honest, new HelloFrame(ProtocolVersion.Minimum, "0.0.0-test"));
         await NextAsync(honest);
         await SendAsync(honest, new RequestFrame("1", NetworkPairing.JoinStartMethod));
         var commitment = (await NextAsync(honest) as ResponseFrame)!.ResultAs<PairJoinStarted>()!;
@@ -1253,26 +1252,20 @@ internal static class ProtocolNetworkChecks
         var answered = (await NextAsync(honest) as ResponseFrame)!.ResultAs<PairJoinNonce>()!;
         Check(JoinMatch.Commit(JoinMatch.ParseNonce(answered.ServerNonce)!) == commitment.Commitment && answered.ExpiresSeconds == (int)JoinRequests.Lifetime.TotalSeconds
             && wire.Host.Joins.Waiting().Count == 0, "the server's nonce differs or a nonce alone showed the request");
-        // Approved, handed its token, and gone without saying it kept it: the device is removed again and the approval
-        // says it did not join.
-        var devicesBefore = wire.Host.Devices.Count;
+        // Gone before it was approved: withdrawn, and the next request from this address waits its spacing out first.
         await SendAsync(honest, RequestFrame.Create("3", NetworkPairing.JoinWaitMethod, new PairJoinWaitParams(commitment.RequestId)));
         await Until(() => wire.Host.Joins.Waiting().Count == 1, "the wait reaching the server");
-        var approving = wire.Host.Joins.ApproveAsync(commitment.RequestId, "app");
-        Check(await NextAsync(honest) is ResponseFrame { Error: null } handed && handed.ResultAs<PairClaimed>() is { } token && !wire.Host.Devices.Has(token.DeviceId)
-            && wire.Host.Devices.Authenticate(ClientToken.Decode(token.Token)) is null, "an unacknowledged token was activated");
+        var withdrawn = wire.Log.Count("^server join outcome=withdrawn$");
         honest.Close();
-        Check(!(await approving.WaitAsync(Patience)).Approved && wire.Host.Devices.Count == devicesBefore && wire.Log.Has("^server join outcome=failed reason=not_kept$"),
-            "a device that never said it kept its token stayed paired");
-        await Until(() => wire.Host.Joins.Waiting().Count == 0, "the request leaving with its connection");
+        await Until(() => wire.Log.Count("^server join outcome=withdrawn$") > withdrawn, "the request leaving with its connection");
 
-        // A device of 22: the approval answers the page with a finish code at once, the wait answers the proof of it
+        // A device asking to join: the approval answers the page with a finish code at once, the wait answers the proof of it
         // over this request's transcript (not the token), and nothing is paired until the device asks for its token.
         // The proof matches that code and this certificate only: another code, or the transcript a party in between
         // would have (its own certificate), does not give it.
         var finisher = await OpenAsync();
-        await SendAsync(finisher, new HelloFrame(ProtocolVersion.JoinFinish, "0.0.0-test"));
-        Check(await NextAsync(finisher) is HelloFrame { Protocol: ProtocolVersion.JoinFinish });
+        await SendAsync(finisher, new HelloFrame(ProtocolVersion.Minimum, "0.0.0-test"));
+        Check(await NextAsync(finisher) is HelloFrame { Protocol: ProtocolVersion.Minimum });
         await SendAsync(finisher, RequestFrame.Create("1", NetworkPairing.JoinStartMethod, new PairJoinParams("Raw 22")));
         var finisherStarted = (await NextAsync(finisher) as ResponseFrame)!.ResultAs<PairJoinStarted>()!;
         var finisherNonce = RandomNumberGenerator.GetBytes(16);
@@ -1300,6 +1293,26 @@ internal static class ProtocolNetworkChecks
         Check(await NextAsync(finisher) is ResponseFrame { Error: null } && wire.Host.Devices.Count == before22 + 1 && wire.Log.Has("^server join outcome=approved id="), "the finished device did not join");
         finisher.Close();
         await Until(() => wire.Host.Joins.Waiting().Count == 0, "the finished request leaving with its connection");
+        // Handed its token after the finish code, and gone without saying it kept it: the device is removed again.
+        var quitter = await OpenAsync();
+        await SendAsync(quitter, new HelloFrame(ProtocolVersion.Minimum, "0.0.0-test"));
+        await NextAsync(quitter);
+        await SendAsync(quitter, RequestFrame.Create("1", NetworkPairing.JoinStartMethod, new PairJoinParams("Raw quitter")));
+        var quitterStarted = (await NextAsync(quitter) as ResponseFrame)!.ResultAs<PairJoinStarted>()!;
+        await SendAsync(quitter, RequestFrame.Create("2", NetworkPairing.JoinNonceMethod, new PairJoinNonceParams(quitterStarted.RequestId, Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(16)))));
+        await NextAsync(quitter);
+        await SendAsync(quitter, RequestFrame.Create("3", NetworkPairing.JoinWaitMethod, new PairJoinWaitParams(quitterStarted.RequestId)));
+        await Until(() => wire.Host.Joins.Waiting().Count == 1, "the quitter's wait reaching the server");
+        var devicesBefore = wire.Host.Devices.Count;
+        Check((await wire.Host.Joins.ApproveAsync(quitterStarted.RequestId, "app").WaitAsync(Patience)) is { Approved: true, FinishCode: not null });
+        await NextAsync(quitter);
+        await SendAsync(quitter, RequestFrame.Create("4", NetworkPairing.JoinFinishMethod, new PairJoinFinishParams(quitterStarted.RequestId)));
+        Check(await NextAsync(quitter) is ResponseFrame { Error: null } quitterFrame && quitterFrame.ResultAs<PairClaimed>() is { } quitterToken && !wire.Host.Devices.Has(quitterToken.DeviceId)
+            && wire.Host.Devices.Authenticate(ClientToken.Decode(quitterToken.Token)) is null, "an unacknowledged token was activated");
+        quitter.Close();
+        await Until(() => wire.Log.Has("^server join outcome=failed reason=not_kept$"), "the unacknowledged device being removed");
+        Check(wire.Host.Devices.Count == devicesBefore, "a device that never said it kept its token stayed paired");
+
         // Refusals are sampled as the door's are: the first of each reason, then one in a hundred.
         Check(wire.Log.Count("^server join refused reason=method$") == 1 && wire.Log.Count("^server join refused reason=nonce$") == 1, string.Join(" | ", wire.Log.All()));
 

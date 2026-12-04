@@ -28,11 +28,7 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
     /// end.</summary>
     public static readonly TimeSpan SourceSpacing = TimeSpan.FromSeconds(10);
     public static readonly TimeSpan UnansweredSpacing = TimeSpan.FromMinutes(5);
-    /// <summary>How long an approval waits to hear that the device kept its token (under the app's 20 s for an
-    /// action).</summary>
-    public static readonly TimeSpan DeliveryWait = TimeSpan.FromSeconds(15);
-    /// <summary>How long an approved device of protocol <see cref="ProtocolVersion.JoinFinish"/> has for its person to
-    /// type the finish code (<see cref="JoinSession"/>).</summary>
+    /// <summary>How long an approved device has for its person to type the finish code (<see cref="JoinSession"/>).</summary>
     public static readonly TimeSpan FinishWait = TimeSpan.FromMinutes(5);
     private const int MaxSources = 1024;
 
@@ -52,15 +48,11 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         /// <summary>Set once both nonces are known; visibility also requires Waiting.</summary>
         public string? Code { get; set; }
         public bool Waiting { get; set; }
-        /// <summary>The version the join connection negotiated: from <see cref="ProtocolVersion.JoinFinish"/>, an
-        /// approval makes a finish code instead of pairing at once.</summary>
-        public int Protocol { get; set; }
         /// <summary>What the code and the finish code's proof cover besides the nonce above: the device's nonce and the
         /// certificate the server answered with.</summary>
         public byte[]? ClientNonce { get; set; }
         public byte[]? CertificateHash { get; set; }
-        /// <summary>Made on approval for a device of <see cref="ProtocolVersion.JoinFinish"/>; shown only to the
-        /// server's owner, never logged.</summary>
+        /// <summary>Made on approval; shown only to the server's owner, never logged.</summary>
         public string? FinishCode { get; set; }
         /// <summary>Old entries of this device the server's owner picked to remove, once it has joined.</summary>
         public IReadOnlyList<string> Replaces { get; set; } = [];
@@ -187,11 +179,11 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
     }
 
     /// <summary>
-    /// Lets the device in. A device of protocol <see cref="ProtocolVersion.JoinFinish"/> is answered at once with the
-    /// finish code its person types (it is paired once they have); an older one is paired on its own connection, and
-    /// the answer says as what (or that it could not be, the device having gone).
+    /// Lets the device in: answered at once with the finish code its person types; it is paired once they have.
     /// </summary>
-    public async Task<JoinApproved> ApproveAsync(string? id, string via, IReadOnlyList<string>? replaces = null)
+    public Task<JoinApproved> ApproveAsync(string? id, string via, IReadOnlyList<string>? replaces = null) => Task.FromResult(Approve(id, via, replaces));
+
+    private JoinApproved Approve(string? id, string via, IReadOnlyList<string>? replaces)
     {
         var request = Answerable(id);
         if (request is null) return new(false);
@@ -202,24 +194,14 @@ internal sealed class JoinRequests(TimeProvider time, Action<string> log, string
         lock (gate)
         {
             if (request.Decided.Task.IsCompleted) return new(false);
-            finish = request.Protocol >= ProtocolVersion.JoinFinish ? JoinMatch.FinishCode() : null;
+            finish = JoinMatch.FinishCode();
             request.FinishCode = finish;
             request.Replaces = replaces ?? [];
             if (!request.Decided.TrySetResult(Outcome.Approved)) return new(false);
         }
         log($"server join approved via={via}");
         Changed?.Invoke();
-        if (finish is not null) return new(true, null, finish);
-        string? device;
-        try { device = await request.Delivered.Task.WaitAsync(DeliveryWait).ConfigureAwait(false); }
-        catch (TimeoutException)
-        {
-            // Given up, and said so first: the session then pairs nothing, or removes what it paired, rather than let
-            // in a device the server's owner was told did not join.
-            request.Delivered.TrySetResult(null);
-            device = await request.Delivered.Task.ConfigureAwait(false);
-        }
-        return new(device is not null, device);
+        return new(true, null, finish);
     }
 
     /// <summary>Turns the request away; the device is told so.</summary>

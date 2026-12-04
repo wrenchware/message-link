@@ -278,12 +278,12 @@ public static class ProtocolVersion
     /// <summary>
     /// The oldest version a server keeps serving in full (the support window): the server updates nightly and its
     /// clients only when the user installs a release, so every client from here to <see cref="Current"/> is served as
-    /// it was. The floor covers 0.1.404 (18), with its wire kept as a fixture. Older clients keep working within
-    /// reason; a change that cannot easily support them may raise the floor, with a clear update request when a client
-    /// cannot be served. Each protocol step checks whether a new client build is needed. Versions below it still
-    /// connect (<see cref="Minimum"/>), without the promise.
+    /// it was. The floor is the oldest version whose wire is kept as a fixture at or above <see cref="Minimum"/>: 27,
+    /// the phone's. A change that cannot easily support older clients may raise it, with a clear update request when a
+    /// client cannot be served. Each protocol step checks whether a new client build is needed. Versions from
+    /// <see cref="Minimum"/> below it still connect, without the promise.
     /// </summary>
-    public const int Supported = 18;
+    public const int Supported = 27;
     /// <summary>The first version with <c>host.logs</c> (<see cref="ProtocolMethods.ServerLogsRead"/>).</summary>
     public const int ServerLogs = 18;
     /// <summary>The first version that moves Instagram's limits with its session (<c>guard</c>): the account check it
@@ -306,13 +306,16 @@ public static class ProtocolVersion
     public const int ScheduledDiscard = 10;
     /// <summary>The first version with <see cref="ProtocolMethods.StateImport"/>.</summary>
     public const int StateImport = 11;
-    /// <summary>The oldest client a server still answers, below <see cref="Supported"/> without the promise.</summary>
-    public const int Minimum = 1;
+    /// <summary>
+    /// The oldest client a server answers: an older one's greeting is refused (<c>protocol_unsupported</c>), which every
+    /// client says as its update refusal, so no server code keeps a path for a client before the ordered feed. Every
+    /// Windows app, phone and mlink in use updates with the server.
+    /// </summary>
+    public const int Minimum = Feed;
     /// <summary>
     /// The oldest server a Windows or mlink client accepts, as the phone does (its <c>MIN_PROTOCOL</c>): an older one is
     /// refused with <see cref="ProtocolClient.VersionSentence"/>, so no client code keeps a path for a server without
-    /// the ordered feed or anything before it. A server's own floor for its clients is <see cref="Minimum"/>, which this
-    /// does not move.
+    /// the ordered feed or anything before it. The same number as <see cref="Minimum"/> today, but its own rule.
     /// </summary>
     public const int OldestServer = Feed;
     /// <summary>The first protocol: what a method, frame kind or signal from before the version numbers counted
@@ -380,11 +383,12 @@ public static class ProtocolVersion
     /// The highest version both sides speak, or null when there is none: the client speaks
     /// <paramref name="clientMinimum"/> (absent: only <paramref name="clientVersion"/>) up to
     /// <paramref name="clientVersion"/>, this server <see cref="Minimum"/> up to <paramref name="highest"/>
-    /// (<see cref="Current"/> unless a server is made to speak less).
+    /// (<see cref="Current"/> unless a server is made to speak less). A server made to speak less than
+    /// <see cref="Minimum"/> stands in for an older one in a check, and answers down to the first protocol as that one did.
     /// </summary>
     public static int? Negotiate(int clientVersion, int? clientMinimum = null, int highest = Current)
     {
-        var low = Math.Max(clientMinimum ?? clientVersion, Minimum);
+        var low = Math.Max(clientMinimum ?? clientVersion, highest < Minimum ? Original : Minimum);
         var high = Math.Min(clientVersion, Math.Min(highest, Current));
         return low <= high ? high : null;
     }

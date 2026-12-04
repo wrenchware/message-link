@@ -245,8 +245,7 @@ internal static class WholeHistoryChecks
             Check((await history.ChangesAsync(new("another.1"))).Reset, "another epoch is a reset");
             Console.WriteLine("PASS Whole history waits for the budget before a background fill, reads an opened conversation at once, and names what changed");
 
-            // Over the protocol: 24 is served and fed history changes; 23 is refused the methods and never sent a
-            // change.
+            // Over the protocol: a client is served and fed history changes; one of 23 is refused at its greeting.
             var services = new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events);
             using (var wire = LoopbackProtocol.Start(services, "0.0-test"))
             {
@@ -267,27 +266,9 @@ internal static class WholeHistoryChecks
             var oldDispatcher = new ProtocolDispatcher(oldServer, services, "0.0-test");
             var serving = oldDispatcher.Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.ConversationSync))
-            {
-                await old.ConnectAsync();
-                var heard = 0;
-                old.HistoryChanged += (_, _) => Interlocked.Increment(ref heard);
-                var oldFeed = await old.SubscribeEventsAsync(null, null);
-                var refused = false;
-                try { await old.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync, new(B)); }
-                catch (Exception failure) when (failure is not OperationCanceledException) { refused = true; }
-                Check(refused, "a client of 23 is refused history.sync");
-                service.Add(B, "b5");
-                service.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, B, ["b5"], true));
-                // The realtime event reaches it; the history change before it never does.
-                while (await oldFeed.ReadAsync().WaitAsync(TimeSpan.FromSeconds(5)) is { } item)
-                    if (item.Event is { Kind: RealtimeKind.MessageChanged, ChatId: B }) break;
-                Check(heard == 0, "a client of 23 is never sent a history change");
-                // Its pages come from the copy all the same.
-                var page = await old.CallAsync<MessagesPageParams, Page<ChatMessage>>(ProtocolMethods.MessagesPage, new(B, null));
-                Check(page.Items.Any(m => m.Id == "b5"), "a client of 23 reads the copy's pages");
-            }
+                Check(await ProtocolTransportChecks.Catch(() => old.ConnectAsync()) is MessageLink.Core.Backend.BackendException { Message: ProtocolClient.VersionSentence }, "a client of 23 was served");
             try { await serving.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { }
-            Console.WriteLine("PASS Whole history is served and fed to protocol 24 only, while protocol 23 reads its pages from the same copy");
+            Console.WriteLine("PASS Whole history is served and fed over the protocol, and a client of 23 is refused at its greeting");
 
             // Kept across a restart: the same revisions mean the same thing.
             var kept = await history.SyncAsync(new(A));
@@ -1364,7 +1345,7 @@ internal static class WholeHistoryChecks
             history.Started("svc:new");
             await UntilAsync(() => Task.FromResult(service.ReadsOf("svc:new") > 0), "the new conversation read");
 
-            // Over the wire: 25 is served the feed, 24 is refused it.
+            // Over the wire: 25 is served the feed, 24 is refused at its greeting.
             var services = new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events);
             using (var wire = LoopbackProtocol.Start(services, "0.0-test"))
             {
@@ -1374,13 +1355,7 @@ internal static class WholeHistoryChecks
             var (oldEnd, oldServer) = LoopbackChannel.CreatePair();
             var serving = new ProtocolDispatcher(oldServer, services, "0.0-test").Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.WholeHistory))
-            {
-                await old.ConnectAsync();
-                var refused = false;
-                try { await old.CallAsync<HistoryFeedParams, HistoryFeedResult>(ProtocolMethods.HistoryFeed, new()); }
-                catch (Exception failure) when (failure is not OperationCanceledException) { refused = true; }
-                Check(refused, "a client of 24 is refused history.feed");
-            }
+                Check(await ProtocolTransportChecks.Catch(() => old.ConnectAsync()) is MessageLink.Core.Backend.BackendException { Message: ProtocolClient.VersionSentence }, "a client of 24 was served");
             try { await serving.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { }
             Check(lines.All(line => !line.Contains("a10", StringComparison.Ordinal) && !line.Contains("words", StringComparison.Ordinal)), "lines with no ids or words");
             Console.WriteLine("PASS A first message's conversation is filled at once, and the feed is served to protocol 25 only");

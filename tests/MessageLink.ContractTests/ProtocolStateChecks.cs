@@ -643,7 +643,7 @@ internal static class ProtocolStateChecks
             var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices(Events: rig.Log), "9.9.9");
             _ = dispatcher.Start();
-            await clientEnd.SendAsync(Frames.Serialize(new HelloFrame(1, "1.0.0")));
+            await clientEnd.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Minimum, "1.0.0")));
             await Within(clientEnd.Incoming.ReadAsync().AsTask());
             await clientEnd.SendAsync("{\"t\":\"req\",\"id\":\"s\",\"method\":\"events.subscribe\"}");
             await Within(clientEnd.Incoming.ReadAsync().AsTask());
@@ -683,7 +683,7 @@ internal static class ProtocolStateChecks
             await foreach (var line in s.Incoming.ReadAllAsync())
             {
                 Frames.TryParse(line, out var frameIn, out _);
-                if (frameIn is HelloFrame) await s.SendAsync(Frames.Serialize(new HelloFrame(1, "9.9.9", Server: HelloFrame.ServerName)));
+                if (frameIn is HelloFrame) await s.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName)));
                 if (frameIn is not RequestFrame request) continue;
                 await s.SendAsync(Frames.Serialize(ResponseFrame.Success(request.Id, new EventsSubscribed("epoch-x", 10, false))));
                 await s.SendAsync($"{{\"t\":\"event\",\"seq\":11,\"epoch\":\"epoch-x\",\"kind\":\"state\",\"payload\":{unknownEnum}}}");

@@ -34,6 +34,7 @@ internal sealed partial class InstagramBackend
         // put in a helper that the resume then closed, under a send begun on it after the seal.
         if (!Helper.TryEnter()) return HelperSlot.Busy;
         var resumed = false;
+        ReconnectExpected? expected = null;
         var shown = -1;
         HelperConnection? current = null;
         try
@@ -68,7 +69,7 @@ internal sealed partial class InstagramBackend
             return await Helper.ReplaceAsync(force, through, async _ =>
             {
                 resumed = true;
-                ExpectReconnect(true);
+                expected = ExpectReconnect();
                 InstagramLog.Write($"instagram helper restart by=user attempt={used} forced={force}");
                 try
                 {
@@ -109,7 +110,7 @@ internal sealed partial class InstagramBackend
             // attempt and schedule (RecoverAsync).
             if (!resumed && current is not null && !Helper.IsCurrent(current)) handedBack = current;
             LeaveAfterResume(shown);
-            if (resumed && !IsConnected) ExpectReconnect(false);
+            if (expected is { } ours && !IsConnected) ReconnectEnded(ours);
         }
     }
 

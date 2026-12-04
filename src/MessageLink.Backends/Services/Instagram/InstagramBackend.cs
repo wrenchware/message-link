@@ -85,15 +85,42 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// </summary>
     internal event EventHandler? ReconnectAbandoned;
 
+    // Who expects the automatic reconnect now: each expectation takes the next number, and only the newest may end it.
+    // A recovery or a restore that stood aside, failed or gave up ends only its own, never the one a later stop's
+    // recovery took over, which would say "not connected" while that recovery is still to come.
+    private readonly object reconnectGate = new();
+    private long reconnectOwner;
+
     /// <summary>
-    /// Whether an automatic reconnect is on its way. The launch restore owns it while it runs; a helper that stops by
-    /// itself decides it from whether it will be recovered.
+    /// An automatic reconnect is on its way: the launch restore's, a restart's, or the recovery of a helper that
+    /// stopped by itself. What it returns is the only thing that ends this expectation (<see cref="ReconnectEnded"/>),
+    /// unless a newer one has taken it over.
     /// </summary>
-    internal void ExpectReconnect(bool coming)
+    internal ReconnectExpected ExpectReconnect()
     {
-        var was = reconnectComing;
-        reconnectComing = coming;
-        if (was && !coming && !IsConnected)
+        lock (reconnectGate)
+        {
+            reconnectComing = true;
+            return new(++reconnectOwner);
+        }
+    }
+
+    /// <summary>The automatic reconnect <paramref name="expected"/> named is over: connected, or given up. Nothing
+    /// changes when a newer expectation has taken over since.</summary>
+    internal void ReconnectEnded(ReconnectExpected expected) => EndReconnect(expected.Owner);
+
+    // Ends the expectation its owner holds, or whichever is held when owner is null (a stop that will not be recovered,
+    // which is newer than any). Said as abandoned only when it was on its way and nothing is connected.
+    private void EndReconnect(long? owner)
+    {
+        bool was;
+        lock (reconnectGate)
+        {
+            if (owner is { } held && held != reconnectOwner) return;
+            was = reconnectComing;
+            reconnectComing = false;
+        }
+        if (was && !IsConnected)
         {
             WaitEnded("abandoned");
             ReconnectAbandoned?.Invoke(this, EventArgs.Empty);
@@ -338,7 +365,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             readySince = new(started, DateTimeOffset.UtcNow);
             // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
             // say.
-            reconnectComing = false;
+            lock (reconnectGate) reconnectComing = false;
             Helper.MarkReady(started);
             WaitEnded("connected");
             realtime.Writer.TryWrite(new(RealtimeKind.Connected, ReceivedAt: DateTimeOffset.UtcNow));
@@ -839,15 +866,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         lock (recovery) declined = recovery.Refuse(reached, uptime, Helper.IsClosing, refusedWith);
         // How it ended in fixed words only: the helper's standard error is runtime output that can quote anything.
         InstagramLog.Write(InstagramLog.HelperStopped(uptime, reached, stopped.LastError, declined));
-        if (declined is null) { reconnectComing = true; Recovering = RecoverAsync(stopped); }
+        if (declined is null) Recovering = RecoverAsync(stopped, ExpectReconnect());
         // One that never connected belongs to whoever was starting it, and that caller says what happens next.
-        else if (declined != "never_ready") ExpectReconnect(false);
+        else if (declined != "never_ready") EndReconnect(null);
     }
 
     // Starts again from the saved session, a few times at most and further apart each time, the same path the launch
     // restore takes. It stands aside for any other start: one already under way, or a helper already back, ends it. A
     // restart that held the start lock for the helper that stopped, and resumed nothing, hands it back its turn.
-    private async Task RecoverAsync(HelperConnection stopped)
+    private async Task RecoverAsync(HelperConnection stopped, ReconnectExpected expected)
     {
         string? last = null;
         while (true)
@@ -864,7 +891,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 Helper.Leave();
                 if (helper is not null || Helper.IsClosing || Interlocked.CompareExchange(ref handedBack, null, stopped) != stopped)
                 {
-                    StoodAside(attempt);
+                    StoodAside(attempt, expected);
                     return;
                 }
             }
@@ -874,7 +901,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 // this resumes with.
                 if (await ResumeUnlessInPlaceAsync(StartLockedAsync, automatic: true, CancellationToken.None) is not { } shown)
                 {
-                    StoodAside(attempt);
+                    StoodAside(attempt, expected);
                     return;
                 }
                 if (shown < 0) { last = "saved_session_" + (SavedSessionProblem ?? "unreadable"); break; }
@@ -890,17 +917,17 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         int used;
         lock (recovery) used = recovery.Used;
         InstagramLog.Write($"instagram helper recovery gave_up attempts={used} code={last ?? "budget_spent"}");
-        ExpectReconnect(false);
+        ReconnectEnded(expected);
     }
 
     // The start recovery stood aside for decides it. The attempt recovery took stays taken although nothing signed in:
     // only a restart the user asked for that stopped nothing hands its attempt back (InstagramRecovery.Refund), and a
     // budget that errs this way allows fewer sign-ins, never more. A helper that then stays connected two minutes gives
     // it back whole.
-    private void StoodAside(int attempt)
+    private void StoodAside(int attempt, ReconnectExpected expected)
     {
         InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
-        if (!IsConnected) ExpectReconnect(false);
+        ReconnectEnded(expected);
     }
 
     // Pictures come through the helper, which holds the session Instagram's urls are fetched with. The app never
@@ -1329,7 +1356,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private async Task CloseAsync(bool keepSession)
     {
         Helper.BeginClosing();
-        reconnectComing = false;
+        lock (reconnectGate) reconnectComing = false;
         WaitEnded("closing");
         if (keepSession && IsConnected && helper is { } current)
         {
@@ -1363,3 +1390,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (Helper.Release() is { } started) _ = started.DisposeAsync().AsTask();
     }
 }
+
+/// <summary>An automatic reconnect expected by whoever took it (InstagramBackend.ExpectReconnect), which only it ends.</summary>
+internal readonly record struct ReconnectExpected(long Owner);

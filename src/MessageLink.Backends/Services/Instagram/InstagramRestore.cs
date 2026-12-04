@@ -14,8 +14,16 @@ internal static class InstagramRestore
     internal static TimeSpan RetryDelay { get; set; } = TimeSpan.FromSeconds(3);
 
     // stopped: the server is closing, so no further try starts and giving up is not logged.
-    public static Task<Outcome> RunAsync(InstagramBackend instagram, Func<bool> stopped) =>
-        RunAsync(() => instagram.ResumeAsync(automatic: true), () => instagram.SavedSessionProblem, instagram.ExpectReconnect, stopped);
+    // Its wait is its own: ended, it leaves alone a reconnect that a helper's stop expects since.
+    public static Task<Outcome> RunAsync(InstagramBackend instagram, Func<bool> stopped)
+    {
+        ReconnectExpected? expected = null;
+        return RunAsync(() => instagram.ResumeAsync(automatic: true), () => instagram.SavedSessionProblem, coming =>
+        {
+            if (coming) expected = instagram.ExpectReconnect();
+            else if (expected is { } ours) instagram.ReconnectEnded(ours);
+        }, stopped);
+    }
 
     // resume answers the conversation count, or -1 when no saved session could be used (problem says why).
     internal static async Task<Outcome> RunAsync(Func<Task<int>> resume, Func<string?> problem, Action<bool> expectReconnect,

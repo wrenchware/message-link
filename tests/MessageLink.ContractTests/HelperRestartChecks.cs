@@ -32,6 +32,8 @@ internal static class HelperRestartChecks
         await InstagramStopDuringRestartAsync();
         await InstagramRecoveryBesideReconnectAsync();
         await InstagramAutomaticResumeBesideConnectedAsync();
+        await InstagramStoodAsideKeepsNewerRecoveryAsync();
+        await InstagramRestoreKeepsNewerRecoveryAsync();
         await InstagramReadOfRequestAsync();
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
@@ -662,6 +664,125 @@ internal static class HelperRestartChecks
     // An automatic resume (the launch restore's next try, a recovery) that comes once a Reconnect has connected leaves
     // that helper in place: a send begun on it completes once, nothing signs in again, and the resume answers the
     // conversations already shown. The helpers are stand-ins that sign in, connect and list nothing.
+    // A recovery that stands aside for a Reconnect's helper, which then stops before the recovery has finished standing
+    // aside, leaves the reconnect that helper's stop now expects alone: nothing says Instagram was given up on, it still
+    // reads as reconnecting, and the newer recovery connects. The first recovery waits for the start lock, which the
+    // check holds, while the Reconnect's helper stops. The helpers are stand-ins that sign in, connect and list nothing.
+    private static async Task InstagramStoodAsideKeepsNewerRecoveryAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-newer-recovery-" + Guid.NewGuid().ToString("N"));
+        using var go = new ManualResetEventSlim();
+        var later = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = account, seqID = 1 },
+                "ui.chats" => Array.Empty<object>(),
+                _ => new { },
+            }));
+            backend.Helper.Launcher = helpers;
+            Check(await backend.ResumeAsync(automatic: true) == 0 && backend.IsConnected);
+            var abandoned = 0;
+            backend.ReconnectAbandoned += (_, _) => Interlocked.Increment(ref abandoned);
+            var pauses = 0;
+            var first = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var second = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // The first recovery's pause holds its stop until the check lets it look; it then runs on to wait for the
+            // start lock before its stop returns. The second recovery's pause lasts until the check ends it.
+            backend.RecoveryPause = _ =>
+            {
+                if (Interlocked.Increment(ref pauses) > 1) { second.TrySetResult(); return later.Task; }
+                first.TrySetResult();
+                go.Wait(TimeSpan.FromSeconds(4));
+                return Task.CompletedTask;
+            };
+            helpers.Started[^1].Kill();
+            await first.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(await new InstagramAccountLifecycle(backend).ResumeAsync() == 0 && backend.IsConnected);
+            await backend.Helper.EnterAsync();
+            Task standing;
+            try
+            {
+                go.Set();
+                for (var i = 0; i < 400 && backend.Recovering.IsCompleted; i++) await Task.Delay(5);
+                standing = backend.Recovering;
+                Check(!standing.IsCompleted);
+                helpers.Started[^1].Kill();
+                await second.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            }
+            finally { backend.Helper.Leave(); }
+            await standing.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(Volatile.Read(ref abandoned) == 0 && backend.RestartRefusal() == HelperSlot.Reconnecting);
+            var newer = backend.Recovering;
+            later.SetResult();
+            await newer.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(backend.IsConnected && Volatile.Read(ref abandoned) == 0 && helpers.Started.Count == 3);
+        }
+        finally
+        {
+            go.Set();
+            later.TrySetResult();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Instagram's recovery that stood aside leaves alone the reconnect a newer stop expects");
+    }
+
+    // The launch restore connects, and its helper stops before the restore has ended its wait: the stop's recovery now
+    // expects the reconnect, and the restore's end leaves it alone. The helper is stopped from the list's change, which
+    // the resume raises before it returns. The helpers are stand-ins that sign in, connect and list nothing.
+    private static async Task InstagramRestoreKeepsNewerRecoveryAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-restore-recovery-" + Guid.NewGuid().ToString("N"));
+        var later = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = account, seqID = 1 },
+                "ui.chats" => Array.Empty<object>(),
+                _ => new { },
+            }));
+            backend.Helper.Launcher = helpers;
+            var abandoned = 0;
+            backend.ReconnectAbandoned += (_, _) => Interlocked.Increment(ref abandoned);
+            var pausing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            backend.RecoveryPause = _ => { pausing.TrySetResult(); return later.Task; };
+            var stopped = 0;
+            backend.ChatsChanged += (_, _) =>
+            {
+                if (Interlocked.Exchange(ref stopped, 1) != 0) return;
+                helpers.Started[^1].Kill();
+                pausing.Task.Wait(TimeSpan.FromSeconds(4));
+            };
+            var restored = await new InstagramAccountLifecycle(backend).RestoreAsync(() => false).WaitAsync(TimeSpan.FromSeconds(8));
+            Check(restored.Conversations == 0 && pausing.Task.IsCompleted);
+            Check(Volatile.Read(ref abandoned) == 0 && backend.RestartRefusal() == HelperSlot.Reconnecting);
+            var recovery = backend.Recovering;
+            later.SetResult();
+            await recovery.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(backend.IsConnected && Volatile.Read(ref abandoned) == 0 && helpers.Started.Count == 2);
+        }
+        finally
+        {
+            later.TrySetResult();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS Instagram's launch restore leaves alone the reconnect a stop expects once its helper stopped");
+    }
+
     private static async Task InstagramAutomaticResumeBesideConnectedAsync()
     {
         const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";

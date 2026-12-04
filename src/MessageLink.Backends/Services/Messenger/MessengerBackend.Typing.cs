@@ -17,8 +17,7 @@ internal sealed partial class MessengerBackend : ITypingService
     /// <summary>Others' typing and this account's. Others' typing is heard while there is a helper and dropped by a
     /// watcher's tick that finds none; a stop is owed on the helper its start went to.</summary>
     internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock,
-        () => new(() => helper is not null, TypistName, sends: new(Helper, TypingIdle, SendTypingAsync),
-            heardEnds: TypingHeardEnds.AtTickWithoutHelper));
+        () => new(Helper, () => helper is not null, TypistName, TypingHeardEnds.AtTickWithoutHelper, sends: new(TypingIdle, SendTypingAsync)));
 
     // Connected, not merely a helper: Adopt puts one in place before its login, which typing has nothing to go out on.
     public bool CanReceive => IsConnected;

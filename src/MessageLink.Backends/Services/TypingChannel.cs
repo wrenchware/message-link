@@ -27,6 +27,7 @@ internal sealed class TypingChannel
     private readonly DirectTypingState heard = new();
     // The conversations a watcher looks at: each one reported since the last tick that found nobody typing there.
     private readonly HashSet<string> chats = new(StringComparer.Ordinal);
+    private readonly HelperSlot slot;
     private readonly Func<bool> hearing;
     private readonly Func<string, string, string?> nameOf;
     private readonly Func<string, string, bool> self;
@@ -36,25 +37,26 @@ internal sealed class TypingChannel
     // The helper current when others' typing was last reported: what a helper going takes with it.
     private HelperConnection? heardFrom;
 
+    /// <param name="slot">The account's helper: where its typing is reported from and goes out on.</param>
     /// <param name="hearing">Whether others' typing shows now: nobody is typing on a connection that is down.</param>
     /// <param name="name">The name the backend's list gives a person in a conversation, or null when it has none.</param>
+    /// <param name="heardEnds">How others' typing ends when the helper that reported it goes.</param>
     /// <param name="self">This account itself, which some services report typing for and nobody is shown.</param>
     /// <param name="sends">How this account's typing goes out, with a stop after a pause; none when the service's own
     /// typing has no stop to time.</param>
-    /// <param name="heardEnds">How others' typing ends when the helper that reported it goes.</param>
     /// <param name="clockPerConversation">A watcher's tick reads the time for each conversation it looks at, rather
     /// than once (Google Messages' rule).</param>
-    public TypingChannel(Func<bool> hearing, Func<string, string, string?> name, Func<string, string, bool>? self = null, TypingSends? sends = null,
-        TypingHeardEnds heardEnds = TypingHeardEnds.Kept, bool clockPerConversation = false)
+    public TypingChannel(HelperSlot slot, Func<bool> hearing, Func<string, string, string?> name, TypingHeardEnds heardEnds,
+        Func<string, string, bool>? self = null, TypingSends? sends = null, bool clockPerConversation = false)
     {
+        this.slot = slot;
         this.hearing = hearing;
         nameOf = name;
         this.self = self ?? ((_, _) => false);
         this.heardEnds = heardEnds;
         this.clockPerConversation = clockPerConversation;
-        if (sends is null) return;
-        outgoing = new(sends, new(sends.Idle));
-        if (heardEnds == TypingHeardEnds.WithItsHelper) sends.Slot.Changed += HelperWent;
+        if (heardEnds == TypingHeardEnds.WithItsHelper) slot.Changed += HelperWent;
+        if (sends is not null) outgoing = new(sends, new(sends.Idle));
     }
 
     /// <summary>The checks' clock; the system's otherwise.</summary>
@@ -90,7 +92,7 @@ internal sealed class TypingChannel
     {
         chats.Add(chatId);
         heard.Apply(chatId, personId, typing, until, now);
-        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = outgoing!.How.Slot.Current;
+        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = slot.Current;
     }
 
     /// <summary>Their message arrived: whatever they were typing has gone. Nobody named ends everyone there.</summary>
@@ -100,7 +102,8 @@ internal sealed class TypingChannel
     }
 
     /// <summary>The connection went: nobody is typing on it. The watchers then say so for every conversation that had
-    /// somebody. For a service whose own typing has no stop to time; one that has forgets with its helper.</summary>
+    /// somebody. For a service that keeps a stopped helper in place until a connect replaces it (Google
+    /// Messages).</summary>
     public void Forget()
     {
         lock (sync) heard.Clear();
@@ -207,7 +210,7 @@ internal sealed class TypingChannel
             lock (sync)
             {
                 // A helper that went can no longer send its stop.
-                if (!sending.How.Slot.IsCurrent(helper))
+                if (!slot.IsCurrent(helper))
                 {
                     sending.Stops.Take(chatId, helper);
                     return;
@@ -224,18 +227,17 @@ internal sealed class TypingChannel
 }
 
 /// <summary>
-/// How a service's own typing goes out: its ui.typing call on the helper it names (best effort, never throwing), the
-/// slot whose current helper it must still be, and the pause in editing after which the stop goes.
+/// How a service's own typing goes out: its ui.typing call on the helper it names (best effort, never throwing), and the
+/// pause in editing after which the stop goes.
 /// </summary>
-internal sealed record TypingSends(HelperSlot Slot, TimeSpan Idle, Func<HelperConnection, string, bool, Task> Send);
+internal sealed record TypingSends(TimeSpan Idle, Func<HelperConnection, string, bool, Task> Send);
 
 /// <summary>How others' typing ends when the helper that reported it goes.</summary>
 internal enum TypingHeardEnds
 {
-    /// <summary>Kept until it runs out, hidden while the service hears nothing; the backend forgets it where it marks
-    /// its connection down (Google Messages).</summary>
-    Kept,
-    /// <summary>Forgotten as the helper that reported it goes (Instagram).</summary>
+    /// <summary>Forgotten as the helper that reported it goes (Instagram, Google Messages). Google Messages also forgets
+    /// it where it marks its connection down, since a stopped helper of its stays in place until a connect replaces
+    /// it.</summary>
     WithItsHelper,
     /// <summary>Dropped by the first watcher's tick that finds the service not hearing; a helper replaced between two
     /// ticks, or while nobody watched, leaves it to run out (Messenger).</summary>

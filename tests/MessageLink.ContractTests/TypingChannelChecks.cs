@@ -830,16 +830,19 @@ internal static class TypingChannelChecks
                 "5.000 h2 42 start until=8.000",
             ]
         },
+        // Changed by #29: a connect forgets what the helper it lets go reported, so Ann, reported before the reconnect,
+        // no longer shows after it until her report runs out.
         {
             ("google", "in replaced between ticks"),
             [
                 "0.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "2.100 w1 google-direct:42 []",
             ]
         },
         {
             ("google", "in replaced with nobody watching"),
             [
-                "2.300 w1 google-direct:42 [p1:Ann@10.000]",
+                "2.300 w1 google-direct:42 []",
             ]
         },
         // The one expectation whose baseline is not 6eaa1c28b: that commit, which let the checks replace the clock, also
@@ -1224,14 +1227,14 @@ internal static class TypingChannelChecks
                 "4.200 w1 google-direct:42 [p1:Ann@14.000]",
             ]
         },
-        // Google forgets others' typing where it marks its connection down, not when a connect lets the last helper go,
-        // so Ann, reported on the last helper and not yet run out, comes back with the next report there.
+        // Changed by #29: Google forgot others' typing only where it marks its connection down, so Ann, reported on the
+        // last helper and not yet run out, came back with the next report there. A connect now forgets her with that helper.
         {
             ("google", "in left from the last helper"),
             [
                 "0.300 w1 google-direct:42 [p1:Ann@10.000]",
                 "2.100 w1 google-direct:42 []",
-                "3.300 w1 google-direct:42 [p1:Ann@10.000,p9:Someone@13.000]",
+                "3.300 w1 google-direct:42 [p9:Someone@13.000]",
             ]
         },
         {

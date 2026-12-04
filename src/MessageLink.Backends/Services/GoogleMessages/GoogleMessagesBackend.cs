@@ -23,11 +23,12 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private TypingChannel? typingChannel;
     private object? typingChannelLock;
     // Others' typing only. This account's goes out as starts alone, each with its own end the phone keeps to, since
-    // upstream never sends a stop (PROVIDERS.md): there is no pending stop for the channel to time. Forgotten wherever
-    // the connection is marked down rather than when the helper changes, since a stopped helper stays in place until a
-    // connect replaces it.
-    internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock, () => new(() => connected,
+    // upstream never sends a stop (PROVIDERS.md): there is no pending stop for the channel to time. Forgotten as a
+    // connect lets the helper that reported it go, so only typing reported on the current connection shows, and also
+    // wherever the connection is marked down, since a stopped helper stays in place until a connect replaces it.
+    internal TypingChannel Typing => LazyInitializer.EnsureInitialized(ref typingChannel, ref typingChannelLock, () => new(Helper, () => connected,
         (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) ? detail.Participants.FirstOrDefault(p => p.Id == person)?.Name : null,
+        TypingHeardEnds.WithItsHelper,
         (chat, person) => chats.TryGetValue(Models.Native(chat), out var detail) && detail.Participants.Any(p => p.Id == person && p.Self),
         clockPerConversation: true));
     // The helper calls go to now, and whether it is connected: the slot holds both.

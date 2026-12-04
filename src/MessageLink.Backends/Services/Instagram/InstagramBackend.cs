@@ -67,7 +67,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         Helper = new("instagram", "instagram-helper", 2,
             () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
         Helper.Serve(RestartRefusal, RestartAsync);
-        Typing = new(() => IsConnected, TypistName, sends: new(Helper, TypingIdle, SendTypingAsync), heardEnds: TypingHeardEnds.WithItsHelper);
+        Typing = new(Helper, () => IsConnected, TypistName, TypingHeardEnds.WithItsHelper, sends: new(TypingIdle, SendTypingAsync));
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
         // but a new sign-in.
         LoadGuard();

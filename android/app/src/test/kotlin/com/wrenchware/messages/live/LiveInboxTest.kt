@@ -766,6 +766,65 @@ class LiveInboxTest {
      * phone's immediate read is what clears it): the server's own count for the thread goes to 0, and the read reaches no Hermes. The sample's Hermes counts
      * no requests, so the last is read from the server's log: no send, reply or turn line of the backend's after the read.
      */
+    /**
+     * A message arriving is brought by the server's own frames, with nothing read back for it: in the conversation on screen it is drawn and read at once,
+     * and a conversation in the list moves with its newest line and unread count. The diary says each read back, by why.
+     */
+    @Test
+    fun anArrivingMessageIsBroughtByTheFramesWithNoReadBack() = runBlocking {
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        // Each read made on the phone, as its notifications hear of it: the sample's own counts don't say whether a read was asked.
+        val readHere = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add, readOnPhone = { id, _ -> readHere += id })
+        inbox.start()
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:sam" } && list.any { it.id == "messenger:crew" } }
+        inbox.open("messenger:sam")
+        inbox.until("Sam opened and read") { list -> list.single { it.id == "messenger:sam" }.let { it.loaded && it.unread == 0 } }
+        withTimeout(5000) { while ("messenger:sam" !in readHere) delay(20) }
+        val crewBefore = inbox.chats.value.single { it.id == "messenger:crew" }.unread
+        val from = logs.size
+        val readBefore = readHere.size
+        say("messenger:sam Coming over at six")
+        inbox.until("Sam's message in his thread") { list ->
+            list.single { it.id == "messenger:sam" }.messages.any { (it.body as? Body.Text)?.text == "Coming over at six" }
+        }
+        withTimeout(5000) { while (readHere.drop(readBefore).none { it == "messenger:sam" }) delay(20) }
+        say("messenger:crew Running late")
+        inbox.until("the crew's row with its newest line and one more unread") { list ->
+            list.single { it.id == "messenger:crew" }.let { crew ->
+                crew.unread > crewBefore && crew.messages.lastOrNull()?.let { (it.body as? Body.Text)?.text } == "Running late"
+            }
+        }
+        val reads = logs.toList().drop(from).filter { it.startsWith("live row read ") || it.startsWith("live message read ") }
+        assertEquals("read back for an arriving message", emptyList<String>(), reads)
+        inbox.close()
+    }
+    /**
+     * Instagram's frames don't carry all it changed (the server builds its rows from its last whole read and holds only whole messages), so a message
+     * arriving in an open Instagram conversation is still read back, row and message, and read at once.
+     */
+    @Test
+    fun anArrivingInstagramMessageOnScreenIsStillReadBack() = runBlocking {
+        val logs = Collections.synchronizedList(mutableListOf<String>())
+        val readHere = Collections.synchronizedList(mutableListOf<String>())
+        val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add, readOnPhone = { id, _ -> readHere += id })
+        inbox.start()
+        val maya = inbox.until("the inbox") { list -> list.any { it.title == "Maya Chen" } }.single { it.title == "Maya Chen" }
+        inbox.open(maya.id)
+        inbox.until("Maya opened") { list -> list.single { it.id == maya.id }.loaded }
+        withTimeout(5000) { while (maya.id !in readHere) delay(20) }
+        val from = logs.size
+        val readBefore = readHere.size
+        say("instagram:sample:chat:maya Seen the photos?")
+        inbox.until("her Instagram message in the merged thread") { list ->
+            list.single { it.id == maya.id }.messages.any { (it.body as? Body.Text)?.text == "Seen the photos?" }
+        }
+        withTimeout(5000) { while (readHere.drop(readBefore).none { it == maya.id }) delay(20) }
+        val reads = logs.toList().drop(from).filter { it.startsWith("live row read ") || it.startsWith("live message read ") }
+        assertTrue("row and message read back: $reads", "live row read why=event" in reads && "live message read why=open" in reads)
+        inbox.close()
+    }
+
     @Test
     fun anOpenHermesThreadIsReadAtOnceAndHermesIsToldNothing() = runBlocking {
         val saved = joined()

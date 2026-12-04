@@ -13,6 +13,15 @@ internal object WholeHistory {
     /** The order every copy sorts a conversation by (LiveInbox's own). */
     val order: Comparator<ChatMessage> = compareBy({ it.timestamp }, { it.sortKey }, { it.id })
 
+    /**
+     * What of [messages] arrived since a copy held [held]: newer than its newest. An edit, a receipt or a reaction changes a message held, and another
+     * device paging back brings older ones; none of them is new to the conversation.
+     */
+    fun arrived(held: List<ChatMessage>, messages: List<ChatMessage>): List<ChatMessage> {
+        val newest = held.maxWithOrNull(order) ?: return messages
+        return messages.filter { order.compare(it, newest) > 0 }
+    }
+
     /** [messages] with [changed] put in by id (a new one in order) and [removed] taken out; a changed message older than the oldest held is left out. */
     fun applied(messages: List<ChatMessage>, changed: List<ChatMessage>, removed: List<String>, order: Comparator<ChatMessage>): List<ChatMessage> {
         if (changed.isEmpty() && removed.isEmpty()) return messages

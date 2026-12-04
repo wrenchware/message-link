@@ -18,6 +18,11 @@ enum class Service(val title: String) {
     val privateReading get() = this != Hermes
     /** Archived on the person's devices only, as neither Instagram nor Hermes archives from here. */
     val archivesHere get() = this == Instagram || this == Hermes
+    /**
+     * Every read is a request on the real account out of a budget (Instagram's, as the server's HistoryFacts.ReadsCostBudget says): nothing is read ahead
+     * of it, and the server builds its rows from its last read of the whole list rather than reading each one again.
+     */
+    val readsBudgeted get() = this == Instagram
 }
 
 /** How a Google Messages text travels. The other services have one route each. */

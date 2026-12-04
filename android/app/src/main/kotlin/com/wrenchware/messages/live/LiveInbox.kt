@@ -121,7 +121,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -202,6 +201,18 @@ class LiveInbox(
     private val threadCopy = ThreadCopy(memory, scope, log)
 
     private val summaries = RowList()
+    /** How the list follows the server's feed across connections, and when an event's change is drawn (CatchUp). */
+    private val catchUp = CatchUp(scope, summaries, object : CatchUp.Port {
+        override suspend fun readList(whole: Boolean) = this@LiveInbox.readList(whole)
+        override suspend fun readRows(ids: List<String>) = readChats(ids)
+        override suspend fun readRow(id: String) = refreshChat(id)
+        override fun isOpen(id: String) = this@LiveInbox.isOpen(id)
+        override fun drawAll(why: String) = publish(why)
+        override fun drawRows(ids: List<String>, why: String) = publish(ids, why)
+        override suspend fun remember() = this@LiveInbox.remember()
+        override suspend fun compareCopies() = this@LiveInbox.compareCopies()
+        override suspend fun keepAhead() = this@LiveInbox.keepAhead()
+    }, ::framesCarry, log)
     /** A sent message, shown under the id its pending copy had (keyed by the receipt's id), so its row does not jump when the server's copy replaces it. */
     private val aliases = HashMap<String, String>()
     /** The other way: the id a row is shown under, to the server's own id of its message, for an action on it. */
@@ -274,7 +285,11 @@ class LiveInbox(
     /** The provider conversations open on screen with the app in front, for Firebase's thread to read ([onScreen]); empty otherwise. */
     @Volatile private var looking: Set<String> = emptySet()
     // Called on this inbox's own thread whenever [visible] or [foreground] changes.
-    private fun lookingChanged() { looking = if (foreground) visible?.let { membersOf(it).toSet() }.orEmpty() else emptySet() }
+    private fun lookingChanged() {
+        looking = if (foreground) visible?.let { membersOf(it).toSet() }.orEmpty() else emptySet()
+        // A read again owed to a row still to come is the last visit's.
+        readOnRow.clear()
+    }
 
     /**
      * Whether [chatId] is open on screen with the app in front: its push is not shown. The server sends none to a phone in front, but one reconnecting or
@@ -374,7 +389,7 @@ class LiveInbox(
             override fun shelve(send: PendingSend, source: ShelvedFile) = pixels.shelve(send.localId, source)
             override fun matched(send: PendingSend, match: OutboxMatch) = pixels.matched(send, match)
             override suspend fun lookUp(chatId: String, ids: List<String>): Boolean {
-                val found = ids.mapNotNull { id -> if (threadCopy.messagesOf(chatId)?.any { it.id == id || it.pendingId == id } == true) null else resolve(chatId, id) }
+                val found = ids.mapNotNull { id -> if (threadCopy.messagesOf(chatId)?.any { it.id == id || it.pendingId == id } == true) null else resolve(chatId, id, "send") }
                 if (found.isEmpty() && ids.size == 1) return false
                 found.forEach { message -> threadCopy.edit(chatId) { Pages.with(it, message, order) } }
                 refreshChat(chatId)
@@ -582,7 +597,7 @@ class LiveInbox(
     private suspend fun remember() {
         val kept = memory ?: return
         // The replay's reads under way are owed too, should the app end before they are back.
-        val list = summaries.toKeep(replayed.keys) ?: return
+        val list = summaries.toKeep(catchUp.readsUnderWay) ?: return
         val remembered = Remembered(list.rows, replica.serverSnapshot(), replica.held, profile, messengerScope, replica.revsSnapshot(),
             feed = list.feed, owed = list.owed, savedScopes = savedScopes, listRevision = list.revision)
         withContext(Dispatchers.IO) { runCatching { kept.write(remembered) }.onFailure { log("live remember failed type=${it.javaClass.simpleName}") } }
@@ -676,33 +691,14 @@ class LiveInbox(
             is SessionEvent.Event -> "live event kind=${event.frame.kind} seq=${event.frame.seq}"
             SessionEvent.Lost -> "live lost"
         })
-        eventScope = null
-        try {
+        val changed: List<String>? = try {
             when (event) {
                 is SessionEvent.Subscribed -> {
-                    resyncCovered = event.resync
                     // The push address again on every connection: the server may have dropped it (a token Firebase said was gone), and it costs one call.
                     pushRegistered = false
                     // Save contacts from your PC said again, and what waited while the phone was away answered.
                     serveContacts("connected")
-                    // Resumed, the server replays what was missed and the replay's own reads bring it in; only what a replay cannot cover is read
-                    // again: the list's newest page (a row whose read was cut off with the last connection), the open conversation, and any
-                    // conversation whose read failed. Started over (or a whole read still owed), everything is read again.
-                    if (event.resync || summaries.wholeOwed) {
-                        replayed.clear()
-                        replayHead = 0
-                        replayBegan = 0L
-                        refresh(RowList.Read.Whole)
-                    } else {
-                        replayHead = event.head
-                        replayBegan = System.nanoTime()
-                        // A replay that runs past the quiet time is drawn then, whatever comes next.
-                        val began = replayBegan
-                        scope.launch { delay(REPLAY_QUIET_MS); if (replayBegan == began) publish("catch_up") }
-                        replayEvents = 0
-                        refresh(RowList.Read.Newest)
-                        if (summaries.reached(event.head)) caughtUp()
-                    }
+                    catchUp.subscribed(event.resync, event.head)
                     stated = null
                     stateClient()
                     retryOlder()
@@ -711,40 +707,24 @@ class LiveInbox(
                     for (send in pending.filter { it.status == Status.Unknown }) scope.launch { lifecycle.settle(send) }
                     // What was changed here and not yet confirmed goes now: under its own id, so a put whose answer was lost is not made twice.
                     scope.launch { writer.resume() }
+                    null
                 }
-                is SessionEvent.Event -> {
-                    val covered = resyncCovered && event.frame.kind == EventKinds.Resync
-                    resyncCovered = false
-                    if (!covered) frame(event.frame)
-                    // Acted on: the next run of the app resumes after it (Remembered.feed).
-                    if (event.frame.seq > 0) summaries.acted(FeedPosition(event.frame.epoch, event.frame.seq))
-                    if (replayHead > 0 && event.frame.seq > 0) {
-                        replayEvents++
-                        if (event.frame.seq >= replayHead) caughtUp()
-                    }
-                }
+                is SessionEvent.Event -> catchUp.event(event.frame, ::frame)
                 // The host's typing.canSend stands across a lost connection: a resumed feed brings no State, and cleared here typing stopped for good.
-                SessionEvent.Lost -> {}
+                SessionEvent.Lost -> { catchUp.lost(); null }
             }
         } catch (e: java.io.IOException) {
             // The connection went while this was read, and the event may be half done: everything is read again, after a read under way or at the next
             // connection, and no position is kept until then.
             summaries.cutOff()
-            eventScope = null
+            null
         } catch (e: ServerRefused) {
             // One read refused; the rest of the feed goes on.
-            eventScope = null
+            null
         } catch (e: kotlinx.serialization.SerializationException) {
             log("live frame unreadable")
-            eventScope = null
+            null
         }
-        // An event about one conversation's messages, row or typing redraws only its row; anything else, or an event cut short, the whole list.
-        val only = eventScope
-        eventScope = null
-        // A replay is shown as one change when it is through (caughtUp), not event by event: drafts saved at the PC while someone typed come back a
-        // fifth of a second apart, and each would redraw the list. A replay still going after REPLAY_QUIET_MS shows where it stands, so a long one
-        // never looks frozen.
-        if (holding()) return
         // Why, for the diary's lines: someone typing and the shared rows apart from the rest of the feed, and a connection made or
         // lost apart from what it carries.
         val why = when (event) {
@@ -756,78 +736,18 @@ class LiveInbox(
                 else -> "event"
             }
         }
-        if (only != null) publishSoon(only, why) else publish(why)
+        // An event about one conversation's messages, row or typing redraws only its row; anything else, or an event cut short, the whole list.
+        catchUp.drawAfter(changed, why)
     }
-
-    // Rows live events changed, drawn together at most once a frame (publishSoon); a whole-list publish draws them meanwhile.
-    private val owedRows = LinkedHashSet<String>()
-    private var owedWhy = "event"
-    private var owedPublish: Job? = null
-
-    /**
-     * The rows of [ids], drawn with the others changed within the same frame: a burst of one conversation's events (a Hermes run's steps, a service's
-     * receipts and edits) would otherwise publish, and draw the open thread again, once for each.
-     */
-    private fun publishSoon(ids: List<String>, why: String) {
-        owedRows += ids
-        owedWhy = why
-        if (owedPublish?.isActive == true) return
-        owedPublish = scope.launch {
-            delay(FRAME_MS)
-            if (owedRows.isEmpty()) return@launch
-            val rows = owedRows.toList()
-            owedRows.clear()
-            publish(rows, owedWhy)
-        }
-    }
-
-    /** When the replay under way began (System.nanoTime), until it and its reads are through (caughtUp); 0 when none is. */
-    private var replayBegan = 0L
-
-    // Whether redraws wait for the replay's one change: while it and the reads it started run, up to REPLAY_QUIET_MS.
-    private fun holding() = replayBegan != 0L && System.nanoTime() - replayBegan < REPLAY_QUIET_MS * 1_000_000
-
-    /** The conversations the event being handled changed, when it changed nothing else (set by [realtime] and [typed]); null for the whole list. */
-    private var eventScope: List<String>? = null
-
-    // ---- Catching up after a replay ----
-
-    /** The last event of the replay a resumed feed opens with; 0 when there is none under way. */
-    private var replayHead = 0L
-    private var replayEvents = 0
-    /**
-     * Conversations the replay changed, other than the open one, each read once (the server's row is already as the replay ends), a few at a time beside
-     * the replay rather than one per event in its way: the first shows as soon as its read is back, and live events wait for all of them.
-     */
-    private val replayed = LinkedHashMap<String, Job>()
-    private val replayReads = Semaphore(CHAT_READS)
-
-    private fun replaying() = replayHead > 0
 
     /** Whether [chatId] is part of the conversation open on the screen (in front or not). */
     private fun isOpen(chatId: String) = visible?.let { chatId in membersOf(it) } == true
 
-    /** [chatId]'s row changed: read now, in order; in a replay, beside it, once. The open conversation is always read in order. */
-    private suspend fun changed(chatId: String) {
-        if (!replaying() || isOpen(chatId)) return refreshChat(chatId)
-        if (chatId in replayed) return
-        // Undispatched: the read leaves now, rather than once this thread has handled the rest of the replay.
-        replayed[chatId] = scope.launch(start = CoroutineStart.UNDISPATCHED) { replayReads.withPermit { readChats(listOf(chatId)) } }
-    }
-
-    // The replay has been handed on: once the conversations it changed have been read, live events go on.
-    private suspend fun caughtUp() {
-        val reads = replayed.values.toList()
-        replayed.clear()
-        replayHead = 0
-        reads.joinAll()
-        // The replay's one change, drawn now.
-        replayBegan = 0L
-        publish("catch_up")
-        log(Opening.line("caught_up", "events=$replayEvents chats=${reads.size}"))
-        // Kept now with where the feed stands, so an app ended without leaving the screen (a crash) does not replay all of it again.
-        if (replayEvents > 0) scope.launch { remember() }
-    }
+    // Whether the server's own frames carry what an event changed in [chatId]: its row again (a row frame, read from its service) and the messages (a
+    // history frame), so neither is read back. Not where reads are budgeted (Instagram's): the server builds that row from its last read of the whole
+    // list, whose unread count and time can be half an hour old, and holds only whole messages, so a photo whose whole copy the poll could not read comes
+    // in no frame until a later page read. The phone's own reads (chats.get, answered from the poll's newest read, and messages.resolve) cover those.
+    private fun framesCarry(chatId: String) = serviceOf(chatId).let { it != null && !it.readsBudgeted }
 
     // Rows read a few at a time; one that changed here while it was read (a deletion) is not put back, and one that could not be read is owed.
     private suspend fun readChats(ids: List<String>) {
@@ -844,15 +764,16 @@ class LiveInbox(
             if (result.exceptionOrNull() is java.io.IOException) summaries.owe(id)
             else summaries.readBack(id, result.getOrNull(), asked)
         }
-        // A replay's reads join its one change (caughtUp draws it).
-        if (!holding()) publish("catch_up")
+        // A replay's reads join its one change.
+        if (!catchUp.holding) publish("catch_up")
     }
 
-    private suspend fun frame(frame: com.wrenchware.messages.protocol.Incoming.Event) {
+    // One event of the feed applied; the conversations it changed, when it changed nothing else (their rows alone are drawn again), or null for the whole list.
+    private suspend fun frame(frame: com.wrenchware.messages.protocol.Incoming.Event): List<String>? {
         when (frame.kind) {
-            EventKinds.Resync -> refreshAll()
+            EventKinds.Resync -> catchUp.refresh(RowList.Read.Whole)
             EventKinds.State -> {
-                val state = WireJson.decodeFromJsonElement(HostState.serializer(), frame.payload ?: return)
+                val state = WireJson.decodeFromJsonElement(HostState.serializer(), frame.payload ?: return null)
                 firesScheduled.value = state.limits?.firesScheduled == true
                 // The version this state came over: a server's state is sent as each subscription starts, so it is the connection's own.
                 keepsScheduledFiles.value = firesScheduled.value &&
@@ -863,7 +784,7 @@ class LiveInbox(
                 // A merge's pin is passed over while the server says its service waits on sign-in (SignInWaits), and held again once it connects.
                 if (signIns.stated(state.scopes)) publish("sign_in")
                 if (!pushRegistered) scope.launch { registerPush() }
-                val identity = state.identity ?: return
+                val identity = state.identity ?: return null
                 // A state that names no identity keeps the last one: nothing changed that the phone could see.
                 val next = SharedKeys.profileOf(identity.localKey)
                 messengerScope = identity.savedScopes.firstOrNull { it.accountId == MESSENGER_ACCOUNT }?.scope
@@ -880,18 +801,27 @@ class LiveInbox(
                 if (rescoped) publish("event")
             }
             EventKinds.Shared -> {
-                val change = WireJson.decodeFromJsonElement(SharedChange.serializer(), frame.payload ?: return)
+                val change = WireJson.decodeFromJsonElement(SharedChange.serializer(), frame.payload ?: return null)
                 if (!replica.apply(change)) replica.sync()
                 writer.moved(change.rows.map { it.key })
                 drafts.letGo(visible)
                 stateClient()
                 lifecycle.dismissOwed(shared(), replica.version)
             }
-            // One conversation's copy: only its row is drawn again, with the others changed in the same frame (publishSoon).
-            EventKinds.History -> WireJson.decodeFromJsonElement(HistoryChange.serializer(), frame.payload ?: return).let { change -> eventScope = listOf(change.chatId); historyChanged(change) }
-            EventKinds.Row -> rowChanged(WireJson.decodeFromJsonElement(com.wrenchware.messages.protocol.HistoryRowChange.serializer(), frame.payload ?: return))
-            EventKinds.Realtime -> realtime(WireJson.decodeFromJsonElement(RealtimeEvent.serializer(), frame.payload ?: return))
-            EventKinds.Typing -> typed(WireJson.decodeFromJsonElement(TypingUpdate.serializer(), frame.payload ?: return))
+            // One conversation's copy, or its row: only its row is drawn again, with the others changed in the same frame.
+            EventKinds.History -> WireJson.decodeFromJsonElement(HistoryChange.serializer(), frame.payload ?: return null).let { change ->
+                historyChanged(change)
+                return listOf(change.chatId)
+            }
+            EventKinds.Row -> WireJson.decodeFromJsonElement(com.wrenchware.messages.protocol.HistoryRowChange.serializer(), frame.payload ?: return null).let { change ->
+                rowChanged(change)
+                return listOf(change.chatId)
+            }
+            EventKinds.Realtime -> return realtime(WireJson.decodeFromJsonElement(RealtimeEvent.serializer(), frame.payload ?: return null))
+            EventKinds.Typing -> WireJson.decodeFromJsonElement(TypingUpdate.serializer(), frame.payload ?: return null).let { update ->
+                typed(update)
+                return listOf(update.chatId)
+            }
             // Pushes turned on, or the server's Firebase files replaced (protocol 27): signed up or not, the offer is asked again now, since a new
             // project forgot this phone's address and a new app may cover its package.
             EventKinds.Account -> when {
@@ -900,50 +830,59 @@ class LiveInbox(
                 com.wrenchware.messages.contacts.PhoneContacts.signalled(frame.payload) -> serveContacts("signal")
             }
         }
+        return null
     }
 
-    // What the PC's list and conversation do with each kind (ChatListViewModel, ConversationViewModel.Realtime).
-    private suspend fun realtime(change: RealtimeEvent) {
+    // What the PC's list and conversation do with each kind (ChatListViewModel, ConversationViewModel.Realtime). Where the frames carry a conversation's
+    // changes (framesCarry), neither its row nor its messages are read back here: the server's row frame (HistoryRows.RunAsync, a moment after any change,
+    // chat or message, to a conversation) brings the row, and its history frame (HistoryCopy.WriteAsync) the messages, which it reads from the service as
+    // messages.resolve would and sends as soon as they are in its copy.
+    private suspend fun realtime(change: RealtimeEvent): List<String>? {
         when (change.kind) {
-            RealtimeKind.Connected, RealtimeKind.ResyncRequired -> refreshAll()
+            RealtimeKind.Connected, RealtimeKind.ResyncRequired -> catchUp.refresh(RowList.Read.Whole)
             RealtimeKind.Disconnected, RealtimeKind.AuthenticationRequired -> visible?.let { permissions(it) }
-            RealtimeKind.ChatChanged -> (change.ids ?: listOfNotNull(change.chatId)).distinct().also { eventScope = it }.forEach { changed(it) }
+            RealtimeKind.ChatChanged -> return (change.ids ?: listOfNotNull(change.chatId)).distinct().onEach { catchUp.changed(it) }
             RealtimeKind.ChatDeleted -> (change.ids ?: listOfNotNull(change.chatId)).forEach {
-                summaries.changedHere(it, null); threadCopy.forget(it, stale = false); replayed.remove(it)
+                summaries.changedHere(it, null); threadCopy.forget(it, stale = false); catchUp.forget(it)
             }
             RealtimeKind.MessageChanged -> {
-                val chatId = change.chatId ?: return
-                eventScope = listOf(chatId)
+                val chatId = change.chatId ?: return null
                 val conversation = threadCopy.handle(chatId)
+                val framed = framesCarry(chatId)
                 val arrived = ArrayList<ChatMessage>()
-                // The server's history change carries the messages and follows its event a moment later (historyChanged), for what is not on screen. One
-                // open on screen reads them now, so a new message shows and is read at once and an edit never draws its old words; the change that follows
-                // finds them there by id. A copy kept by an older app (no revision) is read again when next opened.
+                // A copy kept by an older app (no revision) is read again when next opened. One open on screen whose frames don't carry its messages
+                // (framesCarry) reads them now, so a new message shows and is read at once and an edit never draws its old words; the history frame
+                // that may follow finds them there by id.
                 if (conversation != null && threadCopy.unrevised(chatId)) threadCopy.markStale(chatId)
-                else if (conversation != null && isOpen(chatId)) {
+                else if (conversation != null && !framed && isOpen(chatId)) {
                     // Read together, so an album's photos or a burst of edits never wait on each other's round trip in turn.
                     val ids = change.ids.orEmpty()
-                    val read = if (ids.size < 2) ids.mapNotNull { resolve(chatId, it) }
-                        else kotlinx.coroutines.coroutineScope { ids.map { id -> async { resolve(chatId, id) } }.awaitAll().filterNotNull() }
+                    val read = if (ids.size < 2) ids.mapNotNull { resolve(chatId, it, "open") }
+                        else kotlinx.coroutines.coroutineScope { ids.map { id -> async { resolve(chatId, id, "open") } }.awaitAll().filterNotNull() }
                     for (message in read) threadCopy.resolved(chatId, conversation, message)
                     arrived += read
                 }
-                if (!change.receiptOnly) changed(chatId)
-                if (change.isNewMessage == true && !replaying()) typingNotes.landed(chatId, arrived.ifEmpty { listOfNotNull(summaries[chatId]?.preview) })
-                if (change.isNewMessage == true && !replaying()) unarchiveMergeOnArrival(chatId, change.ids.orEmpty())
-                if (change.isNewMessage == true && conversation != null && isVisible(chatId)) {
+                if (!change.receiptOnly) catchUp.changed(chatId)
+                if (change.isNewMessage == true && !catchUp.replaying) {
+                    // Where the frames carry them, typing ends by the frame that brings the message (historyChanged, rowChanged).
+                    if (!framed) typingNotes.landed(chatId, arrived.ifEmpty { listOfNotNull(summaries[chatId]?.preview) })
+                    unarchiveMergeOnArrival(chatId, change.ids.orEmpty())
+                }
+                if (change.isNewMessage == true && !framed && conversation != null && isVisible(chatId)) {
                     val open = visible!!
                     markReadNow(open, explicit = false, stillLooking(open))
                 }
+                return listOf(chatId)
             }
             RealtimeKind.MessageDeleted -> {
-                val chatId = change.chatId ?: return
-                eventScope = listOf(chatId)
+                val chatId = change.chatId ?: return null
                 threadCopy.edit(chatId) { messages -> messages.filter { it.id !in change.ids.orEmpty() } }
-                changed(chatId)
+                catchUp.changed(chatId)
+                return listOf(chatId)
             }
             else -> {}
         }
+        return null
     }
 
     /**
@@ -955,8 +894,10 @@ class LiveInbox(
     private suspend fun unarchiveMergeOnArrival(chatId: String, ids: List<String>) {
         val merge = shared().merges.firstOrNull { m -> m.archived && m.members.any { it.id == chatId } } ?: return
         val now = Instant.now()
+        // Read back here, though the history frame that follows carries the message: only this event says the message is new, and only for a member of an
+        // archived merge, which is rare.
         val arrived = ids.any { id ->
-            val message = threadCopy.messagesOf(chatId)?.firstOrNull { it.id == id } ?: resolve(chatId, id)
+            val message = threadCopy.messagesOf(chatId)?.firstOrNull { it.id == id } ?: resolve(chatId, id, "unarchive")
             message != null && !message.isOutgoing && !message.isHidden && message.type != "system" &&
                 Duration.between(message.timestamp, now) < ARRIVAL_WINDOW
         }
@@ -967,40 +908,11 @@ class LiveInbox(
 
     // ---- Reads ----
 
-    // The whole list runs beside the feed rather than in it: a large list is some 47 pages at about half a second each, and a feed held that long
-    // shows nothing new for most of a minute, with the list blank until the last page. A refresh asked for while one runs makes one more after it,
-    // never two at once.
-    private var refreshing: Job? = null
-    /** The subscription said resync: the resync event the server sends next is the same news, which the subscription's own refresh covers. */
-    private var resyncCovered = false
-
-    private fun refreshAll() = refresh(RowList.Read.Whole)
-
-    private fun refresh(kind: RowList.Read) {
-        summaries.want(kind)
-        if (refreshing?.isActive == true) return
-        refreshing = scope.launch {
-            while (true) {
-                val now = summaries.nextRead() ?: break
-                try {
-                    readList(whole = now == RowList.Read.Whole)
-                } catch (e: java.io.IOException) {
-                    // The connection went while the list was read; the next one's subscription reads it again (a whole read stays owed).
-                    return@launch
-                } catch (e: ServerRefused) {
-                    return@launch
-                } catch (e: kotlinx.serialization.SerializationException) {
-                    log("live list unreadable")
-                    return@launch
-                }
-            }
-        }
-    }
-
     // What changed since the list and the copies were last brought up to date, from the server's one ordered feed (history.feed, protocol 25): the rows,
     // each with its last message from the server's copy, and the messages of every conversation together, in one order. The server answers from its own
     // store, so this is quick however long the list (chats.sync has the server read every service's whole list first, most of a minute on a large one).
-    // [whole] (the feed started over, or an event was cut off) reads the shared rows again first. Beside it, the conversation on screen is synced.
+    // [whole] (the feed started over, or an event was cut off) reads the shared rows again first. Beside it, the conversation on screen is synced. Run by
+    // CatchUp, one at a time beside the feed.
     private suspend fun readList(whole: Boolean) {
         // The conversation on screen first, beside the list: it is what the person is looking at.
         val looking = scope.launch { readOpenConversations() }
@@ -1018,68 +930,59 @@ class LiveInbox(
         visible?.let { permissions(it) }
         publish("list")
         remember()
-        scope.launch { checkCopies() }
-        keepAhead()
     }
-
-    private var keepingAhead: kotlinx.coroutines.Job? = null
 
     /**
      * The list's newest [ThreadCopy.KEEP_AHEAD] conversations kept on the phone before they are opened, so any of them opens drawn whole at once rather than
-     * with its newest line alone until the connection and its page come. After a list read in front, those with no copy here are read one
-     * at a time, newest first, from what the server already holds (history.sync held only, protocol 34): the server reads no service for any of them, so it
-     * is never asked of a server below 34. Never Instagram's (its reads are budgeted), nor a call record's, whose preview is its whole history.
+     * with its newest line alone until the connection and its page come. After a list read in front (CatchUp runs one at a time), those with no copy here
+     * are read one at a time, newest first, from what the server already holds (history.sync held only, protocol 34): the server reads no service for any
+     * of them, so it is never asked of a server below 34. Never Instagram's (its reads are budgeted), nor a call record's, whose preview is its whole history.
      */
-    private fun keepAhead() {
-        if (keepingAhead?.isActive == true || !foreground) return
+    private suspend fun keepAhead() {
+        if (!foreground) return
         val version = (session.status.value as? Link.Connected)?.version ?: return
         if (version < com.wrenchware.messages.protocol.HELD_SYNC) return
-        keepingAhead = scope.launch {
-            val wanted = summaries.values.asSequence()
-                .filter { chat -> serviceOf(chat.id).let { it != null && it != Service.Instagram } && !MergeEdits.isCall(chat) }
-                .sortedByDescending { it.lastActivity ?: Instant.EPOCH }
-                .take(ThreadCopy.KEEP_AHEAD).map { it.id }.toList()
-            val missing = threadCopy.notKept(wanted)
-            if (missing.isEmpty()) return@launch
-            val clock = System.nanoTime()
-            var kept = 0
-            var refused = 0
-            for (id in missing) {
-                if (!foreground || !connected) break
-                val result = try {
-                    session.read(Methods.HistorySync, paramsOf(HistorySyncParams(id, null, heldOnly = true)), HistorySyncResult.serializer())
-                } catch (e: ServerRefused) {
-                    // Not held by the server yet: kept when it is, or opened.
-                    refused++; continue
-                } catch (e: java.io.IOException) {
-                    break
-                } catch (e: kotlinx.serialization.SerializationException) {
-                    refused++; continue
-                }
-                if (threadCopy.readAhead(id, null, result)) kept++
-                // One at a time, so the screens' own reads never wait behind a run of these.
-                delay(KEEP_AHEAD_PACE_MS)
+        val wanted = summaries.values.asSequence()
+            .filter { chat -> serviceOf(chat.id).let { it != null && !it.readsBudgeted } && !MergeEdits.isCall(chat) }
+            .sortedByDescending { it.lastActivity ?: Instant.EPOCH }
+            .take(ThreadCopy.KEEP_AHEAD).map { it.id }.toList()
+        val missing = threadCopy.notKept(wanted)
+        if (missing.isEmpty()) return
+        val clock = System.nanoTime()
+        var kept = 0
+        var refused = 0
+        for (id in missing) {
+            if (!foreground || !connected) break
+            val result = try {
+                session.read(Methods.HistorySync, paramsOf(HistorySyncParams(id, null, heldOnly = true)), HistorySyncResult.serializer())
+            } catch (e: ServerRefused) {
+                // Not held by the server yet: kept when it is, or opened.
+                refused++; continue
+            } catch (e: java.io.IOException) {
+                break
+            } catch (e: kotlinx.serialization.SerializationException) {
+                refused++; continue
             }
-            log("live kept ahead wanted=${wanted.size} missing=${missing.size} kept=$kept refused=$refused ms=${(System.nanoTime() - clock) / 1_000_000}")
+            if (threadCopy.readAhead(id, null, result)) kept++
+            // One at a time, so the screens' own reads never wait behind a run of these.
+            delay(KEEP_AHEAD_PACE_MS)
         }
+        log("live kept ahead wanted=${wanted.size} missing=${missing.size} kept=$kept refused=$refused ms=${(System.nanoTime() - clock) / 1_000_000}")
     }
 
-    /** When the copies held were last compared with the server's ([checkCopies]). */
-    private var checkedAt = 0L
+    /** The copies held compared with the server's, unless they were within the last half hour (CatchUp.checkCopies). [now]: the wall clock's milliseconds. */
+    internal suspend fun checkCopies(now: Long = System.currentTimeMillis()): Unit = withContext(confined) { catchUp.checkCopies(now) }
 
     /**
-     * The copies held compared with the server's by fingerprint (history.verify, reads no service), at most every
-     * [CHECK_EVERY_MS]: one that drifted from the server's is how a thread shows a message twice or misses one while the PC's is right. One that differs is
-     * read again from the server's newest when next opened. Counts only in the diary.
+     * The copies held compared with the server's by fingerprint (history.verify, reads no service): one that drifted from the server's is how a thread shows a
+     * message twice or misses one while the PC's is right. One that differs is read again from the server's newest when next opened. Counts only in the
+     * diary. False when nothing is held to compare (the list read at launch), and nothing was asked.
      */
-    internal suspend fun checkCopies(now: Long = System.currentTimeMillis()): Unit = withContext(confined) {
-        if (now - checkedAt < CHECK_EVERY_MS) return@withContext
+    private suspend fun compareCopies(): Boolean {
         val asked = threadCopy.digests(CHECK_COPIES)
-        // Nothing held yet (the list read at launch): the half hour starts with the first check that compares something.
-        if (asked.isEmpty()) return@withContext
-        checkedAt = now
+        if (asked.isEmpty()) return false
         val result = runCatching { session.read(Methods.HistoryVerify, paramsOf(HistoryVerifyParams(asked)), HistoryVerifyResult.serializer()) }
-            .onFailure { log("live history check failed type=${it.javaClass.simpleName}") }.getOrNull() ?: return@withContext
+            .onFailure { log("live history check failed type=${it.javaClass.simpleName}") }.getOrNull() ?: return true
         val sent = asked.associateBy { it.chatId }
         var same = 0; var differ = 0; var behind = 0; var unknown = 0
         for (check in result.chats) when (check.outcome) {
@@ -1096,6 +999,7 @@ class LiveInbox(
             else -> unknown++
         }
         log("live history check chats=${asked.size} same=$same differ=$differ behind=$behind unknown=$unknown")
+        return true
     }
 
     // The feed from the list's revision, answer after answer until it says nothing more, each applied as it comes. A start-over (none kept, or the server's
@@ -1120,7 +1024,7 @@ class LiveInbox(
             if (pages == 1) {
                 log(Opening.line("listed", "page=1 rows=${result.rows.size} feed=true"))
                 loadingState.value = false
-                if (!holding()) publish("list")
+                if (!catchUp.holding) publish("list")
             }
             if (result.next != null) { page = result.next; continue }
             page = null
@@ -1161,16 +1065,20 @@ class LiveInbox(
         val looking = open?.let { membersOf(it) }.orEmpty()
         // Not one an opening is reading: it draws the phone's copy first, which a newest page read here would have taken the place of.
         val unread = open?.let { unheld(it) }.orEmpty().filter { !threadCopy.reading(it) }
+        // What came while away, newer than what was held, is read on screen as an arrival is: the replay's own history frames then find it held.
+        var arrived = false
         for (id in threadCopy.heldIds() + unread) {
             if (id !in looking) { threadCopy.markStale(id); continue }
+            val held = threadCopy.messagesOf(id)
             val result = sync(id)
             took(id, result)
             if (result == null) { threadCopy.markStale(id); continue }
+            if (held != null && WholeHistory.arrived(held, result.messages).isNotEmpty()) arrived = true
             log(Opening.line("conversation", "via=reconnect whole=true changed=${result.messages.size} reset=${result.reset}"))
         }
         publish("reconnect")
-        // Its thread waited for this page, so it was not read when opened (open): read now, if it is still looked at.
-        if (unread.isNotEmpty() && open != null && foreground && visible == open) markReadNow(open, explicit = false, stillLooking(open))
+        // Its thread waited for this page, so it was not read when opened (open), or something arrived in it: read now, if it is still looked at.
+        if ((unread.isNotEmpty() || arrived) && open != null && foreground && visible == open) markReadNow(open, explicit = false, stillLooking(open))
     }
 
     private suspend fun refreshChat(chatId: String) {
@@ -1188,8 +1096,11 @@ class LiveInbox(
         summaries.readBack(chatId, chat, asked = null)
     }
 
-    private suspend fun resolve(chatId: String, messageId: String): ChatMessage? =
-        runCatching { session.read(Methods.MessagesResolve, paramsOf(MessageIdParams(chatId, messageId)), ChatMessage.serializer()) }.getOrNull()
+    // One message read back from the server; each said in the diary by what asked for it, a fixed word.
+    private suspend fun resolve(chatId: String, messageId: String, why: String): ChatMessage? {
+        log("live message read why=$why")
+        return runCatching { session.read(Methods.MessagesResolve, paramsOf(MessageIdParams(chatId, messageId)), ChatMessage.serializer()) }.getOrNull()
+    }
 
     // ---- The server's whole history (protocol 24, WholeHistory) ----
 
@@ -1216,32 +1127,65 @@ class LiveInbox(
 
     /**
      * A change to the server's copy of one conversation, a moment after the realtime event it came with: into what is held, or the copy kept on the phone, when that
-     * is at the change's start. One behind is read again from its revision: at once when it is open, otherwise when next opened.
+     * is at the change's start. One behind is read again from its revision: at once when it is open, otherwise when next opened. Where the frames carry
+     * a conversation's messages (framesCarry), it brings the ones the event named, so a message new to the conversation on screen is read here, at once.
      */
     private suspend fun historyChanged(change: HistoryChange) {
         val chatId = change.chatId
         lastChange[chatId] = change.messages
         if (lastChange.size > 64) lastChange.keys.firstOrNull { it != chatId }?.let { lastChange.remove(it) }
+        val open = visible
+        // On screen with the frames carrying it: what it held before, so an arrival is told from a message that changed or one older than it.
+        val held = if (isVisible(chatId) && framesCarry(chatId)) threadCopy.messagesOf(chatId) else null
+        // The visit it arrived on: a read decided now is not made on a later one.
+        val wanted = if (held != null) stillLooking(open!!) else null
         val behind = threadCopy.changed(change)
+        if (!behind && held != null) arrived(chatId, WholeHistory.arrived(held, change.messages), wanted!!)
         // A member on screen whose page never came (it failed with the server there) waits with an empty thread: read when the server says it changed,
         // as it does when it has finished filling it, rather than again on a timer (a sync of a conversation the server has not filled reads the service).
-        val open = visible
         val owed = open != null && chatId in unheld(open) && !threadCopy.reading(chatId)
         if (!owed && (!behind || !isOpen(chatId))) return
         scope.launch {
-            val came = took(chatId, sync(chatId))
+            val result = sync(chatId)
+            val came = took(chatId, result)
             publish(listOf(chatId), "history_sync")
             if (!came) return@launch
+            // Behind, with something new in it: read now, on the visit it arrived on.
+            if (held != null) arrived(chatId, WholeHistory.arrived(held, result!!.messages), wanted!!)
             // Not read while its thread waited (markReadNow): read now, if it is still looked at.
-            if (owed && foreground && visible == open) markReadNow(open!!, explicit = false, stillLooking(open))
+            else if (owed && foreground && visible == open) markReadNow(open!!, explicit = false, stillLooking(open))
         }
     }
 
+    /**
+     * [messages] arrived in [chatId], on screen: whoever sent one stops typing, and the conversation is read at once, as the person is looking at it. A
+     * read against a row older than what arrived (its row frame follows the history frame) marks the row's older time (ReadState), so it is made again
+     * when that row comes ([rowChanged]).
+     */
+    private suspend fun arrived(chatId: String, messages: List<ChatMessage>, wanted: () -> Boolean) {
+        if (messages.isEmpty()) return
+        if (!catchUp.replaying) typingNotes.landed(chatId, messages)
+        val open = visible ?: return
+        if (!foreground || !wanted()) return
+        markReadNow(open, explicit = false, wanted)
+        val newest = messages.maxOf { it.timestamp }
+        if (summaries[chatId]?.lastActivity?.isBefore(newest) != false) readOnRow[chatId] = wanted
+    }
+
+    /** Conversations read on an arrival before their row caught up with it, each with the visit it was read on: read again when their row comes. */
+    private val readOnRow = HashMap<String, () -> Boolean>()
+
     // A row the server built again by itself (its copy moved, or an event named it): the list follows with nothing to read, as the feed would bring it.
-    private fun rowChanged(change: com.wrenchware.messages.protocol.HistoryRowChange) {
-        eventScope = listOf(change.chatId)
-        summaries.changedHere(change.chatId, change.row)
-        if (change.row == null) threadCopy.forget(change.chatId)
+    // A row whose newest line moved on to a newer message ends its sender's typing, as the message has come.
+    private suspend fun rowChanged(change: com.wrenchware.messages.protocol.HistoryRowChange) {
+        val chatId = change.chatId
+        val before = summaries[chatId]?.preview
+        summaries.changedHere(chatId, change.row)
+        if (change.row == null) { threadCopy.forget(chatId); readOnRow.remove(chatId); return }
+        val line = change.row.preview
+        if (!catchUp.replaying && line != null && (before == null || WholeHistory.order.compare(line, before) > 0)) typingNotes.landed(chatId, listOf(line))
+        val wanted = readOnRow.remove(chatId) ?: return
+        if (foreground && isVisible(chatId) && wanted()) markReadNow(visible!!, explicit = false, wanted)
     }
 
     /** The revision of the copy of [chatId] held or kept here, for a push's catch-up to sync from (PushCatchUp). */
@@ -1799,7 +1743,6 @@ class LiveInbox(
 
     private fun typed(update: TypingUpdate) {
         val until = typingNotes.heard(update, Instant.now())
-        eventScope = listOf(update.chatId)
         // Drawn away when it runs out, if no later frame said so first.
         until ?: return
         scope.launch {
@@ -2783,7 +2726,7 @@ class LiveInbox(
         if (!summaries.hasList) return
         val began = System.nanoTime()
         // Every row is drawn now, those owed to a live event's coming publish too.
-        owedRows.clear()
+        catchUp.drewAll()
         val drawing = Drawing(shared())
         reads.settle(drawing.view, profile)
         settleArchives(drawing.view)
@@ -3320,8 +3263,7 @@ class LiveInbox(
         const val UNCONFIRMED_AFTER_MS = 120_000L
         /** How recent a message must be to count as arriving now, for bringing an archived merge back: older ones are a catch-up being read. */
         val ARRIVAL_WINDOW: Duration = Duration.ofMinutes(2)
-        /** How often the copies held are compared with the server's, and how many at most ([checkCopies]). */
-        const val CHECK_EVERY_MS = 30 * 60_000L
+        /** How many copies held are compared with the server's at most ([compareCopies]); CatchUp says how often. */
         const val CHECK_COPIES = 64
         /** The pause between the list's conversations read ahead of opening ([keepAhead]). */
         const val KEEP_AHEAD_PACE_MS = 150L
@@ -3399,10 +3341,6 @@ class LiveInbox(
         const val SEARCH_CACHE = 32
         /** Rows a catch-up reads at once (chats.get): the conversations a replay changed, and those owed a read. */
         const val CHAT_READS = 4
-        // How long a replay's changes wait to be drawn together; longer than this, they show as they come (a measured replay of 21 changes took 3 s).
-        const val REPLAY_QUIET_MS = 4_000L
-        /** One frame at 60 Hz: live events within it are drawn together (publishSoon). */
-        const val FRAME_MS = 16L
         /**
          * How long the state said on coming back to the front may take before its connection is taken as dead and opened again: the server answers it
          * at once, so this is the round trip on a slow mobile network with room to spare, and far short of the ping that would notice otherwise.

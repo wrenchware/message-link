@@ -50,6 +50,15 @@ class WholeHistoryTest {
     private val order = WholeHistory.order
     private fun m(id: String, minute: Long, text: String = id) = ChatMessage(id = id, chatId = "c", timestamp = Instant.ofEpochSecond(minute * 60), text = text)
 
+    /** What a change brought that arrived: newer than the newest held. An edit, and older messages another device paged in, are not. */
+    @Test
+    fun onlyMessagesNewerThanTheNewestHeldArrive() {
+        val held = listOf(m("a", 1), m("b", 5))
+        val change = listOf(m("old", 3), m("b", 5, text = "edited"), m("c", 6), m("d", 7))
+        assertEquals(listOf("c", "d"), WholeHistory.arrived(held, change).map { it.id })
+        assertEquals("nothing held: everything is new", listOf("x"), WholeHistory.arrived(emptyList(), listOf(m("x", 1))).map { it.id })
+    }
+
     @Test
     fun changesGoInByIdAndRemovalsComeOut() {
         val copy = listOf(m("a", 1), m("b", 2), m("c", 3))

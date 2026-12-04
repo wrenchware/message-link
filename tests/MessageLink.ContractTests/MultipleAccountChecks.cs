@@ -215,6 +215,7 @@ internal static class MultipleAccountChecks
         Console.WriteLine("PASS Discovery preserves an original host's refusal until a saved additional account is available");
         await Refused(() => Task.FromResult(recovered.ByKey(abandoned.Key)));
         Console.WriteLine("PASS Startup publishes an accepted pending session without rewriting it and drops an abandoned pending slot");
+        await RemovedTypingAsync(pool, new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram));
 
         // Every account is one of the shutdown's own stops, the first named by its service and each added one also by its
         // key. Reached only by the final sweep, an added Instagram account's helper would be gone and its session could
@@ -401,6 +402,88 @@ internal static class MultipleAccountChecks
         catch (Exception failure) when (failure is ArgumentException or BackendException) { return; }
         throw new Exception("Cross-account operation was accepted.");
     }
+
+    // An account added while typing is watched gets a watch of its own, and removing it ends that watch with its timer,
+    // while the watch over the others goes on.
+    private static async Task RemovedTypingAsync(ProviderAccounts pool, MessageLink.App.Services.ConversationOwners owners)
+    {
+        var added = await pool.AddAsync("messenger");
+        var clock = new CountingClock();
+        added.Messenger!.Typing.Clock = clock;
+        using var stop = new CancellationTokenSource();
+        var watching = DrainAsync(new TypingRouter(owners, new ComposerActivity()) { Accounts = pool }.WatchAsync(stop.Token));
+        async Task Until(Func<bool> done, string what)
+        {
+            for (var waited = 0; !done(); waited += 10)
+            {
+                if (waited >= 2000) throw new Exception("Multiple-account contract failed. " + what);
+                await Task.Delay(10);
+            }
+        }
+        try
+        {
+            // Its watch polls on its own timer (one tick reads the time once)...
+            await Until(() => clock.Timers == 1 && clock.Reads > 0, "the added account's typing was never watched");
+            await pool.RemoveAsync(added.Registration.Key);
+            // ...until it is removed, and then not again.
+            await Until(() => clock.Timers == 0, "a removed account's typing timer still runs");
+            var reads = clock.Reads;
+            await Task.Delay(400);
+            Check(clock.Reads == reads && !watching.IsCompleted, "a removed account's typing is still polled, or the whole watch ended with it");
+        }
+        finally
+        {
+            stop.Cancel();
+            await watching;
+        }
+        Console.WriteLine("PASS Removing an account ends its typing watch and timer, and the watch over the other accounts goes on");
+    }
+
+    private static async Task DrainAsync(IAsyncEnumerable<TypingUpdate> updates)
+    {
+        try { await foreach (var _ in updates) { } }
+        catch (OperationCanceledException) { }
+    }
+
+    // The system's time, counting how often it is read and the timers made from it that are not yet disposed.
+    private sealed class CountingClock : TimeProvider
+    {
+        private int timers;
+        private int reads;
+        public int Timers => Volatile.Read(ref timers);
+        public int Reads => Volatile.Read(ref reads);
+
+        public override DateTimeOffset GetUtcNow()
+        {
+            Interlocked.Increment(ref reads);
+            return System.GetUtcNow();
+        }
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            Interlocked.Increment(ref timers);
+            return new Counted(this, System.CreateTimer(callback, state, dueTime, period));
+        }
+
+        private sealed class Counted(CountingClock clock, ITimer inner) : ITimer
+        {
+            private int disposed;
+            public bool Change(TimeSpan dueTime, TimeSpan period) => inner.Change(dueTime, period);
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref disposed, 1) == 0) Interlocked.Decrement(ref clock.timers);
+                inner.Dispose();
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                Dispose();
+                return ValueTask.CompletedTask;
+            }
+        }
+    }
+
     private sealed class Presence : IAppPresence { public bool Present => false; public event Action<bool>? Changed { add { } remove { } } }
     private sealed class QuietFeed : IRealtimeFeed
     {

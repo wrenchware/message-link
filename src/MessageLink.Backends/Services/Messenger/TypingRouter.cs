@@ -41,13 +41,37 @@ internal sealed class TypingRouter(ConversationOwners owners,
     {
         var merged = Channel.CreateUnbounded<TypingUpdate>();
         using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        async Task Pump(ITypingService source)
+        async Task Pump(ITypingService source, CancellationToken token)
         {
-            try { await foreach (var update in source.WatchAsync(stop.Token)) await merged.Writer.WriteAsync(update, stop.Token); }
+            try { await foreach (var update in source.WatchAsync(token)) await merged.Writer.WriteAsync(update, token); }
             catch (OperationCanceledException) { }
         }
-        var pumps = new Dictionary<ITypingService, Task>();
-        void Changed() { lock (pumps) foreach (var source in Sources()) if (!pumps.ContainsKey(source)) pumps.Add(source, Pump(source)); }
+        // One pump for each account's typing, started as the account appears and stopped as it goes, as the account
+        // feed does with its own (ProviderAccounts.AccountFeed): a removed account's watch would otherwise keep its
+        // timer polling until this watch ends. A window that showed its typing drops it as each report runs out.
+        var pumps = new Dictionary<ITypingService, (CancellationTokenSource Stop, Task Task)>();
+        List<(CancellationTokenSource Stop, Task Task)> stopped = [];
+        var ended = false;
+        void Changed()
+        {
+            lock (pumps)
+            {
+                // A change heard as the watch ends starts nothing it would not wait for.
+                if (ended) return;
+                var sources = Sources().ToHashSet();
+                foreach (var gone in pumps.Keys.Where(source => !sources.Contains(source)).ToArray())
+                {
+                    pumps[gone].Stop.Cancel();
+                    stopped.Add(pumps[gone]);
+                    pumps.Remove(gone);
+                }
+                foreach (var source in sources.Where(source => !pumps.ContainsKey(source)))
+                {
+                    var own = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
+                    pumps.Add(source, (own, Pump(source, own.Token)));
+                }
+            }
+        }
         var accounts = Accounts;
         if (accounts is not null) accounts.Changed += Changed;
         Changed();
@@ -55,6 +79,18 @@ internal sealed class TypingRouter(ConversationOwners owners,
         {
             await foreach (var update in merged.Reader.ReadAllAsync(cancellationToken)) yield return update;
         }
-        finally { if (accounts is not null) accounts.Changed -= Changed; stop.Cancel(); Task[] tasks; lock (pumps) tasks = pumps.Values.ToArray(); await Task.WhenAll(tasks); }
+        finally
+        {
+            if (accounts is not null) accounts.Changed -= Changed;
+            stop.Cancel();
+            (CancellationTokenSource Stop, Task Task)[] all;
+            lock (pumps)
+            {
+                ended = true;
+                all = [.. pumps.Values, .. stopped];
+            }
+            await Task.WhenAll(all.Select(pump => pump.Task));
+            foreach (var pump in all) pump.Stop.Dispose();
+        }
     }
 }

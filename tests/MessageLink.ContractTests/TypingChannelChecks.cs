@@ -52,6 +52,51 @@ internal static class TypingChannelChecks
         // Every expectation was looked at: one for a scenario that no longer runs fails here, and one written twice
         // fails as the table is built.
         Check(Used.SetEquals(Expected.Keys));
+        await ReportedBeforeTheChangeIsToldAsync();
+        Console.WriteLine("PASS A replaced helper's typing reports go with it, even when its replacement reports before the channel hears of the change");
+    }
+
+    // A helper put in place over the current one, with no release first: the slot tells of the change after the new
+    // helper is current, outside its lock, and the new helper reports in that gap. A listener the slot calls ahead of the
+    // channel's own makes the report there. Only the new helper's report shows.
+    private static async Task ReportedBeforeTheChangeIsToldAsync()
+    {
+        var clock = new Clock(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
+        var slot = new HelperSlot("instagram", "typing-helper", 1, () => new InvalidOperationException("out of date"));
+        HelperConnection Started() => HelperConnection.Over(new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(new { })), "typing-helper");
+        await using var first = Started();
+        await using var second = Started();
+        TypingChannel? channel = null;
+        slot.Changed += departed =>
+        {
+            if (ReferenceEquals(departed, first)) channel!.Heard(second, "A", "bo", true, TimeSpan.FromSeconds(10));
+        };
+        channel = new TypingChannel(slot, () => true, (_, person) => person == "ann" ? "Ann" : null, TypingHeardEnds.WithItsHelper) { Clock = clock };
+        using var stop = new CancellationTokenSource();
+        List<string> seen = [];
+        async Task WatchAsync()
+        {
+            try
+            {
+                await foreach (var update in channel.WatchAsync(stop.Token))
+                    lock (seen) seen.Add($"{(clock.GetUtcNow() - clock.Start).TotalSeconds:0.000} {update.ChatId} [{string.Join(",", update.Participants.Select(p => $"{p.UserId}:{p.DisplayName}@{(p.ExpiresAt - clock.Start).TotalSeconds:0.000}"))}]");
+            }
+            catch (OperationCanceledException) { }
+        }
+        slot.Adopt(first, default);
+        var watching = WatchAsync();
+        channel.Heard(first, "A", "ann", true, TimeSpan.FromSeconds(10));
+        clock.AdvanceTo(1_000);
+        slot.Adopt(second, default);
+        clock.AdvanceTo(3_000);
+        stop.Cancel();
+        // A watcher that failed after its updates fails the check rather than going unseen.
+        await watching;
+        string[] actual;
+        lock (seen) actual = [.. seen];
+        string[] expected = ["0.300 A [ann:Ann@10.000]", "1.200 A [bo:Someone@11.000]"];
+        if (!actual.SequenceEqual(expected))
+            throw new Exception($"Typing regression: replaced in place gave [{string.Join(" | ", actual)}] where [{string.Join(" | ", expected)}] was expected");
     }
 
     private static readonly HashSet<(string Kind, string Scenario)> Used = [];

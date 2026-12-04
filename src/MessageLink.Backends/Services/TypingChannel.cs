@@ -34,7 +34,8 @@ internal sealed class TypingChannel
     private readonly TypingHeardEnds heardEnds;
     private readonly bool clockPerConversation;
     private readonly Outgoing? outgoing;
-    // The helper current when others' typing was last reported: what a helper going takes with it.
+    // The helper whose reports the shared set holds, where others' typing ends with its helper: what that helper going
+    // takes with it. Every report in the set is this helper's (Apply).
     private HelperConnection? heardFrom;
 
     /// <param name="slot">The account's helper: where its typing is reported from and goes out on.</param>
@@ -94,9 +95,16 @@ internal sealed class TypingChannel
         // A report the helper made just before it was let go can reach here after the news of it, which forgot what
         // that helper had reported: only the helper in place is heard.
         if (!slot.IsCurrent(from)) return;
+        if (heardEnds == TypingHeardEnds.WithItsHelper)
+        {
+            // The set holds one helper's reports. A report from another means that one is no longer current, though the
+            // slot's news of it can still be on its way (a helper put in place over it is told of after), so what it
+            // reported goes now rather than staying beside this one's.
+            if (heardFrom is not null && !ReferenceEquals(heardFrom, from)) heard.Clear();
+            heardFrom = from;
+        }
         chats.Add(chatId);
         heard.Apply(chatId, personId, typing, until, now);
-        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = from;
     }
 
     /// <summary>Their message arrived: whatever they were typing has gone. Nobody named ends everyone there.</summary>
@@ -114,7 +122,8 @@ internal sealed class TypingChannel
     }
 
     // The slot's news that a helper stopped being current, which forgets what that helper reported. It can come after a
-    // later change (the slot raises it outside its lock), so typing reported on the helper in place now is kept.
+    // later change (the slot raises it outside its lock), by when a later helper's report has already forgotten the
+    // departed one's, so typing reported on the helper in place now is kept.
     private void HelperWent(HelperConnection? departed)
     {
         if (departed is null) return;

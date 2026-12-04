@@ -476,7 +476,7 @@ internal static class MlinkSessionChecks
 
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
-            var (client, server) = LoopbackChannel.CreateInProcessPair();
+            var (client, server) = LoopbackChannel.CreatePair();
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, _ => { }).Start();
             lock (open) open.Add(client);
             return Task.FromResult(client);

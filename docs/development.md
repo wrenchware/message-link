@@ -57,6 +57,10 @@ and `--only ServerPage,ServerFirstRun` save their HTML.
 - Trust a log as a gate only if the test dll is newer than the last commit.
 - `Select-String` ignores case and PASS lines contain "failed": gate with `-CaseSensitive`.
 - Don't run the harness beside a publish or another harness run: timed waits fail under that load.
+- A run splits the suites into shard processes (about a third of the cores; `--shards <n>` sets it), each with its own
+  `%TEMP%` and data root, by the times in `SuiteCatalogue.cs`. A new suite goes in that catalogue. `--serial` runs
+  everything in one process, for an ordering or load problem; both count the same checks and print a `SUITE` line per
+  suite. Refresh the catalogue's times from a `--serial --times` run when the shares drift apart.
 - Probes on a stale build pass quietly and skip newer sections: check `MessageLink.dll`'s time, not the exe's.
   `Run-Probes.ps1` and `Release.ps1` refuse an old build; rebuild with `--no-incremental`.
 - Probe failures that move between runs usually mean someone is using the PC (`app.log` shows activity).

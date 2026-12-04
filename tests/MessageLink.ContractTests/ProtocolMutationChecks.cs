@@ -473,7 +473,7 @@ internal static class ProtocolMutationChecks
         // `answer` returns the response to send, or null to drop the connection instead.
         public ScriptedHost(Func<RequestFrame, ResponseFrame?> answer)
         {
-            var (client, host) = LoopbackChannel.CreatePair();
+            var (client, host) = ProtocolRig.CreatePair();
             Client = client;
             server = host;
             _ = Task.Run(async () =>
@@ -719,7 +719,7 @@ internal static class ProtocolMutationChecks
         Console.WriteLine("PASS A mutation with a missing, empty, overlong or mistyped clientOpId, or a missing flag or enum, is refused invalid_request before anything is asked or recorded");
 
         // A host that has no implementation of the port.
-        using var empty = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var empty = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var proxy = new MessagingProxy(empty.Client, new ServerStateCache());
         Check(await Catch(() => proxy.SendTextAsync("c", "t")) is NotSupportedException);
         Check(await Catch(() => new DirectoryProxy(empty.Client, new ServerStateCache()).RenameGroupAsync("c", "t")) is NotSupportedException);

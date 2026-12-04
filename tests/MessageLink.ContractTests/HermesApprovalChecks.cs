@@ -365,7 +365,7 @@ internal static class HermesApprovalChecks
             var services = new MessageLink.Protocol.ProtocolServices(HermesAccount: rig.Backend);
             using var client = new MessageLink.Protocol.ProtocolClient(token =>
             {
-                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreateInProcessPair();
+                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreatePair();
                 _ = new MessageLink.Protocol.ProtocolDispatcher(far, services, "0.0.0-test", null, null, null).Start();
                 return Task.FromResult<MessageLink.Protocol.IFrameChannel>(near);
             }, "0.0.0-test", protocol: protocol);

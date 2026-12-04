@@ -308,7 +308,7 @@ internal static class ProtocolAccountChecks
 
         public Connection(Rig rig, bool withCache, bool feed)
         {
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             Tap = new Tap(clientEnd);
             Dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", rig.Served, rig.Write, rig.Journal);
             Serving = Dispatcher.Start();
@@ -927,7 +927,7 @@ internal static class ProtocolAccountChecks
     // for, an account signal that is not one, and a kind this build has not heard of.
     private static async Task ScriptedPeerAsync()
     {
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         var epoch = "scripted";
         var subscribed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var server = Task.Run(async () =>

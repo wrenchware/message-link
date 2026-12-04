@@ -10,7 +10,7 @@ internal static class MultipleAccountProtocolChecks
         {
             var required = 1;
             var fake = new ProtocolTransportChecks.Fake();
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, ProtocolTransportChecks.All(fake) with { RequiredProtocol = () => required }, "test");
             _ = dispatcher.Start();
             using var client = new ProtocolClient(clientEnd, "test", protocol: version, minProtocol: version);
@@ -27,7 +27,7 @@ internal static class MultipleAccountProtocolChecks
         }
         foreach (var version in new[] { 27, 29 })
         {
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices { RequiredProtocol = () => 30 }, "test");
             _ = dispatcher.Start();
             using var client = new ProtocolClient(clientEnd, "test", protocol: version, minProtocol: version);

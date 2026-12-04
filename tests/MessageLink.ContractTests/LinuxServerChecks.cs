@@ -687,7 +687,7 @@ internal static class LinuxServerChecks
             var lines = new List<string>();
             composed = LinuxServerStartup.Compose(root, keys!, line => { lock (lines) lines.Add(line); });
             var host = composed.Host;
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, host.Services, host.Version, new ProtocolCallStats("protocol served", _ => { }), _ => { }, host.Journal);
             var serving = dispatcher.Start();
             var cache = new ServerStateCache();

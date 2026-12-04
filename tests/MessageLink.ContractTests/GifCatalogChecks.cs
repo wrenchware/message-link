@@ -35,3 +35,10 @@ internal static class GifCatalogChecks
     }
     private static void Check(bool value) { if (!value) throw new Exception("GIF catalog assertion failed"); }
 }
+
+// An HttpClient handler that answers every request with the given function.
+sealed class Handler(Func<HttpRequestMessage, HttpResponseMessage> action) : HttpMessageHandler
+{
+    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    { cancellationToken.ThrowIfCancellationRequested(); return Task.FromResult(action(request)); }
+}

@@ -62,14 +62,14 @@ internal static class ServerAdminReviewChecks
         var admin = new Admin();
         var journal = new OperationJournal();
         var parameters = new AccountRemoveParams("replay-1", ServerAccountProviders.Messenger);
-        using (var alone = LoopbackProtocol.Start(new ProtocolServices(Admin: admin), "test", journal: journal))
+        using (var alone = ProtocolRig.Start(new ProtocolServices(Admin: admin), "test", journal: journal))
         {
             await alone.Client.ConnectAsync();
             await alone.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters);
             await alone.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters);
             Check(admin.Calls == 1, "a repeat with one user ran again");
         }
-        using var door = LoopbackProtocol.Start(new ProtocolServices(Admin: admin, Devices: new Devices()), "test", journal: journal);
+        using var door = ProtocolRig.Start(new ProtocolServices(Admin: admin, Devices: new Devices()), "test", journal: journal);
         await door.Client.ConnectAsync();
         var refused = await Assert.ThrowsAsync<BackendException>(() => door.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters));
         Check(refused.Failure == BackendFailure.Forbidden && admin.Calls == 1, "a device's replay received the cached success");

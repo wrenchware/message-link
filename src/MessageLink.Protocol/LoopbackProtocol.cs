@@ -26,12 +26,13 @@ public sealed class LoopbackProtocol : IDisposable
 
     /// <summary>
     /// <paramref name="journal"/> is the server's, which outlives this connection: pass the same one to a later
-    /// connection so it finds what this one started. Left out, the connection gets its own.
+    /// connection so it finds what this one started. Left out, the connection gets its own. <paramref name="ends"/> is
+    /// the connection to run over; left out, it is an in-process <see cref="LoopbackChannel"/>.
     /// </summary>
     public static LoopbackProtocol Start(ProtocolServices services, string appVersion, Action<string>? log = null, OperationJournal? journal = null,
-        ServerStateCache? state = null)
+        ServerStateCache? state = null, (IFrameChannel Client, IFrameChannel Server)? ends = null)
     {
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ends ?? LoopbackChannel.CreatePair();
         var calls = new ProtocolCallStats("protocol calls", log);
         var served = new ProtocolCallStats("protocol served", log);
         var dispatcher = new ProtocolDispatcher(serverEnd, services, appVersion, served, log, journal);

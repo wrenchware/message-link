@@ -141,7 +141,7 @@ internal static class ServerLogChecks
         const string secret = "SECRET-STATE-BYTES";
         await File.WriteAllTextAsync(Path.Combine(logs.Data, "state.db"), secret);
         await File.WriteAllTextAsync(Path.Combine(logs.Root, "x"), secret);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
         var proxy = new ServerLogsProxy(protocol.Client);
         foreach (var name in new[] { "../state.db", "server.log/../x", "server.log", "state.db", "../../x", "/etc/passwd", "C:\\Windows\\win.ini", "Server", "server ", "", "server.previous/../../state.db" })
         {
@@ -179,7 +179,7 @@ internal static class ServerLogChecks
         var whole = Lines(0, 16_000);
         Check(Encoding.UTF8.GetByteCount(whole) > 2 * ServerLogChunk.MaxChunk + 10_000);
         await File.WriteAllTextAsync(logs.ServerLog, whole + "12:00:00.000 server half");
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
         await Within(protocol.Client.ConnectAsync());
         var said = new StateImportChecks.Lines();
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, said.Add) { ChunksPerPass = 2 };
@@ -208,7 +208,7 @@ internal static class ServerLogChecks
         using var logs = new Logs();
         var firstRun = Lines(0, 400);
         await File.WriteAllTextAsync(logs.ServerLog, firstRun);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
         await Within(protocol.Client.ConnectAsync());
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { });
         await copies.PassAsync(CancellationToken.None);
@@ -244,7 +244,7 @@ internal static class ServerLogChecks
         var shortRun = "12:00:00.000 begin1\n";
         Check(System.Text.Encoding.UTF8.GetByteCount(shortRun) == 20);
         await File.WriteAllTextAsync(logs.ServerLog, shortRun);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
         await Within(protocol.Client.ConnectAsync());
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { });
         await copies.PassAsync(CancellationToken.None);
@@ -257,7 +257,7 @@ internal static class ServerLogChecks
 
         using var restarted = new Logs();
         await File.WriteAllTextAsync(restarted.ServerLog, shortRun);
-        using var protocol2 = LoopbackProtocol.Start(new ProtocolServices(Logs: restarted.Port), "0.0.0-test");
+        using var protocol2 = ProtocolRig.Start(new ProtocolServices(Logs: restarted.Port), "0.0.0-test");
         await Within(protocol2.Client.ConnectAsync());
         var copies2 = new ServerLogCopies(new ServerLogsProxy(protocol2.Client), () => protocol2.Client.Version, restarted.Copies, _ => { });
         await copies2.PassAsync(CancellationToken.None);
@@ -271,7 +271,7 @@ internal static class ServerLogChecks
         // A short log replaced by different bytes of the same length: the copy becomes the new bytes.
         using var rewritten = new Logs();
         await File.WriteAllTextAsync(rewritten.ServerLog, shortRun);
-        using var protocol3 = LoopbackProtocol.Start(new ProtocolServices(Logs: rewritten.Port), "0.0.0-test");
+        using var protocol3 = ProtocolRig.Start(new ProtocolServices(Logs: rewritten.Port), "0.0.0-test");
         await Within(protocol3.Client.ConnectAsync());
         var copies3 = new ServerLogCopies(new ServerLogsProxy(protocol3.Client), () => protocol3.Client.Version, rewritten.Copies, _ => { });
         await copies3.PassAsync(CancellationToken.None);
@@ -289,7 +289,7 @@ internal static class ServerLogChecks
     private static async Task CopyIsCappedAsync()
     {
         using var logs = new Logs();
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
         await Within(protocol.Client.ConnectAsync());
         const int cap = 16 * 1024;
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { }) { Cap = cap };
@@ -317,7 +317,7 @@ internal static class ServerLogChecks
         using var logs = new Logs();
         await File.WriteAllTextAsync(logs.ServerLog, Lines(0, 5));
         // A server without logs to give (the Windows server, the app's own) answers not supported.
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test"))
+        using (var protocol = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test"))
         {
             await Within(protocol.Client.ConnectAsync());
             var said = new StateImportChecks.Lines();

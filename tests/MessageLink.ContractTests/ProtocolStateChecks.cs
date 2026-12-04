@@ -223,7 +223,7 @@ internal static class ProtocolStateChecks
             Publisher = publisher = new StatePublisher(Log, builder.Build, interval ?? TimeSpan.FromHours(1), line => { lock (Lines) Lines.Add(line); });
             if (attach) Publisher.Attach(Messenger, Instagram, Google, Voice);
             Publisher.Start();
-            Protocol = LoopbackProtocol.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
+            Protocol = ProtocolRig.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
             Feed = new RealtimeFeedProxy(Protocol.Client, Cache) { RetryDelay = TimeSpan.FromMilliseconds(20) };
         }
 
@@ -322,7 +322,7 @@ internal static class ProtocolStateChecks
     // waiting on that server (there is no object in the server's process to ask).
     private static void Classified()
     {
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var client = protocol.Client;
         var cache = new ServerStateCache();
         cache.Apply(Sample(messenger: true, google: true));
@@ -586,7 +586,7 @@ internal static class ProtocolStateChecks
     {
         var cache = new ServerStateCache();
         Check(!cache.HasState && cache.Current is null && !cache.IsLost);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var client = protocol.Client;
         var m = new MessagingProxy(client, cache);
         var d = new DirectoryProxy(client, cache);
@@ -650,7 +650,7 @@ internal static class ProtocolStateChecks
         // resync.
         using (var rig = new Rig())
         {
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices(Events: rig.Log), "9.9.9");
             _ = dispatcher.Start();
             await clientEnd.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Minimum, "1.0.0")));
@@ -682,7 +682,7 @@ internal static class ProtocolStateChecks
 
         // A state this build cannot read is skipped; the last good one stands, and what follows is still read. A newer
         // server's extra members are ignored.
-        var (c, s) = LoopbackChannel.CreatePair();
+        var (c, s) = ProtocolRig.CreatePair();
         using var client = new ProtocolClient(c, "test");
         var good = JsonSerializer.Serialize(sample, ProtocolJson.Options);
         var extra = good.Replace("\"typing\":{", "\"future\":{\"x\":1},\"typing\":{", StringComparison.Ordinal).Replace("\"canSave\":true", "\"canSave\":true,\"newFlag\":7", StringComparison.Ordinal);
@@ -996,7 +996,7 @@ internal static class ProtocolStateChecks
         for (var n = 0; n < 50; n++) rig.Log.Append(new RealtimeEvent(RealtimeKind.ChatChanged, "chat-" + n));
         // A second connection that subscribes only now holds the current state as soon as it has been told to read
         // everything again.
-        var late = LoopbackProtocol.Start(new ProtocolServices(Events: rig.Log), "0.0.0-test");
+        var late = ProtocolRig.Start(new ProtocolServices(Events: rig.Log), "0.0.0-test");
         var cache = new ServerStateCache();
         var feed = new RealtimeFeedProxy(late.Client, cache);
         var receiver = new Receiver();

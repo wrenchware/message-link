@@ -151,7 +151,7 @@ internal static partial class ProtocolMediaChecks
         {
             void Write(string line) { lock (Log) Log.Add(line); }
             Uploads = uploads ?? new UploadStore(log: Write);
-            Protocol = LoopbackProtocol.Start(new ProtocolServices(Attachments: Fake, Media: Fake, AttachmentBatches: Fake, Uploads: hostHasUploads ? Uploads : null),
+            Protocol = ProtocolRig.Start(new ProtocolServices(Attachments: Fake, Media: Fake, AttachmentBatches: Fake, Uploads: hostHasUploads ? Uploads : null),
                 "0.0.0-test", Write, journal);
             Proxy = new MediaProxy(Protocol.Client, new ServerStateCache());
         }
@@ -174,7 +174,7 @@ internal static partial class ProtocolMediaChecks
 
         public RawHost(ProtocolServices services, OperationJournal? journal = null, Action<string>? log = null, MediaReadCache? cache = null)
         {
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             wire = client;
             // A finished read is kept for a minute here, not two seconds, so a test that starves for a while does not
             // fetch twice.
@@ -1060,7 +1060,7 @@ internal static partial class ProtocolMediaChecks
         Console.WriteLine("PASS A batch whose connection is lost after the request is an unknown outcome too");
 
         // A pipe's own exception once the request is out.
-        var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, hostEnd) = ProtocolRig.CreatePair();
         var failing = new FailAfterUploadChannel(clientEnd);
         using var store = new UploadStore();
         var fake = new MediaFake();
@@ -1501,7 +1501,7 @@ internal static partial class ProtocolMediaChecks
         var data = Bytes(10, 51);
         async Task<(Exception? Error, byte[]? Image, byte[]? Copy)> Read(Func<MediaReadParams, MediaChunk> script)
         {
-            var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, hostEnd) = ProtocolRig.CreatePair();
             var pump = Task.Run(async () =>
             {
                 await foreach (var text in hostEnd.Incoming.ReadAllAsync())

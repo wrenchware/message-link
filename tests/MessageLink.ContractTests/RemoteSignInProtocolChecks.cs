@@ -49,7 +49,7 @@ internal static class RemoteSignInProtocolChecks
 
         public Peer(Wire wire, int highest)
         {
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             Server = new SendTap(serverEnd);
             Dispatcher = new ProtocolDispatcher(Server, wire.Services, "0.0.0-test", wire.Served, wire.Write, wire.Journal) { HighestProtocol = highest };
             Dispatcher.Start();

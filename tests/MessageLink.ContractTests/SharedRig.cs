@@ -177,7 +177,7 @@ internal static class SharedRig
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreateInProcessPair();
+            var (client, server) = LoopbackChannel.CreatePair();
             var services = new ProtocolServices(Events: Log, SharedState: Serving ?? Store, Snoozes: Snoozes, Media: Media, VoiceAccounts: VoiceAccounts, AccountEnded: AccountEnded);
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", Served, Lines.Add) { HighestProtocol = Highest }.Start();
             lock (open)

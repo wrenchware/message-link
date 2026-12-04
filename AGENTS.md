@@ -64,7 +64,8 @@ and worktrees.
 powershell -NoProfile -File tools\Stop-MessageLink.ps1         # not Stop-Process; development copies only (-Installed: before an install)
 powershell -NoProfile -File helpers\<Name>\Build.ps1             # each helper whose source changed
 dotnet build MessageLink.slnx -p:Platform=x64
-dotnet run --project tests/MessageLink.ContractTests --no-build                  # full, ~5 min
+dotnet run --project tests/MessageLink.ContractTests --no-build                  # full, in parallel shards, ~2 min
+dotnet run --project tests/MessageLink.ContractTests --no-build -- --serial      # full, in one process, ~7 min
 dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Instagram,Receipt
 ```
 

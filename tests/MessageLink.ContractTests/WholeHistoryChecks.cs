@@ -249,7 +249,7 @@ internal static partial class WholeHistoryChecks
 
             // Over the protocol: a client is served and fed history changes; one of 23 is refused at its greeting.
             var services = new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events);
-            using (var wire = LoopbackProtocol.Start(services, "0.0-test"))
+            using (var wire = ProtocolRig.Start(services, "0.0-test"))
             {
                 await wire.Client.ConnectAsync();
                 var heard = new List<HistoryChange>();
@@ -264,7 +264,7 @@ internal static partial class WholeHistoryChecks
                     new(A, restarted.Messages[0].Timestamp, restarted.Messages[0].SortKey, restarted.Messages[0].Id, 5));
                 Check(olderRemote.Messages.Count == 5 && olderRemote.More, "history.older over the wire");
             }
-            var (oldEnd, oldServer) = LoopbackChannel.CreatePair();
+            var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var oldDispatcher = new ProtocolDispatcher(oldServer, services, "0.0-test");
             var serving = oldDispatcher.Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.ConversationSync))
@@ -397,7 +397,7 @@ internal static partial class WholeHistoryChecks
             var events = new EventLog(history.Over(source));
             history.Attach(events);
             events.Start();
-            var wire = LoopbackProtocol.Start(new ProtocolServices(Chats: history, Sender: history, Peek: history, History: history, WholeHistory: history, Events: events), "0.0-test");
+            var wire = ProtocolRig.Start(new ProtocolServices(Chats: history, Sender: history, Peek: history, History: history, WholeHistory: history, Events: events), "0.0-test");
             rigs.AddRange([wire, events, history]);
             await wire.Client.ConnectAsync();
             if (subscribe) await wire.Client.SubscribeEventsAsync(null, null);
@@ -574,7 +574,7 @@ internal static partial class WholeHistoryChecks
 
             // A server that keeps no whole history: the first read finds out, and every read after goes to
             // messages.page.
-            using var old = LoopbackProtocol.Start(new ProtocolServices(Chats: service, Sender: service), "0.0-test");
+            using var old = ProtocolRig.Start(new ProtocolServices(Chats: service, Sender: service), "0.0-test");
             await old.Client.ConnectAsync();
             var plainProxy = new MessagingProxy(old.Client, new ServerStateCache());
             Check((await plainProxy.GetMessagesAsync(A)).Items.Count > 0 && (await plainProxy.GetMessagesAsync(A)).Items.Count > 0, "pages from a host without a whole history");
@@ -609,7 +609,7 @@ internal static partial class WholeHistoryChecks
             var events = new EventLog(history.Over(service));
             history.Attach(events);
             events.Start();
-            var wire = LoopbackProtocol.Start(new ProtocolServices(Chats: history, Sender: history, Peek: history, History: history, WholeHistory: older, Events: events), "0.0-test");
+            var wire = ProtocolRig.Start(new ProtocolServices(Chats: history, Sender: history, Peek: history, History: history, WholeHistory: older, Events: events), "0.0-test");
             rigs.AddRange([wire, events, history]);
             await wire.Client.ConnectAsync();
             await wire.Client.SubscribeEventsAsync(null, null);
@@ -1538,12 +1538,12 @@ internal static partial class WholeHistoryChecks
 
             // Over the wire: 25 is served the feed, 24 is refused at its greeting.
             var services = new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events);
-            using (var wire = LoopbackProtocol.Start(services, "0.0-test"))
+            using (var wire = ProtocolRig.Start(services, "0.0-test"))
             {
                 await wire.Client.ConnectAsync();
                 Check((await wire.Client.CallAsync<HistoryFeedParams, HistoryFeedResult>(ProtocolMethods.HistoryFeed, new())).Reset, "history.feed over the wire");
             }
-            var (oldEnd, oldServer) = LoopbackChannel.CreatePair();
+            var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var serving = new ProtocolDispatcher(oldServer, services, "0.0-test").Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.WholeHistory))
                 Check(await ProtocolTransportChecks.Catch(() => old.ConnectAsync()) is MessageLink.Core.Backend.BackendException { Message: ProtocolClient.VersionSentence }, "a client of 24 was served");
@@ -1582,7 +1582,7 @@ internal static partial class WholeHistoryChecks
             using var events = new EventLog(history.Over(service));
             history.Attach(events);
             events.Start();
-            using var wire = LoopbackProtocol.Start(new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events), "0.0-test");
+            using var wire = ProtocolRig.Start(new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events), "0.0-test");
             await wire.Client.ConnectAsync();
             var reader = new ConversationExportReader(wire.Client) { OlderPause = TimeSpan.Zero };
             Check(reader.Available, "a client of 33 can read what the server holds");
@@ -1617,7 +1617,7 @@ internal static partial class WholeHistoryChecks
             var (instagramOlder, _) = await reader.ReadOlderAsync(I, instagram.Messages[0], null, CancellationToken.None);
             Check(instagramOlder.Count == 0 && service.ReadsOf(I) == instagramReads && !ConversationExportReader.MayReadOlder(I), "Instagram is never read further back");
 
-            var (oldEnd, oldServer) = LoopbackChannel.CreatePair();
+            var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var serving = new ProtocolDispatcher(oldServer, new ProtocolServices(Chats: history, WholeHistory: history, Events: events), "0.0-test").Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.HermesApprovals))
             {
@@ -1665,7 +1665,7 @@ internal static partial class WholeHistoryChecks
             using var events = new EventLog(history.Over(service));
             history.Attach(events);
             events.Start();
-            using var wire = LoopbackProtocol.Start(new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events), "0.0-test");
+            using var wire = ProtocolRig.Start(new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events), "0.0-test");
             await wire.Client.ConnectAsync();
             Check(ProtocolVersion.HeldSync == 34, "a held sync is protocol 34's");
 

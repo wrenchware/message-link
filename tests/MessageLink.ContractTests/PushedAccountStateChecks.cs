@@ -100,7 +100,7 @@ internal static class PushedAccountStateChecks
         {
             publisher.Attach(account, instagram, google, voice);
             publisher.Start();
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(Events: log), "0.0.0-test", line => { lock (lines) lines.Add(line); });
+            using var protocol = ProtocolRig.Start(new ProtocolServices(Events: log), "0.0.0-test", line => { lock (lines) lines.Add(line); });
             var cache = new ServerStateCache();
             var feed = new RealtimeFeedProxy(protocol.Client, cache);
             var proxy = new MessengerAccountProxy(protocol.Client, cache);

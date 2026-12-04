@@ -75,7 +75,7 @@ internal static partial class ProtocolMediaChecks
     // A server that answers every media.read with the script's chunk.
     private static (ProtocolClient Client, Task Pump) ScriptedMedia(Func<MediaReadParams, MediaChunk> script)
     {
-        var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, hostEnd) = ProtocolRig.CreatePair();
         var pump = Task.Run(async () =>
         {
             await foreach (var text in hostEnd.Incoming.ReadAllAsync())

@@ -1133,7 +1133,7 @@ internal static class HermesChecks
             var services = new MessageLink.Protocol.ProtocolServices(Sender: rig.Backend);
             using var client = new MessageLink.Protocol.ProtocolClient(token =>
             {
-                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreateInProcessPair();
+                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreatePair();
                 _ = new MessageLink.Protocol.ProtocolDispatcher(far, services, "0.0.0-test", null, null, null).Start();
                 return Task.FromResult<MessageLink.Protocol.IFrameChannel>(near);
             }, "0.0.0-test", protocol: protocol);
@@ -1153,7 +1153,7 @@ internal static class HermesChecks
             var services = new MessageLink.Protocol.ProtocolServices(Scheduled: schedule);
             using var client = new MessageLink.Protocol.ProtocolClient(token =>
             {
-                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreateInProcessPair();
+                var (near, far) = MessageLink.Protocol.LoopbackChannel.CreatePair();
                 _ = new MessageLink.Protocol.ProtocolDispatcher(far, services, "0.0.0-test", null, null, null).Start();
                 return Task.FromResult<MessageLink.Protocol.IFrameChannel>(near);
             }, "0.0.0-test", protocol: protocol);

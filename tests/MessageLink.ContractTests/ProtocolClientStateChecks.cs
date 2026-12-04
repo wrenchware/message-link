@@ -92,7 +92,7 @@ internal static class ProtocolClientStateChecks
             direct.Apply(directConnection, state);
 
             var sink = new Sink();
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
+            using var protocol = ProtocolRig.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
             using var reporter = new ClientStateReporter(protocol.Client, () => state);
             reporter.Start();
             await Within(reporter.SettledAsync());
@@ -107,7 +107,7 @@ internal static class ProtocolClientStateChecks
     private static async Task DoorAsync()
     {
         var sink = new Sink();
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
         var client = protocol.Client;
         async Task Refused(Params parameters, string what) =>
             Check(await Catch(() => client.CallAsync<Params, Done>(ProtocolMethods.ClientStateSet, parameters)) is BackendException { Failure: BackendFailure.InvalidResponse }, what);
@@ -130,7 +130,7 @@ internal static class ProtocolClientStateChecks
         await Within(client.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, S(privateReading: [.. Enumerable.Repeat(new string('x', ProtocolDispatcher.MaxClientStateWord), ProtocolDispatcher.MaxClientStateServices)])));
         Check(sink.Applied.Count == 1);
 
-        using var empty = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var empty = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         Check(await Catch(() => empty.Client.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, S())) is NotSupportedException, "a host without the port answers not_supported");
         Console.WriteLine("PASS A client.state with a member missing, mistyped or out of range is refused invalid_request before the sink is touched, and a host without the port answers not_supported");
     }
@@ -192,8 +192,8 @@ internal static class ProtocolClientStateChecks
         // privately, no page is fetched.
         Check(!state.Present && !state.Busy && !state.LinkPreviews && state.Clients == 0 && PrivateReading.All.All(state.Reading.IsOn), "the defaults are not the most restrictive");
 
-        var a = LoopbackProtocol.Start(services, "0.0.0-test");
-        var b = LoopbackProtocol.Start(services, "0.0.0-test");
+        var a = ProtocolRig.Start(services, "0.0.0-test");
+        var b = ProtocolRig.Start(services, "0.0.0-test");
         await Within(a.Client.ConnectAsync());
         await Within(b.Client.ConnectAsync());
         // A connection that has said nothing adds nothing.
@@ -230,7 +230,7 @@ internal static class ProtocolClientStateChecks
         lock (changes) Check(changes.SequenceEqual([true, false]), "presence announced " + string.Join(",", changes));
 
         // A client that comes back with less to hide loosens it; the server does not remember a stricter past.
-        using var c = LoopbackProtocol.Start(services, "0.0.0-test");
+        using var c = ProtocolRig.Start(services, "0.0.0-test");
         await Within(c.Client.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, S(true, false, [], true)));
         Check(state.Present && state.LinkPreviews && !PrivateReading.All.Any(state.Reading.IsOn));
 
@@ -397,7 +397,7 @@ internal static class ProtocolClientStateChecks
         var a = new object();
         state.Apply(a, S(true, false, ["messenger"], true));
         state.Apply(new object(), S(true, false, [], true));
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(ReadState: new PrivateReadingServerReadState(router), ClientState: state), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(ReadState: new PrivateReadingServerReadState(router), ClientState: state), "0.0.0-test");
         var proxy = new MessagingProxy(protocol.Client, new ServerStateCache());
         var staleView = new PrivateReading();
         var gate = new PrivateReadingGate(proxy, new NoTyping(), staleView);
@@ -419,7 +419,7 @@ internal static class ProtocolClientStateChecks
         Check(staleView.WithheldReads == 1 && router.Sent == 1 && protocol.Served.Count(ProtocolMethods.ChatsMarkRead) == 4, "the gate with the current choice sent a read");
         // Typing has no way to be asked for by name: a start the stale gate admitted is refused too, a stop goes.
         var typing = new TypingFakeHost(state.Reading);
-        using var typingProtocol = LoopbackProtocol.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(typing), ClientState: state), "0.0.0-test");
+        using var typingProtocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(typing), ClientState: state), "0.0.0-test");
         var typingGate = new PrivateReadingGate(new NoReads(), new TypingProxy(typingProtocol.Client, new ServerStateCache()), new PrivateReading());
         await Within(typingGate.SetTypingAsync(Chat, true));
         await Within(typingGate.SetTypingAsync(Chat, false));
@@ -461,7 +461,7 @@ internal static class ProtocolClientStateChecks
     private static async Task ReporterAsync()
     {
         var sink = new Sink();
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(ClientState: sink), "0.0.0-test");
         var current = S(true, false, ["messenger", "instagram"], true);
         using var reporter = new ClientStateReporter(protocol.Client, () => current);
         // Before Start nothing is sent, however much changes.
@@ -507,7 +507,7 @@ internal static class ProtocolClientStateChecks
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             _ = new ProtocolDispatcher(server, new ProtocolServices(ClientState: State), "9.9.9").Start();
             Interlocked.Increment(ref connections);
             return Task.FromResult(current = client);
@@ -573,7 +573,7 @@ internal static class ProtocolClientStateChecks
     private static async Task LateRequestAsync()
     {
         var sink = new Sink();
-        var (_, server) = LoopbackChannel.CreatePair();
+        var (_, server) = ProtocolRig.CreatePair();
         var dispatcher = new ProtocolDispatcher(server, new ProtocolServices(ClientState: sink), "9.9.9");
         var request = RequestFrame.Create("r1", ProtocolMethods.ClientStateSet, S(true, false, [], true));
         await dispatcher.SetClientState(request);
@@ -583,7 +583,7 @@ internal static class ProtocolClientStateChecks
         Check(sink.Applied.Count == 1, "a connection that had ended was applied again");
         // With the real combination: nothing is left counting.
         var state = new ServerClientState();
-        var (_, otherServer) = LoopbackChannel.CreatePair();
+        var (_, otherServer) = ProtocolRig.CreatePair();
         var other = new ProtocolDispatcher(otherServer, new ProtocolServices(ClientState: state), "9.9.9");
         other.EndClientState();
         await other.SetClientState(request);

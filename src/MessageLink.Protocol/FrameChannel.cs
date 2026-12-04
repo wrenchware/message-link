@@ -22,19 +22,8 @@ public interface IFrameChannel
 
 public static class LoopbackChannel
 {
-    /// <summary>
-    /// Where <see cref="CreatePair"/> gets its ends instead of making them in memory. Only the conformance harness sets
-    /// it, to run the same suites over a real pipe; a server never does.
-    /// </summary>
-    internal static Func<(IFrameChannel Client, IFrameChannel Server)>? Transport { get; set; }
-
-    /// <summary>Two connected ends: in this process, or over <see cref="Transport"/>. Frames cross as strings, never as
-    /// objects.</summary>
-    public static (IFrameChannel Client, IFrameChannel Server) CreatePair() => Transport is { } transport ? transport() : CreateInProcessPair();
-
-    /// <summary>Two connected ends in this process, whatever <see cref="Transport"/> says. Frames cross as strings,
-    /// never as objects.</summary>
-    public static (IFrameChannel Client, IFrameChannel Server) CreateInProcessPair()
+    /// <summary>Two connected ends in this process. Frames cross as strings, never as objects.</summary>
+    public static (IFrameChannel Client, IFrameChannel Server) CreatePair()
     {
         var toServer = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });
         var toClient = Channel.CreateUnbounded<string>(new UnboundedChannelOptions { SingleReader = true });

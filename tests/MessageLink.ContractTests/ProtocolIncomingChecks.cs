@@ -89,7 +89,7 @@ internal static class ProtocolIncomingChecks
         public Wire(Host? host = null)
         {
             Host = host ?? Host;
-            Protocol = LoopbackProtocol.Start(new ProtocolServices(Media: Host, MediaPreparer: Host, IncomingCards: Host), "0.0.0-test");
+            Protocol = ProtocolRig.Start(new ProtocolServices(Media: Host, MediaPreparer: Host, IncomingCards: Host), "0.0.0-test");
             Preparer = new MediaPrepareProxy(Protocol.Client);
             Cards = new IncomingCardsProxy(Protocol.Client);
             Media = new MediaProxy(Protocol.Client, new ServerStateCache());
@@ -158,7 +158,7 @@ internal static class ProtocolIncomingChecks
         // says so.
         var failure = await Catch(() => wire.Preparer.PrepareImageAsync(Photo("explodes")));
         Check(failure is BackendException && !failure.ToString().Contains("SECRET", StringComparison.Ordinal), "a failure carried the exception's words");
-        using var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         Check(await Catch(() => new MediaPrepareProxy(without.Client).PrepareImageAsync(Photo("p"))) is NotSupportedException, "a host without the port answers not_supported");
         Check(await Catch(() => new IncomingCardsProxy(without.Client).RequestAsync("chat", "m", true, null)) is NotSupportedException);
 
@@ -215,7 +215,7 @@ internal static class ProtocolIncomingChecks
     {
         var source = new ProtocolStateChecks.Source();
         using var log = new EventLog(source);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Events: log), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Events: log), "0.0.0-test");
         var cache = new ServerStateCache();
         var feed = new RealtimeFeedProxy(protocol.Client, cache) { RetryDelay = TimeSpan.FromMilliseconds(20) };
         var heard = new List<string>();
@@ -270,7 +270,7 @@ internal static class ProtocolIncomingChecks
 
         // A newer server's payload this build cannot read is ignored without a resync; a notice with nothing in it is
         // too.
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         using var client = new ProtocolClient(clientEnd, "test");
         _ = Task.Run(async () =>
         {

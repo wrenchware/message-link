@@ -234,7 +234,7 @@ internal static class ProtocolSharedStateChecks
     {
         using var folder = new Folder();
         var store = NewStore(folder.Path);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(SharedState: store), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(SharedState: store), "0.0.0-test");
         var proxy = new SharedStateProxy(protocol.Client);
 
         // A put made directly and then the same batch over the wire: the wire answers the first answer, and nothing is
@@ -261,7 +261,7 @@ internal static class ProtocolSharedStateChecks
         Check(gotten == Json(await Within(proxy.GetAsync(get))) && gotten.Contains("T <&>", StringComparison.Ordinal), "state.get differs through the transport");
 
         // A server without a shared state (the app's in-process server) says so, for every method.
-        using var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var none = new SharedStateProxy(without.Client);
         Check(await Catch(() => none.SyncAsync(new StateSyncParams())) is NotSupportedException && await Catch(() => none.GetAsync(get)) is NotSupportedException
             && await Catch(() => none.PutAsync(put)) is NotSupportedException, "a host without a shared state answered");
@@ -276,7 +276,7 @@ internal static class ProtocolSharedStateChecks
         var lines = new Lines();
         var changes = new List<SharedChange>();
         var store = NewStore(folder.Path, change => { lock (changes) changes.Add(change); }, log: lines.Add);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(SharedState: store), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(SharedState: store), "0.0.0-test");
         var proxy = new SharedStateProxy(protocol.Client);
         var value = Value("{\"marker\":\"value-marker-7d1\"}");
 

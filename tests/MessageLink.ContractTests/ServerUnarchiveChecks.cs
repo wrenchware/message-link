@@ -209,7 +209,7 @@ internal static class ServerUnarchiveChecks
 
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
-            var (client, server) = LoopbackChannel.CreateInProcessPair();
+            var (client, server) = LoopbackChannel.CreatePair();
             var services = new ProtocolServices(Events: Log, Settings: Provider, Sender: Provider, Chats: Provider);
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, Add, Journal) .Start();
             return Task.FromResult(client);

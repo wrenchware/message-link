@@ -103,7 +103,7 @@ internal static class ServerViewFixtureChecks
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (!Allowed) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreateInProcessPair();
+            var (client, server) = LoopbackChannel.CreatePair();
             _ = new ProtocolDispatcher(server, new ProtocolServices(Events: Log, SharedState: Serving == Serving.Store ? this : null), "0.0.0-test", null, _ => { })
                 { HighestProtocol = Highest }.Start();
             lock (open) open.Add(client);

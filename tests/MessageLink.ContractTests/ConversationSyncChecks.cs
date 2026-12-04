@@ -10,7 +10,7 @@ internal static class ConversationSyncChecks
         var source = new Rows();
         var store = new Memory();
         var sync = new ConversationSync(source, store);
-        using var wire = LoopbackProtocol.Start(new ProtocolServices(Chats: source, ConversationSync: sync), "0.0-test");
+        using var wire = ProtocolRig.Start(new ProtocolServices(Chats: source, ConversationSync: sync), "0.0-test");
         await wire.Client.ConnectAsync();
         Task<ChatsSyncResult> Read(ChatsSyncParams p) => wire.Client.CallAsync<ChatsSyncParams, ChatsSyncResult>(ProtocolMethods.ChatsSync, p);
         var first = await Read(new());
@@ -162,12 +162,12 @@ internal static class ConversationSyncChecks
     private static async Task OlderAsync(Rows source)
     {
         // A client of 22 is refused at its greeting, by a server of today.
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, new ProtocolServices(Chats: source, ConversationSync: new(source)), "0-test").Start();
         using var client = new ProtocolClient(clientEnd, "0-test", protocol: 22);
         try { await client.ConnectAsync(); throw new Exception("A host took a client of 22"); }
         catch (MessageLink.Core.Backend.BackendException refused) when (refused.Message == ProtocolClient.VersionSentence) { }
-        var (newEnd, oldEnd) = LoopbackChannel.CreatePair();
+        var (newEnd, oldEnd) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(oldEnd, new ProtocolServices(Chats: source), "0-test") { HighestProtocol = 22 }.Start();
         // A client of today refuses a host that old (ProtocolVersion.OldestServer).
         using var newer = new ProtocolClient(newEnd, "0-test");

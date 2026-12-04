@@ -222,7 +222,7 @@ internal static class ProtocolTransportChecks
 
         /// <param name="throughSeams"> The proxies are the ones the app's <see cref="ProtocolSeams.Over"/> builds from
         /// the client and the cache, instead of made one by one here, so whatever runs against this fixture (and the
-        /// pipe re-run of it, <c>LoopbackChannel.Transport</c>) holds the app's client half to the protocol. </param>
+        /// pipe re-run of it, <c>ProtocolRig</c>) holds the app's client half to the protocol. </param>
         public Wired(OperationJournal? journal = null, bool? throughSeams = null)
         {
             var seamed = throughSeams ?? ThroughSeamsByDefault;
@@ -233,7 +233,7 @@ internal static class ProtocolTransportChecks
             // The client half states itself to the server (client.state) as soon as it exists, so that server has
             // somewhere to put it.
             if (seamed) Direct = Direct with { ClientState = new MessageLink.Server.ServerClientState() };
-            Protocol = LoopbackProtocol.Start(Direct, "0.0.0-test", line => { lock (Log) Log.Add(line); }, journal, State);
+            Protocol = ProtocolRig.Start(Direct, "0.0.0-test", line => { lock (Log) Log.Add(line); }, journal, State);
             State.Apply(FakeState());
             var client = Protocol.Client;
             if (seamed)
@@ -414,7 +414,7 @@ internal static class ProtocolTransportChecks
         Console.WriteLine($"PASS {seen} (method x exception) pairs re-throw what a direct call would: backend failures with their flags, send outcomes, first-message, not-supported and cancelled; anything else becomes a fixed InvalidResponse");
 
         // A host with no implementation of a port answers not_supported.
-        using var empty = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var empty = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var chats = new MessagingProxy(empty.Client, new ServerStateCache());
         Check(await Catch(() => chats.GetChatAsync("c")) is NotSupportedException);
         Console.WriteLine("PASS A port the host does not have answers not_supported");
@@ -467,7 +467,7 @@ internal static class ProtocolTransportChecks
         public Raw(Fake? fake = null, OperationJournal? journal = null)
         {
             Fake = fake ?? new Fake();
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             wire = client;
             Stats = new ProtocolCallStats("protocol served", line => { lock (Log) Log.Add(line); });
             Dispatcher = new ProtocolDispatcher(server, new ProtocolServices(Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake), "9.9.9",
@@ -535,7 +535,7 @@ internal static class ProtocolTransportChecks
             Check(raw.Fake.Direct.IsEmpty);
         }
         // The client object refuses a host it cannot talk to, with the fixed sentence and no ProtocolException.
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, new ProtocolServices(), "9.9.9").Start();
         using var newer = new ProtocolClient(clientEnd, "1.0.0", protocol: ProtocolVersion.Current + 2, minProtocol: ProtocolVersion.Current + 1);
         var ex = await Catch(() => newer.ConnectAsync());
@@ -543,7 +543,7 @@ internal static class ProtocolTransportChecks
         Check(await Catch(() => newer.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover)) is BackendException { Failure: BackendFailure.InvalidResponse });
         // A server older than the oldest a client accepts (24, before the ordered feed) is refused the same way, with
         // nothing called on it, as the phone refuses one.
-        var (oldClient, oldServer) = LoopbackChannel.CreatePair();
+        var (oldClient, oldServer) = ProtocolRig.CreatePair();
         var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         _ = new ProtocolDispatcher(oldServer, new ProtocolServices(), "9.9.9") { HighestProtocol = ProtocolVersion.OldestServer - 1 }.Start();
         using var older = new ProtocolClient(oldClient, "1.0.0", log: lines.Enqueue);
@@ -551,7 +551,7 @@ internal static class ProtocolTransportChecks
             && older.Version is null && lines.Contains("protocol refused reason=version"), "a server of 24 was taken");
         Check(ProtocolVersion.OldestServer == 25, "the oldest server a client takes moved");
         // And one in range connects and learns the version the server chose.
-        var (okClient, okServer) = LoopbackChannel.CreatePair();
+        var (okClient, okServer) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(okServer, new ProtocolServices(), "9.9.9").Start();
         using var good = new ProtocolClient(okClient, "1.0.0");
         await Within(good.ConnectAsync());
@@ -630,8 +630,8 @@ internal static class ProtocolTransportChecks
 
         public Relay(ProtocolServices services, OperationJournal? journal = null)
         {
-            var (client, relayFacingClient) = LoopbackChannel.CreatePair();
-            var (relayFacingHost, host) = LoopbackChannel.CreatePair();
+            var (client, relayFacingClient) = ProtocolRig.CreatePair();
+            var (relayFacingHost, host) = ProtocolRig.CreatePair();
             Client = client;
             ends = [relayFacingClient, relayFacingHost];
             _ = Pump(relayFacingClient, relayFacingHost, ToHost);
@@ -873,7 +873,7 @@ internal static class ProtocolTransportChecks
         await Until(() => ((ISearchScopeInfo)search).SearchScopeDescription == "fake scope", "the host's words for the search scope");
 
         // A server whose search does not describe itself reads as MergedSearchBackend expects of one that does not.
-        using var plain = LoopbackProtocol.Start(new ProtocolServices(Search: new Plain()), "0.0.0-test");
+        using var plain = ProtocolRig.Start(new ProtocolServices(Search: new Plain()), "0.0.0-test");
         var described = new SearchProxy(plain.Client, TimeSpan.FromMilliseconds(20));
         _ = described.SearchScopeDescription;
         // Fixed: the proxy asks on its own 20 ms timer, and a description that stays unchanged has no event to wait for.

@@ -69,7 +69,7 @@ internal static class ProtocolDiagnosticsChecks
         foreach (var answer in new[] { Sample(), new ServerDiagnostics([], []) })
         {
             var direct = new Fake(() => answer);
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(Diagnostics: direct), "0.0.0-test");
+            using var protocol = ProtocolRig.Start(new ProtocolServices(Diagnostics: direct), "0.0.0-test");
             var proxy = new ServerDiagnosticsProxy(protocol.Client);
             var expected = Json(await Within(direct.ReadAsync()));
             var actual = Json(await Within(proxy.ReadAsync()));
@@ -84,7 +84,7 @@ internal static class ProtocolDiagnosticsChecks
             && text.Contains("\"cpuMilliseconds\":3250", StringComparison.Ordinal) && text.Contains("\"processId\":4100", StringComparison.Ordinal), text);
 
         // No port, no support.
-        using var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var refused = await Within(Task.Run(async () =>
         {
             try { await without.Client.CallAsync<ServerDiagnostics>(ProtocolMethods.ServerDiagnosticsRead); return "answered"; }
@@ -94,7 +94,7 @@ internal static class ProtocolDiagnosticsChecks
 
         // A port that fails reaches the client as a fixed error, never the exception's words.
         var failing = new Fake { Behaviour = _ => throw new InvalidOperationException("SECRET detail") };
-        using var failed = LoopbackProtocol.Start(new ProtocolServices(Diagnostics: failing), "0.0.0-test");
+        using var failed = ProtocolRig.Start(new ProtocolServices(Diagnostics: failing), "0.0.0-test");
         var message = await Within(Task.Run(async () =>
         {
             try { await new ServerDiagnosticsProxy(failed.Client).ReadAsync(); return "answered"; }
@@ -183,7 +183,7 @@ internal static class ProtocolDiagnosticsChecks
             Check(gone is { Running: false, LastExit: { How: "gone", Code: "2" }, ProcessId: null, WorkingSetBytes: null, CpuMilliseconds: null }, "a helper that ended on its own is stopped with its code and no process numbers");
 
             // Over the wire, with the real source behind the port.
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(Diagnostics: source), "0.0.0-test");
+            using var protocol = ProtocolRig.Start(new ProtocolServices(Diagnostics: source), "0.0.0-test");
             var crossed = await Within(new ServerDiagnosticsProxy(protocol.Client).ReadAsync());
             Check(crossed.Helpers.Single(helper => helper.Scope == running).ProcessId == live.ProcessId && crossed.Helpers.Count == read.Helpers.Count);
 

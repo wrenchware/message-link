@@ -134,7 +134,7 @@ internal static class ServerLocalFixChecks
         var voice = new Voice();
         var once = RestoreOnce.ForAll();
         var services = All(new Fake()) with { MessengerAccount = messenger, InstagramAccount = instagram, VoiceAccounts = voice, Restores = once };
-        using var loop = LoopbackProtocol.Start(services, "9.9.9");
+        using var loop = ProtocolRig.Start(services, "9.9.9");
         await Within(loop.Client.ConnectAsync());
 
         // The window launches before the server's own restore has begun: its restore waits for the server's, and
@@ -170,7 +170,7 @@ internal static class ServerLocalFixChecks
         var gate = new TaskCompletionSource<AccountRestore>(TaskCreationOptions.RunContinuationsAsynchronously);
         var slowMessenger = new Messenger { Restoring = () => gate.Task };
         var slowOnce = new RestoreOnce([RestoreOnce.Messenger]);
-        using var slow = LoopbackProtocol.Start(All(new Fake()) with { MessengerAccount = slowMessenger, Restores = slowOnce }, "9.9.9");
+        using var slow = ProtocolRig.Start(All(new Fake()) with { MessengerAccount = slowMessenger, Restores = slowOnce }, "9.9.9");
         await Within(slow.Client.ConnectAsync());
         using (var cancel = new CancellationTokenSource())
         {
@@ -188,7 +188,7 @@ internal static class ServerLocalFixChecks
         // A server restore that fails is the client's answer too (a fixed code word), and still no second login.
         var failing = new Messenger { Restoring = () => throw new InvalidOperationException("login_failed") };
         var failOnce = new RestoreOnce([RestoreOnce.Messenger]);
-        using var failed = LoopbackProtocol.Start(All(new Fake()) with { MessengerAccount = failing, Restores = failOnce }, "9.9.9");
+        using var failed = ProtocolRig.Start(All(new Fake()) with { MessengerAccount = failing, Restores = failOnce }, "9.9.9");
         await Within(failed.Client.ConnectAsync());
         var asked = failed.Client.MutateAsync<AccountOpParams, AccountRestore>(ProtocolMethods.AccountsMessengerRestore, Op("failure"));
         await Catch(() => failOnce.RunAsync(RestoreOnce.Messenger, () => failing.RestoreAsync(() => false)));
@@ -201,7 +201,7 @@ internal static class ServerLocalFixChecks
         foreach (var bare in new RestoreOnce?[] { null, RestoreOnce.None })
         {
             var solo = new Messenger();
-            using var plain = LoopbackProtocol.Start(All(new Fake()) with { MessengerAccount = solo, Restores = bare }, "9.9.9");
+            using var plain = ProtocolRig.Start(All(new Fake()) with { MessengerAccount = solo, Restores = bare }, "9.9.9");
             await Within(plain.Client.ConnectAsync());
             Check((await Within(plain.Client.MutateAsync<AccountOpParams, AccountRestore>(ProtocolMethods.AccountsMessengerRestore, Op("solo")))).Conversations == 7 && solo.Restores == 1);
         }
@@ -227,7 +227,7 @@ internal static class ServerLocalFixChecks
             return Task.CompletedTask;
         };
         var once = RestoreOnce.ForAll();
-        using var loop = LoopbackProtocol.Start(All(fake) with { Restores = once }, "9.9.9");
+        using var loop = ProtocolRig.Start(All(fake) with { Restores = once }, "9.9.9");
         await Within(loop.Client.ConnectAsync());
         var discover = loop.Client.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover);
         var list = loop.Client.CallAsync<IReadOnlyList<ChatAccount>>(ProtocolMethods.AccountsList);
@@ -246,7 +246,7 @@ internal static class ServerLocalFixChecks
 
         // The server's connect failing is the server's to report: the wait ends and the client's call is made.
         var failOnce = RestoreOnce.ForAll();
-        using var failed = LoopbackProtocol.Start(All(fake) with { Restores = failOnce }, "9.9.9");
+        using var failed = ProtocolRig.Start(All(fake) with { Restores = failOnce }, "9.9.9");
         await Within(failed.Client.ConnectAsync());
         var before = Volatile.Read(ref reached);
         var waiting = failed.Client.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover);
@@ -255,7 +255,7 @@ internal static class ServerLocalFixChecks
         Check((await Within(waiting)).Name == "Fake" && Volatile.Read(ref reached) == before + 1);
 
         // A server that does not restore (no slots) does not hold the call at all.
-        using var bare = LoopbackProtocol.Start(All(fake) with { Restores = RestoreOnce.None }, "9.9.9");
+        using var bare = ProtocolRig.Start(All(fake) with { Restores = RestoreOnce.None }, "9.9.9");
         await Within(bare.Client.ConnectAsync());
         await Within(bare.Client.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover));
         Console.WriteLine("PASS Connecting Google Messages from a client waits for the server's own connect while it runs, then proceeds (a failed server connect does not hold it, a later connect is the user's own)");
@@ -290,7 +290,7 @@ internal static class ServerLocalFixChecks
     {
         var google = new GoogleFake();
         var told = 0;
-        using var loop = LoopbackProtocol.Start(All(new Fake()) with { GoogleAccount = google, GoogleSignedIn = () => Interlocked.Increment(ref told) }, "9.9.9");
+        using var loop = ProtocolRig.Start(All(new Fake()) with { GoogleAccount = google, GoogleSignedIn = () => Interlocked.Increment(ref told) }, "9.9.9");
         await Within(loop.Client.ConnectAsync());
         var cookies = new Dictionary<string, string> { ["SID"] = "x" };
         await Within(loop.Client.MutateAsync<GoogleSignInParams, Done>(ProtocolMethods.AccountsGoogleSignIn, new(Op("sign-in").ClientOpId, cookies, false)));
@@ -304,7 +304,7 @@ internal static class ServerLocalFixChecks
         // Telling the keeper that fails does not fail the sign-in that went through (reporting it failed would invite a
         // second pairing).
         google.SigningIn = null;
-        using var thrown = LoopbackProtocol.Start(All(new Fake()) with { GoogleAccount = google, GoogleSignedIn = () => throw new InvalidOperationException("keeper") }, "9.9.9");
+        using var thrown = ProtocolRig.Start(All(new Fake()) with { GoogleAccount = google, GoogleSignedIn = () => throw new InvalidOperationException("keeper") }, "9.9.9");
         await Within(thrown.Client.ConnectAsync());
         await Within(thrown.Client.MutateAsync<GoogleSignInParams, Done>(ProtocolMethods.AccountsGoogleSignIn, new(Op("sign-in").ClientOpId, cookies, false)));
 
@@ -434,7 +434,7 @@ internal static class ServerLocalFixChecks
                 await Task.Yield();
                 Interlocked.Increment(ref finished);
             };
-            using var loop = LoopbackProtocol.Start(All(fake), "9.9.9");
+            using var loop = ProtocolRig.Start(All(fake), "9.9.9");
             await Within(loop.Client.ConnectAsync());
             var proxy = new MessagingProxy(loop.Client, new ServerStateCache());
             var senders = Enumerable.Range(0, 6).Select(_ => Task.Run(async () =>

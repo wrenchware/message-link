@@ -344,7 +344,7 @@ internal static class ProtocolEventChecks
 
         public Peer(EventLog? log, Func<IFrameChannel, IFrameChannel>? wrap = null)
         {
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             wire = client;
             Dispatcher = new ProtocolDispatcher(wrap is null ? server : wrap(server), new ProtocolServices(Events: log), "9.9.9", log: line => { lock (Log) Log.Add(line); });
             _ = Dispatcher.Start();
@@ -544,7 +544,7 @@ internal static class ProtocolEventChecks
     {
         var source = new Source();
         using var log = new EventLog(source);
-        var (clientWire, hostWire) = LoopbackChannel.CreateInProcessPair();
+        var (clientWire, hostWire) = LoopbackChannel.CreatePair();
         var host = new UnsubscribeHeld(hostWire);
         _ = new ProtocolDispatcher(host, new ProtocolServices(Events: log), "9.9.9").Start();
         using var client = new ProtocolClient(clientWire, "test");
@@ -626,7 +626,7 @@ internal static class ProtocolEventChecks
         public Rig(int capacity = EventLog.DefaultCapacity, int subscriberQueue = EventLog.DefaultSubscriberQueue)
         {
             Log = new EventLog(Source, capacity, subscriberQueue, line => { lock (Lines) Lines.Add(line); });
-            Protocol = LoopbackProtocol.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
+            Protocol = ProtocolRig.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
             Feed = new RealtimeFeedProxy(Protocol.Client) { RetryDelay = TimeSpan.FromMilliseconds(20), UnsubscribeGrace = Patience };
         }
 
@@ -840,7 +840,7 @@ internal static class ProtocolEventChecks
         // stream, then only the newest events.
         var source = new Source();
         using var log = new EventLog(source, subscriberQueue: 4);
-        var (clientWire, hostWire) = LoopbackChannel.CreatePair();
+        var (clientWire, hostWire) = ProtocolRig.CreatePair();
         var gate = new Gated(hostWire);
         var dispatcher = new ProtocolDispatcher(gate, new ProtocolServices(Events: log), "9.9.9");
         _ = dispatcher.Start();
@@ -865,7 +865,7 @@ internal static class ProtocolEventChecks
         await Within(running);
 
         // A newer server's frame kind, and a payload this build cannot read, on a bare connection.
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         using var client = new ProtocolClient(clientEnd, "test");
         _ = Task.Run(async () =>
         {

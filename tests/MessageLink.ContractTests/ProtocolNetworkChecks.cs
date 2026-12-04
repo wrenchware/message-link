@@ -16,8 +16,8 @@ using static ProtocolTransportChecks;
 
 // The network transport (the home-network form): Kestrel on 127.0.0.1 with an ephemeral port, HTTPS only, one WebSocket
 // route, a self-signed certificate the client pins, pairing codes and device tokens; the window's hidden `remote`
-// client of it; and then the whole protocol conformance run again with every connection a real TCP+TLS+WebSocket
-// connection (LoopbackChannel.Transport), as the pipe's is. Nothing here leaves this machine: every host binds
+// client of it; and (OverNetworkAsync) each protocol suite again with every connection a real TCP+TLS+WebSocket
+// connection, as the pipe's is. Nothing here leaves this machine: every host binds
 // 127.0.0.1, in a temporary folder of its own.
 internal static class ProtocolNetworkChecks
 {
@@ -50,7 +50,6 @@ internal static class ProtocolNetworkChecks
         await RemoteClientAsync();
         await UnreachableLinkAsync();
         await LatencyAsync();
-        await ConformanceAsync();
         AspNetCoreStaysOut();
     }
 
@@ -1481,7 +1480,7 @@ internal static class ProtocolNetworkChecks
         await using var wire = await Wire.StartAsync(All(fake));
         var token = await wire.PairAsync();
         var network = await MeasureAsync(wire.Connector(token));
-        var (clientEnd, serverEnd) = LoopbackChannel.CreateInProcessPair();
+        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, All(fake), "9.9.9").Start();
         var inMemory = await MeasureAsync(_ => Task.FromResult(clientEnd));
         Console.WriteLine($"LATENCY snoozes.list x500 over TCP+TLS+WebSocket on 127.0.0.1, median / p90 / max: network {network.Median:0} / {network.P90:0} / {network.Max:0} us; in memory {inMemory.Median:0} / {inMemory.P90:0} / {inMemory.Max:0} us");
@@ -1505,9 +1504,11 @@ internal static class ProtocolNetworkChecks
         return (micros[micros.Length / 2], micros[(int)(micros.Length * 0.9)], micros[^1]);
     }
 
-    // ---- The whole conformance run, over TCP, TLS and a WebSocket ----
+    // ---- A protocol suite over TCP, TLS and a WebSocket ----
 
-    private static async Task ConformanceAsync()
+    /// <summary>One protocol suite (SuiteCatalogue's "over TCP+TLS" entries) with every connection a real TLS socket to
+    /// Kestrel on 127.0.0.1, each admitted by a paired device's token, as the pipe's are.</summary>
+    public static async Task OverNetworkAsync(Func<Task> suite, string name)
     {
         var accepted = System.Threading.Channels.Channel.CreateUnbounded<WebSocketFrameChannel>();
         await using var wire = await Wire.StartAsync(serve: admitted =>
@@ -1515,39 +1516,12 @@ internal static class ProtocolNetworkChecks
             accepted.Writer.TryWrite(admitted.Channel);
             return admitted.Channel.Completion;
         });
-        // Each connection admitted by a paired device's token.
         var network = new RealPairs(wire.Connector(await wire.PairAsync()), accepted.Reader);
-        LoopbackChannel.Transport = network.CreatePair;
-        HarnessIsolation.Passes.Tag = "[over TCP+TLS]";
-        try
-        {
-            // The suites the pipe re-runs, each connection now a real TLS socket to Kestrel on 127.0.0.1.
-            await Suite.Run(ProtocolTransportChecks.RunAsync, "ProtocolTransportChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolMutationChecks.RunAsync, "ProtocolMutationChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolEventChecks.RunAsync, "ProtocolEventChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolMediaChecks.RunAsync, "ProtocolMediaChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolStateChecks.RunAsync, "ProtocolStateChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolAccountChecks.RunAsync, "ProtocolAccountChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolReadingChecks.RunAsync, "ProtocolReadingChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolDiagnosticsChecks.RunAsync, "ProtocolDiagnosticsChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolKeptHistoryChecks.RunAsync, "ProtocolKeptHistoryChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolIncomingChecks.RunAsync, "ProtocolIncomingChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolClientStateChecks.RunAsync, "ProtocolClientStateChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolShutdownChecks.RunAsync, "ProtocolShutdownChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolReconnectChecks.RunAsync, "ProtocolReconnectChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolJournalChecks.RunAsync, "ProtocolJournalChecks.RunAsync over TCP+TLS");
-            await Suite.Run(ProtocolIdentityChecks.RunAsync, "ProtocolIdentityChecks.RunAsync over TCP+TLS");
-        }
-        finally
-        {
-            LoopbackChannel.Transport = null;
-            HarnessIsolation.Passes.Tag = null;
-            network.CloseAll();
-        }
-        Console.WriteLine($"PASS The protocol suites ran over {network.Pairs} real TCP+TLS+WebSocket connections to Kestrel, each admitted by a paired device's token");
-        // A run with --only leaves out suites by name, these among them; every run that is a release check has them
-        // all.
-        Check(Only.Active || network.Pairs > 100, "the suites made " + network.Pairs + " connections");
+        try { await ProtocolRig.OverAsync(network.CreatePair, "[over TCP+TLS]", suite); }
+        finally { network.CloseAll(); }
+        // A suite that made no connection ran nothing over the network, however it passed.
+        Check(network.Pairs > 0, name + " made no connection");
+        Console.WriteLine($"PASS {name} ran over {network.Pairs} real TCP+TLS+WebSocket connections to Kestrel, each admitted by a paired device's token");
     }
 
     // ---- ASP.NET Core stays out of the app ----

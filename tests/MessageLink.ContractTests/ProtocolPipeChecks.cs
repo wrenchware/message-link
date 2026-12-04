@@ -14,9 +14,9 @@ using static ProtocolTransportChecks;
 
 // The local transport: one WebSocket over a named pipe, admitted by a token. The pipe's name and access list, the token
 // file, a refused connection that never reaches a frame, the 4 MiB cap, a connection killed mid-send, the cost of a
-// call; and then the whole protocol conformance run again with every connection a real pipe
-// (LoopbackChannel.Transport), so a host behind a pipe is held to exactly what the in-process one is. The pipes here
-// carry a name made up for the test; the real MessageLink.Server.<user> pipe is never opened.
+// call; and (OverPipeAsync) each protocol suite again with every connection a real pipe, so a host behind a pipe is
+// held to exactly what the in-process one is. The pipes here carry a name made up for the test; the real
+// MessageLink.Server.<user> pipe is never opened.
 internal static class ProtocolPipeChecks
 {
     public static async Task RunAsync()
@@ -29,7 +29,6 @@ internal static class ProtocolPipeChecks
         await OversizeAsync();
         await KilledMidSendAsync();
         await LatencyAsync();
-        await ConformanceAsync();
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
@@ -53,8 +52,8 @@ internal static class ProtocolPipeChecks
 
     private static string TestPipeName() => PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
 
-    // A host on a test pipe whose connections the test can see, and a way to make a client for it. CreatePair is what
-    // LoopbackChannel.Transport is pointed at: it is the client end and the server's end of one new connection, both
+    // A host on a test pipe whose connections the test can see, and a way to make a client for it. CreatePair is the wire
+    // ProtocolRig runs a suite over: it is the client end and the server's end of one new connection, both
     // real.
     private sealed class PipeWire : IAsyncDisposable
     {
@@ -475,7 +474,7 @@ internal static class ProtocolPipeChecks
         await host.StartAsync();
         // Same server, same client, same calls: once over a pipe, once in memory.
         var piped = await MeasureAsync(PipeEndpoint.Connector(name, token));
-        var (clientEnd, serverEnd) = LoopbackChannel.CreateInProcessPair();
+        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, All(fake), "9.9.9").Start();
         var inMemory = await MeasureAsync(_ => Task.FromResult(clientEnd));
         Console.WriteLine($"LATENCY snoozes.list x500, median / p90 / max: pipe {piped.Median:0} / {piped.P90:0} / {piped.Max:0} us; in memory {inMemory.Median:0} / {inMemory.P90:0} / {inMemory.Max:0} us");
@@ -499,60 +498,20 @@ internal static class ProtocolPipeChecks
         return (micros[micros.Length / 2], micros[(int)(micros.Length * 0.9)], micros[^1]);
     }
 
-    // ---- The whole conformance run, over the pipe ----
+    // ---- A protocol suite over the pipe ----
 
-    private static async Task ConformanceAsync()
+    /// <summary>
+    /// One protocol suite (SuiteCatalogue's "over a pipe" entries) with every connection a real pipe, so a host behind
+    /// a pipe is held to exactly what the in-process one is. <paramref name="throughSeams"/> builds each fixture as the
+    /// app wires it (Wired), with the proxies made by the window's own client half (ProtocolSeams.Over, what
+    /// MESSAGELINK_PROTOCOL=local hands the window) instead of one by one.
+    /// </summary>
+    public static async Task OverPipeAsync(Func<Task> suite, string name, bool throughSeams = false)
     {
         await using var wire = await PipeWire.StartAsync();
-        LoopbackChannel.Transport = wire.CreatePair;
-        HarnessIsolation.Passes.Tag = "[over a pipe]";
-        try
-        {
-            // Every suite that runs a client against a dispatcher; ProtocolChecks opens no transport.
-            await Suite.Run(ProtocolTransportChecks.RunAsync, "ProtocolTransportChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolMutationChecks.RunAsync, "ProtocolMutationChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolEventChecks.RunAsync, "ProtocolEventChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolMediaChecks.RunAsync, "ProtocolMediaChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolStateChecks.RunAsync, "ProtocolStateChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolAccountChecks.RunAsync, "ProtocolAccountChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolReadingChecks.RunAsync, "ProtocolReadingChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolDiagnosticsChecks.RunAsync, "ProtocolDiagnosticsChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolKeptHistoryChecks.RunAsync, "ProtocolKeptHistoryChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolIncomingChecks.RunAsync, "ProtocolIncomingChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolClientStateChecks.RunAsync, "ProtocolClientStateChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolShutdownChecks.RunAsync, "ProtocolShutdownChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolReconnectChecks.RunAsync, "ProtocolReconnectChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolJournalChecks.RunAsync, "ProtocolJournalChecks.RunAsync over a pipe");
-            await Suite.Run(ProtocolIdentityChecks.RunAsync, "ProtocolIdentityChecks.RunAsync over a pipe");
-        }
-        finally
-        {
-            LoopbackChannel.Transport = null;
-            HarnessIsolation.Passes.Tag = null;
-        }
-        Console.WriteLine($"PASS The protocol suites ran over {wire.Pairs} real pipe connections, each admitted by the token");
-        Check(Only.Active || wire.Pairs > 100, "the suites made " + wire.Pairs + " connections");
-
-        // And the suites that build their fixture as the app wires it (Wired) once more, with the proxies made by the
-        // window's own client half (ProtocolSeams.Over, what MESSAGELINK_PROTOCOL=local hands the window) instead of
-        // one by one: the app's side of the protocol held to the same conformance, over the same real pipes.
-        var before = wire.Pairs;
-        LoopbackChannel.Transport = wire.CreatePair;
-        Wired.ThroughSeamsByDefault = true;
-        HarnessIsolation.Passes.Tag = "[over a pipe, through the window's client half]";
-        try
-        {
-            await Suite.Run(ProtocolTransportChecks.RunAsync, "ProtocolTransportChecks.RunAsync over a pipe through the client half");
-            await Suite.Run(ProtocolMutationChecks.RunAsync, "ProtocolMutationChecks.RunAsync over a pipe through the client half");
-            await Suite.Run(ProtocolReadingChecks.RunAsync, "ProtocolReadingChecks.RunAsync over a pipe through the client half");
-        }
-        finally
-        {
-            LoopbackChannel.Transport = null;
-            Wired.ThroughSeamsByDefault = false;
-            HarnessIsolation.Passes.Tag = null;
-        }
-        Console.WriteLine($"PASS The suites that wire a fixture as the app does ran again through the window's client half over {wire.Pairs - before} real pipe connections");
-        Check(Only.Active || wire.Pairs - before > 30, "the client half's re-run made " + (wire.Pairs - before) + " connections");
+        await ProtocolRig.OverAsync(wire.CreatePair, throughSeams ? "[over a pipe, through the window's client half]" : "[over a pipe]", suite, throughSeams);
+        // A suite that made no connection ran nothing over the pipe, however it passed.
+        Check(wire.Pairs > 0, name + " made no connection");
+        Console.WriteLine($"PASS {name} ran over {wire.Pairs} real pipe connections, each admitted by the token");
     }
 }

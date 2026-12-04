@@ -58,7 +58,7 @@ internal static class ProtocolShutdownChecks
         foreach (var word in new[] { ServerShutdownOutcomes.Stopping, ServerShutdownOutcomes.Busy, ServerShutdownOutcomes.Refused })
         {
             var direct = new Port(() => word);
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(Shutdown: direct), "0.0.0-test");
+            using var protocol = ProtocolRig.Start(new ProtocolServices(Shutdown: direct), "0.0.0-test");
             var proxy = new ServerShutdownProxy(protocol.Client);
             var expected = Json(await Within(direct.RequestAsync()));
             var actual = Json(await Within(proxy.RequestAsync()));
@@ -70,12 +70,12 @@ internal static class ProtocolShutdownChecks
         }
 
         // No port, no support: an in-process host and a headless one with no owner leave it out.
-        using var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         Check(await Catch(() => new ServerShutdownProxy(without.Client).RequestAsync()) is NotSupportedException, "a host without the port answered");
 
         // A port that fails reaches the client as a fixed error, never the exception's words.
         var failing = new Port(() => throw new InvalidOperationException("SECRET detail"));
-        using var failed = LoopbackProtocol.Start(new ProtocolServices(Shutdown: failing), "0.0.0-test");
+        using var failed = ProtocolRig.Start(new ProtocolServices(Shutdown: failing), "0.0.0-test");
         var caught = await Catch(() => new ServerShutdownProxy(failed.Client).RequestAsync());
         Check(caught is not null && !caught.ToString().Contains("SECRET", StringComparison.Ordinal), "a failure carried the exception's words");
         Console.WriteLine("PASS host.shutdown gives the same word over the wire as in one process, crosses once per ask, is not remembered between asks, a host without the port says so, and a failure carries no words");
@@ -94,7 +94,7 @@ internal static class ProtocolShutdownChecks
             entered.TrySetResult();
             await release.Task;
         };
-        using var protocol = LoopbackProtocol.Start(All(fake), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(All(fake), "0.0.0-test");
         var dispatcher = protocol.Dispatcher;
         var chats = new MessagingProxy(protocol.Client, new ServerStateCache());
         await Within(protocol.Client.ConnectAsync());

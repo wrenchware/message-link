@@ -90,7 +90,7 @@ internal static class ProtocolReconnectChecks
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             var services = All(Fake) with { Events = Log, Sender = new PlainReceipts(Fake) };
             _ = new ProtocolDispatcher(server, services, "9.9.9", log: line => { lock (Lines) Lines.Add(line); }, journal: Journal).Start();
             Interlocked.Increment(ref connections);
@@ -336,7 +336,7 @@ internal static class ProtocolReconnectChecks
 
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
-            var (client, server) = LoopbackChannel.CreatePair();
+            var (client, server) = ProtocolRig.CreatePair();
             lock (ends) ends.Add(server);
             _ = Task.Run(async () =>
             {
@@ -867,7 +867,7 @@ internal static class ProtocolReconnectChecks
             {
                 Interlocked.Increment(ref attempts);
                 if (Volatile.Read(ref refusing)) return Task.FromException<IFrameChannel>(new UnauthorizedAccessException("The server refused the token."));
-                var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+                var (clientEnd, hostEnd) = ProtocolRig.CreatePair();
                 lock (hosts) hosts.Add(Task.Run(async () =>
                 {
                     await foreach (var text in hostEnd.Incoming.ReadAllAsync())
@@ -919,7 +919,7 @@ internal static class ProtocolReconnectChecks
                 // An attempt that never ends: whatever the state says meanwhile, no attempt said it.
                 case "hold": return held.Task;
             }
-            var (clientEnd, hostEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, hostEnd) = ProtocolRig.CreatePair();
             Volatile.Write(ref hostSide, hostEnd);
             lock (hosts) hosts.Add(Task.Run(async () =>
             {

@@ -157,7 +157,7 @@ internal static partial class ServerAdminChecks
     {
         var ports = new AccountPorts();
         var lines = new StateImportChecks.Lines();
-        using var loopback = LoopbackProtocol.Start(ports.On(new ProtocolServices()), "0.0.0-test", lines.Add);
+        using var loopback = ProtocolRig.Start(ports.On(new ProtocolServices()), "0.0.0-test", lines.Add);
         await Within(loopback.Client.ConnectAsync());
         foreach (var change in AccountChanges(loopback.Client)) await Within(change());
         Check(ports.Reached == "messenger connect|messenger enable|messenger enable-after|messenger signout|instagram connect|instagram signout|google signin|voice add|voice signout:"

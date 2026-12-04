@@ -206,7 +206,7 @@ internal static class ProtocolSpaceKeyChecks
         Check(await Catch(() => store2.SyncAsync(new StateSyncParams())) is BackendException { Failure: BackendFailure.Unavailable });
         Check(await Catch(() => store2.GetAsync(new StateGetParams([KeyUnder(First)]))) is BackendException { Failure: BackendFailure.Unavailable });
         Check(await Catch(() => store2.PutAsync(Put("op-2", Second))) is BackendException { Failure: BackendFailure.Unavailable });
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(SharedState: store2), "0.0.0-test"))
+        using (var protocol = ProtocolRig.Start(new ProtocolServices(SharedState: store2), "0.0.0-test"))
         {
             var proxy = new SharedStateProxy(protocol.Client);
             Check(await Catch(() => proxy.SyncAsync(new StateSyncParams())) is BackendException { Failure: BackendFailure.Unavailable }, "state.sync over the wire");

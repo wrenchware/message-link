@@ -94,7 +94,7 @@ internal static class ProtocolKeptHistoryChecks
         MessengerKeptHistory Make() => new(() => scratch, id => live.GetValueOrDefault(id), lines.Enqueue, new MessengerSealedCells());
         var direct = Make();
         var host = new Counting(Make());
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(KeptHistory: host), "0.0.0-test", protocolLines.Enqueue);
+        using var protocol = ProtocolRig.Start(new ProtocolServices(KeptHistory: host), "0.0.0-test", protocolLines.Enqueue);
         var proxy = new KeptHistoryProxy(protocol.Client);
         Check(proxy.Covers == direct.Covers && proxy.Covers == "Messenger");
 
@@ -177,7 +177,7 @@ internal static class ProtocolKeptHistoryChecks
         // A server that keeps no history: the kept source is not supported, the archive answers as usual, and the
         // universal search loses nothing else.
         var archive = new Page<SearchHit>([new SearchHit(ProtocolChecks.Chat(false), null)], false, null, null);
-        using var without = LoopbackProtocol.Start(new ProtocolServices(Search: new Archive(archive)), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(Search: new Archive(archive)), "0.0.0-test");
         var proxy = new KeptHistoryProxy(without.Client);
         var refused = await Catch(() => proxy.SearchAsync(new("birthday", SearchKind.Messages), default));
         Check(refused is NotSupportedException, "a host without kept history answered: " + refused?.GetType().Name);
@@ -189,7 +189,7 @@ internal static class ProtocolKeptHistoryChecks
 
         // A kept source asked for something it does not do, or a source nobody knows, is a bad request, before anything
         // is read.
-        using var served = LoopbackProtocol.Start(new ProtocolServices(KeptHistory: new Counting(new Throwing()), Search: new Archive(archive)), "0.0.0-test");
+        using var served = ProtocolRig.Start(new ProtocolServices(KeptHistory: new Counting(new Throwing()), Search: new Archive(archive)), "0.0.0-test");
         foreach (var bad in new SearchQueryParams[]
         {
             new(new("q", SearchKind.Messages), "7", SearchQueryParams.KeptSource),

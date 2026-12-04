@@ -552,9 +552,15 @@ internal static class ProtocolJournalChecks
         // What a start costs a send, with a full journal: one serialize, one write.
         using var folder = new Folder();
         var disk = new ProtectedFileJournalStore(folder.File, new PassThrough());
+        // Filled in memory and written once: a thousand writes of a growing file to fill it would time the disk, not a
+        // start.
+        var filling = new MemoryStore();
+        var fill = Open(filling);
+        for (var i = 0; i < 1000; i++) await fill.ExecuteAsync("fill-" + i, "fingerprint-" + i, Returns(Receipt), CancellationToken.None);
+        await fill.FlushAsync();
+        await disk.WriteAsync(filling.Blob!);
         var full = Open(disk);
-        for (var i = 0; i < 1000; i++) await full.ExecuteAsync("fill-" + i, "fingerprint-" + i, Returns(Receipt), CancellationToken.None);
-        await full.FlushAsync();
+        Check(full.Lookup("fill-999").State == OpState.Done, "the full journal read back from disk");
         var clock = Stopwatch.StartNew();
         const int starts = 20;
         for (var i = 0; i < starts; i++) await full.ExecuteAsync("timed-" + i, "fp", Returns(Receipt), CancellationToken.None);
@@ -585,7 +591,7 @@ internal static class ProtocolJournalChecks
         var journal = Open(store, lines);
         var sender = new CleanSender();
         const string marker = "MARKER-secret-words-7731";
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(Sender: sender), "0.0.0-test", journal: journal))
+        using (var protocol = ProtocolRig.Start(new ProtocolServices(Sender: sender), "0.0.0-test", journal: journal))
         {
             var proxy = new MessagingProxy(protocol.Client, new ServerStateCache());
             await proxy.SendTextAsync("chat-1", marker + " and a second line");
@@ -610,14 +616,14 @@ internal static class ProtocolJournalChecks
         var store = new MemoryStore();
         var firstSender = new CleanSender();
         var first = Open(store);
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(Sender: firstSender), "0.0.0-test", journal: first))
+        using (var protocol = ProtocolRig.Start(new ProtocolServices(Sender: firstSender), "0.0.0-test", journal: first))
             await protocol.Client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new("op-wire", "chat-1", "hello"));
         await first.FlushAsync();
         Check(firstSender.Sent == 1);
 
         // A new server process: a new journal over the same store, a new connection, the same operation id.
         var secondSender = new CleanSender();
-        using var restarted = LoopbackProtocol.Start(new ProtocolServices(Sender: secondSender), "0.0.0-test", journal: Open(store));
+        using var restarted = ProtocolRig.Start(new ProtocolServices(Sender: secondSender), "0.0.0-test", journal: Open(store));
         var status = await restarted.Client.OperationStatusAsync("op-wire");
         Check(status.State == OpState.Done && status.Result?.GetProperty("chatId").GetString() == "chat-1", "ops.status after a host restart finds the send: " + status.State);
         var again = await restarted.Client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new("op-wire", "chat-1", "hello"));

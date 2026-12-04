@@ -24,8 +24,11 @@ internal static class HarnessIsolation
         DataRoot = Path.Combine(Path.GetTempPath(), "messagelink-contract-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(DataRoot);
         Environment.SetEnvironmentVariable("MESSAGELINK_DATA_ROOT", DataRoot);
+        // A shard (HarnessRun) writes to the coordinator, which reads UTF-8, rather than to a console.
+        if (Environment.GetCommandLineArgs().Contains("--shard", StringComparer.Ordinal))
+            Console.SetOut(TextWriter.Synchronized(new StreamWriter(Console.OpenStandardOutput(), new System.Text.UTF8Encoding(false)) { AutoFlush = true }));
         Console.SetOut(Passes = new PassCounter(Console.Out));
-        // Suite.Run catches what a suite throws; this is for what escapes it, a throw on a background thread, which
+        // Suite.RunAsync catches what a suite throws; this is for what escapes it, a throw on a background thread, which
         // still ends the run, but with its own frame on standard output rather than only a runtime dump on standard
         // error that a captured log can lose.
         AppDomain.CurrentDomain.UnhandledException += (_, e) =>
@@ -44,9 +47,16 @@ internal static class HarnessIsolation
         MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Flush();
         MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Flush();
         MessageLink.App.Services.Instagram.InstagramLog.Flush();
+        await DeleteAsync(DataRoot);
+    }
+
+    /// <summary>Deletes a folder, retried for up to three seconds while something still holds a file in it; best
+    /// effort.</summary>
+    public static async Task DeleteAsync(string folder)
+    {
         for (var attempt = 0; ; attempt++)
         {
-            try { Directory.Delete(DataRoot, true); return; }
+            try { if (Directory.Exists(folder)) Directory.Delete(folder, true); return; }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 if (attempt >= 30) return;
@@ -56,34 +66,38 @@ internal static class HarnessIsolation
     }
 }
 
-// Each registered suite runs through here, so a suite that fails is named and the suites after it still run, their
-// results not hidden by it. A later suite that shared state with the
-// failed one may fail in turn, which is why the run's end repeats the first failure.
+// Each catalogue entry runs through here, so a suite that fails is named and the suites after it still run, their
+// results not hidden by it. A later suite that shared state with the failed one may fail in turn, which is why the
+// run's end repeats the first failure.
 internal static class Suite
 {
     public static readonly List<string> Failed = [];
-    // How long each suite and top-level check took, for the run's end to name the slowest. The harness is part of every
-    // release, so a suite that starts sitting through a real timer should show up the first time it does.
+    // How long each suite took, for the run's end to name the slowest. The harness is part of every release, so a suite
+    // that starts sitting through a real timer should show up the first time it does. The coordinator also plans its
+    // shards by these (SuiteCatalogue's measured times).
     public static readonly List<(string Name, TimeSpan Took)> Timings = [];
+    // Every suite that finished, failed or not: a full run passes only when it holds the whole catalogue.
+    public static readonly List<string> Ran = [];
     public static readonly System.Diagnostics.Stopwatch Wall = System.Diagnostics.Stopwatch.StartNew();
 
-    public static async Task Run(Func<Task> run, [CallerArgumentExpression(nameof(run))] string name = "")
+    public static async Task RunAsync(CatalogueEntry entry)
     {
-        if (!Only.Runs(name)) return;
         var started = Wall.Elapsed;
-        try { await run(); }
-        catch (Exception ex) { Failed.Add(name); Console.WriteLine($"FAIL (suite) {name}: {ex.GetType().Name} {HarnessIsolation.Where(ex)}"); }
-        finally { Timings.Add((name.Replace(".RunAsync", "").Replace(".Run", ""), Wall.Elapsed - started)); }
+        try { await entry.Run(); }
+        catch (Exception ex) { Failed.Add(entry.Name); Console.WriteLine($"FAIL (suite) {entry.Name}: {ex.GetType().Name} {HarnessIsolation.Where(ex)}"); }
+        finally
+        {
+            var took = Wall.Elapsed - started;
+            Timings.Add((entry.Name, took));
+            Ran.Add(entry.Name);
+            // Not a PASS line, so it counts toward nothing; it lists every suite a run ran.
+            Console.WriteLine($"SUITE {took.TotalSeconds.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)} s {entry.Name}");
+        }
     }
 
-    // One line: the whole run's time and its slowest parts. TIME lines are not PASS lines, so they count toward
-    // nothing.
-    public static string Summary(int count = 8) =>
-        $"TIME {Wall.Elapsed.TotalSeconds:0.0} s; longest check {HarnessIsolation.Passes.Longest.Took.TotalSeconds:0.0} s; slowest: " + string.Join(", ", Timings.OrderByDescending(timing => timing.Took).Take(count)
-            .Select(timing => $"{timing.Name} {timing.Took.TotalSeconds:0.0} s"));
-
-    public static Task Run(Action run, [CallerArgumentExpression(nameof(run))] string name = "") =>
-        Run(() => { run(); return Task.CompletedTask; }, name);
+    /// <summary>The suite a SUITE line says finished, or null for any other line.</summary>
+    public static string? Finished(string line) =>
+        System.Text.RegularExpressions.Regex.Match(line, @"^SUITE \d+\.\d s (.+)$") is { Success: true } match ? match.Groups[1].Value : null;
 }
 
 // `--only <words>` runs just the suites and top-level checks whose name holds one of the comma-separated words, case
@@ -104,10 +118,13 @@ internal static class Only
         Words = args[at + 1].Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
     }
 
+    /// <summary>Whether a word names <paramref name="name"/>, without counting it as matched.</summary>
+    public static bool Names(string name) => Words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
+
     public static bool Runs(string name)
     {
         if (!Active) return true;
-        if (!Words.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase))) return false;
+        if (!Names(name)) return false;
         Matched.Add(name);
         return true;
     }
@@ -138,6 +155,8 @@ internal sealed class PassCounter(TextWriter inner) : TextWriter
     public volatile string? Tag;
     public List<(string Line, TimeSpan Took)> Slow { get; } = [];
     public (string Line, TimeSpan Took) Longest { get; private set; } = ("", TimeSpan.Zero);
+    /// <summary>The output itself, for lines another process already counted and timed (a shard's).</summary>
+    public TextWriter Inner => inner;
     public override System.Text.Encoding Encoding => inner.Encoding;
     public override void Write(char value) => inner.Write(value);
     public override void Write(char[] buffer, int index, int count) => inner.Write(buffer, index, count);
@@ -147,7 +166,7 @@ internal sealed class PassCounter(TextWriter inner) : TextWriter
         if (value is not null && value.StartsWith("PASS ", StringComparison.Ordinal))
         {
             Interlocked.Increment(ref passes);
-            // The protocol suites run a second time over a real pipe; their lines say so.
+            // A protocol suite run over a real pipe or TCP+TLS (ProtocolRig) says so on its lines.
             if (Tag is { } tag) value = "PASS " + tag + " " + value[5..];
         }
         if (value is not null && (value.StartsWith("PASS ", StringComparison.Ordinal) || value.StartsWith("FAIL ", StringComparison.Ordinal)))

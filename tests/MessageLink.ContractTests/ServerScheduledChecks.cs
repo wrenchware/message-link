@@ -390,7 +390,7 @@ internal static partial class ServerScheduledChecks
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreateInProcessPair();
+            var (client, server) = LoopbackChannel.CreatePair();
             var services = new ProtocolServices(Events: Log, SharedState: Store, Scheduled: Scheduled, Sender: Provider, Actions: Provider,
                 Attachments: Provider, AttachmentBatches: Provider, Uploads: Uploads);
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, Lines.Add, Journal) { HighestProtocol = Highest }.Start();

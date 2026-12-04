@@ -269,11 +269,11 @@ internal static class ProtocolReadingChecks
         // A host whose port cannot take the admission calls it plainly: the claim has no effect, and a private-reading
         // conversation is refused.
         var bare = new Fake { Reading = reading };
-        using var plainHost = LoopbackProtocol.Start(new ProtocolServices(ReadState: bare), "0.0.0-test");
+        using var plainHost = ProtocolRig.Start(new ProtocolServices(ReadState: bare), "0.0.0-test");
         await Within(plainHost.Client.CallAsync<MarkReadParams, Done>(ProtocolMethods.ChatsMarkRead, new("messenger:1", "m-5", true)));
         Check(bare.Refused == 1 && bare.CallsOf(ProtocolMethods.ChatsMarkRead) == 0, "a host that cannot apply the admission let a private-reading read through");
         // A host with no read-state port at all.
-        using var empty = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var empty = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         Check(await Catch(() => empty.Client.CallAsync<MarkReadParams, Done>(ProtocolMethods.ChatsMarkRead, new("c", "m", true))) is NotSupportedException);
         Console.WriteLine("PASS A client's admitted flag is believed by the host (the trust boundary, for the server's authentication); a missing, false or malformed one, and a host that cannot apply it, fail closed");
     }
@@ -295,7 +295,7 @@ internal static class ProtocolReadingChecks
     {
         var host = new TypingFake { Reading = new PrivateReading() };
         host.Reading.Set(ReadService.Messenger, on);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(host)), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(host)), "0.0.0-test");
         var proxy = new TypingProxy(protocol.Client, new ServerStateCache());
         var gate = new PrivateReadingGate(new NoReads(), proxy, host.Reading);
         await Within(caller == Caller.Plain ? proxy.SetTypingAsync(chat, starting) : gate.SetTypingAsync(chat, starting));
@@ -325,7 +325,7 @@ internal static class ProtocolReadingChecks
         // The same trust boundary as for reads.
         var hostile = new TypingFake { Reading = new PrivateReading() };
         hostile.Reading.Set(ReadService.Messenger, true);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(hostile)), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(hostile)), "0.0.0-test");
         await Within(protocol.Client.CallAsync<TypingSetParams, Done>(ProtocolMethods.TypingSet, new("messenger:1", true, true)));
         await Within(protocol.Client.CallAsync<Params, Done>(ProtocolMethods.TypingSet, P(("chatId", "messenger:1"), ("isTyping", true))));
         Check(hostile.Sent.Count == 0 && hostile.Refused == 2, "a typing start was admitted on the client's say-so; it cannot be asked for by name, so the host's view decides it");
@@ -334,7 +334,7 @@ internal static class ProtocolReadingChecks
         // A gate over the proxy still sets its AsyncLocal for a plain-only writer, and that does not admit.
         var plain = new TypingFake { Reading = new PrivateReading() };
         plain.Reading.Set(ReadService.Messenger, true);
-        using var plainProtocol = LoopbackProtocol.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(plain)), "0.0.0-test");
+        using var plainProtocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(plain)), "0.0.0-test");
         var onlyPlain = new PlainTyping(new TypingProxy(plainProtocol.Client, new ServerStateCache()));
         var gateOverPlain = new PrivateReadingGate(new NoReads(), onlyPlain, plain.Reading);
         await Within(gateOverPlain.SetTypingAsync("messenger:1", false));
@@ -370,7 +370,7 @@ internal static class ProtocolReadingChecks
         var host = new ActivityFake();
         var typing = new TypingFake { Reading = new PrivateReading() };
         typing.Reading.Set(ReadService.Messenger, true);
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(typing), ComposerActivity: host), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Typing: new PrivateReadingServerTyping(typing), ComposerActivity: host), "0.0.0-test");
         var clock = new ActivityClock();
         var proxy = new ComposerActivityProxy(protocol.Client, clock);
         foreach (var chat in chats) proxy.NoteComposerActivity(chat);
@@ -378,7 +378,7 @@ internal static class ProtocolReadingChecks
         Check(host.Noted.Order().SequenceEqual(direct.Noted.Where(chat => chat.Length > 0).Order()), "an edit reached the sink differently over the wire: " + string.Join(",", host.Noted));
         Check(typing.Sent.IsEmpty && typing.Refused == 0 && typing.Reading.WithheldTypingCount == 0, "noting an edit asked the typing service");
         // No port, no support; a missing chat is an invalid request, not a note.
-        using var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var refused = await Within(Task.Run(async () =>
         {
             try { await without.Client.CallAsync<ChatIdParams, Done>(ProtocolMethods.TypingNoteActivity, new("messenger:1")); return "answered"; }
@@ -395,7 +395,7 @@ internal static class ProtocolReadingChecks
         // The throttle: the first edit goes at once, a second within the interval does not, and each conversation has
         // its own.
         var throttled = new ActivityFake();
-        using var counted = LoopbackProtocol.Start(new ProtocolServices(ComposerActivity: throttled), "0.0.0-test");
+        using var counted = ProtocolRig.Start(new ProtocolServices(ComposerActivity: throttled), "0.0.0-test");
         var time = new ActivityClock();
         var port = new ComposerActivityProxy(counted.Client, time);
         async Task Settled(int calls) => await Until(() => counted.Served.Count(ProtocolMethods.TypingNoteActivity) == calls, $"{calls} notes to cross");
@@ -428,7 +428,7 @@ internal static class ProtocolReadingChecks
         var table = (Dictionary<string, long>)typeof(ComposerActivityProxy).GetField("sent", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(port)!;
         Check(table.Count <= 16, $"the throttle remembers {table.Count} conversations");
         // The caller never waits: a connection that is gone loses the note without a word.
-        using var gone = LoopbackProtocol.Start(new ProtocolServices(ComposerActivity: new ActivityFake()), "0.0.0-test");
+        using var gone = ProtocolRig.Start(new ProtocolServices(ComposerActivity: new ActivityFake()), "0.0.0-test");
         var orphan = new ComposerActivityProxy(gone.Client, new ActivityClock());
         gone.Dispose();
         orphan.NoteComposerActivity("messenger:1");
@@ -515,7 +515,7 @@ internal static class ProtocolReadingChecks
 
             var wired = new RestartRig();
             setup(wired);
-            using var protocol = LoopbackProtocol.Start(new ProtocolServices(HelperRestarts: wired.Port), "0.0.0-test");
+            using var protocol = ProtocolRig.Start(new ProtocolServices(HelperRestarts: wired.Port), "0.0.0-test");
             var proxy = new HelperRestartProxy(protocol.Client);
             results = await Drive(proxy, calls);
             Check(Dump(wired, [.. results]) == expected, $"restart '{name}' differs over the wire: {Dump(wired, [.. results])} / {expected}");
@@ -526,7 +526,7 @@ internal static class ProtocolReadingChecks
         // The outcomes the window words, in the order a person meets them.
         var rig = new RestartRig();
         rig.Add("instagram:", "instagram", sending: _ => 1);
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(HelperRestarts: rig.Port), "0.0.0-test"))
+        using (var protocol = ProtocolRig.Start(new ProtocolServices(HelperRestarts: rig.Port), "0.0.0-test"))
         {
             var proxy = new HelperRestartProxy(protocol.Client);
             var asking = await Within(proxy.RestartAsync("instagram:", false, false, settle: true));
@@ -557,9 +557,9 @@ internal static class ProtocolReadingChecks
 
         // A host without the port, and a connection that is gone: a result with a code word, not an exception for the
         // window to word.
-        using (var without = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test"))
+        using (var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test"))
             Check(await Within(new HelperRestartProxy(without.Client).RestartAsync("messenger:", false, false)) is { Outcome: "failed", Code: "not_supported" });
-        var gone = LoopbackProtocol.Start(new ProtocolServices(HelperRestarts: new RestartRig().Port), "0.0.0-test");
+        var gone = ProtocolRig.Start(new ProtocolServices(HelperRestarts: new RestartRig().Port), "0.0.0-test");
         var orphan = new HelperRestartProxy(gone.Client);
         gone.Dispose();
         var lost = await Within(orphan.RestartAsync("messenger:", false, false));
@@ -583,7 +583,7 @@ internal static class ProtocolReadingChecks
         using var wired = new Wired();
         var client = wired.Protocol.Client;
         var typing = new TypingFake();
-        using var typingHost = LoopbackProtocol.Start(new ProtocolServices(Typing: typing), "0.0.0-test");
+        using var typingHost = ProtocolRig.Start(new ProtocolServices(Typing: typing), "0.0.0-test");
         async Task Refused<TParams>(LoopbackProtocol protocol, string method, TParams parameters, string what) =>
             Check(await Catch(() => protocol.Client.CallAsync<TParams, Done>(method, parameters)) is BackendException { Failure: BackendFailure.InvalidResponse }, what);
         async Task RefusedWindow<TParams>(TParams parameters, string what) =>
@@ -606,7 +606,7 @@ internal static class ProtocolReadingChecks
         await Within(client.CallAsync<LinkPreviewsParams, Done>(ProtocolMethods.MessagesLoadLinkPreviews, new("c", Enumerable.Range(0, ProtocolDispatcher.MaxLinkPreviewIds).Select(i => "m-" + i).ToArray())));
         Check(wired.Fake.CallsOf(ProtocolMethods.HistoryWindow) == 1 && wired.Fake.CallsOf(ProtocolMethods.MessagesLoadLinkPreviews) == 1);
         // A host with no such port.
-        using var empty = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var empty = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         foreach (var call in new Func<Task>[]
         {
             () => empty.Client.CallAsync<TypingSetParams, Done>(ProtocolMethods.TypingSet, new("c", true)),
@@ -621,7 +621,7 @@ internal static class ProtocolReadingChecks
 
     private static async Task ProxyFlagsAsync()
     {
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var cache = new ServerStateCache();
         var proxy = new TypingProxy(protocol.Client, cache);
         Check(!proxy.CanReceive && !proxy.CanSend, "unknown capability means unavailable");
@@ -685,7 +685,7 @@ internal static class ProtocolReadingChecks
 
         public Connection(TypingRig rig, bool ask)
         {
-            Protocol = LoopbackProtocol.Start(rig.Services, "0.0.0-test", line => { lock (rig.Lines) rig.Lines.Add(line); }, state: Cache);
+            Protocol = ProtocolRig.Start(rig.Services, "0.0.0-test", line => { lock (rig.Lines) rig.Lines.Add(line); }, state: Cache);
             Cache.Apply(FakeState());
             Typing = new TypingProxy(Protocol.Client, Cache);
             Feed = ask ? new RealtimeFeedProxy(Protocol.Client, Cache) { RetryDelay = TimeSpan.FromMilliseconds(20) } : new RealtimeFeedProxy(Protocol.Client) { RetryDelay = TimeSpan.FromMilliseconds(20) };
@@ -943,7 +943,7 @@ internal static class ProtocolReadingChecks
     // What a client does with typing frames it cannot use, and with the position it keeps.
     private static async Task TypingFramesAsync()
     {
-        var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+        var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         var cache = new ServerStateCache();
         var arrived = new ConcurrentQueue<TypingUpdate>();
         cache.TypingArrived += (_, update) => arrived.Enqueue(update);
@@ -995,7 +995,7 @@ internal static class ProtocolReadingChecks
         await Within(server);
 
         // And a client with no cache ignores typing frames altogether.
-        var (plainClient, plainServer) = LoopbackChannel.CreatePair();
+        var (plainClient, plainServer) = ProtocolRig.CreatePair();
         var plainServe = Task.Run(async () =>
         {
             while (await plainServer.Incoming.WaitToReadAsync())
@@ -1288,7 +1288,7 @@ internal static class ProtocolReadingChecks
             // The client's copies of the server's whole history write a line of counts now and then (protocol 24,
             // ThreadCopies).
             typeof(Action<string>) };
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         foreach (var type in proxies)
         {
             Check(!type.IsGenericTypeDefinition, type.Name + " takes a type argument for an object of the host's process");

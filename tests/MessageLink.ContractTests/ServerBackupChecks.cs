@@ -1175,7 +1175,7 @@ internal static partial class ServerBackupChecks
         Check(backup.Runs == 0 && backup.Password != Password, "a refused call reached the port");
         Check(server.Lines.Count("^protocol server backup refused reason=on_page$") == 4, "no refusal lines");
         // The same methods where the host has one user: they reach the port.
-        using (var alone = LoopbackProtocol.Start(new ProtocolServices(Backup: backup), "0.0.0-test"))
+        using (var alone = ProtocolRig.Start(new ProtocolServices(Backup: backup), "0.0.0-test"))
         {
             await Within(alone.Client.ConnectAsync());
             var proxy = new ServerBackupProxy(alone.Client);

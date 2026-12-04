@@ -62,7 +62,7 @@ internal static class LinuxInstagramChecks
             composed = LinuxServerStartup.Compose(root, keys!, line => { lock (lines) lines.Add(line); });
             var host = composed.Host;
             Check((host.Services.InstagramAccount as MessageLink.Server.LockedInstagramAccount)?.Inner is InstagramAccountLifecycle, "the host's Instagram port is not the real one behind the account lock: " + host.Services.InstagramAccount?.GetType().Name);
-            var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+            var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, host.Services, host.Version, new ProtocolCallStats("protocol served", _ => { }), _ => { }, host.Journal);
             var serving = dispatcher.Start();
             var cache = new ServerStateCache();

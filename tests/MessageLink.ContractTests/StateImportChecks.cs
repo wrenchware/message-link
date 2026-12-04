@@ -99,7 +99,7 @@ internal static class StateImportChecks
         }
 
         public string SpaceFile => Path.Combine(Root, "Server", SharedSpace.FileName);
-        public LoopbackProtocol Start() => LoopbackProtocol.Start(Services, "0.0.0-test", Lines.Add, Journal);
+        public LoopbackProtocol Start() => ProtocolRig.Start(Services, "0.0.0-test", Lines.Add, Journal);
 
         public async Task<StateImportResult> ImportAsync(LoopbackProtocol protocol, MoveBundle bundle, string? operation = null, bool resume = false)
         {

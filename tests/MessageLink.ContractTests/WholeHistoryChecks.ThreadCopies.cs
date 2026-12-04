@@ -407,7 +407,7 @@ internal static partial class WholeHistoryChecks
         {
             var door = new SharedRig.Door(token =>
             {
-                var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
+                var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
                 _ = new ProtocolDispatcher(serverEnd, services, "0.0-test", new ProtocolCallStats("protocol served", null)).Start();
                 return Task.FromResult<IFrameChannel>(clientEnd);
             });

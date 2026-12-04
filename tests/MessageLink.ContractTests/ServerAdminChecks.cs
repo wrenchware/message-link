@@ -552,7 +552,7 @@ internal static partial class ServerAdminChecks
         using var rig = new Rig();
         rig.Instagram.Saved = true;
         var ended = new List<string>();
-        using var protocol = LoopbackProtocol.Start(new ProtocolServices(Admin: rig.Admin, AccountEnded: (account, _) => ended.Add(account)), "0.0.0-test");
+        using var protocol = ProtocolRig.Start(new ProtocolServices(Admin: rig.Admin, AccountEnded: (account, _) => ended.Add(account)), "0.0.0-test");
         var parameters = new AccountRemoveParams("remove-op-1", ServerAccountProviders.Instagram);
         var first = await Within(protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters));
         var repeat = await Within(protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters));

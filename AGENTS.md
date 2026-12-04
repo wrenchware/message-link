@@ -44,17 +44,8 @@ sees keep "Messages" where saved data or signatures depend on them (the `message
 
 ## Layout
 
-- `src/MessageLink.Core` (models, ports), `.Presentation` (view models, mlink's console logic), `.Storage` (SQLite
-  state, media cache, the server's `history.db`), `.Protocol` (the wire contract), `.Client` (the replica of the
-  server's shared rows and the client composition), `.Backends` (the five backends and helper transport),
-  `.Server` and `.Server.Network` (engine, door, page), `.Server.Windows`, `.Server.Linux`, `.Windows` (Windows-only
-  platform code), `.App` (the WinUI app), `.Terminal` (`mlink`). Core, Client and Backends use no Windows APIs.
-- `helpers/<GoogleMessages|Messenger|GoogleVoice|Instagram>/helper`: the pinned Go helpers (mautrix-gmessages,
-  mautrix-meta, mautrix-gvoice); `helpers/Tailnet`: the tailnet door. `third_party`: vendored library copies.
-- `android`: the Android client (Kotlin, Compose). Every adb command names its device (`adb -s emulator-5554` or `-e`).
-- `tests/MessageLink.ContractTests`: the contract harness. `tools/MessageLink.SampleServer`: a server over made-up
-  people, for development only. `tools/MessageLink.WindowsChecks`: checks that need Windows' own APIs.
-- `website`: the website, plain HTML published by `.github/workflows/website.yml` (its `README.md`).
+`ARCHITECTURE.md` maps every project, its entry points and the invariants each keeps. Read it before changing code
+in a project you haven't touched. Every adb command names its device (`adb -s emulator-5554` or `-e`).
 
 ## Build and test
 
@@ -120,6 +111,13 @@ Message Link talks to real accounts with real people on the other end.
   `HelpGuideChecks` fails when a shortcut or an mlink command is missing from it.
 
 ## Code design
+
+When two goals conflict, the earlier one wins:
+
+1. Live-account safety.
+2. Privacy.
+3. Performance and stability.
+4. A clean codebase that is easy to build on.
 
 - **Deep modules.** Put a lot of behavior behind a small interface and test it through that interface. Add an
   interface when a second implementation exists, not for a single one.

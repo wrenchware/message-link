@@ -41,7 +41,7 @@ internal static class AvatarChecks
         {
             refreshing.Changed += (_, source) => refreshed.TrySetResult(source);
             Check((await refreshing.ReadAsync("chat", "messenger-media:working", default))!.SequenceEqual(new byte[] { 1, 2, 3 }));
-            Check(await refreshed.Task.WaitAsync(TimeSpan.FromSeconds(2)) == "messenger-media:working");
+            Check(await Within(refreshed.Task) == "messenger-media:working");
         }
         media.Requests.Clear();
         using var afterRefresh = new MessageLink.App.Services.ProviderAvatarReader(chats, media, tokens, disk)
@@ -58,9 +58,9 @@ internal static class AvatarChecks
         {
             unchanged.Changed += (_, _) => sameChanged = true;
             Check((await unchanged.ReadAsync("chat", "messenger-media:working", default))!.SequenceEqual(new byte[] { 4, 5, 6 }));
-            for (var wait = 0; wait < 100 && unchanged.RefreshCounts.Same == 0; wait++) await Task.Delay(20);
+            await Until(() => unchanged.RefreshCounts.Same != 0);
             Check(unchanged.RefreshCounts == (1, 0, 0, 1) && !sameChanged);
-            Check(await LogContainsAsync("avatar refresh same=1 changed=0 dropped=0 renewed=1"));
+            await UntilLogContainsAsync("avatar refresh same=1 changed=0 dropped=0 renewed=1");
         }
         using (var afterSame = new MessageLink.App.Services.ProviderAvatarReader(chats, media, tokens, disk) { RefreshDelay = TimeSpan.FromHours(1) })
             Check((await afterSame.ReadAsync("chat", "messenger-media:working", default))!.SequenceEqual(new byte[] { 4, 5, 6 }));
@@ -109,7 +109,7 @@ internal static class AvatarChecks
         {
             googleRefreshing.Changed += (_, id) => keptChanged.TrySetResult(id);
             Check((await googleRefreshing.ReadAsync("google-chat", "google-media:session-three-working", default))!.SequenceEqual(new byte[] { 3, 1, 4 }));
-            Check(await keptChanged.Task.WaitAsync(TimeSpan.FromSeconds(2)) == "google-chat");
+            Check(await Within(keptChanged.Task) == "google-chat");
         }
         Console.WriteLine("PASS A conversation's last avatar shows at once after restart when its provider renames avatars per session");
 
@@ -137,7 +137,8 @@ internal static class AvatarChecks
         {
             uncertain.Changed += (_, _) => uncertainChanged = true;
             Check((await uncertain.ReadAsync("google-gone", "google-media:gone-two", default))!.SequenceEqual(new byte[] { 9, 9, 9 }));
-            await failed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(failed.Task);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(250);
         }
         media.Fail = null;
@@ -148,7 +149,7 @@ internal static class AvatarChecks
         {
             answered.Changed += (_, id) => dropped.TrySetResult(id);
             Check((await answered.ReadAsync("google-gone", "google-media:gone-four", default))!.SequenceEqual(new byte[] { 9, 9, 9 }));
-            Check(await dropped.Task.WaitAsync(TimeSpan.FromSeconds(2)) == "google-gone");
+            Check(await Within(dropped.Task) == "google-gone");
         }
         using (var afterAnswer = new MessageLink.App.Services.ProviderAvatarReader(pictureless, media, tokens, disk) { RefreshDelay = TimeSpan.FromHours(1) })
             Check(await afterAnswer.ReadKeptAsync("google-gone", "google-media:gone-five", default) is null);
@@ -156,7 +157,7 @@ internal static class AvatarChecks
         Check((await new MessageLink.App.Services.ProviderAvatarReader(chats, media, tokens, disk) { RefreshDelay = TimeSpan.FromHours(1) }
             .ReadKeptAsync("google-chat", "google-media:session-four", default)) is { Length: > 0 });
         // The line the letter-tile acceptance looks for, written only to the harness's own log (HarnessIsolation).
-        Check(await LogContainsAsync("avatar kept dropped provider=google"));
+        await UntilLogContainsAsync("avatar kept dropped provider=google");
         Console.WriteLine("PASS A kept avatar is dropped when its service answers there is no picture, and kept when it fails to answer");
 
         // The avatar cache test, the avatar read's identifier rule and the video-still test in MessageBubble all read
@@ -217,20 +218,15 @@ internal static class AvatarChecks
     private static void Check(bool value) { if (!value) throw new Exception("Avatar assertion failed"); }
     // The log drains in the background, so the line is waited for rather than expected at once. Read sharing writes: an
     // append that finds the file held gives up on the log for the rest of the run (AppLog).
-    private static async Task<bool> LogContainsAsync(string line)
+    private static Task UntilLogContainsAsync(string line) => Until(async () =>
     {
-        for (var wait = 0; wait < 100; wait++)
+        try
         {
-            try
-            {
-                await using var file = new FileStream(MessageLink.App.Services.AppLog.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if ((await new StreamReader(file).ReadToEndAsync()).Contains(line)) return true;
-            }
-            catch (IOException) { }
-            await Task.Delay(50);
+            await using var file = new FileStream(MessageLink.App.Services.AppLog.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return (await new StreamReader(file).ReadToEndAsync()).Contains(line);
         }
-        return false;
-    }
+        catch (IOException) { return false; }
+    }, $"the log to hold \"{line}\"");
     private sealed class Reader : IChatReader
     {
         public ChatSummary Chat = new("chat", "account", "Group", "Messenger", "group", null, 0,

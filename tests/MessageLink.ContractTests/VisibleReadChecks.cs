@@ -77,10 +77,11 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             f.Present = () => false;
             await f.Read.ScheduleAsync();
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
             Check(f.Reads.Marks.Count == 0 && f.Reads.Asks == 0 && !f.Read.CanRead() && f.Chats.UnreadChatCount == 1);
             f.Present = () => true;
-            Check(await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0));
+            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0);
         }
         await using (var f = await Fixture.OpenAsync([chat], chat))
         {
@@ -89,7 +90,7 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             Check(looks >= 2 && f.Reads.Marks.Count == 0 && f.Reads.Asks == 0);
             f.Present = () => true;
-            Check(await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0));
+            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0);
         }
         var other = Chat("google-direct:pat", "Google Messages", 30, unread: 1);
         var member = Chat("messenger:pat", "Messenger", 20, unread: 2);
@@ -97,19 +98,13 @@ internal static class VisibleReadChecks
         {
             f.Present = () => false;
             await f.Read.ScheduleAsync();
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
             Check(f.Reads.Marks.Count == 0 && f.Chats.UnreadChats.Single().UnreadCount == 3);
             f.Present = () => true;
-            Check(await Until(() => f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0 && f.Logged.Any(l => l.StartsWith("merged read ", StringComparison.Ordinal))));
+            await Until(() => f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0 && f.Logged.Any(l => l.StartsWith("merged read ", StringComparison.Ordinal)));
         }
         Console.WriteLine("PASS Nobody at the PC: no read, a merged one too; someone back: read with no viewing activity, also when away began during the settle");
-    }
-
-    private static async Task<bool> Until(Func<bool> condition)
-    {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && waited.ElapsedMilliseconds < 1500) await Task.Delay(10);
-        return condition();
     }
 
     // A service that connects after the conversation loaded holds the read until the reload it starts has settled.
@@ -212,7 +207,7 @@ internal static class VisibleReadChecks
             Check(f.Reads.Marks.Count == 1);
             // The service went on saying unread (the reader's copy is unchanged), so the list shows it unread after the
             // grace.
-            for (var waited = 0; f.Chats.UnreadChatCount == 0 && waited < 3000; waited += 25) await Task.Delay(25);
+            await Until(() => f.Chats.UnreadChatCount != 0);
             Check(f.Chats.UnreadChatCount == 1);
             await f.Read.ScheduleAsync();
             Check(f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0);

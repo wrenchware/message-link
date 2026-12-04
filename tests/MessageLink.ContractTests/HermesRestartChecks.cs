@@ -208,6 +208,7 @@ internal static partial class HermesTurnReportChecks
         await rig.Backend.SendTextAsync(Chat, "unanswerable");
         await Settled(rig, turns + 2, replies + 2);
         await Line(rig, HermesBackend.NotAnswered);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(rig.Hermes.Turns == turns + 2, "sent once more, never twice");
         var messages = await rig.MessagesAsync();
@@ -233,6 +234,7 @@ internal static partial class HermesTurnReportChecks
         var turns = rig.Hermes.Turns;
         await rig.Backend.SendTextAsync(Chat, "half done");
         await Line(rig, HermesBackend.SendAgain);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(rig.Hermes.Turns == turns + 2, "the retry, and nothing after it");
         var messages = await rig.MessagesAsync();
@@ -320,6 +322,7 @@ internal static partial class HermesTurnReportChecks
         hold.SetResult();
         await Until(() => rig.Replies == replies + 1, "the refusal");
         await Line(rig, "Hermes couldn't finish its reply.");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(rig.Hermes.Turns == turns + 1 && !rig.AllLogs().Contains("session_restarted"), "not sent into the new conversation, no restart");
         Check(!(await rig.MessagesAsync()).Any(m => m.Text == HermesBackend.ConversationRestarted), "no restarted line");
@@ -349,6 +352,7 @@ internal static partial class HermesTurnReportChecks
         hold.SetResult();
         await Until(() => rig.Replies == replies + 1, "the refusal");
         await Line(rig, "Hermes couldn't finish its reply.");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(rig.Hermes.Turns == turns + 1 && !rig.AllLogs().Contains("session_restarted"), "nothing sent again with the old settings, no restart");
         rig.Hermes.HoldBeforeEnd = null;

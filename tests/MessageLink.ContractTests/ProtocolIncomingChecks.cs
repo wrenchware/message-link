@@ -32,8 +32,6 @@ internal static class ProtocolIncomingChecks
     /// <summary>Whether a catalogue method is one of these: the other protocol suites leave it to this one.</summary>
     public static bool Owns(string method) => Methods.Contains(method);
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private static MessageAttachment Photo(string id) => new(id + ".jpg", "img", "image/jpeg", 100, false, false, false, Id: id, Width: 600, Height: 286);
     private static MessageAttachment Clip(string id) => new("GIF", "video", "video/mp4", 100, false, true, false, id, "still:" + id, 320, 240);
     private static ChatMessage Message(string id, params MessageAttachment[] attachments) => new(id, "synthetic-chat", "peer", "Synthetic peer",
@@ -251,6 +249,7 @@ internal static class ProtocolIncomingChecks
         var second = feed.RunAsync(receiver.Receive, again.Token);
         await Until(() => Heard().Length == 6, "the missed notice");
         Check(Heard()[4..].SequenceEqual(["caught:google-direct:chat-4:m-5:False", "event:google-direct:chat-4"]) && feed.Position.Epoch == epoch, string.Join("|", Heard()));
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         Check(Heard().Length == 6, "a notice was heard twice");
         again.Cancel();
@@ -287,8 +286,7 @@ internal static class ProtocolIncomingChecks
             }
         });
         var events = await client.SubscribeEventsAsync(9, "epoch-x");
-        using var patience = new CancellationTokenSource(Patience);
-        var item = await events.ReadAsync(patience.Token);
+        var item = await Within(events.ReadAsync());
         Check(item is { IsResync: false, Seq: 13, CaughtUp: { ChatId: "c", Announced: false } } && item.CaughtUp.Ids.SequenceEqual(["m"]), "an unreadable notice was not skipped: " + item?.Seq);
         Console.WriteLine("PASS caughtUp sits in the host's sequence beside the events it goes with, reaches the application's cache and not a client without one, replays what a resumed feed missed exactly once, and an unreadable notice is ignored");
     }
@@ -327,7 +325,7 @@ internal static class ProtocolIncomingChecks
         photos.Offer(new AppliedBatch(offered, false, new Dictionary<string, ChatSummary>()));
         using var lifetime = new CancellationTokenSource();
         var running = photos.RunAsync(lifetime.Token);
-        await done.Task.WaitAsync(Patience);
+        await Within(done.Task);
         lifetime.Cancel();
         await running;
         var counts = Counts.Of(host);

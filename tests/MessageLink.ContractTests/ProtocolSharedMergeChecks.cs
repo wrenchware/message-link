@@ -58,8 +58,6 @@ internal static class ProtocolSharedMergeChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolSharedMergeChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    // The longest a store's settled signal is waited for: below the harness's 5 s a check.
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(4);
     private static readonly string MergesKey = PrivateState.KeyOf(Profile, "merges", "groups");
     private static readonly string LabelsKey = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
 
@@ -318,7 +316,7 @@ internal static class ProtocolSharedMergeChecks
         b.Cut();
         Check(a.Labels.Set("messenger:1", work.Id, true));
         var home = a.Labels.Create("Home", "green");
-        await a.Labels.Settled.WaitAsync(Limit);
+        await Within(a.Labels.Settled);
         Check(b.Labels.Rename(work.Id, "Office"));
         var later = b.Labels.Create("Later", "red", applyTo: "messenger:2");
         b.Mend();
@@ -326,7 +324,7 @@ internal static class ProtocolSharedMergeChecks
             + string.Join(",", labels.AssignedChatIds.Order(StringComparer.Ordinal).Select(chat => chat + ":" + string.Join("+", labels.For(chat).Select(label => label.Id))));
         await Until(() => Shape(a.Labels) == Shape(b.Labels) && b.Labels.Find(work.Id)?.Name == "Office" && a.Labels.Find(later.Id) is not null
             && a.Labels.Has("messenger:1", work.Id) && b.Labels.Has("messenger:2", later.Id) && b.Labels.Find(home.Id) is not null, "the labels to converge");
-        await b.Labels.Settled.WaitAsync(Limit);
+        await Within(b.Labels.Settled);
         var book = await HostLabelsAsync(host);
         Check(book is not null && book.Labels.Select(label => label.Name).Order().SequenceEqual(["Home", "Later", "Office"]) && book.Assignments.Count == 2);
         Check(b.DroppedLabels == 0);
@@ -335,12 +333,12 @@ internal static class ProtocolSharedMergeChecks
         // said to be.
         b.Cut();
         Check(a.Labels.Delete(home.Id) == 0);
-        await a.Labels.Settled.WaitAsync(Limit);
+        await Within(a.Labels.Settled);
         Check(b.Labels.Set("messenger:3", home.Id, true));
         b.Mend();
         await Until(() => b.Labels.Find(home.Id) is null && !b.Labels.Has("messenger:3", home.Id) && b.DroppedLabels == 1, "B's change left out");
         Check(b.DroppedLabelChanges.Single() == new LabelChange(LabelChangeKind.Set, home.Id, "messenger:3"), "B was told of another change");
-        await b.Labels.Settled.WaitAsync(Limit);
+        await Within(b.Labels.Settled);
         await Until(() => Shape(a.Labels) == Shape(b.Labels), "the labels to converge again");
         Check((await HostLabelsAsync(host))!.Labels.All(label => label.Id != home.Id));
         Console.WriteLine("PASS Label changes on two devices at once converge (a rename, new labels and assignments on both sides survive), and one that another device's delete made impossible is left out and said to be");
@@ -374,6 +372,7 @@ internal static class ProtocolSharedMergeChecks
             var shown = await window.ShownAsync();
             return shown.Contains(merged) && !shown.Contains(chats[0].Id) && !shown.Contains(chats[1].Id) && shown.Contains(chats[2].Id);
         }, "A's merge on B's list");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(200);
         Check(b.Lines.Count(Applied) == applied + 1, $"{b.Lines.Count(Applied) - applied} applies for one merge: " + string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared list", StringComparison.Ordinal))));
 
@@ -385,6 +384,7 @@ internal static class ProtocolSharedMergeChecks
             var shown = await window.ShownAsync();
             return !shown.Contains(merged) && shown.Contains(chats[0].Id) && shown.Contains(chats[1].Id);
         }, "A's unmerge on B's list");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(200);
         Check(b.Lines.Count(Applied) == applied + 1, $"{b.Lines.Count(Applied) - applied} applies for one unmerge");
 
@@ -399,6 +399,7 @@ internal static class ProtocolSharedMergeChecks
         b.Mend();
         await Until(async () => await window.Ui.ReadAsync(() =>
             window.List.Chats.FirstOrDefault(item => item.Chat.Id == again)?.Labels.Any(label => label.Id == tag.Id) == true), "A's merge and its label on B's list");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(200);
         Check(b.Lines.Count(Applied) == applied + 1, $"{b.Lines.Count(Applied) - applied} applies for one sync");
         // Nothing was read from B's provider for any of it.
@@ -544,12 +545,13 @@ internal static class ProtocolSharedMergeChecks
         await a.Labels.LastSave;
         // Kept on A, held for a server that keeps them, and never sent.
         await Until(async () => await a.Replica.PendingCountAsync() == 2, "A's two writes held");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(200);
         Check((await host.RowsAsync()).All(row => row.Key != MergesKey && row.Key != LabelsKey), "a version 4 host was sent merges or labels");
         Check(b.Merges.GroupIds.Count == 0 && b.Labels.Count == 0);
         // A server that does not keep them confirms nothing: A's changes are not unconfirmed, so its own work is
         // settled (they are kept for the run, to be made over the server's row should it come).
-        await Task.WhenAll(a.Merges.Settled, a.Labels.Settled).WaitAsync(Limit);
+        await Within(Task.WhenAll(a.Merges.Settled, a.Labels.Settled));
         Check(!a.Replica.Shares(MergesKey, Profile) && !a.Replica.Shares(LabelsKey, Profile));
         // A reconnection to the same server keeps them (its sync does not know them, so it drops none).
         var connection = a.Client.ConnectionNumber;
@@ -615,7 +617,7 @@ internal static class ProtocolSharedMergeChecks
         // A new merge reads the merges first, which fails on this row: refused with the agreed words for the window to
         // say, not the read's error.
         string? merging = null;
-        try { await b.Merges.MergeAsync("New", [Person("messenger:u5"), Person("messenger:u6")]).WaitAsync(Limit); }
+        try { await Within(b.Merges.MergeAsync("New", [Person("messenger:u5"), Person("messenger:u6")])); }
         catch (InvalidOperationException error) { merging = error.Message; }
         Check(merging == MergedConversations.Refused, $"a merge over an unreadable row was answered {merging ?? "with nothing"}");
         // Reading again fails as long as the row is unreadable; once the server holds one this build reads, the merges
@@ -653,12 +655,13 @@ internal static class ProtocolSharedMergeChecks
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(MergesKey, JsonSerializer.SerializeToElement(held))]));
         b.Mend();
         // B's merge waits for the server until its write, lost once, is made again over its own merge there.
-        await b.Merges.Settled.WaitAsync(Limit);
+        await Within(b.Merges.Settled);
         Check(b.Lines.Has("^shared reapply n=1$"), "B's write did not lose once");
         await b.SettledAsync("B settled");
         // Made again over a row that holds it, the merge is already done: nothing left out, nothing said, nothing
         // written again.
         Check(b.Dropped == 0 && b.Merges.GroupIds.SequenceEqual([mine]) && (await HostMergesAsync(host)).Select(group => group.Id).SequenceEqual([mine]));
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         lock (window.Told) Check(window.Told.Count == 0, string.Join(" | ", window.Told));
         Check(b.Lines.Count("^shared put ") == 1, "B wrote its merge again");
@@ -742,12 +745,12 @@ internal static class ProtocolSharedMergeChecks
             // The labels: B reads the book (none yet); A adds a label, which B's replica takes before B's load has its
             // answer.
             var loading = labels.EnsureLoadedAsync();
-            await labelsPaused.Reached.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(labelsPaused.Reached);
             var theirs = a.Labels.Create("Theirs", "blue");
             await Until(async () => (await b.Replica.ReadAsync(LabelsKey)) is { } book && JsonSerializer.Deserialize<LabelBook>(book)!.Labels.Any(label => label.Id == theirs.Id),
                 "A's label in B's replica");
             labelsPaused.Release();
-            await loading.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(loading);
             // B's load must not put the older book back over A's label, which B's next change would then write over on
             // the server.
             await Until(() => labels.Find(theirs.Id) is not null, "A's label in B's loaded labels");
@@ -759,12 +762,12 @@ internal static class ProtocolSharedMergeChecks
 
             // The merges, the same way.
             var loadingMerges = merges.EnsureLoadedAsync();
-            await mergesPaused.Reached.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(mergesPaused.Reached);
             var group = await a.Merges.MergeAsync("Theirs", [Person("messenger:lr1"), Person("messenger:lr2")]);
             await Until(async () => (await b.Replica.ReadAsync(MergesKey)) is { } row && JsonSerializer.Deserialize<MergedConversation[]>(row)!.Any(g => g.Id == group),
                 "A's merge in B's replica");
             mergesPaused.Release();
-            await loadingMerges.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(loadingMerges);
             await Until(() => merges.Find(group) is not null, "A's merge in B's loaded merges");
             var other = await merges.MergeAsync("Mine", [Person("messenger:lr3"), Person("messenger:lr4")]);
             await b.SettledAsync("B's merge sent");
@@ -831,7 +834,7 @@ internal static class ProtocolSharedMergeChecks
         labels.Changed += (_, _) => Interlocked.Increment(ref notified);
         await labels.EnsureLoadedAsync();
         var other = labels.Create("Other", "green");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         var before = adapter.Landed(LabelsKey).Count;
 
         var release = new TaskCompletionSource();
@@ -839,7 +842,7 @@ internal static class ProtocolSharedMergeChecks
         var lost = labels.Create("Lost", "blue");
         var created = labels.LastSave;
         // The create's write is taken, and held, before the two changes after it are made.
-        await reached.WaitAsync(Limit);
+        await Within(reached);
         Check(labels.Rename(lost.Id, "Renamed"), "the dependent rename was not made");
         var renamed = labels.LastSave;
         Check(labels.Recolor(other.Id, "purple"), "the independent recolor was not made");
@@ -848,10 +851,10 @@ internal static class ProtocolSharedMergeChecks
         Check(labels.Find(lost.Id)?.Name == "Renamed" && labels.Find(other.Id)?.Color == "purple" && Volatile.Read(ref notified) == 4 && !created.IsCompleted);
         release.SetResult();
         Exception? failure = null, renameFailure = null;
-        try { await created.WaitAsync(Limit); } catch (Exception error) { failure = error; }
-        try { await renamed.WaitAsync(Limit); } catch (Exception error) { renameFailure = error; }
-        await recolored.WaitAsync(Limit);
-        await labels.Settled.WaitAsync(Limit);
+        try { await Within(created); } catch (Exception error) { failure = error; }
+        try { await Within(renamed); } catch (Exception error) { renameFailure = error; }
+        await Within(recolored);
+        await Within(labels.Settled);
         await a.SettledAsync("A's recolor sent");
 
         Check(failure is IOException && renameFailure is not null, "the failed changes' saves did not fail");
@@ -885,17 +888,17 @@ internal static class ProtocolSharedMergeChecks
             if (occupied)
             {
                 theirs = b.Labels.Create("Theirs", "red");
-                await b.Labels.Settled.WaitAsync(Limit);
+                await Within(b.Labels.Settled);
             }
             using var a = new Peer(host, root.Sub("a"), startCut: true);
             await a.Labels.EnsureLoadedAsync();
             Check(!a.Replica.Shares(LabelsKey, Profile), "the row was shared before any connection");
             var mine = a.Labels.Create("Mine", "blue", applyTo: "messenger:p1");
-            await a.Labels.Settled.WaitAsync(Limit);
+            await Within(a.Labels.Settled);
             a.Mend();
             await a.ConnectedAsync(0);
             await Until(async () => (await HostLabelsAsync(host))?.Labels.Any(label => label.Id == mine.Id) == true, "A's label on the server");
-            await a.Labels.Settled.WaitAsync(Limit);
+            await Within(a.Labels.Settled);
             await a.SettledAsync("A's label sent");
             if (theirs is not null) await Until(() => a.Labels.Find(theirs.Id) is not null, "B's label on A");
             var expected = occupied ? new[] { theirs!.Id, mine.Id } : [mine.Id];
@@ -907,10 +910,10 @@ internal static class ProtocolSharedMergeChecks
 
             // B deletes it: A takes B's book and keeps nothing of its own to make again over it.
             Check(b.Labels.Delete(mine.Id) == 1);
-            await b.Labels.Settled.WaitAsync(Limit);
+            await Within(b.Labels.Settled);
             await b.SettledAsync("B's delete sent");
             await Until(() => a.Labels.Find(mine.Id) is null, "B's delete on A");
-            await a.Labels.Settled.WaitAsync(Limit);
+            await Within(a.Labels.Settled);
             await a.SettledAsync("A caught up");
             Check(a.Labels.Find(mine.Id) is null && (await HostLabelsAsync(host))!.Labels.All(label => label.Id != mine.Id), $"occupied={occupied}: the deleted label came back");
             Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
@@ -936,7 +939,7 @@ internal static class ProtocolSharedMergeChecks
         var labels = b.Labels;
         await labels.EnsureLoadedAsync();
         var mine = labels.Create("Mine", "green");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         await b.SettledAsync("B's label sent");
         await Until(() => a.Labels.Find(mine.Id) is not null, "B's label on A");
 
@@ -949,7 +952,7 @@ internal static class ProtocolSharedMergeChecks
             catch (InvalidOperationException) { return true; }
         }
         await Until(Refusing, "B's book to be read again");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         var landed = adapter.Landed(LabelsKey).Count;
         Exception? refused = null;
         try { labels.Create("New", "red"); } catch (InvalidOperationException error) { refused = error; }
@@ -957,7 +960,7 @@ internal static class ProtocolSharedMergeChecks
         Check(LabelStore.FailureWords(refused!, "Could not make this label. Try again.") == LabelStore.Refused
             && LabelStore.FailureWords(new IOException("disk"), "Could not make this label. Try again.") == "Could not make this label. Try again.", "the window's words");
         Check(RefusedWith(() => labels.Rename(mine.Id, "Other")) && RefusedWith(() => labels.Recolor(mine.Id, "red")) && RefusedWith(() => labels.Delete(mine.Id)), "a change was not refused");
-        var answer = await labels.SetAndSaveAsync("messenger:1", mine.Id, true, "Could not change this conversation's labels. Try again.").WaitAsync(Limit);
+        var answer = await Within(labels.SetAndSaveAsync("messenger:1", mine.Id, true, "Could not change this conversation's labels. Try again."));
         Check(answer == new ConsoleActionResult(ConsoleActionOutcome.Refused, LabelStore.Refused), $"mlink was told {answer}");
         // Housekeeping that follows another change does nothing, quietly.
         Check(!labels.Forget("messenger:1") && !labels.Merge("merged:x", ["messenger:1"]));
@@ -965,7 +968,7 @@ internal static class ProtocolSharedMergeChecks
 
         await labels.EnsureLoadedAsync();
         Check(labels.Labels.Count == 2 && labels.Set("messenger:1", mine.Id, true), "the book read again takes changes");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS While the labels are read again every change is refused with \"{LabelStore.Refused}\", in the window and in mlink, and nothing is written; read again, they take changes ({clock.ElapsedMilliseconds} ms)");
     }
@@ -988,7 +991,7 @@ internal static class ProtocolSharedMergeChecks
         var labels = a.Labels;
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue", applyTo: "messenger:1");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         var landed = adapter.Landed(LabelsKey).Count;
         var version = labels.Version;
         Check(!labels.Rename(work.Id, "Work") && !labels.Rename(work.Id, " Work ") && !labels.Recolor(work.Id, "blue") && !labels.Set("messenger:1", work.Id, true)
@@ -1023,7 +1026,7 @@ internal static class ProtocolSharedMergeChecks
         Check(a.Labels.Set(huge, kept.Id, true), "the oversized change was not made");
         // Its save says it can never go.
         Exception? never = null;
-        try { await a.Labels.LastSave.WaitAsync(Limit); } catch (InvalidDataException error) { never = error; }
+        try { await Within(a.Labels.LastSave); } catch (InvalidDataException error) { never = error; }
         Check(never is not null, "the oversized change's save did not fail");
         await Until(() => Volatile.Read(ref a.DroppedLabels) == 1 && !a.Labels.Has(huge, kept.Id), "the oversized change let go and said to be");
         Check(await a.Replica.ReadAsync(LabelsKey) is { Length: < SharedLimits.ValueBytes } && await a.Replica.PendingCountAsync() == 0, "the oversized book stayed in the replica");
@@ -1060,16 +1063,16 @@ internal static class ProtocolSharedMergeChecks
         var kept = labels.Create("Kept", "blue");
         var big = "messenger:" + new string('b', 600_000);
         labels.Set(big, kept.Id, true);
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         var over = "messenger:" + new string('o', 500_000);
         var release = new TaskCompletionSource();
         var reached = adapter.HoldNextWrite(LabelsKey, release.Task);
         Check(labels.Set(over, kept.Id, true), "the oversized change was not made");
-        await reached.WaitAsync(Limit);
+        await Within(reached);
         Check(labels.Set(big, kept.Id, false), "the shrinking change was not made");
         release.SetResult();
         await Until(() => { lock (told) return told.Count == 1; }, "the oversized change let go");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         await a.SettledAsync("A settled");
         await Until(async () => (await HostLabelsAsync(host)) is { } book && book.Assignments.Count == 0, "the host's book without either assignment");
         lock (told) Check(told.Single() == new LabelChange(LabelChangeKind.Set, kept.Id, over), "told of another change");
@@ -1174,7 +1177,7 @@ internal static class ProtocolSharedMergeChecks
         {
             if (request.Writes.All(write => write.Key != LabelsKey) || Interlocked.Exchange(ref seen, 1) == 1) return await store.PutAsync(request, protocol, cancellationToken);
             Arrived.TrySetResult();
-            await Answer.Task.WaitAsync(Limit, cancellationToken);
+            await Answer.Task.WaitAsync(Patience, cancellationToken);
             return new StatePutResult(0, [.. request.Writes.Select(write => new SharedWriteResult(write.Key, SharedWriteStatus.Refused, 0))]);
         }
     }
@@ -1191,13 +1194,13 @@ internal static class ProtocolSharedMergeChecks
         using var a = new Peer(host, root.Sub("a"));
         await a.ReadyAsync();
         var trip = a.Labels.Create("Trip", "blue");
-        await serving.Arrived.Task.WaitAsync(Limit);
+        await Within(serving.Arrived.Task);
         Check(a.Labels.Rename(trip.Id, "Travel"));
         // The rename's write is in the replica, waiting behind the one the server holds.
-        await a.Labels.LastSave.WaitAsync(Limit);
+        await Within(a.Labels.LastSave);
         serving.Answer.SetResult();
         await Until(() => a.Labels.Find(trip.Id) is null && a.DroppedLabelChanges.Any(change => change.Kind == LabelChangeKind.Create), "the refused label let go and said to be");
-        await a.Labels.Settled.WaitAsync(Limit);
+        await Within(a.Labels.Settled);
         await a.SettledAsync("A's writes settled");
         Check((await HostLabelsAsync(host))?.Labels.Any(label => label.Id == trip.Id) != true, "the refused label reached the server in the write behind it");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
@@ -1224,7 +1227,7 @@ internal static class ProtocolSharedMergeChecks
         merges.ChangedElsewhere += (_, dropped) => { lock (told) told.Add(dropped); };
         var notified = 0;
         merges.Changed += (_, _) => Interlocked.Increment(ref notified);
-        await merges.EnsureLoadedAsync().WaitAsync(Limit);
+        await Within(merges.EnsureLoadedAsync());
         // Every write held here is let go however the check ends, so none stays parked past the peer's disposal.
         var release = new TaskCompletionSource();
         var pinRelease = new TaskCompletionSource();
@@ -1235,11 +1238,11 @@ internal static class ProtocolSharedMergeChecks
             // does.
             var reached = adapter.HoldNextWrite(MergesKey, release.Task);
             var merging = merges.MergeAsync("Held", [Person("messenger:g1"), Person("messenger:g2")]);
-            await reached.WaitAsync(Limit);
+            await Within(reached);
             Check(Volatile.Read(ref notified) == 1 && merges.GroupIds.Count == 1 && !merging.IsCompleted, $"the merge did not show before its save ({notified} notifications)");
             release.TrySetResult();
-            var kept = await merging.WaitAsync(Limit);
-            await merges.Settled.WaitAsync(Limit);
+            var kept = await Within(merging);
+            await Within(merges.Settled);
             Check(Volatile.Read(ref notified) == 1 && merges.Find(kept) is not null, $"{notified} notifications after the save landed");
 
             // A pin as the menu and mlink make it: shown at once, done only once its write has landed.
@@ -1247,25 +1250,25 @@ internal static class ProtocolSharedMergeChecks
             var preferences = new ConversationPreferences(a.Preferences, a.Snoozes, merges, list, a.Tokens, _ => { });
             var pinReached = adapter.HoldNextWrite(MergesKey, pinRelease.Task);
             var pinning = preferences.SetAsync(merges.Summary(kept), ChatSetting.Pinned, true);
-            await pinReached.WaitAsync(Limit);
+            await Within(pinReached);
             Check(merges.Find(kept)?.Pinned == true && Volatile.Read(ref notified) == 2 && !pinning.IsCompleted, "the pin was done before its save landed");
             pinRelease.TrySetResult();
-            Check(await pinning.WaitAsync(Limit) == ConsoleActionResult.Done, "the pin was not done once saved");
-            await merges.Settled.WaitAsync(Limit);
+            Check(await Within(pinning) == ConsoleActionResult.Done, "the pin was not done once saved");
+            await Within(merges.Settled);
 
             // A merge whose write fails: shown and notified, then undone, said to be and notified again; the merge
             // before it stands.
             var failing = adapter.FailNextWrite(MergesKey, fail.Task);
             var losing = merges.MergeAsync("Lost", [Person("messenger:g3"), Person("messenger:g4")]);
-            await failing.WaitAsync(Limit);
+            await Within(failing);
             var lost = merges.GroupIds.Single(id => id != kept);
             Check(Volatile.Read(ref notified) == 3 && !losing.IsCompleted, $"the failing merge did not show before its save ({notified} notifications)");
             fail.TrySetResult();
             Exception? failure = null;
-            try { await losing.WaitAsync(Limit); } catch (Exception error) { failure = error; }
+            try { await Within(losing); } catch (Exception error) { failure = error; }
             Check(failure is IOException, "the failed merge's save did not fail");
             await Until(() => Volatile.Read(ref notified) == 4, "the undone merge notified");
-            await merges.Settled.WaitAsync(Limit);
+            await Within(merges.Settled);
             Check(merges.Find(lost) is null && merges.Find(kept)?.Pinned == true, "the merges after the failed write");
             lock (told) Check(told.Sum(dropped => dropped.Changes) == 1 && told.Single().Unmade.ContainsKey(lost), "the failed merge was not said to be let go");
             Check(adapter.Landed(MergesKey).All(value => !System.Text.Encoding.UTF8.GetString(value).Contains(lost, StringComparison.Ordinal)), "a write carried the failed merge");
@@ -1299,7 +1302,7 @@ internal static class ProtocolSharedMergeChecks
         List<string> settled = [];
         merges.CallRecordsSettled += (_, calls) => { lock (settled) settled.AddRange(calls.Select(call => call.Id)); };
         int Told() { lock (settled) return settled.Count; }
-        await merges.EnsureLoadedAsync().WaitAsync(Limit);
+        await Within(merges.EnsureLoadedAsync());
         var at = new DateTimeOffset(2026, 10, 1, 12, 0, 0, TimeSpan.Zero);
         var text = Person("messenger:cs1") with { UnreadCount = 0, LastActivity = at.AddDays(14) };
         var call = Person("messenger:cs2") with { UnreadCount = 1, IsCallHistory = true, LastActivity = at };
@@ -1312,21 +1315,21 @@ internal static class ProtocolSharedMergeChecks
             // undone.
             var failing = adapter.FailNextWrite(MergesKey, fail.Task);
             var losing = merges.MergeAsync("Calls", rows);
-            await failing.WaitAsync(Limit);
+            await Within(failing);
             Check(merges.Project(rows).Single(chat => chat.Id == call.Id).UnreadCount == 0 && Told() == 0, "Voice was told while the merge was on its way");
             fail.TrySetResult();
-            try { await losing.WaitAsync(Limit); } catch (IOException) { }
-            await merges.Settled.WaitAsync(Limit);
+            try { await Within(losing); } catch (IOException) { }
+            await Within(merges.Settled);
             Check(merges.GroupIds.Count == 0 && merges.Project(rows).Single(chat => chat.Id == call.Id).UnreadCount == 1 && Told() == 0, "Voice was told for a merge undone");
 
             // The write lands: Voice is told at the rebuild after it, once.
             var held = adapter.HoldNextWrite(MergesKey, hold.Task);
             var merging = merges.MergeAsync("Calls", rows);
-            await held.WaitAsync(Limit);
+            await Within(held);
             merges.Project(rows);
             Check(Told() == 0, "Voice was told before the merge was saved");
             hold.TrySetResult();
-            await merging.WaitAsync(Limit);
+            await Within(merging);
             merges.Project(rows);
             merges.Project(rows);
             lock (settled) Check(settled.SequenceEqual([call.Id]), $"Voice was told of {settled.Count} calls once the merge was saved");
@@ -1357,19 +1360,19 @@ internal static class ProtocolSharedMergeChecks
             string? theirs = null;
             if (occupied)
             {
-                theirs = await b.Merges.MergeAsync("Theirs", [Person("messenger:ps1"), Person("messenger:ps2")]).WaitAsync(Limit);
-                await b.Merges.Settled.WaitAsync(Limit);
+                theirs = await Within(b.Merges.MergeAsync("Theirs", [Person("messenger:ps1"), Person("messenger:ps2")]));
+                await Within(b.Merges.Settled);
                 await b.SettledAsync("B's merge sent");
             }
             using var a = new Peer(host, root.Sub("a"), startCut: true);
-            await a.Merges.EnsureLoadedAsync().WaitAsync(Limit);
+            await Within(a.Merges.EnsureLoadedAsync());
             Check(!a.Replica.Shares(MergesKey, Profile), "the row was shared before any connection");
-            var mine = await a.Merges.MergeAsync("Mine", [Person("messenger:ps3"), Person("messenger:ps4")]).WaitAsync(Limit);
-            await a.Merges.Settled.WaitAsync(Limit);
+            var mine = await Within(a.Merges.MergeAsync("Mine", [Person("messenger:ps3"), Person("messenger:ps4")]));
+            await Within(a.Merges.Settled);
             a.Mend();
             await a.ConnectedAsync(0);
             await Until(async () => (await HostMergesAsync(host)).Any(group => group.Id == mine), "A's merge on the server");
-            await a.Merges.Settled.WaitAsync(Limit);
+            await Within(a.Merges.Settled);
             await a.SettledAsync("A's merge sent");
             if (theirs is not null) await Until(() => a.Merges.Find(theirs) is not null, "B's merge on A");
             var expected = occupied ? new[] { theirs!, mine } : [mine];
@@ -1379,11 +1382,11 @@ internal static class ProtocolSharedMergeChecks
             await Until(() => b.Merges.Find(mine) is not null, "A's merge on B");
 
             // B unmerges it: A takes B's merges and keeps nothing of its own to make again over them.
-            await b.Merges.UnmergeAsync(mine).WaitAsync(Limit);
-            await b.Merges.Settled.WaitAsync(Limit);
+            await Within(b.Merges.UnmergeAsync(mine));
+            await Within(b.Merges.Settled);
             await b.SettledAsync("B's unmerge sent");
             await Until(() => a.Merges.Find(mine) is null, "B's unmerge on A");
-            await a.Merges.Settled.WaitAsync(Limit);
+            await Within(a.Merges.Settled);
             await a.SettledAsync("A caught up");
             Check(a.Merges.Find(mine) is null && (await HostMergesAsync(host)).All(group => group.Id != mine), $"occupied={occupied}: the unmerged merge came back");
             Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
@@ -1404,21 +1407,21 @@ internal static class ProtocolSharedMergeChecks
         await a.ConnectedAsync(0);
         var adapter = a.Adapter;
         var merges = a.Merges;
-        await merges.EnsureLoadedAsync().WaitAsync(Limit);
+        await Within(merges.EnsureLoadedAsync());
         var first = Person("messenger:e1");
-        var id = await merges.MergeAsync("Same", [first, Person("messenger:e2")]).WaitAsync(Limit);
-        await merges.SetMutedAsync(id, true, null).WaitAsync(Limit);
-        await merges.Settled.WaitAsync(Limit);
+        var id = await Within(merges.MergeAsync("Same", [first, Person("messenger:e2")]));
+        await Within(merges.SetMutedAsync(id, true, null));
+        await Within(merges.Settled);
         var landed = adapter.Landed(MergesKey).Count;
         var notified = 0;
         merges.Changed += (_, _) => Interlocked.Increment(ref notified);
         var before = JsonSerializer.Serialize(merges.Find(id));
-        await merges.SetAsync(id, group => group with { Title = "Same" }).WaitAsync(Limit);
-        await merges.SetMutedAsync(id, true, null).WaitAsync(Limit);
-        await merges.SetAsync(id, group => group).WaitAsync(Limit);
-        await merges.UnmergeAsync("merged:none").WaitAsync(Limit);
+        await Within(merges.SetAsync(id, group => group with { Title = "Same" }));
+        await Within(merges.SetMutedAsync(id, true, null));
+        await Within(merges.SetAsync(id, group => group));
+        await Within(merges.UnmergeAsync("merged:none"));
         string? refusal = null;
-        try { await merges.MergeAsync("Again", [first, Person("messenger:e3")]).WaitAsync(Limit); }
+        try { await Within(merges.MergeAsync("Again", [first, Person("messenger:e3")])); }
         catch (InvalidOperationException error) { refusal = error.Message; }
         Check(refusal == "A selected conversation is already merged.", $"merging a merged conversation was answered {refusal ?? "with nothing"}");
         // Settled at once: no write was even scheduled.
@@ -1446,26 +1449,26 @@ internal static class ProtocolSharedMergeChecks
         var adapter = b.Adapter;
         var state = b.State;
         var merges = b.Merges;
-        await merges.EnsureLoadedAsync().WaitAsync(Limit);
-        var mine = await merges.MergeAsync("Mine", [Person("messenger:rr1"), Person("messenger:rr2")]).WaitAsync(Limit);
-        await merges.Settled.WaitAsync(Limit);
+        await Within(merges.EnsureLoadedAsync());
+        var mine = await Within(merges.MergeAsync("Mine", [Person("messenger:rr1"), Person("messenger:rr2")]));
+        await Within(merges.Settled);
         await b.SettledAsync("B's merge sent");
         await Until(() => a.Merges.Find(mine) is not null, "B's merge on A");
 
         adapter.FailNextCatchUp(MergesKey);
-        await a.Merges.MergeAsync("Theirs", [Person("messenger:rr3"), Person("messenger:rr4")]).WaitAsync(Limit);
+        await Within(a.Merges.MergeAsync("Theirs", [Person("messenger:rr3"), Person("messenger:rr4")]));
         // A probe that changes nothing while the merges are there, and is refused once they are being read again.
         async Task<bool> RefusingAsync()
         {
-            try { await merges.UnmergeAsync("merged:probe").WaitAsync(Limit); return false; }
+            try { await Within(merges.UnmergeAsync("merged:probe")); return false; }
             catch (InvalidOperationException) { return true; }
         }
         await Until(RefusingAsync, "B's merges to be read again");
-        await merges.Settled.WaitAsync(Limit);
+        await Within(merges.Settled);
         var landed = adapter.Landed(MergesKey).Count;
         async Task<string?> RefusalAsync(Func<Task> change)
         {
-            try { await change().WaitAsync(Limit); return null; }
+            try { await Within(change()); return null; }
             catch (InvalidOperationException error) { return error.Message; }
         }
         Check(MergedConversations.Refused == "Reconnect before changing merged conversations." && await RefusalAsync(() => merges.SetMutedAsync(mine, true, null)) == MergedConversations.Refused
@@ -1479,17 +1482,17 @@ internal static class ProtocolSharedMergeChecks
         var preferences = new ConversationPreferences(b.Preferences, b.Snoozes, merges, list, b.Tokens, _ => { });
         var summary = merges.Summary(mine);
         var refused = new ConsoleActionResult(ConsoleActionOutcome.Refused, MergedConversations.Refused);
-        var pinned = await preferences.SetAsync(summary, ChatSetting.Pinned, true).WaitAsync(Limit);
-        var muted = await preferences.MuteAsync(summary, true, null).WaitAsync(Limit);
+        var pinned = await Within(preferences.SetAsync(summary, ChatSetting.Pinned, true));
+        var muted = await Within(preferences.MuteAsync(summary, true, null));
         Check(pinned == refused && muted == refused, $"the menu and mlink were told {pinned} and {muted}");
         Check(adapter.Landed(MergesKey).Count == landed && adapter.FailedCatchUps(MergesKey) == 1 && merges.Find(mine)?.Pinned == false, "a refused change was written");
 
         // A new merge, an add or a removal reads the merges again first (EnsureLoadedAsync, as the window and mlink do
         // before they offer one), and goes.
-        var made = await merges.MergeAsync("New", [Person("messenger:rr5"), Person("messenger:rr6")]).WaitAsync(Limit);
+        var made = await Within(merges.MergeAsync("New", [Person("messenger:rr5"), Person("messenger:rr6")]));
         Check(merges.GroupIds.Count == 3 && merges.Find(made) is not null, "the merges read again");
-        Check(await preferences.SetAsync(merges.Summary(mine), ChatSetting.Pinned, true).WaitAsync(Limit) == ConsoleActionResult.Done, "the merges read again take changes");
-        await merges.Settled.WaitAsync(Limit);
+        Check(await Within(preferences.SetAsync(merges.Summary(mine), ChatSetting.Pinned, true)) == ConsoleActionResult.Done, "the merges read again take changes");
+        await Within(merges.Settled);
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS While the merges are read again each change that does not read them first (a mute, a title, an unmerge, the menu's and mlink's pin and mute) is refused with \"{MergedConversations.Refused}\", in the window's words and the menu's and mlink's, and nothing is written; a new merge reads them again first, and the rest go once read ({clock.ElapsedMilliseconds} ms)");
     }

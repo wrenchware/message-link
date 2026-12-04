@@ -192,7 +192,7 @@ internal static partial class HermesReportChecks
         await Until(async () => (await Other()).Delivered, "another profile's file taken");
         Check(door.AllLogs().Contains("hermes report fetch outcome=too_slow", StringComparison.Ordinal), "the slow download cut off as too slow");
         // Ended by the server, not by the reader giving up.
-        var got = await reading.WaitAsync(Patience);
+        var got = await Within(reading);
         stop.Cancel();
         Check(got < size, "the reader got less than the length, so keeps nothing");
         Console.WriteLine("PASS Hermes files to Hermes: a download read below the minimum rate is cut off within the grace, and another profile's file is taken");

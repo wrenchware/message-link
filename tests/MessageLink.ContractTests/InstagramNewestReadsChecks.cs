@@ -57,6 +57,7 @@ internal static class InstagramNewestReadsChecks
         var connection = new object();
         // Five at once while Instagram is answering: one request between them.
         var together = Enumerable.Range(0, 5).Select(_ => reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None)).ToArray();
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         Check(helper.Calls == 1, "overlapping reads asked " + helper.Calls + " times");
         helper.Gate.SetResult();
@@ -97,9 +98,11 @@ internal static class InstagramNewestReadsChecks
         helper.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         reads.Announced("chat-1");
         var early = reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         reads.Announced("chat-1");
         var late = reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         Check(helper.Calls == 4, "a read after an announcement joined one from before it: " + helper.Calls);
         var gate = helper.Gate;
@@ -143,6 +146,7 @@ internal static class InstagramNewestReadsChecks
         var old = new FakeHelper { Gate = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var oldConnection = new object();
         var late = reads.ReadAsync(oldConnection, "chat-1", old.Read("t1"), CancellationToken.None);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         reads.Clear();
         var fresh = new FakeHelper();
@@ -160,6 +164,7 @@ internal static class InstagramNewestReadsChecks
         var lone = new InstagramNewestReads(alone, () => now);
         old.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var pending = lone.ReadAsync(oldConnection, "chat-2", old.Read("t2"), CancellationToken.None);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         lone.Clear();
         old.Gate.SetResult();
@@ -177,6 +182,7 @@ internal static class InstagramNewestReadsChecks
         var connection = new object();
         // A failure fails everyone waiting on it, and nothing is held from it.
         var both = new[] { reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None), reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None) };
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         helper.Gate.SetResult();
         foreach (var read in both) Check(await Catch(read) is InvalidOperationException { Message: "request_timeout" });
@@ -192,14 +198,16 @@ internal static class InstagramNewestReadsChecks
         using var second = new CancellationTokenSource();
         var one = reads.ReadAsync(connection, "chat-1", helper.Read("t1"), first.Token);
         var two = reads.ReadAsync(connection, "chat-1", helper.Read("t1"), second.Token);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         first.Cancel();
         Check(await Catch(one) is OperationCanceledException);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(20);
         Check(Volatile.Read(ref helper.Cancelled) == 0 && !two.IsCompleted, "one reader giving up stopped the read for the other");
         second.Cancel();
         Check(await Catch(two) is OperationCanceledException);
-        for (var i = 0; i < 100 && Volatile.Read(ref helper.Cancelled) == 0; i++) await Task.Delay(10);
+        await Until(() => Volatile.Read(ref helper.Cancelled) != 0);
         Check(Volatile.Read(ref helper.Cancelled) == 1, "the read went on with nobody waiting");
         helper.Gate = null;
         Check((await reads.ReadAsync(connection, "chat-1", helper.Read("t1"), CancellationToken.None)).Answer == InstagramNewestAnswer.Asked && helper.Calls == 4);

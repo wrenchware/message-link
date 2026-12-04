@@ -32,8 +32,6 @@ internal static class ProtocolPipeChecks
         await ConformanceAsync();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolPipeChecks.cs:{line}{(what is null ? "" : " " + what)}");
@@ -223,7 +221,7 @@ internal static class ProtocolPipeChecks
         var one = new byte[1];
         while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
         {
-            if (await pipe.ReadAsync(one).AsTask().WaitAsync(Patience) == 0) break;
+            if (await Within(pipe.ReadAsync(one).AsTask()) == 0) break;
             head.Append((char)one[0]);
         }
         var status = head.ToString().Split("\r\n")[0];
@@ -365,7 +363,7 @@ internal static class ProtocolPipeChecks
             Check(!await Within(server.Incoming.WaitToReadAsync().AsTask()), "the connection was not closed");
             Check(!server.Incoming.TryRead(out _), "an oversize message was delivered");
             await Until(() => wire.Logged("^protocol connection closed reason=too_big$"), "the oversize close being logged");
-            var closing = await raw.ReceiveAsync(new byte[16], CancellationToken.None).WaitAsync(Patience);
+            var closing = await Within(raw.ReceiveAsync(new byte[16], CancellationToken.None));
             Check(closing.MessageType == WebSocketMessageType.Close && raw.CloseStatus == WebSocketCloseStatus.MessageTooBig, "the close did not say why");
         }
         // A binary message and text that is not UTF-8 also close it.

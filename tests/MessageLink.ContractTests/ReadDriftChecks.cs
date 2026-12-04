@@ -43,6 +43,7 @@ internal static class ReadDriftChecks
             AskedAgain(_ => { drift!.Observe(chat with { UnreadCount = 1 }); return chat with { UnreadCount = 1 }; }), lines.Add);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         // Read on the service, then unread again for the same newest message: told once more.
         drift.Observe(chat with { UnreadCount = 1 });
@@ -51,6 +52,7 @@ internal static class ReadDriftChecks
         Check(lines[0] == $"read drift reverted service=messenger chat={ReadDrift.Tag(chat.Id)} resend=accepted accepted=2 reverted=1 resent=1 resend_failed=0 stuck=0");
         // Seen unread again on every later read of it: one line per drift, not per look.
         drift.Observe(chat with { UnreadCount = 1 });
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         // The resent read drifts too: counted, never sent a third time.
         drift.Observe(chat with { UnreadCount = 1 });
@@ -68,17 +70,21 @@ internal static class ReadDriftChecks
         var chat = Chat("google-direct:2", 0, 0);
         drift.Observe(chat);
         drift.Accepted(chat.Id, chat.Preview!.Id);
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         // Something arrived after the read: unread is the service's honest answer, never a reason to read it.
         drift.Observe(Chat(chat.Id, 1, 1));
         drift.Observe(Chat(chat.Id, 0, 1));
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(sent == 0 && lines.Count == 0);
         // With no activity known at the read, a different newest message says the same.
         var voice = Chat("gvoice:" + new string('a', 64) + ":t.1", 0, 0);
         drift.Accepted(voice.Id, voice.Preview!.Id);
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         drift.Observe(voice with { UnreadCount = 1, Preview = voice.Preview with { Id = "newer" } });
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(sent == 0 && lines.Count == 0);
         Console.WriteLine("PASS Unread after something newer arrived is not drift and is never read for the person");
@@ -100,6 +106,7 @@ internal static class ReadDriftChecks
         drift.Observe(chat with { UnreadCount = 1 });
         drift.Observe(chat with { UnreadCount = 1 });
         await Until(() => asked == 1);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(asked == 1 && sent == 0 && lines.Count == 0);
         // Still unread when asked again: that is drift.
@@ -123,6 +130,7 @@ internal static class ReadDriftChecks
         drift.Accepted(chat.Id, chat.Preview!.Id);
         drift.Observe(chat with { UnreadCount = 1 });
         await Until(() => Volatile.Read(ref asked) == 1);
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace * 3);
         Check(Volatile.Read(ref asked) == 1);
         Console.WriteLine("PASS A conversation asked again after a read's grace is asked once, even when the clock steps back");
@@ -152,6 +160,7 @@ internal static class ReadDriftChecks
         drift.Accepted(chat.Id, chat.Preview!.Id);
         // Unread from a list read begun before the read landed, and nothing since by the end of the grace: not drift.
         drift.Observe(chat with { UnreadCount = 1 });
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         Check(asked == 0 && sent == 0 && lines.Count == 0);
         // A sweep begun after it later still says unread, with nothing newer than the read: told once more, with nothing
@@ -167,8 +176,10 @@ internal static class ReadDriftChecks
         drift.Observe(other);
         drift.Accepted(other.Id, other.Preview!.Id);
         drift.Observe(other with { UnreadCount = 1 });
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         drift.Observe(other with { UnreadCount = 1 });
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(sent == 1 && lines.Count == 1);
         // A copy still unread passing through after the grace is never Instagram's word on the read: it can come from a
@@ -177,8 +188,10 @@ internal static class ReadDriftChecks
         kept = null;
         drift.Observe(late);
         drift.Accepted(late.Id, late.Preview!.Id);
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         drift.Observe(late with { UnreadCount = 1 });
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(sent == 1 && lines.Count == 1);
         // Never judged: asked of memory until the patience runs out, then let go without a resend.
@@ -187,8 +200,10 @@ internal static class ReadDriftChecks
         drift.Observe(quiet);
         drift.Accepted(quiet.Id, quiet.Preview!.Id);
         drift.Observe(quiet with { UnreadCount = 1 });
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + patience + ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         kept = false;
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(100));
         Check(sent == 1 && lines.Count == 1);
         Console.WriteLine("PASS Instagram's drift is judged only from its own sweeps begun after the read, without asking it again");
@@ -203,6 +218,7 @@ internal static class ReadDriftChecks
         var a = Chat("messenger:4", 0, 0);
         var b = Chat("messenger:5", 0, 0);
         foreach (var chat in new[] { a, b }) { drift.Observe(chat); drift.Accepted(chat.Id, chat.Preview!.Id); }
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ReadDrift.Grace + TimeSpan.FromMilliseconds(50));
         drift.Observe(a with { UnreadCount = 1 });
         await Until(() => lines.Count == 1);
@@ -238,6 +254,7 @@ internal static class ReadDriftChecks
         notKept.Clear();
         await chats.RefreshCommand.ExecuteAsync(null);
         chats.ApplyAcknowledgedRead(messenger.Id, messenger.LastActivity, chats.ApplyPendingRead(messenger.Id, messenger.LastActivity));
+        // Fixed: the grace is real time since the read.
         await Task.Delay(ChatListViewModel.ReadTrustGrace + TimeSpan.FromMilliseconds(150));
         Check(notKept.Count == 0 && chats.UnreadChatCount == 1);
         Console.WriteLine("PASS The list shows a read at once and the service's own answer once the read's grace is over");
@@ -248,12 +265,6 @@ internal static class ReadDriftChecks
     {
         var asked = new ReadAskedAgain((id, _) => Task.FromResult(reread(id)));
         return _ => asked;
-    }
-
-    private static async Task Until(Func<bool> condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
-    {
-        for (var waited = 0; !condition() && waited < 3000; waited += 10) await Task.Delay(10);
-        Check(condition(), line);
     }
 
     private static ChatMessage Message(string id, string chatId, DateTimeOffset at) =>

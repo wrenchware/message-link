@@ -18,14 +18,14 @@ internal static class SyncChecks
             using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1);
+            await Until(() => composer.IsLive && chats.Chats.Count == 1);
             var snapshots = backend.Snapshots;
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Disconnected));
-            await UntilAsync(() => !composer.IsLive && sync.Status.StartsWith("Disconnected"));
+            await Until(() => !composer.IsLive && sync.Status.StartsWith("Disconnected"));
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && backend.Snapshots > snapshots);
+            await Until(() => composer.IsLive && backend.Snapshots > snapshots);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.AuthenticationRequired));
-            await UntilAsync(() => !composer.IsLive && sync.Status.Contains("sign in again"));
+            await Until(() => !composer.IsLive && sync.Status.Contains("sign in again"));
             await sync.StopAsync();
             Console.WriteLine(failFirst
                 ? "PASS Failed resync recovers with backoff; reconnect refreshes authoritative state"
@@ -41,7 +41,7 @@ internal static class SyncChecks
             var loading = chats.RefreshCommand.ExecuteAsync(null);
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive);
+            await Until(() => composer.IsLive);
             if (!chats.IsBusy) throw new Exception("Sync assertion failed");
             var hold = backend.Hold!; backend.Hold = null;
             hold.SetResult(new Page<ChatSummary>([], false, null, null)); await loading;
@@ -63,20 +63,20 @@ internal static class SyncChecks
             // Connect and settle first, so the held batch below is an ordinary one rather than a full resync — a
             // full resync replaces the whole list from a snapshot and never looks at the events at all.
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
+            await Until(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
             // Now the list is loading again, so a batch arriving cannot be applied yet.
             backend.Hold = new();
             var loading = chats.RefreshCommand.ExecuteAsync(null);
-            await UntilAsync(() => chats.IsBusy);
+            await Until(() => chats.IsBusy);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "held"));
-            await UntilAsync(() => sync.Status.StartsWith("Waiting"));
+            await Until(() => sync.Status.StartsWith("Waiting"));
             if (chats.Chats.Any(c => c.Chat.Id == "held")) throw new Exception("Sync assertion failed");
             var snapshots = backend.Snapshots;
             // The load finishes and the held batch is applied rather than thrown away — and applied as itself,
             // without the full re-read of every conversation that dropping it would make necessary.
             var hold = backend.Hold!; backend.Hold = null;
             hold.SetResult(new Page<ChatSummary>([], false, null, null)); await loading;
-            await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "held"));
+            await Until(() => chats.Chats.Any(c => c.Chat.Id == "held"));
             if (backend.Snapshots != snapshots) throw new Exception("Sync assertion failed");
             await sync.StopAsync();
             Console.WriteLine("PASS A batch held back by a busy list is applied afterwards rather than costing a full resync");
@@ -96,14 +96,14 @@ internal static class SyncChecks
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
             // No conversation is open yet, so no composer is live; the coordinator itself is.
-            await UntilAsync(() => chats.Chats.Count == 1 && !chats.IsBusy && sync.ConnectionState == SyncState.Live);
+            await Until(() => chats.Chats.Count == 1 && !chats.IsBusy && sync.ConnectionState == SyncState.Live);
             backend.HoldHistory = new();
             var opening = history.OpenAsync(LinkedBackend.Chat("merged:linked"));
-            await UntilAsync(() => history.IsBusy);
+            await Until(() => history.IsBusy);
             var snapshots = backend.Snapshots;
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "during"));
             // The list takes the event at once, whatever the conversation is doing.
-            await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "during") && sync.Status.StartsWith("Waiting"));
+            await Until(() => chats.Chats.Any(c => c.Chat.Id == "during") && sync.Status.StartsWith("Waiting"));
             // Ten held-event passes and ten resync waits at Quick spacing (at the app's, five and two take over 2.5 s).
             await Task.Delay(Quick.HistoryRetry * 10);
             if (backend.Snapshots != snapshots) throw new Exception("Sync assertion failed: a busy conversation re-read the whole list");
@@ -111,7 +111,7 @@ internal static class SyncChecks
             // Once it has loaded, the conversation is given what it missed, and the coordinator is live again.
             backend.HoldHistory.SetResult(new Page<ChatMessage>([], false, null, null)); backend.HoldHistory = null;
             await opening;
-            await UntilAsync(() => sync.ConnectionState == SyncState.Live);
+            await Until(() => sync.ConnectionState == SyncState.Live);
             lock (lines) if (!lines.Any(line => line.StartsWith("sync conversation caught up held=1", StringComparison.Ordinal))) throw new Exception("Sync assertion failed");
             if (backend.Snapshots != snapshots) throw new Exception("Sync assertion failed");
             await sync.StopAsync();
@@ -130,14 +130,14 @@ internal static class SyncChecks
             backend.Google = AccountHealth.OfGoogle(GoogleLink.NotPaired);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected, Scope: "messenger:"));
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.AuthenticationRequired, Scope: "google-direct:"));
-            await UntilAsync(() => sync.Warning == "Google Messages needs pairing again. Sign in again on your Message Link Server's page.");
+            await Until(() => sync.Warning == "Google Messages needs pairing again. Sign in again on your Message Link Server's page.");
             // Only the sign-in expired and the phone keeps the pairing: renewing it is what is asked for, not a new
             // pairing.
             backend.Google = AccountHealth.OfGoogle(GoogleLink.SignInNeedsRenewing);
             if (sync.Warning != "Google Messages needs its sign-in renewed. Sign in again on your Message Link Server's page.") throw new Exception("Sync assertion failed");
             backend.Google = AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Disconnected, Scope: "google-direct:"));
-            await UntilAsync(() => sync.Warning?.StartsWith("Google Messages is unavailable.", StringComparison.Ordinal) == true);
+            await Until(() => sync.Warning?.StartsWith("Google Messages is unavailable.", StringComparison.Ordinal) == true);
             await sync.StopAsync();
             Console.WriteLine("PASS A service that needs pairing again says so, and one that is only unreachable says that");
         }
@@ -153,12 +153,12 @@ internal static class SyncChecks
             sync.Attach(window, windowComposer);
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && windowComposer.IsLive);
+            await Until(() => composer.IsLive && windowComposer.IsLive);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Disconnected));
-            await UntilAsync(() => !composer.IsLive && !windowComposer.IsLive);
+            await Until(() => !composer.IsLive && !windowComposer.IsLive);
             sync.Detach(window);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive);
+            await Until(() => composer.IsLive);
             if (windowComposer.IsLive) throw new Exception("Sync assertion failed");
             await sync.StopAsync();
             Console.WriteLine("PASS Conversations in their own windows follow the connection until they close");
@@ -176,13 +176,14 @@ internal static class SyncChecks
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-            await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
+            await Until(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "old1", IsHistory: true));
-            await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "old1"));
+            await Until(() => chats.Chats.Any(c => c.Chat.Id == "old1"));
+            // Fixed: no signal says the code under test went quiet; the wait is real time.
             await Task.Delay(Quick.HistoryRetry * 4);
             lock (lines) if (lines.Any(line => line.StartsWith("sync event_applied", StringComparison.Ordinal))) throw new Exception("Sync assertion failed: a history event was timed");
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "live1"));
-            await UntilAsync(() => { lock (lines) return lines.Any(line => line.StartsWith("sync event_applied", StringComparison.Ordinal)); });
+            await Until(() => { lock (lines) return lines.Any(line => line.StartsWith("sync event_applied", StringComparison.Ordinal)); });
             await sync.StopAsync();
             lock (lines)
             {
@@ -208,22 +209,19 @@ internal static class SyncChecks
                 await sync.StopAsync();
                 sync.Start();
                 await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-                await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
+                await Until(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy);
+                // Fixed: no signal says the code under test went quiet; the wait is real time.
                 await Task.Delay(Quick.HistoryRetry * 2);
                 var before = sync.FeedWaitsEnded;
+                // Fixed: no signal says the code under test went quiet; the wait is real time.
                 await Task.Delay(Quick.HistoryRetry * 4);
                 if (sync.FeedWaitsEnded - before > 2) throw new Exception($"Sync assertion failed: an idle feed woke {sync.FeedWaitsEnded - before} times {round}");
                 await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "after " + round));
-                await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "after " + round));
+                await Until(() => chats.Chats.Any(c => c.Chat.Id == "after " + round));
             }
             await sync.StopAsync();
             Console.WriteLine("PASS A feed stopped before its start, or between runs, waits idle and still takes the next event");
         }
-    }
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!condition()) await Task.Delay(10, timeout.Token);
     }
     private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
     private sealed class Feed : IRealtimeFeed

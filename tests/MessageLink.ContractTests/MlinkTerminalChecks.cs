@@ -312,8 +312,10 @@ internal static class MlinkTerminalChecks
         // In pieces, one of them a lone newline: one paste while each piece comes within the grace of the last.
         front.PasteGrace = TimeSpan.FromMilliseconds(400);
         device.Arrive([.. "/echo one".Select(KeyOf)]);
+        // Fixed: the gap between keys is what the paste window measures.
         await Task.Delay(15);
         device.Arrive(Key(ConsoleKey.Enter));
+        // Fixed: the gap between keys is what the paste window measures.
         await Task.Delay(15);
         device.Arrive([.. "/echo two".Select(KeyOf), Ctrl('M')]);
         await Idle(device);
@@ -348,6 +350,7 @@ internal static class MlinkTerminalChecks
         Check(written.Bracketed);
 
         await device.PressAsync([.. PasteStart, .. "/echo framed".Select(KeyOf)]);
+        // Fixed: the gap between keys is what the paste window measures.
         await Task.Delay(80);
         await device.PressAsync(Key(ConsoleKey.Enter));
         await device.PressAsync(PasteEnd);
@@ -357,6 +360,7 @@ internal static class MlinkTerminalChecks
         // The end mark never came: past the limit, a newline typed alone runs the line again.
         front.PasteFrameLimit = TimeSpan.FromMilliseconds(50);
         await device.PressAsync([.. PasteStart, .. "/echo lost".Select(KeyOf)]);
+        // Fixed: the gap between keys is what the paste window measures.
         await Task.Delay(120);
         await device.PressAsync(Key(ConsoleKey.Enter));
         Check(Bodies(session).Contains("lost") && front.Input == "" && env.Sender.Sends == 0);
@@ -406,8 +410,7 @@ internal static class MlinkTerminalChecks
         // Typed, one key at a time: asked, then answered.
         await device.TypeAsync("r");
         await device.TypeAsync("y");
-        var until = DateTime.UtcNow.AddSeconds(3);
-        while (env.Reads.Marks.Count == 0 && DateTime.UtcNow < until) await Task.Delay(5);
+        await Until(() => env.Reads.Marks.Count != 0);
         Check(env.Reads.Marks is [(var chat, "a1")] && chat == alex.Id);
 
         // The filter line takes a paste's text, its newline dropped and its Tab a space; the line stays open.
@@ -643,12 +646,12 @@ internal static class MlinkTerminalChecks
                         var run = front.RunAsync(session, null, stop.Token);
                         await Idle(device);
                         await steps(env, session, front, device);
-                        if (expectEnd) Check(await run.WaitAsync(TimeSpan.FromSeconds(3)) == 0);
+                        if (expectEnd) Check(await Within(run) == 0);
                         else
                         {
                             Check(!run.IsCompleted);
                             stop.Cancel();
-                            await run.WaitAsync(TimeSpan.FromSeconds(3));
+                            await Within(run);
                         }
                         device.Finish();
                         Check(device.Restores >= 1 && device.Screen.CursorVisible && !device.Screen.Alternate);
@@ -662,19 +665,14 @@ internal static class MlinkTerminalChecks
             catch (Exception failure) { finished.TrySetException(failure); }
         }) { IsBackground = true, Name = "mlink checks loop" };
         thread.Start();
-        await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(finished.Task);
     }
 
     // Every key taken by the front and every write it posted since: the reader is waiting again, and the loop has come
     // round a few times.
     private static async Task Idle(FakeTerminal device)
     {
-        var until = DateTime.UtcNow.AddSeconds(3);
-        while (!device.Idle)
-        {
-            if (DateTime.UtcNow > until) throw new TimeoutException("The terminal's keys were not taken.");
-            await Task.Delay(1);
-        }
+        await Until(() => device.Idle, "The terminal's keys to be taken");
         for (var turn = 0; turn < 6; turn++) await Task.Yield();
     }
 
@@ -1055,8 +1053,7 @@ internal static class MlinkTerminalChecks
             Peek.Put(message);
             Stream.Offer(new AppliedBatch([new RealtimeEvent(RealtimeKind.MessageChanged, chat.Id, [message.Id], true, T0)], false,
                 new Dictionary<string, ChatSummary> { [chat.Id] = chat }));
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(3));
-            while (!Session!.Lines.Any(l => l.Line.MessageId == message.Id)) await Task.Delay(5, timeout.Token);
+            await Until(() => Session!.Lines.Any(l => l.Line.MessageId == message.Id), "the arrived message to show");
         }
 
         public async ValueTask DisposeAsync()

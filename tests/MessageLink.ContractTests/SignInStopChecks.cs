@@ -165,6 +165,7 @@ internal static class SignInStopChecks
             Check(restore is { Skipped: true, Refusal: null }, "a session gone meanwhile was not skipped");
             try { await messenger.ConnectAsync(new(), adoptLegacy: true); Check(false, "connected"); }
             catch (InvalidOperationException failure) { Check(failure.Message == MessengerFailure.SessionGone); }
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(50);
             Check(logins == 7 && Stops() == 7, $"logins={logins} stops={Stops()}");
             stop.Cancel();
@@ -172,16 +173,6 @@ internal static class SignInStopChecks
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         Console.WriteLine("PASS Messenger's saved session refused by Facebook says it stops for a sign-in, a launch's restore and a saved session it can't read included; no network or a session gone from the disk says nothing of the kind (the restore skips it), and none is tried again");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        for (var waited = 0; waited < 4000; waited += 10)
-        {
-            if (condition()) return;
-            await Task.Delay(10);
-        }
-        throw new TimeoutException(what + " never came");
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

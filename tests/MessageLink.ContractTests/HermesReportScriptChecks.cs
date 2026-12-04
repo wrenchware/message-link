@@ -21,7 +21,7 @@ internal static class HermesReportScriptChecks
     // Env is the name Hermes passes to commands; PluginEnv the plugin's, which Hermes keeps from them (a platform
     // secret).
     private const string Env = "MESSAGE_LINK_REPORTS", PluginEnv = "MESSAGELINK_CODE";
-    internal static readonly TimeSpan Deadline = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan Deadline = Patience;
     // Made up for the checks: 32 fixed bytes, never a real server's token.
     internal static readonly string Token = "mlr1_" + System.Buffers.Text.Base64Url.EncodeToString(Enumerable.Range(1, 32).Select(i => (byte)(i * 7)).ToArray());
 
@@ -663,9 +663,9 @@ internal static class HermesReportScriptChecks
         // after a moment, so this waits that moment too.
         public async Task SettledAsync()
         {
+            // Fixed: a connection still in the listener's backlog is not counted as accepted yet, and nothing signals it.
             await Task.Delay(30);
-            var until = Stopwatch.StartNew();
-            while (Volatile.Read(ref finished) < Accepted && until.Elapsed < TimeSpan.FromSeconds(1)) await Task.Delay(10);
+            await Until(() => Volatile.Read(ref finished) >= Accepted, "the door's connections to be served or closed");
             Check(Volatile.Read(ref finished) == Accepted, "the door's connections settled");
         }
 

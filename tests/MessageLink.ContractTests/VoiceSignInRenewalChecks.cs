@@ -152,16 +152,6 @@ internal static class VoiceSignInRenewalChecks
         Console.WriteLine("PASS A Voice hand-over the helper refuses keeps the sign-in's time and stops early renewal for that number, until a new sign-in or a sign-out of it");
     }
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        for (var waited = 0; waited < 4000; waited += 10)
-        {
-            if (condition()) return;
-            await Task.Delay(10);
-        }
-        throw new TimeoutException(what + " never came");
-    }
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at VoiceSignInRenewalChecks.cs:{line}{(what is null ? "" : " " + what)}");

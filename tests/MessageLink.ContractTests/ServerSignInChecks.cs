@@ -26,18 +26,6 @@ internal static class ServerSignInChecks
         SelfTest();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(2);
-        }
-    }
-
     // A thread that runs what is put on it, one at a time, as a dispatcher queue does. With the context, its awaits
     // come back to it, as the server's do.
     private sealed class PumpQueue : IStaQueue, IDisposable
@@ -113,6 +101,7 @@ internal static class ServerSignInChecks
         queue.Refuse = true;
         var refused = queue.RunAsync(() => { ran = true; return Task.FromResult(1); });
         Check(refused.IsCanceled);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
         Check(!ran);
         queue.Refuse = false;
@@ -140,6 +129,7 @@ internal static class ServerSignInChecks
         queue.Refuse = true;
         var dropped = false;
         context.Post(_ => dropped = true, null);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
         Check(!dropped);
         Console.WriteLine("PASS The synchronization context posts to its thread, runs a Send on it in place, refuses one from elsewhere and drops what a closing queue refuses");
@@ -189,6 +179,7 @@ internal static class ServerSignInChecks
         queue.Refuse = true;
         var dropped = false;
         host.Post(() => dropped = true);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
         Check(!dropped);
         queue.Refuse = false;
@@ -202,6 +193,7 @@ internal static class ServerSignInChecks
         // nothing.
         var launch = new ServerSignInHost(queue, clients, _ => Task.CompletedTask, CancellationToken.None, lines.Add);
         Check(!launch.StartupLoad.IsCompleted);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
         Check(!launch.StartupLoad.IsCompleted);
         launch.EndStartupLoad();
@@ -252,6 +244,7 @@ internal static class ServerSignInChecks
         Check(!running.IsCompleted);
         await host.ReconnectAsync();
         host.ReloadAfterRelease();
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
         Check(calls == 3 && host.BeginConnect() is null, "a second connect started beside the first");
         release.SetResult();

@@ -108,8 +108,6 @@ internal static class SampleServerChecks
         Console.WriteLine("PASS A grown sample (--scale, --history) lists its conversations a page at a time, newest first and each once, and pages its long history whole");
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at SampleServerChecks.cs:{line}{(what is null ? "" : " " + what)}");
@@ -143,24 +141,16 @@ internal static class SampleServerChecks
         }
     }
 
-    private static async Task<T> Within<T>(Task<T> task) => await task.WaitAsync(Patience);
-    private static async Task Within(Task task) => await task.WaitAsync(Patience);
-
     private static async Task JoinAsync(Run run)
     {
         string? shown = null;
-        var joined = await NetworkEndpoint.JoinAsync(run.Socket, "Pixel", "0.0.0-test", code => shown = code, finishCode: async (again, token) =>
+        var joined = await Within(NetworkEndpoint.JoinAsync(run.Socket, "Pixel", "0.0.0-test", code => shown = code, finishCode: async (again, token) =>
         {
             Check(!again, "the finish code the sample said did not match");
             // The sample says the finish code as soon as it has approved, which the wait's answer follows.
-            var clock = Stopwatch.StartNew();
-            while (clock.Elapsed < Patience)
-            {
-                if (run.Said().Select(line => Regex.Match(line, "finish code ([A-Z0-9]{3}-[A-Z0-9]{3})")).FirstOrDefault(match => match.Success) is { } match) return match.Groups[1].Value;
-                await Task.Delay(10, token);
-            }
-            return null;
-        }).WaitAsync(Patience);
+            var said = await Until(() => run.Said().Select(line => Regex.Match(line, "finish code ([A-Z0-9]{3}-[A-Z0-9]{3})")).FirstOrDefault(match => match.Success), match => match is not null, "the sample to say its finish code");
+            return said!.Groups[1].Value;
+        }));
         Check(joined.Pin.SequenceEqual(run.Pin), "the device pinned another certificate than the sample's");
         Check(shown is not null && run.Said().Any(line => line.Contains("\"Pixel\"", StringComparison.Ordinal) && line.Contains(shown, StringComparison.Ordinal)),
             "the sample did not say the code the device showed");
@@ -236,13 +226,8 @@ internal static class SampleServerChecks
     private static async Task HermesAsync(Run run)
     {
         var client = run.Client!;
-        var clock = Stopwatch.StartNew();
-        ChatSummary research;
-        while ((research = await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(SampleHermes.ResearchChat)))).Title != "Research")
-        {
-            Check(clock.Elapsed < Patience, "the research profile was checked and named Research: " + research.Title);
-            await Task.Delay(20);
-        }
+        var research = await Until(() => client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(SampleHermes.ResearchChat)), chat => chat.Title == "Research",
+            "the research profile to be checked and named Research");
         var main = await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(SampleHermes.DefaultChat)));
         Check(main is { Title: "Hermes", Network: "Hermes", Type: "single", UnreadCount: 0 } && research.UnreadCount == 1, "the threads' titles, and research's answer unread");
         var feed = await Within(client.SubscribeEventsAsync(null, null));
@@ -365,12 +350,8 @@ internal static class SampleServerChecks
             new(op, SampleWorld.Google("dad"), "Leaving now", DateTimeOffset.UtcNow.AddSeconds(1))));
         Check(made is { Status: ScheduledStatuses.Done } && made.Id == ScheduledIds.Of(op) && (await Rows()).Any(row => row.Item.Id == made.Id), "the new message's row");
         var dad = run.Host.World.Find(SampleWorld.Google("dad"))!;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!dad.Messages.Any(m => m.IsOutgoing && m.Text == "Leaving now") || (await Rows()).Any(row => row.Item.Id == made.Id))
-        {
-            Check(clock.Elapsed < TimeSpan.FromSeconds(4), "the server sent the message at its time and dropped its row");
-            await Task.Delay(50);
-        }
+        await Until(async () => dad.Messages.Any(m => m.IsOutgoing && m.Text == "Leaving now") && !(await Rows()).Any(row => row.Item.Id == made.Id),
+            "the server to send the message at its time and drop its row");
         // Cancelled at the rev drawn: gone, and a second cancel at that rev is a conflict, not a failure.
         var cancel = await Within(client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledCancel, new(ProtocolClient.NewOperationId(), seed.Item.Id, seed.Rev)));
         Check(cancel.Status == ScheduledStatuses.Done && (await Rows()).Count == 0, "the seed cancelled");

@@ -130,7 +130,7 @@ internal static class AttachmentSendChecks
         using var outbox = new Outbox(service, []);
         var sending = Send(service, tokens, outbox, view, [await Picture(tokens, "a"), await Picture(tokens, "b")], "Synthetic words");
         var ended = Task.WhenAll(sending.TextHandled, sending.Accepted);
-        Check(await Task.WhenAny(ended, Task.Delay(TimeSpan.FromSeconds(2))) == ended, "the send ended");
+        await Within(ended, "the send to end");
         Check(!await sending.TextHandled && !await sending.Accepted);
         Check(service.Calls.SequenceEqual(["photo:a", "photo:b"]) && view.Events.Count(e => e == "returned") == 1 &&
             view.Notices.Any(n => n.StartsWith("The send didn't finish.", StringComparison.Ordinal)));
@@ -169,13 +169,6 @@ internal static class AttachmentSendChecks
         Check(!await sending.TextHandled && !await sending.Accepted);
         Check(service.Calls.SequenceEqual(["photo:a", "photo:b"]) && view.Events.Count(e => e == "returned") == 1, "the photos went and the words came back");
         Console.WriteLine("PASS Attachment send: words the outbox refuses behind photos drawn at once come back, and nothing queued behind them goes first");
-    }
-
-    private static async Task Until(Func<bool> ready, string what)
-    {
-        for (var until = DateTimeOffset.UtcNow.AddSeconds(2); DateTimeOffset.UtcNow < until; await Task.Delay(10))
-            if (ready()) return;
-        Check(ready(), what);
     }
 
     // A refused photo ends the set: it stays on its row with Retry, the rest stay in the draft, and the words come

@@ -130,8 +130,6 @@ internal static class TailnetDoorChecks
         }
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at TailnetDoorChecks.cs:{line}{(what is null ? "" : " " + what)}");
@@ -145,15 +143,6 @@ internal static class TailnetDoorChecks
     }
 
     private static string RepoSource(params string[] parts) => File.ReadAllText(Path.Combine([RepoRoot(), .. parts]));
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
 
     private sealed class Lines
     {
@@ -228,7 +217,7 @@ internal static class TailnetDoorChecks
         var pipe = new Pipe();
         await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("PROXY TCP4 100.64.1.2 1"));
         await pipe.Writer.WriteAsync(Encoding.ASCII.GetBytes("00.64.0.5 51234 8787\r\n\x16\x03\x01rest"));
-        var read = await TailnetRelay.ReadAsync(pipe.Reader, CancellationToken.None).WaitAsync(Patience);
+        var read = await Within(TailnetRelay.ReadAsync(pipe.Reader, CancellationToken.None));
         Check(read?.ToString() == "100.64.1.2:51234", read?.ToString());
         var left = await pipe.Reader.ReadAsync();
         Check(Encoding.ASCII.GetString(left.Buffer.ToArray()) == "\x16\x03\x01rest", "the bytes after the line were taken");
@@ -236,11 +225,11 @@ internal static class TailnetDoorChecks
         // No line end within the protocol's length, or the connection ending first: nothing.
         var long_ = new Pipe();
         await long_.Writer.WriteAsync(Encoding.ASCII.GetBytes("PROXY TCP4 " + new string('1', 200)));
-        Check(await TailnetRelay.ReadAsync(long_.Reader, CancellationToken.None).WaitAsync(Patience) is null);
+        Check(await Within(TailnetRelay.ReadAsync(long_.Reader, CancellationToken.None)) is null);
         var ended = new Pipe();
         await ended.Writer.WriteAsync(Encoding.ASCII.GetBytes("PROXY TCP4 100.64.1.2 100.64.0.5 51234 8787"));
         await ended.Writer.CompleteAsync();
-        Check(await TailnetRelay.ReadAsync(ended.Reader, CancellationToken.None).WaitAsync(Patience) is null);
+        Check(await Within(TailnetRelay.ReadAsync(ended.Reader, CancellationToken.None)) is null);
         Console.WriteLine("PASS The relay reads its line across writes, leaves the device's TLS bytes after it untouched, and gives up on a line too long or a connection that ends first");
     }
 
@@ -248,7 +237,7 @@ internal static class TailnetDoorChecks
     private static async Task<NetworkStream> RelayAsync(string socket, string device, int port = 50000)
     {
         var unix = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-        await unix.ConnectAsync(new UnixDomainSocketEndPoint(socket)).WaitAsync(Patience);
+        await Within(unix.ConnectAsync(new UnixDomainSocketEndPoint(socket)));
         var stream = new NetworkStream(unix, ownsSocket: true);
         var line = device.Contains(':') ? $"PROXY TCP6 {device} {Door6} {port} 8787\r\n" : $"PROXY TCP4 {device} 100.64.0.5 {port} 8787\r\n";
         await stream.WriteAsync(Encoding.ASCII.GetBytes(line));
@@ -261,12 +250,12 @@ internal static class TailnetDoorChecks
     private static async Task<(SslStream Tls, string Head)> AskAsync(Stream stream, string request)
     {
         var tls = new SslStream(stream, false);
-        await tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "messages-server", RemoteCertificateValidationCallback = (_, _, _, _) => true }).WaitAsync(Patience);
+        await Within(tls.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "messages-server", RemoteCertificateValidationCallback = (_, _, _, _) => true }));
         await tls.WriteAsync(Encoding.ASCII.GetBytes(request));
         await tls.FlushAsync();
         var head = new StringBuilder();
         var one = new byte[1];
-        while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) && await tls.ReadAsync(one).AsTask().WaitAsync(Patience) == 1) head.Append((char)one[0]);
+        while (!head.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal) && await Within(tls.ReadAsync(one).AsTask()) == 1) head.Append((char)one[0]);
         return (tls, head.ToString());
     }
 
@@ -295,8 +284,8 @@ internal static class TailnetDoorChecks
             Check(host.Addresses.Count == 3, "the relay socket or the page socket beside it is not listened on");
 
             // A device paired over the home network, admitted through the tailnet door: the server says so.
-            var token = (await NetworkEndpoint.ClaimAsync(new Uri($"wss://127.0.0.1:{host.Port}{NetworkEndpoint.Target}"), Convert.FromHexString(host.Fingerprint),
-                Regex.Match(log.All().Last(line => line.StartsWith("server pairing code=", StringComparison.Ordinal)), "code=(\\S+)").Groups[1].Value, "Phone", "0.0.0-test").WaitAsync(Patience)).Token;
+            var token = (await Within(NetworkEndpoint.ClaimAsync(new Uri($"wss://127.0.0.1:{host.Port}{NetworkEndpoint.Target}"), Convert.FromHexString(host.Fingerprint),
+                Regex.Match(log.All().Last(line => line.StartsWith("server pairing code=", StringComparison.Ordinal)), "code=(\\S+)").Groups[1].Value, "Phone", "0.0.0-test"))).Token;
             var (tls, head) = await AskAsync(await RelayAsync(socket, "100.101.102.103"),
                 $"GET {NetworkEndpoint.Target} HTTP/1.1\r\nHost: messages-server\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: {Convert.ToBase64String(RandomNumberGenerator.GetBytes(16))}\r\nSec-WebSocket-Version: 13\r\nAuthorization: {ClientToken.HeaderValue(token)}\r\n\r\n");
             streams.Add(tls);
@@ -314,7 +303,7 @@ internal static class TailnetDoorChecks
                 ConnectCallback = async (_, _) => await RelayAsync(socket, "100.101.102.103", 50001),
             }) { BaseAddress = new Uri("https://messages-server:8787") })
             {
-                var login = await browser.GetAsync("/login").WaitAsync(Patience);
+                var login = await Within(browser.GetAsync("/login"));
                 Check(login.StatusCode == HttpStatusCode.OK && (await login.Content.ReadAsStringAsync()).Contains("type=\"password\"", StringComparison.Ordinal), login.StatusCode.ToString());
             }
 
@@ -345,7 +334,7 @@ internal static class TailnetDoorChecks
                         ConnectCallback = async (_, _) => await RelayAsync(untrustedSocket, device, 50001),
                     }) { BaseAddress = new Uri("https://messages-server:8787") })
                     {
-                        var login = await browser.GetAsync("/login").WaitAsync(Patience);
+                        var login = await Within(browser.GetAsync("/login"));
                         Check(login.StatusCode != HttpStatusCode.OK && !(await login.Content.ReadAsStringAsync()).Contains("type=\"password\"", StringComparison.Ordinal), what + " gave the page to " + device + ": " + login.StatusCode);
                     }
                     var (refusedTls, refusedHead) = await AskAsync(await RelayAsync(untrustedSocket, device, 50002),
@@ -366,23 +355,23 @@ internal static class TailnetDoorChecks
                 ConnectCallback = async (_, _) => await RelayAsync(pageSocket, "100.101.102.103", onNamePort++),
             }) { BaseAddress = new Uri("http://messages-server.tail1234.ts.net") })
             {
-                var login = await onName.GetAsync("/login").WaitAsync(Patience);
+                var login = await Within(onName.GetAsync("/login"));
                 Check(login.StatusCode == HttpStatusCode.OK && (await login.Content.ReadAsStringAsync()).Contains("type=\"password\"", StringComparison.Ordinal), "the page door's sign-in: " + login.StatusCode);
-                Check((await onName.GetAsync(NetworkEndpoint.Target).WaitAsync(Patience)).StatusCode == HttpStatusCode.NotFound
-                    && (await onName.PostAsync(NetworkServer.ReportPath, new StringContent("{}")).WaitAsync(Patience)).StatusCode == HttpStatusCode.NotFound, "the page door answered more than the page");
+                Check((await Within(onName.GetAsync(NetworkEndpoint.Target))).StatusCode == HttpStatusCode.NotFound
+                    && (await Within(onName.PostAsync(NetworkServer.ReportPath, new StringContent("{}")))).StatusCode == HttpStatusCode.NotFound, "the page door answered more than the page");
                 using (var elsewhere = new HttpRequestMessage(HttpMethod.Get, "/login"))
                 {
                     elsewhere.Headers.Host = "evil.example";
-                    Check((await onName.SendAsync(elsewhere).WaitAsync(Patience)).StatusCode == HttpStatusCode.NotFound, "the page door answered another Host");
+                    Check((await Within(onName.SendAsync(elsewhere))).StatusCode == HttpStatusCode.NotFound, "the page door answered another Host");
                 }
                 using var signIn = new HttpRequestMessage(HttpMethod.Post, "/login") { Content = new FormUrlEncodedContent(new Dictionary<string, string> { ["password"] = password }) };
                 signIn.Headers.Add("Origin", "https://messages-server.tail1234.ts.net");
-                var signedIn = await onName.SendAsync(signIn).WaitAsync(Patience);
+                var signedIn = await Within(onName.SendAsync(signIn));
                 var cookie = signedIn.Headers.TryGetValues("Set-Cookie", out var set) ? set.Single() : "";
                 Check(signedIn.StatusCode == HttpStatusCode.SeeOther && cookie.StartsWith(ServerPage.CookieName + "=", StringComparison.Ordinal) && cookie.Contains("secure", StringComparison.OrdinalIgnoreCase), "the page door's sign-in: " + cookie);
                 using var pair = new HttpRequestMessage(HttpMethod.Get, "/");
                 pair.Headers.Add("Cookie", cookie[..cookie.IndexOf(';')]);
-                var home = await (await onName.SendAsync(pair).WaitAsync(Patience)).Content.ReadAsStringAsync();
+                var home = await (await Within(onName.SendAsync(pair))).Content.ReadAsStringAsync();
                 Check(home.Contains(">messages-server.tail1234.ts.net:8787<", StringComparison.Ordinal), "the page door named the server without the door's port");
             }
 
@@ -404,6 +393,7 @@ internal static class TailnetDoorChecks
                 streams.Add(pairTls);
                 pairHead = answered;
                 if (!answered.StartsWith("HTTP/1.1 429", StringComparison.Ordinal) || attempt == 2) break;
+                // Fixed: the pairing limit's window is real time.
                 await Task.Delay(1100);
             }
             Check(pairHead.StartsWith("HTTP/1.1 101", StringComparison.Ordinal) && !host.Pairing.Open, "a pairing code through the tailnet door was not taken: " + pairHead);
@@ -415,10 +405,10 @@ internal static class TailnetDoorChecks
             foreach (var bad in new[] { "PROXY TCP4 192.0.2.50 100.64.0.5 50000 8787\r\n", "GET / HTTP/1.1\r\n" })
             {
                 var unix = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);
-                await unix.ConnectAsync(new UnixDomainSocketEndPoint(socket)).WaitAsync(Patience);
+                await Within(unix.ConnectAsync(new UnixDomainSocketEndPoint(socket)));
                 await using var stream = new NetworkStream(unix, ownsSocket: true);
                 await stream.WriteAsync(Encoding.ASCII.GetBytes(bad));
-                try { read = await stream.ReadAsync(new byte[1]).AsTask().WaitAsync(Patience); }
+                try { read = await Within(stream.ReadAsync(new byte[1]).AsTask()); }
                 catch (IOException) { read = 0; }
                 Check(read == 0, "a connection with a bad first line was served");
             }
@@ -431,7 +421,7 @@ internal static class TailnetDoorChecks
             for (var i = 0; i < 2; i++) streams.Add(await RelayAsync(socket, "100.64.7.7", 51000 + i));
             await Until(() => host.Pending == 2, "two from one tailnet device in the door");
             var third = await RelayAsync(socket, "100.64.7.7", 51002);
-            try { read = await third.ReadAsync(new byte[1]).AsTask().WaitAsync(Patience); }
+            try { read = await Within(third.ReadAsync(new byte[1]).AsTask()); }
             catch (IOException) { read = 0; }
             Check(read == 0, "a third connection from one tailnet device was let in");
             await third.DisposeAsync();
@@ -444,7 +434,7 @@ internal static class TailnetDoorChecks
             for (var i = 0; i < 2; i++) streams.Add(await RelayAsync(socket, "fd7a:115c:a1e0:ab12:4843:cd96:6201:101", 52000 + i));
             await Until(() => host.Pending == 5, "two from one IPv6 tailnet device in the door");
             var sixth = await RelayAsync(socket, "fd7a:115c:a1e0:ab12:4843:cd96:6201:101", 52002);
-            try { read = await sixth.ReadAsync(new byte[1]).AsTask().WaitAsync(Patience); }
+            try { read = await Within(sixth.ReadAsync(new byte[1]).AsTask()); }
             catch (IOException) { read = 0; }
             Check(read == 0, "a third connection from one IPv6 tailnet device was let in");
             await sixth.DisposeAsync();
@@ -659,6 +649,7 @@ internal static class TailnetDoorChecks
             }, leaveBoard);
             await Until(() => leavingLines.Count("^tailnet listening port=8787$") == 1, "the door to leave");
             Check(leaveBoard.Leave is { } leaveNow && await leaveNow(TimeSpan.FromSeconds(4)), "the door did not leave");
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(300);
             Check(leaveRuns == 1 && leavingLines.Count("^server tailnet left$") == 1 && leavingLines.Count("^server tailnet forgotten$") == 1 &&
                 Directory.GetFileSystemEntries(leaveState).Length == 0, string.Join(" | ", leavingLines.All()));

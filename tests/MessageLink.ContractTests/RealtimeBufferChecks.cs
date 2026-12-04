@@ -23,7 +23,7 @@ internal static class RealtimeBufferChecks
     private static async Task<List<RealtimeEvent>> Collect(RealtimeBuffer buffer, int count)
     {
         var received = new List<RealtimeEvent>();
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var stop = new CancellationTokenSource(Patience);
         try
         {
             await buffer.DrainAsync((change, _) =>
@@ -115,7 +115,7 @@ internal static class RealtimeBufferChecks
         var last = 0;
         var gaps = 0;
         var resyncs = 0;
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        using var stop = new CancellationTokenSource(Patience);
         try
         {
             await buffer.DrainAsync(async (change, _) =>

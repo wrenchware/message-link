@@ -19,14 +19,15 @@ internal static class HistoryReadAheadChecks
 
         // Opening reads the newest page only: nobody has asked for older history yet.
         var newest = await reader.GetMessagesAsync(Google);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(150);
         Check(phone.Reads(Google).SequenceEqual([(string?)null]) && newest.HasMore);
         // Paging back once reads the page after it straight away, and asking for that page reads nothing more.
         var older = await reader.GetMessagesAsync(Google, newest.OldestCursor);
-        await Eventually(() => phone.Reads(Google).Count == 3);
+        await Until(() => phone.Reads(Google).Count == 3);
         Check(phone.Reads(Google)[2] == older.OldestCursor);
         var next = await reader.GetMessagesAsync(Google, older.OldestCursor);
-        await Eventually(() => phone.Reads(Google).Count == 4);
+        await Until(() => phone.Reads(Google).Count == 4);
         Check(next.Items.Count == 50 && next.Items.All(m => m.ChatId == Google) && phone.Reads(Google).Count(c => c == older.OldestCursor) == 1);
         Console.WriteLine("PASS Paging back in Google history reads the next page ahead and uses it instead of asking the phone again");
 
@@ -35,14 +36,14 @@ internal static class HistoryReadAheadChecks
         var reads = phone.Reads(Google).Count;
         await reader.GetMessagesAsync(Google, next.OldestCursor);
         Check(phone.Reads(Google).Skip(reads).First() == next.OldestCursor);
-        await Eventually(() => phone.Reads(Google).Count == reads + 2);
+        await Until(() => phone.Reads(Google).Count == reads + 2);
 
         // A read ahead that failed is simply read again when it is asked for.
         var fresh = new Phone { FailOnce = "400" };
         var failing = new MergedChatReader(fresh, new MergedConversations(new PrivateState(new Store(), new Tokens()))) { ReadsAhead = true };
         var first = await failing.GetMessagesAsync(Google);
         var second = await failing.GetMessagesAsync(Google, first.OldestCursor);
-        await Eventually(() => fresh.Reads(Google).Count == 3);
+        await Until(() => fresh.Reads(Google).Count == 3);
         var third = await failing.GetMessagesAsync(Google, second.OldestCursor);
         Check(third.Items.Count == 50 && fresh.Reads(Google).Count(c => c == second.OldestCursor) == 2);
         Console.WriteLine("PASS A Google page read ahead is dropped on reopening, and one that failed is read again when asked for");
@@ -56,6 +57,7 @@ internal static class HistoryReadAheadChecks
         var quiet = new MergedChatReader(off, new MergedConversations(new PrivateState(new Store(), new Tokens())));
         var offPage = await quiet.GetMessagesAsync(Google);
         await quiet.GetMessagesAsync(Google, offPage.OldestCursor);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(150);
         Check(other.Reads(Instagram).Count == 2 && off.Reads(Google).Count == 2);
         Console.WriteLine("PASS Only Google history is read ahead, and only where the app turns it on");
@@ -97,7 +99,7 @@ internal static class HistoryReadAheadChecks
             var reader = new MergedChatReader(phone, merges) { ReadsAhead = ahead, Timed = lines.Add };
             var page = await reader.GetMessagesAsync(id);
             page = await reader.GetMessagesAsync(id, page.OldestCursor);
-            if (ahead) await Eventually(() => Volatile.Read(ref phone.Completed) >= 6);
+            if (ahead) await Until(() => Volatile.Read(ref phone.Completed) >= 6);
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var next = await reader.GetMessagesAsync(id, page.OldestCursor);
             var ms = clock.ElapsedMilliseconds;
@@ -132,12 +134,6 @@ internal static class HistoryReadAheadChecks
     private sealed class Tokens : IAccessTokenStore
     {
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("read-ahead-profile");
-    }
-
-    private static async Task Eventually(Func<bool> condition)
-    {
-        for (var n = 0; n < 200 && !condition(); n++) await Task.Delay(10);
-        Check(condition());
     }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

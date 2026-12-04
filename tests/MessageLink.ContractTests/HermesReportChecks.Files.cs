@@ -111,12 +111,13 @@ internal static partial class HermesReportChecks
         var release = new TaskCompletionSource();
         rig.Sealer.Hold = release;
         var file = door.PostAsync(token, Upload([1, 2], "sixth.bin", "application/octet-stream"), path: FilesPath);
-        await rig.Sealer.Holding.Task.WaitAsync(Patience);
+        await Within(rig.Sealer.Holding.Task);
         // A second file meanwhile is told at once that nothing was kept, never left waiting until its client can't
         // tell.
         var second = await door.PostAsync(token, Upload([3], "other.bin", "application/octet-stream"), path: FilesPath);
         Check(second.Status == HttpStatusCode.ServiceUnavailable && second.Body.Length == 0, "a second file while one is kept: " + second);
         var text = rig.DeliverAsync(hash, "also sixth");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         Check(!text.IsCompleted, "the text report waits while the file is kept");
         release.SetResult();
@@ -392,7 +393,7 @@ internal static partial class HermesReportChecks
         slow.Timeout = Timeout.InfiniteTimeSpan;
         var trickle = new Trickle(stop.Token);
         var sending = door.PostAsync(token, trickle, via: slow, path: FilesPath);
-        await trickle.Started.Task.WaitAsync(Patience);
+        await Within(trickle.Started.Task);
         Check((await Other()).Status == HttpStatusCode.ServiceUnavailable, "while it holds the place, another profile's file waits: 503");
         // A megabyte at once would buy 16 s of trickling if the rate were an average since the start.
         await Until(async () => (await Other()).Delivered, "another profile's file taken");
@@ -401,7 +402,7 @@ internal static partial class HermesReportChecks
         // on Windows, the connection closed under it.
         try
         {
-            var told = await sending.WaitAsync(Patience);
+            var told = await Within(sending);
             Check(told.Error(HttpStatusCode.BadRequest, "too_slow"), "the slow upload told why: " + told);
         }
         catch (HttpRequestException) { }

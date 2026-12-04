@@ -171,7 +171,7 @@ internal sealed class FakeChromium(Func<string, FakePage?> pages) : IChromiumLau
         public async ValueTask DisposeAsync()
         {
             Kill();
-            try { await Exited.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { }
+            try { await Within(Exited); } catch (Exception) { }
             GC.KeepAlive(owner);
         }
     }

@@ -91,7 +91,8 @@ internal static class HelperSlotChecks
         helpers.Started[0].Emit("typing", new { });
         helpers.Started[1].Emit("changed", new { });
         helpers.Started[1].Emit("typing", new { });
-        for (var i = 0; i < 200 && heard.Count < 3; i++) await Task.Delay(5);
+        await Until(() => heard.Count >= 3);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         // A typing frame is heard twice from the current helper, as typing (with that helper) and as an event; never
         // from the other.
@@ -99,7 +100,7 @@ internal static class HelperSlotChecks
         // The replaced helper's end is heard too; it is not the current one, so Release(expected) leaves the slot
         // alone.
         await first.DisposeAsync();
-        await stopped.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(stopped.Task);
         lock (ended) Check(ended.Single() == first && !slot.Release(first) && slot.IsCurrent(second));
         Check(slot.Release(second) && slot.Current is null);
         await second.DisposeAsync();
@@ -159,7 +160,7 @@ internal static class HelperSlotChecks
         Task<string?> Replace(HelperConnection? _) { replaced++; return Task.FromResult<string?>(null); }
 
         var first = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
-        for (var i = 0; i < 200 && target.MutationsInFlight == 0; i++) await Task.Delay(5);
+        await Until(() => target.MutationsInFlight != 0);
         var mark = target.Mark;
         Check(target.MutationsInFlight == 1 && mark is not null);
         // Unforced, never under a send; everything goes back as it was: still ready, still taking calls, and what the
@@ -169,7 +170,7 @@ internal static class HelperSlotChecks
         await helper.CallAsync("ui.chats", null, None);
         // A yes covers the sends it was asked about, not one that began after.
         var second = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
-        for (var i = 0; i < 200 && target.MutationsInFlight < 2; i++) await Task.Delay(5);
+        await Until(() => target.MutationsInFlight >= 2);
         Check(target.Mark != mark && await slot.ReplaceAsync(true, mark, Replace, refused: () => refused++) == HelperSlot.Busy && replaced == 0 && refused == 2 && slot.IsReady);
         // Under the mark of exactly the sends in flight: sealed, and replaced.
         var asked = 0;
@@ -204,7 +205,7 @@ internal static class HelperSlotChecks
         var slot = Messenger(helpers);
         var helper = await slot.StartAsync("messenger:", null, default, None);
         var send = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
-        for (var i = 0; i < 200 && slot.MutationsInFlight == 0; i++) await Task.Delay(5);
+        await Until(() => slot.MutationsInFlight != 0);
         var replaced = 0;
         Task<string?> Replace(HelperConnection? _) { replaced++; return Task.FromResult<string?>(null); }
 
@@ -312,12 +313,12 @@ internal static class HelperSlotChecks
             // Connection health's Restart: not while a send is in flight on it, and then the helper is let go.
             Task<string?> LetGo(HelperConnection? sealedHelper) => account.LetGoForRestartAsync(sealedHelper!).ContinueWith(_ => (string?)null);
             var send = account.CallAsync("ui.sendText", new { text = "synthetic" }, None);
-            for (var i = 0; i < 200 && account.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            await Until(() => account.Helper.MutationsInFlight != 0);
             Check(await account.Helper.ReplaceAsync(false, null, LetGo) == HelperSlot.Busy && account.IsConnected);
             gate.SetResult();
             try { await send; } catch (Exception) { }
             // The answer reaches the caller before the count of sends in flight is taken down, on its own continuation.
-            for (var i = 0; i < 200 && account.Helper.MutationsInFlight > 0; i++) await Task.Delay(5);
+            await Until(() => account.Helper.MutationsInFlight <= 0);
             Check(await account.Helper.ReplaceAsync(false, null, LetGo) is null && !account.IsConnected && account.Helper.Current is null && account.HelperStopped && helper.HasExited);
         }
 
@@ -346,7 +347,7 @@ internal static class HelperSlotChecks
         var opened = new List<HelperConnection>();
         async Task LiveAgainAsync(int live, string service)
         {
-            for (var i = 0; i < 200 && HelperConnection.LiveCount != live; i++) await Task.Delay(5);
+            await Until(() => HelperConnection.LiveCount == live);
             Check(HelperConnection.LiveCount == live, $"{service}'s stopped helper still counted live");
         }
         try
@@ -361,7 +362,7 @@ internal static class HelperSlotChecks
                 instagram.Adopt(started);
                 Check(HelperConnection.LiveCount == live + 1);
                 helpers.Started[^1].Kill();
-                for (var i = 0; i < 200 && instagram.Helper.Current is not null; i++) await Task.Delay(5);
+                await Until(() => instagram.Helper.Current is null);
                 Check(instagram.Helper.Current is null);
                 await LiveAgainAsync(live, "Instagram");
             }
@@ -376,8 +377,8 @@ internal static class HelperSlotChecks
                 Check(HelperConnection.LiveCount == live + 1);
                 var generation = messenger.HelperGeneration;
                 helpers.Started[^1].Kill();
-                for (var i = 0; i < 200 && messenger.Helper.Current is not null; i++) await Task.Delay(5);
-                await messenger.Recovery.WaitAsync(TimeSpan.FromSeconds(4));
+                await Until(() => messenger.Helper.Current is null);
+                await Within(messenger.Recovery);
                 Check(messenger.Helper.Current is null && messenger.HelperGeneration == generation);
                 await LiveAgainAsync(live, "Messenger");
             }
@@ -399,7 +400,8 @@ internal static class HelperSlotChecks
             var held = await slot.StartAsync("messenger:", null, new(Stopped: _ => { slot.MarkDown(); heard.TrySetResult(); }), None);
             opened.Add(held);
             helpers.Started[^1].Kill();
-            await heard.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(heard.Task);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(50);
             Check(slot.IsCurrent(held) && HelperConnection.LiveCount == before + 1, "a held helper was closed");
             await slot.Release()!.DisposeAsync();
@@ -438,7 +440,7 @@ internal static class HelperSlotChecks
             });
             await using var connection = HelperConnection.Over(process, "reply-helper");
             var reply = connection.CallAsync("ui.chats", null, None);
-            Check(await Task.WhenAny(reply, Task.Delay(TimeSpan.FromSeconds(2))) == reply, $"a {size}-byte reply did not arrive while the helper waited");
+            await Within(reply, $"a {size}-byte reply while the helper waited");
             Check((await reply).GetString() == text, "the reply's text came back changed");
         }
         Console.WriteLine("PASS A helper's reply that fills whole reads with multi-byte characters arrives while its output stays open");
@@ -454,7 +456,7 @@ internal static class HelperSlotChecks
         var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         connection.Disconnected += () => gone.TrySetResult();
         open.SetResult();
-        await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(gone.Task);
         Check(connection.LastError == "the helper closed its output: boom �", "the cut-off character's replacement was lost: " + connection.LastError?.Replace('�', '?'));
         Console.WriteLine("PASS A helper's last stderr line cut off inside a character ends in a replacement character");
     }
@@ -547,7 +549,7 @@ internal static class HelperSlotChecks
             var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             connection.Disconnected += () => gone.TrySetResult();
             open.SetResult();
-            await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(gone.Task);
             Check(connection.LastError == "the connection to the helper failed (IOException)", connection.LastError);
             // One byte a character: the limit is 8 M characters, so more than 8 MB is read, and not much more.
             Check(output.Given > 8L << 20 && output.Given < 12L << 20, $"read {output.Given} bytes of a line past the 8 MB limit");
@@ -562,7 +564,7 @@ internal static class HelperSlotChecks
             var gone = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             connection.Disconnected += () => gone.TrySetResult();
             opened.SetResult();
-            await gone.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(gone.Task);
             Check(connection.LastError == "the helper closed its output: " + new string('b', 200) + " | why it stopped", "stderr's lines were not kept as the first 200 characters of each");
         }
         allocated = GC.GetTotalAllocatedBytes(precise: true) - allocated;

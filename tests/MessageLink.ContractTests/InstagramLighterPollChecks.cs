@@ -36,7 +36,7 @@ internal static class InstagramLighterPollChecks
         clock.Advance(TimeSpan.FromSeconds(19));
         Check(!wait.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(!await Done(wait));
+        Check(!await Within(wait));
         // Ten minutes after the last whole read, the next poll is one; the ones after it read the first page again.
         clock.Advance(TimeSpan.FromMinutes(10) - TimeSpan.FromSeconds(21));
         Check(schedule.Next() == InstagramPollRead.FirstPage);
@@ -63,20 +63,20 @@ internal static class InstagramLighterPollChecks
         clock.Advance(TimeSpan.FromSeconds(59));
         Check(!slow.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(!await Done(slow));
+        Check(!await Within(slow));
 
         // Somebody comes back half way through a minute: the poll asks at once, without the clock moving.
         var waiting = schedule.WaitAsync(0, CancellationToken.None);
         clock.Advance(TimeSpan.FromSeconds(30));
         Check(!waiting.IsCompleted);
         Check(schedule.SetPresent(true));
-        Check(await Done(waiting));
+        Check(await Within(waiting));
         // Once only: after it, the usual twenty seconds.
         var next = schedule.WaitAsync(0, CancellationToken.None);
         clock.Advance(TimeSpan.FromSeconds(19));
         Check(!next.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(!await Done(next));
+        Check(!await Within(next));
 
         // Back within twenty seconds of the last poll: the poll still waits out the twenty, so showing and hiding a
         // window over and over never asks more often than somebody sitting there.
@@ -93,7 +93,7 @@ internal static class InstagramLighterPollChecks
         clock.Advance(TimeSpan.FromSeconds(14));
         Check(!early.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(await Done(early));
+        Check(await Within(early));
         // A return while the poll was reading, not waiting, is simply the next usual wait.
         schedule.SetPresent(false);
         Check(schedule.SetPresent(true));
@@ -101,7 +101,7 @@ internal static class InstagramLighterPollChecks
         clock.Advance(TimeSpan.FromSeconds(19));
         Check(!after.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(!await Done(after));
+        Check(!await Within(after));
         // Present again already: another report of the same is not a second return.
         Check(!schedule.SetPresent(true));
 
@@ -112,13 +112,13 @@ internal static class InstagramLighterPollChecks
         clock.Advance(TimeSpan.FromSeconds(59));
         Check(!failing.IsCompleted);
         clock.Advance(TimeSpan.FromSeconds(1));
-        Check(!await Done(failing));
+        Check(!await Within(failing));
 
         // A wait ends when the poll is cancelled.
         using var stop = new CancellationTokenSource();
         var cancelled = schedule.WaitAsync(0, stop.Token);
         stop.Cancel();
-        try { await cancelled.WaitAsync(TimeSpan.FromSeconds(5)); Check(false); }
+        try { await Within(cancelled); Check(false); }
         catch (OperationCanceledException) { }
         Console.WriteLine("PASS Instagram's poll asks every minute while nobody is looking and once at once on return");
     }
@@ -136,7 +136,7 @@ internal static class InstagramLighterPollChecks
         {
             var wait = schedule.WaitAsync(0, CancellationToken.None);
             clock.Advance(InstagramPollSchedule.PresentInterval);
-            await Done(wait);
+            await Within(wait);
             if (schedule.LedgerDue()) lines++;
             if (schedule.Next() == InstagramPollRead.Sweep) { sweeps++; schedule.Swept(); }
             else first++;
@@ -149,7 +149,7 @@ internal static class InstagramLighterPollChecks
         {
             var wait = schedule.WaitAsync(0, CancellationToken.None);
             clock.Advance(InstagramPollSchedule.AwayInterval);
-            await Done(wait);
+            await Within(wait);
             awayPolls++;
             if (schedule.Next() == InstagramPollRead.Sweep) { awaySweeps++; schedule.Swept(); }
         }
@@ -270,8 +270,6 @@ internal static class InstagramLighterPollChecks
         Check(RecordingFormat.MimeType([.. "ID3"u8, 4], null) == "audio/mpeg" && RecordingFormat.MimeType([], null) == "audio/mpeg");
         Console.WriteLine("PASS Instagram recordings wait for Play and are handed to the player as what their bytes are");
     }
-
-    private static async Task<bool> Done(Task<bool> wait) => await wait.WaitAsync(TimeSpan.FromSeconds(5));
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

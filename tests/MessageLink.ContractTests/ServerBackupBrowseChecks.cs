@@ -98,7 +98,7 @@ internal static partial class ServerBackupChecks
         var paths = NewServer(root, "share-browse", out var protector);
         var service = new ServerBackupService(paths, protector, null, null, "9.9.9", _ => { }) { FileServer = new SmbFileServer(1) };
         var signIn = new BackupDestination("smb", Server: "127.0.0.1", Share: "", Subfolder: "", User: "nobody", Domain: "", Password: "synthetic");
-        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        using var limit = new CancellationTokenSource(Patience);
         Check((await service.BrowseSmbAsync(signIn with { User = "" }, limit.Token)).Outcome == "path");
         Check((await service.BrowseSmbAsync(signIn with { Password = "" }, limit.Token)).Outcome == "path");
         Check((await service.BrowseSmbAsync(signIn with { Share = "a/b" }, limit.Token)).Outcome == "path");

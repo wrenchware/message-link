@@ -56,13 +56,13 @@ internal static partial class DraftOwnerChecks
             composer.Text = words;
             _ = composer.SendCommand.ExecuteAsync(null);
             Task<Draft?> Row(string account) => f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, account), "draft", Group);
-            await WaitAsync(() => Row(A).Result?.Text == words);
+            await Until(() => Row(A).Result?.Text == words);
             return (f, composer, Row);
         }
         async Task BecomeB(Rig f, ComposerViewModel composer)
         {
             f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady);
+            await Until(() => composer.IsReady);
         }
 
         // It goes: out of A's row, with what A had typed beside it left there, and B's box as it was.
@@ -73,12 +73,12 @@ internal static partial class DraftOwnerChecks
             await BecomeB(f, composer);
             Check(composer.Text == "");
             composer.Text = "B is typing";
-            await WaitAsync(() => f.Sender.Sends == 1);
+            await Until(() => f.Sender.Sends == 1);
             Check((await row(A))?.Text == "Kept by A");
             Check(composer.Text == "B is typing");
             Check(await composer.FlushDraftAsync(Group) && (await row(B))?.Text == "B is typing");
             f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text == "Kept by A");
+            await Until(() => composer.IsReady && composer.Text == "Kept by A");
         }
         // Undo: back in A's draft, where it already is, and nowhere in B's.
         {
@@ -89,7 +89,7 @@ internal static partial class DraftOwnerChecks
             Check(composer.Text == "" && await composer.FlushDraftAsync(Group));
             Check(await row(B) is null && (await row(A))?.Text == "Undone as A" && f.Sender.Sends == 0);
             f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text == "Undone as A");
+            await Until(() => composer.IsReady && composer.Text == "Undone as A");
         }
         // Quitting in the wait does the same.
         {
@@ -108,7 +108,7 @@ internal static partial class DraftOwnerChecks
             var filedA = PrivateState.KeyOf(DraftOwners.FileUnder((await f.State.ProfileAsync())!, Group, A), "draft", Group);
             await BecomeB(f, composer);
             f.Store.FailWrite = key => key == filedA;
-            await WaitAsync(() => f.Outbox.ForChat(Group).Single().State == OutgoingState.Rejected);
+            await Until(() => f.Outbox.ForChat(Group).Single().State == OutgoingState.Rejected);
             f.Store.FailWrite = null;
             Check(f.Sender.Sends == 0 && composer.Text == "" && (await row(A))?.Text == "Refused as A" && await row(B) is null);
         }
@@ -120,7 +120,7 @@ internal static partial class DraftOwnerChecks
             var filedA = PrivateState.KeyOf(DraftOwners.FileUnder((await f.State.ProfileAsync())!, Group, A), "draft", Group);
             f.Store.FailWrite = key => key == filedA;
             await BecomeB(f, composer);
-            await WaitAsync(() => f.Sender.Sends == 1);
+            await Until(() => f.Sender.Sends == 1);
             f.Store.FailWrite = null;
             Check(await composer.FlushDraftAsync(Group) && await row(A) is null);
         }
@@ -211,21 +211,21 @@ internal static partial class DraftOwnerChecks
         await composer.SelectAsync(Group);
         composer.Text = "A is typing";
         f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady);
+        await Until(() => composer.IsReady);
         Check(changes == 1 && composer.Text == "" && composer.ChatId == Group);
         // Written now, it is B's; sending it is allowed, and A's words were not what went.
         composer.Text = "B is typing";
         Check(composer.SendCommand.CanExecute(null));
         // Signing out leaves nothing to show: B's words are saved as B's and the box is empty.
         f.Identity.Messenger = null; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady);
+        await Until(() => composer.IsReady);
         Check(composer.Text == "");
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady && composer.Text == "A is typing");
+        await Until(() => composer.IsReady && composer.Text == "A is typing");
         Check(composer.Text == "A is typing");
         // B's words are B's: the account that comes after finds them.
         f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.Text == "B is typing");
+        await Until(() => composer.Text == "B is typing");
         Check(composer.Text == "B is typing" && f.Sender.Sends == 0);
         Console.WriteLine("PASS Changing the Messenger account under an open composer saves the box as the account that wrote it and shows the new account's own");
     }
@@ -256,7 +256,7 @@ internal static partial class DraftOwnerChecks
         Check(index.For(Group) == "B's save");
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
         // The rows are read again for the account, so the line is the stored one a moment later.
-        await WaitAsync(() => index.For(Group) == "Line for A");
+        await Until(() => index.For(Group) == "Line for A");
         Check(index.For(Group) == "Line for A");
         Console.WriteLine("PASS The list's Draft line for a Messenger thread is the signed-in account's, and a late save for another account is not shown");
     }
@@ -413,18 +413,18 @@ internal static partial class DraftOwnerChecks
         await composer.SelectAsync(saved);
         Check(composer.Text == "Typed while unknown");
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady && composer.Text.Contains("Saved for A"));
+        await Until(() => composer.IsReady && composer.Text.Contains("Saved for A"));
         Check(composer.Text == "Saved for A" + Environment.NewLine + "Typed while unknown");
         Check(await composer.FlushDraftAsync(saved));
         Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, saved, A), "draft", saved) is { } filed
             && filed.Text == "Saved for A" + Environment.NewLine + "Typed while unknown");
         // The words typed in the other conversation were filed under the account the moment it was known.
-        await WaitAsync(() => f.Store.Values.Count >= 2);
+        await Until(() => f.Store.Values.Count >= 2);
         Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, other, A), "draft", other) is { Text: "Typed elsewhere" });
         // Nothing was ever filed under the profile alone, where any account's lookup could have found it.
         Check(await f.State.ReadAsync<Draft>(profile, "draft", saved) is null && await f.State.ReadAsync<Draft>(profile, "draft", other) is null);
         // And the rows kept for no account are gone once the account has them.
-        await WaitAsync(() => Unfiled(f) == 0);
+        await Until(() => Unfiled(f) == 0);
         Check(Unfiled(f) == 0 && f.Sender.Sends == 0);
         Console.WriteLine("PASS Words typed while the Messenger account is not known stay in the box and in other conversations, and are saved as the account's once it is known");
     }
@@ -646,12 +646,13 @@ internal static partial class DraftOwnerChecks
         }
         Check(index.For(Group) is null && await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group) is null);
         f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-        await WaitAsync(() => changes >= 4);
+        await Until(() => changes >= 4);
         // Counted from before the change: the account changing is announced inside RefreshAsync, and the reread can be
         // done by the time it returns, so a count taken after it would wait for a third change that never comes.
         var before = changes;
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => changes >= before + 2);
+        await Until(() => changes >= before + 2);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(index.For(Group) is null);
         Console.WriteLine("PASS A draft cleared this session does not come back to the list when the Messenger account changes and returns");
@@ -676,14 +677,14 @@ internal static partial class DraftOwnerChecks
         }
         TypeWhenRead(B, "typed meanwhile");
         f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady);
+        await Until(() => composer.IsReady);
         Check(composer.Text == "Saved for B" + Environment.NewLine + "typed meanwhile");
         Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group) is { Text: "A's words" });
         // Back to the first account, with another keystroke on the way: both are there, and the typed words are saved
         // as its.
         TypeWhenRead(A, "and more");
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady && composer.Text.Contains("A's words"));
+        await Until(() => composer.IsReady && composer.Text.Contains("A's words"));
         Check(composer.Text == "A's words" + Environment.NewLine + "and more" && f.Sender.Sends == 0);
         Check(await composer.FlushDraftAsync(Group));
         Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group) is { } mine && mine.Text == composer.Text);
@@ -747,7 +748,7 @@ internal static partial class DraftOwnerChecks
             Check(composer.SelectReply(Group, "m1", "A's reply target"));
             f.Store.FailWrite = _ => true;
             f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text == "" && !composer.HasReply);
+            await Until(() => composer.IsReady && composer.Text == "" && !composer.HasReply);
             Check(composer.Text == "" && !composer.HasReply && composer.ChatId == Group);
             Check(composer.HasDrafts && !await composer.FlushDraftsAsync() && !composer.DraftsSaved);
             Check(!f.Store.Values.ContainsKey(RowKey(profile, A, Group)));
@@ -770,9 +771,9 @@ internal static partial class DraftOwnerChecks
             Check(composer.SelectReply(Group, "m1", "A's reply target"));
             f.Store.FailWrite = _ => true;
             f.Identity.Messenger = B; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text == "");
+            await Until(() => composer.IsReady && composer.Text == "");
             f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text.Length > 0);
+            await Until(() => composer.IsReady && composer.Text.Length > 0);
             Check(composer.Text == "Words written as A" && composer.HasReply && composer.ReplyPreview == "A's reply target");
             f.Store.FailWrite = null;
             Check(await composer.FlushDraftAsync(Group));
@@ -789,7 +790,7 @@ internal static partial class DraftOwnerChecks
             composer.Text = "Written before signing out";
             f.Store.FailWrite = _ => true;
             f.Identity.Messenger = null; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.Text.Length == 0);
+            await Until(() => composer.IsReady && composer.Text.Length == 0);
             Check(composer.HasDrafts && !await composer.FlushDraftsAsync() && !composer.DraftsSaved);
             f.Store.FailWrite = null;
             Check(await composer.FlushDraftsAsync() && composer.DraftsSaved);
@@ -819,10 +820,11 @@ internal static partial class DraftOwnerChecks
         Check(await composer.FlushDraftAsync(open) && UnfiledText(f, open) == "Carried words");
         f.Store.FailRead = key => key == RowKey(profile, A, open) || key == RowKey(profile, A, elsewhere);
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => composer.IsReady && composer.DraftStorageStatus.StartsWith("Couldn't bring back the saved draft", StringComparison.Ordinal));
+        await Until(() => composer.IsReady && composer.DraftStorageStatus.StartsWith("Couldn't bring back the saved draft", StringComparison.Ordinal));
         // In the box, still sendable as the account's, and saved nowhere under it.
         Check(composer.Text == "Carried words" && composer.IsReady);
         Check(await composer.FlushDraftAsync(open) && await composer.FlushDraftsAsync());
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(500);
         Check(f.Store.Values[RowKey(profile, A, open)].SequenceEqual(saved) && f.Store.Values[RowKey(profile, A, elsewhere)].SequenceEqual(savedElsewhere));
         Check(Unfiled(f) == 2 && UnfiledText(f, open) == "Carried words" && UnfiledText(f, elsewhere) == "Typed elsewhere");
@@ -897,7 +899,7 @@ internal static partial class DraftOwnerChecks
             Check(Unfiled(f) == 1 && UnfiledText(f, typed) == "Words in another conversation" && UnfiledText(f, reset) is null);
             Check(await composer.FlushDraftsAsync() && Unfiled(f) == 1);
             f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-            await WaitAsync(() => Unfiled(f) == 0);
+            await Until(() => Unfiled(f) == 0);
             Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, reset, A), "draft", reset) is null);
             Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, typed, A), "draft", typed) is { Text: "Words in another conversation" });
         }
@@ -922,7 +924,7 @@ internal static partial class DraftOwnerChecks
             // unfiled row.
             f.Store.FailWrite = key => key.StartsWith("draft:", StringComparison.Ordinal);
             f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-            await WaitAsync(() => composer.IsReady && composer.SendCommand.CanExecute(null));
+            await Until(() => composer.IsReady && composer.SendCommand.CanExecute(null));
             Check(composer.Text == "Words that are sent" && composer.SendCommand.CanExecute(null));
             await composer.SendCommand.ExecuteAsync(null);
             Check(f.Sender.Sends == 1);
@@ -934,18 +936,6 @@ internal static partial class DraftOwnerChecks
         Check(await nextRun.RefreshAsync() == A);
         Check(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, chat, A), "draft", chat) is null && Unfiled(f) == 0);
         Console.WriteLine("PASS A send takes the words out of the row kept for no account, whether or not the draft could be saved");
-    }
-
-    // Until done, or a failure naming the line: the waits are what the checks after them stand on. As 400 delays of 5
-    // ms (each about 15 ms on Windows), one that never came true cost six seconds and let its check pass without it.
-    private static async Task WaitAsync(Func<bool> done, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!done())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(4)) throw new Exception($"Draft owner wait at DraftOwnerChecks.cs:{line} never came true");
-            await Task.Delay(5);
-        }
     }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

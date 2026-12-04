@@ -134,6 +134,7 @@ internal static partial class ProtocolMediaChecks
         var before = Reads();
         var asks = Enumerable.Range(0, 5).Select(_ => proxy.ReadImageAsync(shared, inline: true)).ToArray();
         await Within(entered.Task);
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         release.SetResult();
         var results = await Within(Task.WhenAll(asks));

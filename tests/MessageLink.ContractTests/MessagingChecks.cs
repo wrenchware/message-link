@@ -88,7 +88,7 @@ internal static class MessagingChecks
             await vm.OpenAsync(Chat("a"));
             var left = vm.LoadOlderCommand.ExecuteAsync(null);
             await vm.OpenAsync(Chat("b"));
-            await vm.LoadOlderCommand.ExecuteAsync(null).WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(vm.LoadOlderCommand.ExecuteAsync(null));
             lock (asked) Check(asked.Contains(("b", "at-3")));
             Check(vm.Messages.Select(m => m.Message.Id).SequenceEqual(["2", "3"]) && vm.Messages.All(m => m.Message.ChatId == "b"));
             unwinding.SetResult(new Page<ChatMessage>([Message("2", "a")], true, "at-2", null));
@@ -255,6 +255,7 @@ internal static class MessagingChecks
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c")); fail = true; await vm.RefreshCommand.ExecuteAsync(null);
             Check(vm.Messages.Count == 1 && vm.Status == "Offline Previously loaded history may be out of date." && !vm.ShowRecoveryLoading && vm.RefreshCommand.CanExecute(null));
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(200);
             Check(calls == 2);
             var failure = await Record(() => vm.ApplyEventsAsync(reader, [], true, default));
@@ -294,6 +295,7 @@ internal static class MessagingChecks
             renewing = true;
             using var empty = new ConversationViewModel(reader, new(), _ => TimeSpan.FromHours(1)) { InitialFailureGrace = Grace };
             await empty.OpenAsync(Chat("d"));
+            // Fixed: no signal says the code under test went quiet; the wait is real time.
             await Task.Delay(Grace * 2);
             Check(empty.IsWaitingForInitialRecovery && empty.StatusIsAdvisory);
             // A sign-in Google refused, with nothing renewing it, is reported at once.
@@ -323,7 +325,8 @@ internal static class MessagingChecks
             var reader = new Reader { Messages = (_, _) => { Interlocked.Increment(ref calls); throw new BackendException(BackendFailure.NotReady, "Messenger is reconnecting."); } };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c"));
-            Check(await Eventually(() => calls == 6));
+            await Until(() => calls == 6);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(300);
             Check(calls == 6);
         });
@@ -361,7 +364,7 @@ internal static class MessagingChecks
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c"));
             Check(vm.IsWaitingForInitialRecovery);
-            Check(await Eventually(() => !vm.IsWaitingForInitialRecovery));
+            await Until(() => !vm.IsWaitingForInitialRecovery);
             Check(calls >= 2 && !vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory);
         });
         await Test("A successful unchanged recheck settles recovery instead of polling and retrying media forever", async () =>
@@ -375,7 +378,8 @@ internal static class MessagingChecks
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c"));
             Check(vm.IsWaitingForInitialRecovery);
-            Check(await Eventually(() => !vm.IsWaitingForInitialRecovery));
+            await Until(() => !vm.IsWaitingForInitialRecovery);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(300);
             // One recovery signal; the bubble retries only controls whose load failed.
             Check(calls == 2 && !vm.IsWaitingForInitialRecovery && vm.Messages[0].MediaReloadVersion == 1);
@@ -391,6 +395,7 @@ internal static class MessagingChecks
             await vm.OpenAsync(Chat("c"));
             Check(vm.ShowInitialLoading && vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory);
             var recovery = vm.ApplyEventsAsync(reader, [], true, default);
+            // Fixed: no signal says the code under test went quiet; the wait is real time.
             await Task.Delay(Grace * 2);
             Check(vm.ShowInitialLoading && vm.IsBusy && vm.StatusIsAdvisory);
             recovered.SetResult(Page(Message("1", "c"))); await recovery;
@@ -413,6 +418,7 @@ internal static class MessagingChecks
             refreshing = false;
             await quick.ApplyEventsAsync(reader, [new(RealtimeKind.ChatChanged, null, ["c"])], false, default);
             Check(!quick.IsWaitingForInitialRecovery && !quick.ShowRecoveryLoading);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(TimeSpan.FromMilliseconds(600));
             // And the wait that was running when it settled does not arrive afterwards to announce it.
             Check(!quick.ShowRecoveryLoading);
@@ -423,7 +429,7 @@ internal static class MessagingChecks
             { ProgressDelay = TimeSpan.FromMilliseconds(100), StartupQuiet = TimeSpan.Zero };
             await slow.OpenAsync(Chat("c"));
             Check(!slow.ShowRecoveryLoading);
-            Check(await Eventually(() => slow.ShowRecoveryLoading));
+            await Until(() => slow.ShowRecoveryLoading);
             // Leaving the conversation takes it down with it.
             slow.Deselect();
             Check(!slow.ShowRecoveryLoading && !slow.IsWaitingForInitialRecovery);
@@ -433,6 +439,7 @@ internal static class MessagingChecks
             using var vm = new ConversationViewModel(new Reader { Messages = (id, _) => throw new BackendException(BackendFailure.Unavailable, "Offline") }, new()) { InitialFailureGrace = Grace };
             await vm.OpenAsync(Chat("c"));
             Check(vm.ShowInitialLoading && vm.StatusIsAdvisory);
+            // Fixed: no signal says the code under test went quiet; the wait is real time.
             await Task.Delay(Grace * 2);
             Check(!vm.ShowInitialLoading && !vm.StatusIsAdvisory && vm.Status == "Offline");
         });
@@ -453,13 +460,6 @@ internal static class MessagingChecks
     {
         try { await action(); return null; }
         catch (Exception ex) { return ex; }
-    }
-    // Background recovery runs on its own schedule; wait for its outcome instead of sleeping a fixed time.
-    private static async Task<bool> Eventually(Func<bool> condition)
-    {
-        for (var deadline = DateTimeOffset.UtcNow.AddSeconds(5); DateTimeOffset.UtcNow < deadline; await Task.Delay(20))
-            if (condition()) return true;
-        return condition();
     }
     private static Page<ChatMessage> Page(params ChatMessage[] messages) => new(messages, false, null, null);
     private static ChatSummary Chat(string id) => new(id, "account", id, "Network", "single", null, 0, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);

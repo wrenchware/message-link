@@ -141,7 +141,7 @@ internal static class SendingChecks
             await sending;
             Check(renders <= 2);
             // The coalesced render still lands, and the row ends up settled rather than stuck mid-send.
-            for (var waited = 0; waited < 100 && outbox.HasUnsettled; waited++) await Task.Delay(10);
+            await Until(() => !outbox.HasUnsettled);
             Check(!outbox.HasUnsettled);
         });
         await Test("A send still unknown after its background checks reads Not confirmed yet and is never resent", async () =>
@@ -156,12 +156,12 @@ internal static class SendingChecks
             using var history = new ConversationViewModel(new Reader(), new());
             history.AttachOutbox(outbox); await history.OpenAsync(Chat("c"));
             await outbox.SendAsync("c", "hello");
-            for (var waited = 0; waited < 250 && outbox.ForChat("c").Single().State != OutgoingState.Unconfirmed; waited++) await Task.Delay(20);
+            await Until(() => outbox.ForChat("c").Single().State == OutgoingState.Unconfirmed, "the send to become unconfirmed");
             Check(outbox.ForChat("c").Single() is { State: OutgoingState.Unconfirmed } && sends == 1 && lookups == 6);
             // Six: a lookup that throws is "not yet" like any other, so the four quick lookups all run, then the two
             // follow-ups. The outbox knows at once; the row follows within the coalescing window: everything after the
             // message first appearing shares one render. See ConversationViewModel.OutboxChanged.
-            for (var waited = 0; waited < 100 && history.Messages.Single().AttentionText != "Not confirmed yet"; waited++) await Task.Delay(10);
+            await Until(() => history.Messages.Single().AttentionText == "Not confirmed yet");
             Check(history.Messages.Single() is { AttentionText: "Not confirmed yet", ReceiptStage: "sending" } row && row.Status.Contains("won't be sent twice"));
             // Check again (and realtime reconciliation) is a lookup: once the provider knows the message it settles.
             known = true;
@@ -194,6 +194,7 @@ internal static class SendingChecks
             {
                 await journal.LoadAsync();
                 await outbox.SendAsync("c", "hello");
+                // Fixed: nothing signals that the code under test decided to do nothing.
                 await Task.Delay(50);
                 Check(outbox.Unsettled.Count == 1 && sends == 1);
             }
@@ -226,6 +227,7 @@ internal static class SendingChecks
             {
                 await journal.LoadAsync();
                 await outbox.SendAsync("c", "again");
+                // Fixed: nothing signals that the code under test decided to do nothing.
                 await Task.Delay(50);
             }
             outcome = "known";

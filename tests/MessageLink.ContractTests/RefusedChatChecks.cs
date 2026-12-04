@@ -182,10 +182,10 @@ internal static class RefusedChatChecks
         {
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            rig.During = async () => { started.SetResult(); await release.Task.WaitAsync(TimeSpan.FromSeconds(4)); };
+            rig.During = async () => { started.SetResult(); await Within(release.Task); };
             foreach (var day in new[] { 0, 1, 2, 3 }) await rig.LookUpAsync(day, Refusal());
             await rig.LookUpAsync(14, Refusal(), wait: false);
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(started.Task);
             Check(rig.StillDue() == true, "a forget under way was not due");
             await rig.LookUpAsync(14, null, wait: false);
             Check(rig.StillDue() == false, "an answer during the forget left it due");
@@ -317,7 +317,7 @@ internal static class RefusedChatChecks
 
         public async ValueTask DisposeAsync()
         {
-            await Ledger.Counted.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(Ledger.Counted);
             db.Dispose();
             SqliteConnection.ClearAllPools();
             if (owned) Delete(folder);

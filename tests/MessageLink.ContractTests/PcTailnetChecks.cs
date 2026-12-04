@@ -38,7 +38,6 @@ internal static class PcTailnetChecks
         FirewallRules();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     private const string Pin = "4f3c2b1a00112233445566778899aabbccddeeff00112233445566778899aabb";
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
@@ -46,19 +45,9 @@ internal static class PcTailnetChecks
         if (!value) throw new Exception($"Assertion failed at PcTailnetChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static async Task<Exception?> Catch(Func<Task> action)
     {
-        try { await action().WaitAsync(Patience); return null; }
+        try { await Within(action()); return null; }
         catch (Exception ex) { return ex; }
     }
 
@@ -310,6 +299,7 @@ internal static class PcTailnetChecks
             Check(lines.Count("^tailnet exited code=7 restart_s=1$") >= 2 && lines.Count("^tailnet start$") >= 3 && node.Phase == TailnetPhase.Off, lines.ToString());
             // Spaced, doubling: 30, 60, 120 ms... never a tight loop.
             var counted = Volatile.Read(ref starts);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(150);
             Check(Volatile.Read(ref starts) == counted, "a stopped node started again");
             // A missing helper is said once and not tried again.
@@ -348,6 +338,7 @@ internal static class PcTailnetChecks
         var node = new TailnetNode(helper, state, lines.Add, info => { Interlocked.Increment(ref starts); return Stand(info, "exit 3"); });
         node.Start();
         await Until(() => lines.Count("^tailnet signed out from=tailscale$") == 1, "the sign-out");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         Check(Volatile.Read(ref starts) == 1 && !Directory.Exists(state) && File.Exists(Path.Combine(outside, "keep.txt")) && node.Phase == TailnetPhase.Off && !node.Enabled,
             "a signed-out node: " + lines);
@@ -366,15 +357,16 @@ internal static class PcTailnetChecks
         await Until(() => asked.DoorPort is not null, "the helper running");
         var firstDoor = asked.Door;
         Check(firstDoor is { Port: 51029 } d1 && d1.Secret.SequenceEqual(asked.Secret), "the door's port and secret were not read together");
-        await asked.SignOutAsync(again: true).WaitAsync(Patience);
+        await Within(asked.SignOutAsync(again: true));
         await Until(() => lines.Count("^tailnet start$") == 2 && asked.DoorPort is not null, "started again after the sign-out");
         Check(lines.Count("^tailnet signed out from=settings$") == 1 && lines.Count("^tailnet sign_out reply=not_running$") == 1 && !TailnetNode.HasIdentity(state) && asked.Enabled
             && File.Exists(Path.Combine(outside, "keep.txt")), lines.ToString());
         // Each helper gets its own door secret.
         Check(asked.Door is { } d2 && !d2.Secret.SequenceEqual(firstDoor!.Value.Secret), "a new helper was given the last one's door secret");
         // Sign out: the same, and it stays off.
-        await asked.SignOutAsync(again: false).WaitAsync(Patience);
+        await Within(asked.SignOutAsync(again: false));
         await Until(() => asked.Phase == TailnetPhase.Off, "signed out and off");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         Check(Volatile.Read(ref starts) == 2 && !asked.Enabled, "a signed-out node started again: " + lines);
         await asked.StopAsync();
@@ -392,8 +384,9 @@ internal static class PcTailnetChecks
             var crashing = new TailnetNode(helper, state, lines.Add, info => { Interlocked.Increment(ref starts); return Stand(info, "set /p S=& type " + door + "& set /p L=& exit 9", delayed: true); });
             crashing.Start();
             await Until(() => crashing.DoorPort is not null, "the crashing helper running");
-            await crashing.SignOutAsync(again: false).WaitAsync(Patience);
+            await Within(crashing.SignOutAsync(again: false));
             await Until(() => crashing.Phase == TailnetPhase.Off, "a crash during the sign-out");
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
             Check(Volatile.Read(ref starts) == 1 && !TailnetNode.HasIdentity(state) && lines.Count("^tailnet signed out from=settings code=9$") == 1 && lines.Count("restart_s=") == 0,
                 "a helper that crashed while signing out came back: " + lines);
@@ -446,6 +439,7 @@ internal static class PcTailnetChecks
             var node = new TailnetNode(helper, Path.Combine(scratch.Root, "Tailnet"), lines.Add, info => { Interlocked.Increment(ref starts); return Stand(info, "exit 4"); });
             node.Start();
             await Until(() => node.Phase == TailnetPhase.CouldNotStart, "an unreadable state");
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
             Check(Volatile.Read(ref starts) == 1 && node.Unreadable && !node.Enabled && lines.Count("^tailnet exited code=4 reason=unreadable$") == 1, lines.ToString());
             Console.WriteLine("PASS A sealed state this Windows user can't read (exit 4) is said once and never retried; the screen says Tailscale couldn't start");
@@ -602,19 +596,20 @@ internal static class PcTailnetChecks
             _ => (TailnetAnswer.NoConnection, 0),
         };
         var lines = new Lines();
-        var (route, tried) = await TailnetFinder.FindAsync(peers, TailnetFinder.Ports(null, 8788), "home.example", rightPin,
-            (target, ct) => TailnetDial.OpenAsync(door.Port, door.Secret, target, ct), lines.Add, CancellationToken.None).WaitAsync(Patience);
+        var (route, tried) = await Within(TailnetFinder.FindAsync(peers, TailnetFinder.Ports(null, 8788), "home.example", rightPin,
+            (target, ct) => TailnetDial.OpenAsync(door.Port, door.Secret, target, ct), lines.Add, CancellationToken.None));
         Check(route == new TailnetRoute("backup-server", "n7", 8788) && tried >= 3, $"{route} tried={tried}");
         Check(door.Targets.Contains("messagelink-server/n3:8788"), string.Join(",", door.Targets));
         await Until(() => right.Handshakes >= 1, "the server's handshake");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(right.BytesAfter == 0 && wrong.BytesAfter == 0, "something was written after the handshake");
         Check(lines.Count($"^tailnet find outcome=found tried={tried} ms=\\d+$") == 1 && !lines.All().Any(line => line.Contains("server", StringComparison.Ordinal) && !line.StartsWith("tailnet find", StringComparison.Ordinal)), lines.ToString());
         Check(!lines.All().Any(line => line.Contains("backup", StringComparison.Ordinal) || line.Contains("n7", StringComparison.Ordinal)), "the log names a device");
         // Nobody with the pin: none, every candidate asked on each port.
         var none = new Lines();
-        var (missing, all) = await TailnetFinder.FindAsync(peers, [8788], "home.example", pin, (target, ct) => TailnetDial.OpenAsync(door.Port, door.Secret, target, ct), none.Add,
-            CancellationToken.None).WaitAsync(Patience);
+        var (missing, all) = await Within(TailnetFinder.FindAsync(peers, [8788], "home.example", pin, (target, ct) => TailnetDial.OpenAsync(door.Port, door.Secret, target, ct), none.Add,
+            CancellationToken.None));
         Check(missing is null && all == 5 && none.Count("^tailnet find outcome=none tried=5 ms=\\d+$") == 1, none.ToString());
         Console.WriteLine("PASS The finder asks online devices named like a server first, then this account's own, then the rest (at most 24), on the saved, home and default ports, through the door with a TLS handshake alone, and keeps the first that shows the pin; its log names no device");
     }
@@ -672,7 +667,7 @@ internal static class PcTailnetChecks
         closed.Stop();
         var away = RemoteServer.DialerFor(new Uri($"wss://127.0.0.1:{closedPort}/v1/socket"), route, new FakeNode(true, door.Port, door.Secret), lines.Add)!;
         away.HeadStart = TimeSpan.FromMilliseconds(50);
-        Check(await away.ProbeAsync("127.0.0.1", pin, CancellationToken.None).WaitAsync(Patience) && away.LastRoute == "tailnet" && door.Targets.Contains("messagelink-server/n3:9876"),
+        Check(await Within(away.ProbeAsync("127.0.0.1", pin, CancellationToken.None)) && away.LastRoute == "tailnet" && door.Targets.Contains("messagelink-server/n3:9876"),
             "the server was not reached through the door: " + lines);
         Check(!lines.All().Any(line => line.Contains("messagelink", StringComparison.Ordinal) || line.Contains("127.0.0.1", StringComparison.Ordinal)), "a route's log names a device");
 

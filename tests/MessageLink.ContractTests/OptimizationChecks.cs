@@ -153,11 +153,6 @@ internal static class OptimizationChecks
     }
 
     private static void Check(bool value, string reason) { if (!value) throw new Exception(reason); }
-    private static async Task Until(Func<bool> ready)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!ready()) await Task.Delay(10, timeout.Token);
-    }
     private static ChatSummary Chat(string id) => new(id, "synthetic", "Synthetic", "Network", "single", null, 0,
         false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
     private static ChatMessage Message(string id, string chat) => new(id, chat, "synthetic", "Synthetic", DateTimeOffset.UnixEpoch,

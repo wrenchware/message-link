@@ -112,7 +112,7 @@ internal static class ComposerPolishChecks
         backend.MessageGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var revealed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var slow = model.SearchAsync("slow", [], default, rows => { updates.Add(rows); revealed.TrySetResult(); return Task.CompletedTask; });
-        await revealed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(revealed.Task);
         Check(!slow.IsCompleted && updates.Count == 1 && updates[0].Any(row => row.Kind == UnifiedSearchRowKind.Conversation)
             && updates[0].All(row => row.Kind != UnifiedSearchRowKind.Message) && updates[0][^1].Title == "Searching…");
         backend.MessageGate.SetResult();
@@ -127,7 +127,7 @@ internal static class ComposerPolishChecks
         using var cancel = new CancellationTokenSource();
         revealed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         var old = model.SearchAsync("old", [], cancel.Token, rows => { updates.Add(rows); revealed.TrySetResult(); return Task.CompletedTask; });
-        await revealed.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(revealed.Task);
         cancel.Cancel();
         backend.MessageGate = null;
         var newest = await model.SearchAsync("new", [], default, Publish);

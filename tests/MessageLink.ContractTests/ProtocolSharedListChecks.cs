@@ -260,6 +260,7 @@ internal static class ProtocolSharedListChecks
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [.. chats.Select(chat => new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chat.Id, nameof(ChatSetting.Pinned)), pinned))]));
         await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Count) == count, "the burst on B's list");
+        // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 1 && b.Lines.Has($"^shared list applied rows={count} chats={count} ms=\\d+$"),
             string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
@@ -272,6 +273,7 @@ internal static class ProtocolSharedListChecks
             [new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chats[7].Id, nameof(ChatSetting.Pinned)), pinned)]));
         host.Sever();
         await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
+        // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 2 && b.Lines.Has("^shared sync reset=true"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
         Check(Volatile.Read(ref window.PinnedChanges) == pinnedChanges + 2);
@@ -342,7 +344,7 @@ internal static class ProtocolSharedListChecks
         // Outside the checks' interface turn: an awaited load leaves the window's thread free, and the remote change is
         // applied in between.
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await held.Read.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(held.Read.Task);
         var applied = b.Lines.Count(AppliedLine);
         await a.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
         await Until(() => b.Lines.Count("^shared list applied") > applied || b.Lines.Has("^shared list failed"), "the pin reaching B while the refresh waits");
@@ -369,7 +371,7 @@ internal static class ProtocolSharedListChecks
         // The drain's first turn (taking the rows) runs; the second (giving the list what was applied off it) waits.
         window.Ui.HoldAfter(1);
         await a.Preferences.SetAsync(Profile, "messenger:plain", ChatSetting.Pinned, true);
-        await window.Ui.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(window.Ui.Reached.Task);
         // Meanwhile the provider renames the conversation and an event batch reads it and lands: the list is idle
         // again, with the newer row.
         window.Source.Replace(List[6] with { Title = "Renamed by the provider" });
@@ -379,6 +381,7 @@ internal static class ProtocolSharedListChecks
         // The copy taken before the read is not put over it: that row is left, and the burst is applied again from the
         // newer copy.
         await Until(async () => b.Lines.Count(AppliedLine) > 0 && await window.Ui.ReadAsync(() => true), "the held apply");
+        // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         Check((await window.RowAsync("messenger:plain")) is { IsPinned: true, Title: "Renamed by the provider" }, "an older copy's title went over the newer row");
         Check(b.Lines.Has("^shared list applied .* stale=1 ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared list", StringComparison.Ordinal))));
@@ -401,9 +404,10 @@ internal static class ProtocolSharedListChecks
         window.Attach();
         held!.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await held.Read.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(held.Read.Task);
         await a.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
         await Until(async () => (await b.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "B holding A's pin");
+        // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         held.Hold.SetResult();
         await refresh;
@@ -529,7 +533,7 @@ internal static class ProtocolSharedListChecks
             new SharedWrite(SharedRows.ChatPreferenceKey(Profile, "messenger:plain", nameof(ChatSetting.Pinned)), JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}")),
             new SharedWrite(orderKey, JsonSerializer.Deserialize<JsonElement>("[\"messenger:plain\"]")),
         ]));
-        await order.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(order.Reached.Task);
         // Meanwhile the provider renames the conversation and an event batch reads it and lands (the copy the apply was
         // made from is now older).
         window.Source.Replace(List[6] with { Title = "Renamed during the order's read" });
@@ -537,6 +541,7 @@ internal static class ProtocolSharedListChecks
         Check(!window.List.IsBusy && window.List.AllLoadedChats.Single(chat => chat.Id == "messenger:plain").Title == "Renamed during the order's read");
         order.Hold.SetResult();
         await Until(() => b.Lines.Count(AppliedLine) > 0, "the held apply");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Check(await window.RowAsync("messenger:plain") is { IsPinned: true, Title: "Renamed during the order's read" }, "the older copy's title went over the read that landed during the order's read");
         Check(await window.Ui.ReadAsync(() => window.List.PinnedOrderIds.SequenceEqual(["messenger:plain"])));

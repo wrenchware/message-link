@@ -74,7 +74,7 @@ internal static class KeptHistoryChecks
         generation = catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens));
         hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         catalog.Observe([insta, voice], generation);
-        await Until(() => Asked().Length == 4);
+        await UntilDrawn(() => Asked().Length == 4);
         catalog.Invalidate(new(RealtimeKind.Connected, Scope: "gvoice:"));
         hold.TrySetResult();
         await seeding.Idle;
@@ -254,12 +254,7 @@ internal static class KeptHistoryChecks
 
     // An opening asks its read before it draws anything, so a check of what is drawn before the read answers waits
     // for the read to be asked and those rows to be drawn.
-    private static async Task Until(Func<bool> condition)
-    {
-        for (var until = DateTimeOffset.UtcNow.AddSeconds(5); DateTimeOffset.UtcNow < until; await Task.Delay(10))
-            if (Holds(condition)) return;
-        Check(Holds(condition));
-    }
+    private static Task UntilDrawn(Func<bool> condition) => Until(() => Holds(condition));
     // A history still being drawn on another thread can be mid-change, or not hold the rows a condition indexes yet.
     private static bool Holds(Func<bool> condition)
     {

@@ -40,6 +40,7 @@ internal static class ChromiumSignInSmoke
             StartUrl = site.Base + "/web/login";
             var bare = GoogleSignInProfile.CreateAttempt(GoogleSignInProfile.MessagesService);
             var alone = new DirectLauncher(browserPath, headless).LaunchSignIn(bare.Path);
+            // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(6000);
             var seen = site.WebDriver ?? "unknown";
             Say($"SMOKE page webdriver={seen} (no DevTools client)");
@@ -71,7 +72,7 @@ internal static class ChromiumSignInSmoke
             clock.Restart();
             var run = driver.RunAsync(output, 1280, 800, limit.Token);
 
-            var first = await Task.WhenAny(Wait(() => output.Count > 0), run);
+            var first = await Task.WhenAny(Until(() => output.Count > 0, "the first screencast picture"), run);
             Expect(output.Count > 0, $"the first screencast picture arrived frames={output.Count} view={output.ViewWidth}x{output.ViewHeight} jpeg_bytes={output.FirstBytes} ms={clock.ElapsedMilliseconds}");
             if (output.Count == 0) { limit.Cancel(); return 1; }
             // The picture is a JPEG (its first bytes), and the page's size is what pointer positions are in.
@@ -127,12 +128,6 @@ internal static class ChromiumSignInSmoke
 
     private static bool Local(string? url, string path) => Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.Host == "127.0.0.1" && uri.AbsolutePath.StartsWith(path, StringComparison.Ordinal)
         && (path != "/web/config" || uri.AbsolutePath == "/web/config");
-
-    private static async Task Wait(Func<bool> condition)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition() && clock.Elapsed < TimeSpan.FromSeconds(30)) await Task.Delay(20);
-    }
 
     private sealed class Output : IRemoteSignInOutput
     {
@@ -193,7 +188,7 @@ internal static class ChromiumSignInSmoke
             public async ValueTask DisposeAsync()
             {
                 Kill();
-                try { await Exited.WaitAsync(TimeSpan.FromSeconds(5)); } catch (Exception) { }
+                try { await Within(Exited); } catch (Exception) { }
                 process.Dispose();
             }
 

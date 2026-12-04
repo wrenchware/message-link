@@ -102,7 +102,6 @@ internal static class ProtocolSupportWindowChecks
         });
         await server.StartAsync();
         var lines = new StateImportChecks.Lines();
-        var patience = TimeSpan.FromSeconds(20);
         for (var version = ProtocolVersion.Supported; version <= ProtocolVersion.Current; version++)
         {
             using var pc = new TestKit.Pc();
@@ -111,28 +110,28 @@ internal static class ProtocolSupportWindowChecks
             var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(pc.Root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new TestKit.XorProtector());
             using var client = new ProtocolClient(MessageLink.App.Services.RemoteServer.Connector(settings, token, binding, "0.1.404", "Older PC", lines.Add), "0.1.404", log: lines.Add,
                 protocol: version, minProtocol: ProtocolVersion.Minimum);
-            await client.ConnectAsync().WaitAsync(patience);
+            await Within(client.ConnectAsync());
             Check(client.Version == version, $"a client of {version} was served at {client.Version}");
 
-            var chats = await client.CallAsync<ChatsListParams, MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatSummary>>(ProtocolMethods.ChatsList, new ChatsListParams()).WaitAsync(patience);
-            var page = await client.CallAsync<MessagesPageParams, MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatMessage>>(ProtocolMethods.MessagesPage, new MessagesPageParams("chat-1")).WaitAsync(patience);
+            var chats = await Within(client.CallAsync<ChatsListParams, MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatSummary>>(ProtocolMethods.ChatsList, new ChatsListParams()));
+            var page = await Within(client.CallAsync<MessagesPageParams, MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatMessage>>(ProtocolMethods.MessagesPage, new MessagesPageParams("chat-1")));
             Check(chats.Items.Count == 2 && page.Items.Count == 2 && page.Items[0].ChatId == "chat-1", $"a client of {version} could not read");
             var sends = fake.CallsOf(ProtocolMethods.MessagesSend);
             var send = new SendTextParams($"window-{version}", "chat-1", "hello");
-            var receipt = await client.MutateAsync<SendTextParams, MessageLink.Core.Services.SendReceipt>(ProtocolMethods.MessagesSend, send).WaitAsync(patience);
-            var repeat = await client.MutateAsync<SendTextParams, MessageLink.Core.Services.SendReceipt>(ProtocolMethods.MessagesSend, send).WaitAsync(patience);
+            var receipt = await Within(client.MutateAsync<SendTextParams, MessageLink.Core.Services.SendReceipt>(ProtocolMethods.MessagesSend, send));
+            var repeat = await Within(client.MutateAsync<SendTextParams, MessageLink.Core.Services.SendReceipt>(ProtocolMethods.MessagesSend, send));
             Check(receipt.ChatId == "chat-1" && repeat.PendingMessageId == receipt.PendingMessageId && fake.CallsOf(ProtocolMethods.MessagesSend) == sends + 1, $"a client of {version} sent twice or not at all");
 
             // A state of this round's own, told from the one a feed starts with (the last appended): the client must be
             // given it.
-            var feed = await client.SubscribeEventsAsync(null, null).WaitAsync(patience);
+            var feed = await Within(client.SubscribeEventsAsync(null, null));
             var state = ProtocolTransportChecks.FakeState() with { Revisions = new MessageLink.Protocol.AccountRevisions(Messenger: 1000 + version) };
             events.AppendState(state);
             EventItem? item;
-            do item = await feed.ReadAsync().WaitAsync(patience);
+            do item = await Within(feed.ReadAsync());
             while (item is not null && item.State?.Revisions.Messenger != 1000 + version);
             Check(item?.State is { } seen && seen.Scopes.Count == state.Scopes.Count, $"a client of {version} was not given the host's state");
-            var rows = await client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new StateSyncParams()).WaitAsync(patience);
+            var rows = await Within(client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new StateSyncParams()));
             Check(rows.Epoch.Length > 0, $"a client of {version} could not read the shared state");
         }
         Check(server.Lines.All.Count(line => line.StartsWith("protocol hello version=", StringComparison.Ordinal)) >= ProtocolVersion.Current - ProtocolVersion.Supported + 1);

@@ -141,7 +141,7 @@ internal static class MessengerFixChecks
             messenger.StopTaken = () => { messenger.StopTaken = null; messenger.Adopt(replacement); };
             // Ending its input ends the stand-in, and its pump announces the stop before the close returns.
             await stopped.DisposeAsync();
-            await messenger.Recovery.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(messenger.Recovery);
             Check(messenger.StopTaken is null);
             Check(messenger.Helper.IsCurrent(replacement));
             Check(Volatile.Read(ref reached) == 0);
@@ -175,7 +175,7 @@ internal static class MessengerFixChecks
             sealedHelper = Silent();
             messenger.Adopt(sealedHelper);
             Check(messenger.Helper.MarkReady(sealedHelper));
-            var code = await messenger.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+            var code = await Within(messenger.RestartAsync(force: false));
             Check(code is not null && messenger.Helper.Current is null && messenger.Helper.State == HelperState.Down);
             Check(HelperConnection.LiveCount == live && helpers.Started.Count == 0 && messenger.RestartRefusal() is null);
         }

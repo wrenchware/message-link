@@ -10,8 +10,6 @@ using MessageLink.Presentation.ViewModels;
 internal static class LabelChecks
 {
     private static readonly DateTimeOffset At = new(2026, 9, 23, 12, 0, 0, TimeSpan.Zero);
-    // The longest any one await of a check here waits: below the harness's 5 s.
-    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(4);
 
     public static async Task RunAsync()
     {
@@ -264,19 +262,19 @@ internal static class LabelChecks
         labels.Changed += (_, _) => Interlocked.Increment(ref notified);
         await labels.EnsureLoadedAsync();
         var other = labels.Create("Other", "green");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         store.Hold = new TaskCompletionSource();
         store.FailNext = true;
         var lost = labels.Create("Lost", "blue");
         var created = labels.LastSave;
         // The create's write is taken (and held) before the next two are made.
-        await store.Begun(2).WaitAsync(Limit);
+        await Within(store.Begun(2));
         Check(labels.Rename(lost.Id, "Renamed") && labels.Recolor(other.Id, "purple"));
         var recolored = labels.LastSave;
         Check(notified == 4 && labels.Find(lost.Id)?.Name == "Renamed");
         store.Hold.SetResult();
         Check(await Fails(created) && !await Fails(recolored));
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         Check(labels.Find(lost.Id) is null && labels.Find(other.Id)?.Color == "purple" && Volatile.Read(ref notified) == 5);
         lock (told) Check(told.SequenceEqual([new LabelChange(LabelChangeKind.Create, lost.Id), new LabelChange(LabelChangeKind.Rename, lost.Id)]));
         var reopened = new LabelStore(state);
@@ -286,7 +284,7 @@ internal static class LabelChecks
 
         static async Task<bool> Fails(Task save)
         {
-            try { await save.WaitAsync(Limit); return false; }
+            try { await Within(save); return false; }
             catch (IOException) { return true; }
         }
     }
@@ -299,24 +297,24 @@ internal static class LabelChecks
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         const string Otherwise = "Could not change this conversation's labels. Try again.";
         store.Hold = new TaskCompletionSource();
         var shown = false;
         var answer = labels.SetAndSaveAsync("gm:one", work.Id, true, Otherwise, () => shown = true);
         Check(shown && labels.Has("gm:one", work.Id) && !answer.IsCompleted);
         store.Hold.SetResult();
-        Check(await answer.WaitAsync(Limit) == ConsoleActionResult.Done);
+        Check(await Within(answer) == ConsoleActionResult.Done);
         // Nothing to change answers at once.
-        Check(await labels.SetAndSaveAsync("gm:one", work.Id, true, Otherwise).WaitAsync(Limit) == ConsoleActionResult.Done);
+        Check(await Within(labels.SetAndSaveAsync("gm:one", work.Id, true, Otherwise)) == ConsoleActionResult.Done);
         store.Hold = null;
         store.FailNext = true;
-        Check(await labels.SetAndSaveAsync("gm:two", work.Id, true, Otherwise).WaitAsync(Limit) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise) && !labels.Has("gm:two", work.Id));
+        Check(await Within(labels.SetAndSaveAsync("gm:two", work.Id, true, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise) && !labels.Has("gm:two", work.Id));
         // A label gone meanwhile (another device deleted it) is not done.
-        Check(await labels.SetAndSaveAsync("gm:one", "no-such-label", true, Otherwise).WaitAsync(Limit) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise));
+        Check(await Within(labels.SetAndSaveAsync("gm:one", "no-such-label", true, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise));
         tokens.Profile = null;
         await labels.EnsureLoadedAsync();
-        Check(await labels.SetAndSaveAsync("gm:one", work.Id, false, Otherwise).WaitAsync(Limit) == new ConsoleActionResult(ConsoleActionOutcome.Refused, LabelStore.Refused));
+        Check(await Within(labels.SetAndSaveAsync("gm:one", work.Id, false, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, LabelStore.Refused));
         Console.WriteLine("PASS Labels: mlink's label command is done only once its write lands, says the window's words when it fails, and is refused while there are no labels to change");
     }
 
@@ -328,19 +326,19 @@ internal static class LabelChecks
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue");
-        await labels.Settled.WaitAsync(Limit);
+        await Within(labels.Settled);
         var hold = store.HoldRead = new TaskCompletionSource();
         var reload = labels.ReloadAsync();
-        await store.ReadBegun.Task.WaitAsync(Limit);
+        await Within(store.ReadBegun.Task);
         Check(Throws<InvalidOperationException>(() => labels.Set("gm:one", work.Id, true)) && !reload.IsCompleted);
         // A second reload waits its turn behind the first; the book is not settled until it too has read.
         var reads = store.Reads;
         var settled = labels.Settled;
         var again = labels.ReloadAsync();
         hold.SetResult();
-        await settled.WaitAsync(Limit);
+        await Within(settled);
         Check(store.Reads == reads + 1);
-        await Task.WhenAll(reload, again).WaitAsync(Limit);
+        await Within(Task.WhenAll(reload, again));
         Check(labels.Set("gm:one", work.Id, true) && labels.Has("gm:one", work.Id));
         Console.WriteLine("PASS Labels: while a reload reads the book again a change is refused, a reload queued behind it keeps the book unsettled until it has read, and once read, changes are taken");
     }

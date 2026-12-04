@@ -27,7 +27,7 @@ internal static class MessengerHistoryRecoveryChecks
             frames.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(frame));
             return Task.CompletedTask;
         }, () => { });
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(Patience);
         var send = requests.CallAsync("ui.sendText", null, deadline.Token, priority: true);
         var frame = await frames.Reader.ReadAsync(deadline.Token);
         var clock = new Clock();

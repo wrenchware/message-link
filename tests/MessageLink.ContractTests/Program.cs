@@ -988,12 +988,12 @@ await Test("Turning diagnostics off stops every log writing, and turning it back
         MessageLink.App.Services.Diagnostics.Recording = true;
         var start = Length(file);
         MessageLink.App.Services.AppLog.Write("contract check line");
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (Length(file) == start && waited.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(20);
+        await Until(() => Length(file) > start);
         Check(Length(file) > start);
         MessageLink.App.Services.Diagnostics.Recording = false;
         var before = Length(file);
         for (var i = 0; i < 50; i++) MessageLink.App.Services.AppLog.Write("contract check line");
+        // Fixed: the log writes in the background and nothing signals that it has dropped lines it will never write.
         await Task.Delay(200);
         Check(Length(file) == before);
     }

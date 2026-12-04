@@ -204,7 +204,7 @@ internal static class ServerStandingChecks
         var calls = 0;
         place.Node = new NodeReading(TailnetPhase.Running, null, false, _ => { Interlocked.Increment(ref calls); return waiting.Task; });
         var first = standing.RefreshPathAsync();
-        for (var spin = 0; Volatile.Read(ref calls) == 0 && spin < 200; spin++) await Task.Delay(5);
+        await Until(() => Volatile.Read(ref calls) != 0);
         Check(!await standing.RefreshPathAsync() && calls == 1, "a second question at once");
         waiting.SetResult("direct");
         Check(await first && standing.Path == "direct");
@@ -476,7 +476,7 @@ internal static class ServerStandingChecks
         });
         var address = $"127.0.0.1:{port}";
         standing.Pasted(new PastedServer(address, Convert.ToHexStringLower(Pin), "123456", Route));
-        using (var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4)))
+        using (var limit = new CancellationTokenSource(Patience))
         {
             var connected = await standing.ConnectAsync(address, Convert.ToHexStringLower(Pin), "123456", limit.Token);
             Check(connected.Outcome != ConnectOutcome.Connected, connected.Outcome.ToString());

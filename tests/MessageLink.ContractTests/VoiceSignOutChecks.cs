@@ -98,7 +98,7 @@ internal static class VoiceSignOutChecks
         var key = await rig.SaveAsync("+15550195", null);
         var reading = rig.Protector.HoldNextRead();
         var removal = rig.Admin.RemoveAccountAsync(ServerAccountProviders.GoogleVoice, key);
-        await reading.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(reading);
         var restore = rig.Accounts.RestoreAsync();
         await Until(() => rig.Helpers.Started.Any(helper => helper.Asked.Contains("session")), "the restore's helper reaching its listing");
         rig.Protector.Release();
@@ -143,7 +143,7 @@ internal static class VoiceSignOutChecks
             foreach (var row in kept.Where(row => row.Value == gone)) kept.TryRemove(row.Key, out _);
         };
         var removal = rig.Admin.RemoveAccountAsync(ServerAccountProviders.GoogleVoice, key);
-        await forgetting.Task.WaitAsync(TimeSpan.FromSeconds(4));
+        await Within(forgetting.Task);
         var again = Task.Run(async () =>
         {
             var account = await rig.Accounts.AddAsync(new() { ["SID"] = number }, rig.Profile());
@@ -151,6 +151,7 @@ internal static class VoiceSignOutChecks
             return account;
         });
         await Until(() => rig.Helpers.Started.Count(helper => helper.Asked.Contains("session")) == 2, "the new sign-in reaching its listing");
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(100);
         Check(!again.IsCompleted && rig.Accounts.Accounts.All(account => account.Key != key), "the number was listed again while what the server kept of it was forgotten");
         release.SetResult();
@@ -218,16 +219,6 @@ internal static class VoiceSignOutChecks
         Check(rig.Accounts.Accounts.Count == 0 && !Directory.Exists(rig.Folder(key)) && rig.Helpers.Started.Single().HasExited && rig.Browser.Deleted.SequenceEqual([profileId]));
         await Until(() => rig.Heard(RealtimeKind.Disconnected, key), "the listed number's end");
         Console.WriteLine("PASS A listed Voice number removed on the server's page ends its helper, loses its session and profile, and is told as gone");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        for (var waited = 0; waited < 4000; waited += 10)
-        {
-            if (condition()) return;
-            await Task.Delay(10);
-        }
-        throw new TimeoutException(what + " never came");
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

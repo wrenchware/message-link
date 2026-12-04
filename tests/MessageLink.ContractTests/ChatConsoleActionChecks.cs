@@ -246,6 +246,7 @@ internal static partial class ChatConsoleChecks
         await Until(() => env.Replies.Replies.Count == 1);
         Check(env.Replies.Replies[0] == ("messenger:alex", "a3", "on my way") && env.Sender.Sends == 0 &&
             Lines(session).Any(l => l.Line is { Kind: ConsoleLineKind.Outgoing, Body: var body } && body.Contains("on my way", StringComparison.Ordinal)));
+        // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(50);
         Check(env.Replies.Replies.Count == 1);
 

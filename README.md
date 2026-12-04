@@ -23,16 +23,37 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 
 *Screenshots are from the built-in demo. More screenshots are on the [Windows](https://wrenchware.github.io/message-link/windows/) and [Android](https://wrenchware.github.io/message-link/android/) pages.*
 
-## Install
+## Where to start
 
-- **Server on Linux** (Docker, Unraid, Proxmox or systemd): [`docker/messages-server/README.md`](docker/messages-server/README.md).
-- **Windows app** and **Android app**: build them from source for now. The Windows app is a test-signed Store package
-  ([`docs/release.md`](docs/release.md), "The Store package" and "Installing the test package") and runs its own
-  server on the PC. Android: [`docs/android.md`](docs/android.md).
-- **Hermes Agent reports**: [`integrations/hermes-messagelink/README.md`](integrations/hermes-messagelink/README.md).
+- **Want to run a server?** [Install Message Link Server](docker/messages-server/README.md) on Unraid, Proxmox, Docker
+  or Linux with systemd.
+- **Want to use the Windows app?** Build it from source and [install the test package](docs/release.md#installing-the-test-package).
+  It runs its own server on the PC. Press F1 in the app for [the guide](src/MessageLink.Presentation/Help/guide.md).
+- **Want to use the Android app?** Build it from source with [the Android guide](docs/android.md).
+- **Want Hermes Agent to send you reports?** Set up [`ml-report`](integrations/hermes-messagelink/README.md).
+- **Want to build from source?** Start with [the development guide](docs/development.md) and
+  [the architecture](ARCHITECTURE.md).
+- **Looking for a doc?** [`docs/README.md`](docs/README.md) lists every one.
+- **Found a bug?** [Open an issue](https://github.com/wrenchware/message-link/issues/new/choose).
+- **Found a security problem?** Report it privately, as [`SECURITY.md`](SECURITY.md) describes.
 
-The app has an in-app guide, opened with F1. Its source is
-[`src/MessageLink.Presentation/Help/guide.md`](src/MessageLink.Presentation/Help/guide.md).
+## What each client does
+
+| Feature                                   | Windows app | Android | `mlink` | Server page |
+| ----------------------------------------- | ----------- | ------- | ------- | ----------- |
+| Read and send messages                    | Yes         | Yes     | Yes     | No          |
+| Send photos, files and voice messages     | Yes         | Yes     | No      | No          |
+| React, reply and edit                     | Yes         | Yes     | Yes     | No          |
+| Search every conversation                 | Yes         | Yes     | Yes     | No          |
+| Send later                                | Yes         | Yes     | No      | No          |
+| Pin, label, mute and archive              | Yes         | Yes     | Yes     | No          |
+| Merge conversations                       | Yes         | Yes     | No      | No          |
+| Notifications                             | Yes         | Yes     | No      | No          |
+| Chat with Hermes and approve its commands | Yes         | Yes     | Yes     | No          |
+| Read the server's log                     | Yes         | No      | Yes     | Yes         |
+| Sign in to accounts, add devices, backups | No          | No      | No      | Yes         |
+
+On a PC that runs its own server, the Windows app opens the server page in a window of its own.
 
 ## Build
 
@@ -45,15 +66,10 @@ dotnet run --project tests\MessageLink.ContractTests --no-build
 powershell -NoProfile -File tools\Run-DevBuild.ps1 -Preview        # isolated sample inbox, no accounts
 ```
 
-Never start the Debug `MessageLink.exe` directly. Without `MESSAGELINK_DATA_ROOT` set, it opens the installed app's
-real data.
-
-Further reading:
-
-- [`CONTRIBUTING.md`](CONTRIBUTING.md): issues, and what to know before pointing a build at your own accounts.
-- [`docs/development.md`](docs/development.md): the development setup.
-- [`docs/PROVIDERS.md`](docs/PROVIDERS.md): what each service allows and how it has behaved.
-- [`AGENTS.md`](AGENTS.md): the project's working rules for build, test, live-account safety and wording.
+> [!WARNING]
+> A development build started without `MESSAGELINK_DATA_ROOT` opens the installed app's real data and real
+> accounts. Messages you send from it reach real people. Start development builds with `tools\Run-DevBuild.ps1`,
+> which gives each one its own data folder.
 
 This public repository starts from a single snapshot of the private development history.
 

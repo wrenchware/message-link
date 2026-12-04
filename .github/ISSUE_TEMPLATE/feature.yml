@@ -1,0 +1,48 @@
+name: Feature
+description: Ask for a new feature or a change to one.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Search the closed issues first: an idea closed as not planned says why. Issues are public, so leave out
+        message text, contact names, phone numbers and account identifiers.
+  - type: dropdown
+    id: client
+    attributes:
+      label: Where it belongs
+      multiple: true
+      options:
+        - Windows app
+        - Android app
+        - mlink
+        - Server page
+        - Server
+    validations:
+      required: true
+  - type: dropdown
+    id: service
+    attributes:
+      label: Service
+      multiple: true
+      options:
+        - Google Messages
+        - Messenger
+        - Google Voice
+        - Instagram
+        - Hermes
+        - None or all of them
+    validations:
+      required: true
+  - type: textarea
+    id: want
+    attributes:
+      label: What you want to do
+      description: What you would do, and what Message Link would show you.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What you do today
+      description: How you do it now, if you can.

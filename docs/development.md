@@ -161,3 +161,38 @@ Message Link, Message Link Server and its Messenger helper first.
   history counts and sanitized diagnostics, without sending or marking read.
 - `... -- --media-check <helper exe> <six-character media tag>`: downloads one ordinary attachment and reports byte
   counts only.
+
+## Troubleshooting
+
+Each entry is titled by the text the tool prints.
+
+### `Refusing to run the development copy on the installed app's data`
+
+`tools\Run-DevBuild.ps1` was given a data folder inside `%LOCALAPPDATA%\Message Link` or `%LOCALAPPDATA%\Packages`,
+where the installed app keeps its data. Leave out `-DataRoot`, or give it a folder outside both.
+
+### `Sample previews require a fresh empty data folder.`
+
+`tools\Run-DevBuild.ps1 -Preview` was given a `-DataRoot` that already holds files. Leave out `-DataRoot` and the
+script makes a new folder under `%TEMP%`, or give it an empty one.
+
+### `Build the solution first; ... was not found.`
+
+`tools\Run-DevBuild.ps1` or `tools\Run-Probes.ps1` found no Debug `MessageLink.exe` or `MessageLinkServer.exe`. Run
+`dotnet build MessageLink.slnx -p:Platform=x64`.
+
+### `The Debug build is older than ...; run dotnet build MessageLink.slnx -p:Platform=x64 first.`
+
+`tools\Run-Probes.ps1` found a source file newer than the built `MessageLink.dll`. Probes on an old build pass while
+skipping newer checks. Rebuild, with `--no-incremental` if the message comes back.
+
+### `error MSB3027`
+
+The build could not copy into a `bin` folder that a running harness or a development copy holds open. Don't stop the
+harness. Build to a scratch folder with `-p:OutDir=<folder>\` and run `--only` from there, or start a copy built there
+with `tools\Run-DevBuild.ps1 -Exe`.
+
+### `SLOW <seconds> s up to: <check>`
+
+A harness check took over 5 seconds, which fails the run. Shorten the timer property the check waits on instead of
+waiting it out.

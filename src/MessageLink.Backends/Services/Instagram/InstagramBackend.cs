@@ -138,7 +138,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     /// <summary>Resumes the saved session. Returns -1 when there is none this Windows user can read.</summary>
     /// <param name="automatic">
-    /// True for the launch restore and for recovery, neither of which may undo a close somebody asked for.
+    /// True for the launch restore and for recovery, neither of which may undo a close somebody asked for, nor replace a
+    /// helper another start put in place: that one stays, and its conversations are the answer.
     /// </param>
     public Task<int> ResumeAsync(bool automatic = false, CancellationToken cancellationToken = default) =>
         ResumeAsync(StartLockedAsync, automatic, cancellationToken);
@@ -146,9 +147,26 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // The login hook lets the offline contracts use a store-only login in place of a provider executable.
     internal async Task<int> ResumeAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic, CancellationToken cancellationToken = default)
     {
+        if (await ResumeUnlessInPlaceAsync(start, automatic, cancellationToken) is { } shown) return shown;
+        InstagramLog.Write("instagram resume stood_aside");
+        return Shown().Length;
+    }
+
+    // Resumes under the start lock, or, for an automatic resume (the launch restore's, a recovery's), answers null with
+    // nothing signed in, closed or taken when a helper is already in place once it holds the lock: a Reconnect or a
+    // sign-in that took the lock first. The start would close that helper, cutting off a send begun on it, whose outcome
+    // is then unknown, and sign the account in a second time. Asked here, under the lock the resume holds, because
+    // whoever came first may have put its helper in place after the caller last looked.
+    private async Task<int?> ResumeUnlessInPlaceAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic,
+        CancellationToken cancellationToken)
+    {
         await Helper.EnterAsync(cancellationToken);
         var shown = -1;
-        try { shown = await ResumeLockedAsync(start, automatic, cancellationToken); }
+        try
+        {
+            if (automatic && helper is not null) return null;
+            shown = await ResumeLockedAsync(start, automatic, cancellationToken);
+        }
         finally { LeaveAfterResume(shown); }
         return shown;
     }
@@ -796,6 +814,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// <summary>Attempts taken from the recovery budget now, for the checks.</summary>
     internal int RecoveryAttemptsUsed { get { lock (recovery) return recovery.Used; } }
 
+    /// <summary>The recovery a stop started last, for the checks to wait on.</summary>
+    internal Task Recovering { get; private set; } = Task.CompletedTask;
+
     // Puts a started helper in place with its events and its stop. The checks put their stand-in helpers in place here
     // too, so a pipe that fails under them stops them as it stops a real one.
     internal void Adopt(HelperConnection started) =>
@@ -818,7 +839,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         lock (recovery) declined = recovery.Refuse(reached, uptime, Helper.IsClosing, refusedWith);
         // How it ended in fixed words only: the helper's standard error is runtime output that can quote anything.
         InstagramLog.Write(InstagramLog.HelperStopped(uptime, reached, stopped.LastError, declined));
-        if (declined is null) { reconnectComing = true; _ = RecoverAsync(stopped); }
+        if (declined is null) { reconnectComing = true; Recovering = RecoverAsync(stopped); }
         // One that never connected belongs to whoever was starting it, and that caller says what happens next.
         else if (declined != "never_ready") ExpectReconnect(false);
     }
@@ -843,14 +864,19 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 Helper.Leave();
                 if (helper is not null || Helper.IsClosing || Interlocked.CompareExchange(ref handedBack, null, stopped) != stopped)
                 {
-                    InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
-                    if (!IsConnected) ExpectReconnect(false);
+                    StoodAside(attempt);
                     return;
                 }
             }
             try
             {
-                var shown = await ResumeAsync(automatic: true);
+                // A start that took the lock after the look above (a Reconnect) is stood aside for too, under the lock
+                // this resumes with.
+                if (await ResumeUnlessInPlaceAsync(StartLockedAsync, automatic: true, CancellationToken.None) is not { } shown)
+                {
+                    StoodAside(attempt);
+                    return;
+                }
                 if (shown < 0) { last = "saved_session_" + (SavedSessionProblem ?? "unreadable"); break; }
                 InstagramLog.Write($"instagram helper recovered attempt={attempt} conversations={shown}");
                 return;
@@ -865,6 +891,16 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         lock (recovery) used = recovery.Used;
         InstagramLog.Write($"instagram helper recovery gave_up attempts={used} code={last ?? "budget_spent"}");
         ExpectReconnect(false);
+    }
+
+    // The start recovery stood aside for decides it. The attempt recovery took stays taken although nothing signed in:
+    // only a restart the user asked for that stopped nothing hands its attempt back (InstagramRecovery.Refund), and a
+    // budget that errs this way allows fewer sign-ins, never more. A helper that then stays connected two minutes gives
+    // it back whole.
+    private void StoodAside(int attempt)
+    {
+        InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
+        if (!IsConnected) ExpectReconnect(false);
     }
 
     // Pictures come through the helper, which holds the session Instagram's urls are fetched with. The app never

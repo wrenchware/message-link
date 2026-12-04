@@ -30,6 +30,8 @@ internal static class HelperRestartChecks
         await InstagramRefusedSealRefundsAsync();
         await InstagramRestartBesideStartAsync();
         await InstagramStopDuringRestartAsync();
+        await InstagramRecoveryBesideReconnectAsync();
+        await InstagramAutomaticResumeBesideConnectedAsync();
         await InstagramReadOfRequestAsync();
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
@@ -576,6 +578,130 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS A helper that stops by itself while Instagram's restart prepares is closed, and resumed once by its recovery, spending what recovery alone would");
     }
 
+    // Recovery looks, finds no helper in place and goes to resume, and a Reconnect takes the start lock before it does
+    // and connects. Recovery asks again under the lock it resumes with, finds the Reconnect's helper in place and stands
+    // aside: that helper is not closed, a send begun on it completes once, Instagram is signed in once after the stop
+    // (by the Reconnect), and the budget holds the attempt recovery took and the one the Reconnect took, as it would had
+    // recovery stood aside at its first look. The gap is held open where a restart hands recovery its turn back
+    // (RestartAsync): the helper stops while the restart holds the lock, recovery waits for the restart, and the
+    // Reconnect queues behind recovery, so it takes the lock as soon as recovery has looked and let it go; it reads the
+    // session only once recovery has taken its turn back. The helpers are stand-ins that sign in, connect and list
+    // nothing; a send answers only when the check says.
+    private static async Task InstagramRecoveryBesideReconnectAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-beside-reconnect-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var protector = new EveryRead();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sends = 0;
+            var helpers = new FakeHelper(async (method, _, token) =>
+            {
+                if (method == "ui.sendText") { Interlocked.Increment(ref sends); await answer.Task.WaitAsync(token); }
+                return method switch
+                {
+                    "hello" => new { protocol = 2 },
+                    "session" => new { accountKey = account, seqID = 1 },
+                    "ui.chats" => Array.Empty<object>(),
+                    _ => new { },
+                };
+            });
+            backend.Helper.Launcher = helpers;
+            Check(await backend.ResumeAsync(automatic: true) == 0 && backend.IsConnected);
+            var running = helpers.Started[^1];
+            var pausing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            // Completed with its continuations inline, so recovery is waiting for the start lock before the Reconnect
+            // asks for it.
+            var paused = new TaskCompletionSource();
+            backend.RecoveryPause = _ => { pausing.TrySetResult(); return paused.Task; };
+            var handedBack = typeof(InstagramBackend).GetField("handedBack", Private)!;
+            var reconnecting = new TaskCompletionSource<Task<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var stage = 0;
+            protector.Reads = async () =>
+            {
+                // The restart's first read of the session it prepares from, with the lock held.
+                if (Interlocked.CompareExchange(ref stage, 1, 0) == 0)
+                {
+                    running.Kill();
+                    await pausing.Task.WaitAsync(TimeSpan.FromSeconds(2));
+                    paused.SetResult();
+                    reconnecting.SetResult(new InstagramAccountLifecycle(backend).ResumeAsync());
+                    return;
+                }
+                // The Reconnect reads once recovery has looked and taken its turn back.
+                for (var i = 0; i < 400 && handedBack.GetValue(backend) is not null; i++) await Task.Delay(5);
+                // A resume of recovery's own once the Reconnect has connected, should it get that far, goes on only
+                // once a send is on its way.
+                if (backend.IsConnected) await Task.WhenAny(sending.Task, Task.Delay(TimeSpan.FromSeconds(2)));
+            };
+            Check(await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4)) == HelperRestarts.Busy);
+            var reconnect = await reconnecting.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            Check(await reconnect.WaitAsync(TimeSpan.FromSeconds(4)) == 0);
+            var connected = backend.Helper.Current!;
+            var send = connected.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
+            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            sending.TrySetResult();
+            await backend.Recovering.WaitAsync(TimeSpan.FromSeconds(4));
+            answer.SetResult();
+            var sent = false;
+            try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
+            var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
+            Check(sent && Volatile.Read(ref sends) == 1 && backend.Helper.IsCurrent(connected) && backend.IsConnected);
+            Check(logins == 2 && backend.RecoveryAttemptsUsed == 2);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS Instagram's recovery stands aside for a Reconnect that connected after it looked, and a send on the Reconnect's helper completes once");
+    }
+
+    // An automatic resume (the launch restore's next try, a recovery) that comes once a Reconnect has connected leaves
+    // that helper in place: a send begun on it completes once, nothing signs in again, and the resume answers the
+    // conversations already shown. The helpers are stand-ins that sign in, connect and list nothing.
+    private static async Task InstagramAutomaticResumeBesideConnectedAsync()
+    {
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-connected-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var sends = 0;
+            var helpers = new FakeHelper(async (method, _, token) =>
+            {
+                if (method == "ui.sendText") { Interlocked.Increment(ref sends); await answer.Task.WaitAsync(token); }
+                return method switch
+                {
+                    "hello" => new { protocol = 2 },
+                    "session" => new { accountKey = account, seqID = 1 },
+                    "ui.chats" => Array.Empty<object>(),
+                    _ => new { },
+                };
+            });
+            backend.Helper.Launcher = helpers;
+            Check(await new InstagramAccountLifecycle(backend).ResumeAsync() == 0 && backend.IsConnected);
+            var connected = backend.Helper.Current!;
+            var send = connected.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
+            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            Check(await backend.ResumeAsync(automatic: true).WaitAsync(TimeSpan.FromSeconds(4)) == 0);
+            answer.SetResult();
+            var sent = false;
+            try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
+            var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
+            Check(sent && Volatile.Read(ref sends) == 1 && backend.Helper.IsCurrent(connected) && backend.IsConnected);
+            Check(logins == 1 && helpers.Started.Count == 1 && backend.RecoveryAttemptsUsed == 1);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS An automatic Instagram resume leaves a helper already connected in place, and a send on it completes once");
+    }
+
     // A conversation that became a message request between the view's CanMarkReadAsync and its MarkReadAsync: the read
     // is skipped, as it must be, and not answered as done, or the view would show the conversation read and never ask
     // again. The helper is a stand-in that records what it is asked: nothing past its hello.
@@ -742,6 +868,19 @@ internal static class HelperRestartChecks
         public async Task<byte[]> UnprotectAsync(byte[] value)
         {
             if (Reads is { } reads) { Reads = null; await reads(); }
+            return await inner.UnprotectAsync(value);
+        }
+    }
+
+    // The same, running Reads at every unseal rather than once: a session read unseals the pointer and then the session.
+    private sealed class EveryRead : IStateProtector
+    {
+        private readonly TestKit.XorProtector inner = new();
+        public Func<Task>? Reads { get; set; }
+        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
+        public async Task<byte[]> UnprotectAsync(byte[] value)
+        {
+            if (Reads is { } reads) await reads();
             return await inner.UnprotectAsync(value);
         }
     }

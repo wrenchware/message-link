@@ -362,7 +362,8 @@ public static class NetworkEndpoint
     /// kept them and the server was told so (a device that does not say so is removed again; <paramref name="keep"/>
     /// throwing ends the request that way). Throws <see cref="JoinDeclinedException"/>,
     /// <see cref="JoinExpiredException"/>, <see cref="JoinNotOfferedException"/> (a server older than
-    /// <see cref="ProtocolVersion.JoinFinish"/>, which cannot prove an approval, or one with nobody to approve),
+    /// <see cref="ProtocolVersion.JoinRequests"/>, or one with nobody to approve), <see cref="Core.Backend.BackendException"/>
+    /// with <see cref="ProtocolClient.VersionSentence"/> (a server older than <see cref="ProtocolVersion.OldestServer"/>),
     /// <see cref="PairingPacedException"/> (the server holds as many requests as it takes, or this address asked too
     /// recently), <see cref="JoinUntrustedException"/>, <see cref="InvalidOperationException"/> with
     /// <see cref="JoinWords.Failed"/>, and anything else for a connection that failed. Cancelling withdraws the
@@ -403,10 +404,10 @@ public static class NetworkEndpoint
             PairJoinNonce theirs;
             try
             {
+                // A server older than ProtocolVersion.OldestServer is refused here, so one that cannot prove the server's
+                // owner's approval (below JoinFinish) never gets as far as the proof: something that is not the server
+                // could say it is older to skip it.
                 await client.ConnectAsync(steps.Token).ConfigureAwait(false);
-                // Not one that cannot prove the server's owner's approval: something that is not the server would say
-                // it is older to skip the proof.
-                if (client.Version is not >= ProtocolVersion.JoinFinish) throw new JoinNotOfferedException();
                 started = await client.CallAsync<PairJoinParams, PairJoinStarted>(NetworkPairing.JoinStartMethod, new(deviceName), steps.Token).ConfigureAwait(false);
                 mine = RandomNumberGenerator.GetBytes(JoinMatch.NonceLength);
                 theirs = await client.CallAsync<PairJoinNonceParams, PairJoinNonce>(NetworkPairing.JoinNonceMethod, new(started.RequestId, Convert.ToHexStringLower(mine)),

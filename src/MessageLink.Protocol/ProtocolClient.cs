@@ -80,20 +80,23 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// <summary>A client with one connection for its whole life: once it ends, every later call is
     /// unavailable.</summary>
     public ProtocolClient(IFrameChannel channel, string appVersion, string client = "windows", ProtocolCallStats? stats = null,
-        Action<string>? log = null, int protocol = ProtocolVersion.Current, int minProtocol = ProtocolVersion.Minimum, ServerStateCache? cache = null)
+        Action<string>? log = null, int protocol = ProtocolVersion.Current, int? minProtocol = null, ServerStateCache? cache = null)
         : this(null, channel, appVersion, client, stats, log, protocol, minProtocol, cache) { }
 
     /// <summary>A client that connects when first used and makes a new connection after it is lost. The connector fails
     /// fast when nothing is there to connect to.</summary>
     public ProtocolClient(Func<CancellationToken, Task<IFrameChannel>> connector, string appVersion, string client = "windows", ProtocolCallStats? stats = null,
-        Action<string>? log = null, int protocol = ProtocolVersion.Current, int minProtocol = ProtocolVersion.Minimum, ServerStateCache? cache = null)
+        Action<string>? log = null, int protocol = ProtocolVersion.Current, int? minProtocol = null, ServerStateCache? cache = null)
         : this(connector, null, appVersion, client, stats, log, protocol, minProtocol, cache) { }
 
     private ProtocolClient(Func<CancellationToken, Task<IFrameChannel>>? connector, IFrameChannel? channel, string appVersion, string client, ProtocolCallStats? stats,
-        Action<string>? log, int protocol, int minProtocol, ServerStateCache? cache)
+        Action<string>? log, int protocol, int? minProtocol, ServerStateCache? cache)
     {
         this.connector = connector; onlyChannel = channel; this.appVersion = appVersion; this.client = client; this.stats = stats;
-        this.log = log; this.protocol = protocol; this.minProtocol = minProtocol; this.cache = cache;
+        this.log = log; this.protocol = protocol; this.cache = cache;
+        // A server older than the oldest a client accepts is refused. A check that builds a client of an older version
+        // stands in for an older build, and accepts the version it speaks.
+        this.minProtocol = minProtocol ?? Math.Min(ProtocolVersion.OldestServer, protocol);
         first = new Lazy<Task<Link>>(OpenFirstAsync, LazyThreadSafetyMode.ExecutionAndPublication);
     }
 

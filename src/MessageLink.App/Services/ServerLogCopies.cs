@@ -35,12 +35,11 @@ internal sealed class ServerLogCopies(IServerLogs server, Func<int?> version, st
     public static string PathOf(string folder, string name) => Path.Combine(folder, name + ".log");
     public static string OlderPathOf(string folder, string name) => PathOf(folder, name) + ".old";
 
-    /// <summary>One pass over every log: null to go on, or the word the loop ends on (<c>server_old</c>, <c>not_supported</c>, <c>not_owner</c>).</summary>
+    /// <summary>One pass over every log: null to go on, or the word the loop ends on (<c>not_supported</c>, <c>not_owner</c>).</summary>
     public async Task<string?> PassAsync(CancellationToken cancellationToken)
     {
         // Not connected yet: nothing to ask, and nothing decided.
-        if (version() is not { } negotiated) return null;
-        if (negotiated < ProtocolVersion.ServerLogs) return "server_old";
+        if (version() is null) return null;
         int files = 0;
         long bytes = 0;
         foreach (var name in ServerLogNames.All)

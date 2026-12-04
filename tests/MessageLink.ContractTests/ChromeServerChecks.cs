@@ -1284,12 +1284,11 @@ internal static class ChromeServerChecks
         Check(Read("src", "MessageLink.Server", "ProtocolServer.cs").Contains("ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true", StringComparison.Ordinal)
             && Read("src", "MessageLink.Protocol", "ServerStateBuilder.cs").Contains("ports.FiresScheduled, ports.ChromeOutOfDate?.Invoke() == true", StringComparison.Ordinal));
         // The Linux host asks its Chrome's age each time, and has none to ask without it (VoiceServerChecks, the host
-        // composed with and without Chrome). The client says one sentence, only for a server of 14 or later that sets
-        // the flag.
+        // composed with and without Chrome). The client says one sentence, only for a server that sets the flag.
         const string Sentence = "Message Link Server's Chrome is out of date. Reinstall the server to update it.";
         Check(RemoteSignIn.ChromeOutOfDateSentence == Sentence);
         using var wire = new RemoteSignInProtocolChecks.Wire(null);
-        foreach (var (highest, flag, expected) in new[] { (ProtocolVersion.Current, true, Sentence), (ProtocolVersion.Current, false, null), (13, true, null), (12, true, null) })
+        foreach (var (highest, flag, expected) in new[] { (ProtocolVersion.Current, true, Sentence), (ProtocolVersion.Current, false, null) })
         {
             using var peer = wire.Connect(highest);
             await peer.ReadyAsync();
@@ -1302,7 +1301,7 @@ internal static class ChromeServerChecks
         var settings = Read("src", "MessageLink.App", "MainWindow.Settings.cs");
         Check(settings.Contains("(App.Ports.GoogleAccount as MessageLink.Protocol.GoogleMessagesAccountProxy)?.ChromeOutOfDateSentence", StringComparison.Ordinal)
             && settings.Contains("GoogleDefaultSmsLine.Text = string.Join(\"\\n\"", StringComparison.Ordinal));
-        Console.WriteLine("PASS The sign-in port says its Chrome is out of date only past 21 days and counts on as the server runs, a Chrome of unknown age is not called out of date, the flag travels in the state (older states read false) and reaches the host's state from the port; the client's proxy gives the one sentence only for a host of 14 or later that sets it, and Settings draws it under the Google Messages card's other line");
+        Console.WriteLine("PASS The sign-in port says its Chrome is out of date only past 21 days and counts on as the server runs, a Chrome of unknown age is not called out of date, the flag travels in the state (older states read false) and reaches the host's state from the port; the client's proxy gives the one sentence only for a host that sets it, and Settings draws it under the Google Messages card's other line");
     }
 
     private sealed class DefaultHost : IRemoteSignInHost

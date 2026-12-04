@@ -317,7 +317,9 @@ internal static class SharedRig
             Tokens = new Tokens(localKey);
             if (chats is not null) Conversations.Inner = chats;
             Calls = new ProtocolCallStats("protocol calls", Lines.Add);
-            Client = new ProtocolClient(door.ConnectAsync, "0.0.0-test", stats: Calls, log: Lines.Add, protocol: protocol)
+            // The rig's server stands in for older ones (TestServer.Highest) to keep the paths other issues still own covered;
+            // a client's own floor (ProtocolVersion.OldestServer) is ProtocolTransportChecks'.
+            Client = new ProtocolClient(door.ConnectAsync, "0.0.0-test", stats: Calls, log: Lines.Add, protocol: protocol, minProtocol: ProtocolVersion.Minimum)
             {
                 ReconnectDelay = TimeSpan.FromMilliseconds(5), MaxReconnectDelay = TimeSpan.FromMilliseconds(40), CallRetryInterval = TimeSpan.FromMilliseconds(5),
             };

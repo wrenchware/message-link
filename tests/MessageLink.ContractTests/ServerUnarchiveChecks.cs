@@ -243,7 +243,8 @@ internal static class ServerUnarchiveChecks
         /// unmerge on its way, which ServerMayHold gives the client while the server may already have it).</param>
         public Client(Host host, int protocol = ProtocolVersion.Current, bool notifies = false, Func<ChatSummary, bool>? takes = null)
         {
-            Protocol = new ProtocolClient(host.Connect, "0.0.0-test", protocol: protocol)
+            // The host stands in for older servers too (highest), for the split the server's own rule replaces.
+            Protocol = new ProtocolClient(host.Connect, "0.0.0-test", protocol: protocol, minProtocol: ProtocolVersion.Minimum)
             { ReconnectDelay = TimeSpan.FromMilliseconds(5), CallRetryInterval = TimeSpan.FromMilliseconds(5) };
             var cache = new ServerStateCache();
             var proxy = new MessagingProxy(Protocol, cache);

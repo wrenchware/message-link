@@ -41,7 +41,6 @@ internal static class ProtocolSharedStateChecks
         await FoldedAsync();
         await PerDeviceAsync();
         await ForwardAsync();
-        await OldHostAsync();
         await OldConnectionAsync();
         await ResetAsync();
         await HorizonAsync();
@@ -810,7 +809,7 @@ internal static class ProtocolSharedStateChecks
         using var root = new Folder();
         using var host = NewHost(1);
         using var old = new Device(host, root.Sub("old"));
-        await Until(() => old.Lines.Has("^shared state unavailable host_protocol=1$"));
+        await Until(() => old.Client.Version == 1, "a version 1 connection");
         host.Highest = ProtocolVersion.Current;
         using var current = new Device(host, root.Sub("current"));
         await current.SyncedAsync();
@@ -1108,25 +1107,6 @@ internal static class ProtocolSharedStateChecks
         for (var i = 0; i < 70; i++) await a.Replica.WriteAsync($"cache:{i:D3}", "{}"u8.ToArray());
         Check((await a.Replica.KeysAsync("cache:")).Count == 64, "the replica keeps more copies than state.db");
         Console.WriteLine("PASS Per-device rows (emoji recents beside the quick replies, cache copies, unfiled words) stay in the replica, never queued or sent; a row under another profile or a value that is not JSON stays too, and the cache trim of state.db holds");
-    }
-
-    // ---- A server from before version 2 ----
-
-    private static async Task OldHostAsync()
-    {
-        using var root = new Folder();
-        using var host = NewHost(1);
-        using var a = new Device(host, root.Sub("a"));
-        await Until(() => a.Lines.Has("^shared state unavailable host_protocol=1$"), "the client saying the host keeps no shared state");
-        Check(a.Client.Version == 1 && host.Lines.Has("^protocol hello version=1 app="));
-        await a.Book.SaveAsync(Profile, [new QuickReply("", "Kept", "Here only")]);
-        await Task.Delay(100);
-        // Everything stays local: the replica answers, the write waits in its queue, and no state method was asked of
-        // the server.
-        Check((await a.Book.LoadAsync(Profile)).Single().Name == "Kept" && await a.Replica.PendingCountAsync() == 1);
-        Check(Methods.All(method => host.Served.Count(method) == 0), "a version 1 host was asked for the shared state");
-        Check(!a.Lines.Has("^shared (sync|put|pending)"));
-        Console.WriteLine("PASS Against a version 1 host the client negotiates 1, logs shared state unavailable host_protocol=1, asks nothing of it, and keeps every row in its replica");
     }
 
     // ---- A snapshot: another file, or a position below the horizon ----

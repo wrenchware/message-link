@@ -192,8 +192,7 @@ internal static class ServerSetup
     public static async Task<JoinResult> JoinAsync(string? address, SavedServerStore store, ClientToken token, ServerBinding binding, string appVersion, string deviceName,
         Action<string> log, Action<string> showCode, Func<bool, CancellationToken, Task<string?>>? finishCode = null,
         Func<Uri, Action<string>, Func<JoinedDevice, Task>, CancellationToken, Task<JoinedDevice>>? join = null,
-        int minimumVersion = ProtocolVersion.StateImport, TimeSpan? limit = null, CancellationToken cancellationToken = default, TailnetRoute? tailnet = null,
-        Func<Uri, TailnetRoute?, ServerDialer?>? dial = null)
+        TimeSpan? limit = null, CancellationToken cancellationToken = default, TailnetRoute? tailnet = null, Func<Uri, TailnetRoute?, ServerDialer?>? dial = null)
     {
         if (SocketFor(address) is not { } socket) return Done(JoinOutcome.BadAddress);
         join ??= (target, show, kept, ct) =>
@@ -222,6 +221,7 @@ internal static class ServerSetup
         catch (Exception) when (notSaved) { return Done(JoinOutcome.NotSaved); }
         catch (JoinDeclinedException) { return Done(JoinOutcome.Declined); }
         catch (JoinExpiredException) { return Done(JoinOutcome.Expired); }
+        catch (Exception refused) when (TooOld(refused)) { return Done(JoinOutcome.TooOld); }
         catch (JoinNotOfferedException refused) { return Done(refused.NoApprover ? JoinOutcome.NoApprover : refused.NotHome ? JoinOutcome.NotHome : JoinOutcome.NotOffered); }
         catch (JoinUntrustedException) { return Done(JoinOutcome.Untrusted); }
         catch (JoinFinishMismatchException) { return Done(JoinOutcome.FinishMismatch); }
@@ -229,7 +229,7 @@ internal static class ServerSetup
         catch (InvalidOperationException failed) when (failed.Message == JoinWords.Failed) { return Done(JoinOutcome.Failed); }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { return Done(JoinOutcome.Cancelled); }
         catch (Exception) { return Done(JoinOutcome.NotReached); }
-        var (outcome, saved) = await GreetAndSaveAsync(socket, joined.Pin, store, token, binding, appVersion, deviceName, log, minimumVersion, limit, cancellationToken, tailnet, dial)
+        var (outcome, saved) = await GreetAndSaveAsync(socket, joined.Pin, store, token, binding, appVersion, deviceName, log, limit, cancellationToken, tailnet, dial)
             .ConfigureAwait(false);
         return Done(outcome switch
         {
@@ -282,12 +282,11 @@ internal static class ServerSetup
 
     /// <summary>
     /// Pairs with <paramref name="code"/> (unless this PC already holds a token for exactly this server and none is given), checks that the server answers a greeting with
-    /// a version this PC can use (<paramref name="minimumVersion"/>), and only then saves it.
+    /// a version this PC can use (<see cref="ProtocolVersion.OldestServer"/>), and only then saves it.
     /// </summary>
     /// <param name="claim">How the code is traded for a token; <see cref="NetworkEndpoint.ClaimAsync"/> unless a test gives its own.</param>
     public static async Task<ConnectResult> ConnectAsync(string? address, string? fingerprint, string? code, SavedServerStore store, ClientToken token, ServerBinding binding,
-        string appVersion, string deviceName, Action<string> log, Func<string, CancellationToken, Task<byte[]>>? claim = null, int minimumVersion = ProtocolVersion.StateImport,
-        TimeSpan? limit = null, CancellationToken cancellationToken = default, TailnetRoute? tailnet = null, Func<Uri, TailnetRoute?, ServerDialer?>? dial = null)
+        string appVersion, string deviceName, Action<string> log, Func<string, CancellationToken, Task<byte[]>>? claim = null, TimeSpan? limit = null, CancellationToken cancellationToken = default, TailnetRoute? tailnet = null, Func<Uri, TailnetRoute?, ServerDialer?>? dial = null)
     {
         if (SocketFor(address) is not { } socket) return Done(ConnectOutcome.BadAddress);
         if (NetworkEndpoint.ParseFingerprint(fingerprint) is not { } pin) return Done(ConnectOutcome.BadFingerprint);
@@ -318,6 +317,7 @@ internal static class ServerSetup
             catch (PairingRefusedException) { return Done(ConnectOutcome.CodeRefused); }
             catch (PairingPacedException) { return Done(ConnectOutcome.Paced); }
             catch (CertificateMismatchException) { return Done(ConnectOutcome.WrongCertificate); }
+            catch (Exception refused) when (TooOld(refused)) { return Done(ConnectOutcome.TooOld); }
             catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested) { return Done(ConnectOutcome.NotReached); }
             // The server first, then the token, as a run that pairs does (RemoteServer): a stop between them leaves a binding with no token, which asks for a code again.
             try
@@ -328,7 +328,7 @@ internal static class ServerSetup
             catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { return Done(ConnectOutcome.NotSaved); }
         }
 
-        var (greeted, server) = await GreetAndSaveAsync(socket, pin, store, token, binding, appVersion, deviceName, log, minimumVersion, limit, cancellationToken, tailnet, dial)
+        var (greeted, server) = await GreetAndSaveAsync(socket, pin, store, token, binding, appVersion, deviceName, log, limit, cancellationToken, tailnet, dial)
             .ConfigureAwait(false);
         return Done(greeted, server);
 
@@ -339,6 +339,9 @@ internal static class ServerSetup
         }
     }
 
+    // The server's greeting was refused for its version: a server older than this PC accepts, or one that can't serve it.
+    private static bool TooOld(Exception failure) => failure is MessageLink.Core.Backend.BackendException { Message: ProtocolClient.VersionSentence };
+
     // Where the saved server answers on Tailscale, when the server saved is the one with this pin.
     private static async Task<TailnetRoute?> SavedRouteAsync(SavedServerStore store, byte[] pin) =>
         await store.ReadAsync().ConfigureAwait(false) is { } saved && System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(saved.Fingerprint, pin) ? saved.Tailnet : null;
@@ -346,7 +349,7 @@ internal static class ServerSetup
     // The greeting, with the key just kept: the server answers, accepts this device, and speaks a version this PC can use. Then the server is saved, with where it
     // answers on Tailscale when a pasted link said.
     private static async Task<(ConnectOutcome, SavedServer?)> GreetAndSaveAsync(Uri socket, byte[] pin, SavedServerStore store, ClientToken token, ServerBinding binding, string appVersion,
-        string deviceName, Action<string> log, int minimumVersion, TimeSpan? limit, CancellationToken cancellationToken, TailnetRoute? tailnet,
+        string deviceName, Action<string> log, TimeSpan? limit, CancellationToken cancellationToken, TailnetRoute? tailnet,
         Func<Uri, TailnetRoute?, ServerDialer?>? dial)
     {
         tailnet ??= await SavedRouteAsync(store, pin).ConfigureAwait(false);
@@ -369,7 +372,6 @@ internal static class ServerSetup
             }
             return (ConnectOutcome.NotReached, null);
         }
-        if (client.Version is not { } version || version < minimumVersion) return (ConnectOutcome.TooOld, null);
 
         var server = new SavedServer(socket, pin, tailnet);
         try { await store.StoreAsync(server).ConfigureAwait(false); }

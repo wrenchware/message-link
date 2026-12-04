@@ -63,7 +63,7 @@ public partial class App
             while (true)
             {
                 await Task.Delay(JoinWatchInterval);
-                if (seams.Client.Version is not >= ProtocolVersion.JoinRequests) continue;
+                if (seams.Client.Version is null) continue;
                 IReadOnlyList<JoinRequest> waiting;
                 try { waiting = await devices.JoinRequestsAsync(); }
                 // Only the server's owner answers requests: any other PC stops asking for good.

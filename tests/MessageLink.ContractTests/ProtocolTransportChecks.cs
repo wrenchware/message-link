@@ -544,6 +544,15 @@ internal static class ProtocolTransportChecks
         var ex = await Catch(() => newer.ConnectAsync());
         Check(ex is BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence });
         Check(await Catch(() => newer.CallAsync<BackendInfo>(ProtocolMethods.BackendDiscover)) is BackendException { Failure: BackendFailure.InvalidResponse });
+        // A server older than the oldest a client accepts (24, before the ordered feed) is refused the same way, with
+        // nothing called on it, as the phone refuses one; its own floor for clients does not move.
+        var (oldClient, oldServer) = LoopbackChannel.CreatePair();
+        var lines = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        _ = new ProtocolDispatcher(oldServer, new ProtocolServices(), "9.9.9") { HighestProtocol = ProtocolVersion.OldestServer - 1 }.Start();
+        using var older = new ProtocolClient(oldClient, "1.0.0", log: lines.Enqueue);
+        Check(await Catch(() => older.ConnectAsync()) is BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence }
+            && older.Version is null && lines.Contains("protocol refused reason=version"), "a server of 24 was taken");
+        Check(ProtocolVersion.OldestServer == 25 && ProtocolVersion.Negotiate(ProtocolVersion.Original) == ProtocolVersion.Original, "the server's own floor moved");
         // And one in range connects and learns the version the server chose.
         var (okClient, okServer) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(okServer, new ProtocolServices(), "9.9.9").Start();

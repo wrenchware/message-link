@@ -195,7 +195,7 @@ internal sealed partial class TerminalHost : IConsoleHost
     // /mirror: the server's check of its copies, and with "now" one started (its newest pages only; nothing sent or marked read), as the window asks it.
     public async Task<ConsoleMirror?> MirrorAsync(bool start, CancellationToken cancellationToken = default)
     {
-        if (Link.Client.Version is not >= ProtocolVersion.Feed) return null;
+        if (Link.Client.Version is null) return null;
         HistoryMirrorResult result;
         try { result = await Link.Client.CallAsync<HistoryMirrorParams, HistoryMirrorResult>(ProtocolMethods.HistoryMirror, new(start), cancellationToken); }
         catch (NotSupportedException) { return null; }

@@ -327,15 +327,6 @@ internal static class ServerLogChecks
             await copies.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None).WaitAsync(Patience);
             Check(said.All.SequenceEqual(["server logs stopped reason=not_supported"]) && !Directory.Exists(logs.Copies), string.Join(" | ", said.All));
         }
-        // A server below 18 is never asked.
-        using (var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test"))
-        {
-            await protocol.Client.ConnectAsync().WaitAsync(Patience);
-            var said = new StateImportChecks.Lines();
-            var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => ProtocolVersion.ServerLogs - 1, logs.Copies, said.Add);
-            await copies.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None).WaitAsync(Patience);
-            Check(said.All.SequenceEqual(["server logs stopped reason=server_old"]) && logs.Reached.Count == 0 && !Directory.Exists(logs.Copies), string.Join(" | ", said.All));
-        }
         // A connection that negotiated 17 is answered not supported by a server of 18, whatever the client says.
         await using (var server = new NetworkRig.Server(extend: services => services with { Logs = logs.Port }))
         {
@@ -353,9 +344,9 @@ internal static class ServerLogChecks
             Check(refused && logs.Reached.Count == 0, "a connection at 17 was given the logs");
             var said = new StateImportChecks.Lines();
             await new ServerLogCopies(new ServerLogsProxy(old), () => old.Version, logs.Copies, said.Add).RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None).WaitAsync(Patience);
-            Check(said.All.SequenceEqual(["server logs stopped reason=server_old"]), string.Join(" | ", said.All));
+            Check(said.All.SequenceEqual(["server logs stopped reason=not_supported"]), string.Join(" | ", said.All));
         }
-        Console.WriteLine("PASS The copies' loop ends quietly, in one line and with nothing written, on a server that keeps no logs to give or speaks below 18");
+        Console.WriteLine("PASS The copies' loop ends quietly, in one line and with nothing written, on a server that keeps no logs to give or will not give them to a connection that old");
     }
 
     // ---- Wiring ----

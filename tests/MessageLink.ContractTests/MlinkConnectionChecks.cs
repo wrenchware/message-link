@@ -316,8 +316,23 @@ internal static class MlinkConnectionChecks
             var terminal = new Terminal(scratch.Sub("version"));
             var link = JoinLink.Build("127.0.0.1", $"127.0.0.1:{dropping.Port}", refusing.Fingerprint, "22222-22222", null, refusing.Port);
             Check(await JoinCommand.RunAsync(terminal.Context, link, options, CancellationToken.None) == 1 && dropping.Accepted >= 1 && refusing.Upgrades == 1
-                && terminal.Text.Contains($"This version of Message Link can't talk to 127.0.0.1:{refusing.Port}. Update Message Link, then make a new link on the server's page", StringComparison.Ordinal)
+                && terminal.Text.Contains($"This version of Message Link can't talk to 127.0.0.1:{refusing.Port}. Update Message Link or the server, then make a new link on the server's page", StringComparison.Ordinal)
                 && !terminal.Store.Exists && terminal.Log().Any(line => line.StartsWith("mlink join flow=code outcome=version", StringComparison.Ordinal)), terminal.Text);
+        }
+        // A server that greets with 24, older than mlink accepts, is refused by mlink itself with the same words, and
+        // nothing is saved.
+        await using (var older = new Upgrading(refuseVersion: false, answers: ProtocolVersion.OldestServer - 1))
+        {
+            var terminal = new Terminal(scratch.Sub("older"));
+            var link = JoinLink.Build(null, $"127.0.0.1:{older.Port}", older.Fingerprint, "22222-22222", null);
+            Check(await JoinCommand.RunAsync(terminal.Context, link, options, CancellationToken.None) == 1 && older.Upgrades == 1
+                && terminal.Text.Contains($"This version of Message Link can't talk to 127.0.0.1:{older.Port}. Update Message Link or the server", StringComparison.Ordinal)
+                && !terminal.Store.Exists && terminal.Log().Any(line => line.StartsWith("mlink join flow=code outcome=version", StringComparison.Ordinal)), terminal.Text);
+            // Asking to join by its address is refused the same way.
+            var asking = new Terminal(scratch.Sub("older-ask"));
+            Check(await JoinCommand.RunAsync(asking.Context, $"127.0.0.1:{older.Port}", options, CancellationToken.None) == 1
+                && asking.Text.Contains($"This version of Message Link can't talk to 127.0.0.1:{older.Port}. Update Message Link or the server, then ask again.", StringComparison.Ordinal)
+                && !asking.Store.Exists && asking.Log().Any(line => line.StartsWith("mlink join flow=ask outcome=version", StringComparison.Ordinal)), asking.Text);
         }
         // The home address upgrades and then drops: the code is spent, so the Tailscale name is never tried, and the
         // person is told to make a new link.
@@ -330,7 +345,7 @@ internal static class MlinkConnectionChecks
                 && terminal.Text.Contains($"Message Link reached 127.0.0.1:{closing.Port}, but joining didn't finish. Make a new link on the server's page, then try again.", StringComparison.Ordinal)
                 && !terminal.Store.Exists && terminal.Log().Any(line => line.StartsWith("mlink join flow=code outcome=interrupted", StringComparison.Ordinal)), terminal.Text);
         }
-        Console.WriteLine("PASS mlink join tries the link's next address only when the first never reached the server's upgrade; a failure after it is said at once (a version refused: update Message Link; otherwise a new link)");
+        Console.WriteLine("PASS mlink join tries the link's next address only when the first never reached the server's upgrade; a failure after it is said at once (a version refused, or a server older than protocol 25: update Message Link or the server; otherwise a new link)");
     }
 
     // Takes connections on 127.0.0.1 and closes each at once, counting them.
@@ -372,14 +387,16 @@ internal static class MlinkConnectionChecks
         private readonly CancellationTokenSource stop = new();
         private readonly X509Certificate2 certificate;
         private readonly bool refuseVersion;
+        private readonly int? answers;
         private int upgrades;
         public int Upgrades => Volatile.Read(ref upgrades);
         public int Port => ((IPEndPoint)listener.LocalEndpoint).Port;
         public string Fingerprint => Convert.ToHexStringLower(certificate.GetCertHash(HashAlgorithmName.SHA256));
 
-        public Upgrading(bool refuseVersion)
+        /// <param name="answers">Greets with this version and no error, as a server that old would.</param>
+        public Upgrading(bool refuseVersion, int? answers = null)
         {
-            this.refuseVersion = refuseVersion;
+            this.refuseVersion = refuseVersion; this.answers = answers;
             using var key = RSA.Create(2048);
             var request = new CertificateRequest("CN=upgrading", key, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
             using var made = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddDays(30));
@@ -420,9 +437,11 @@ internal static class MlinkConnectionChecks
                         Interlocked.Increment(ref upgrades);
                         // The client's hello.
                         if (await ssl.ReadAsync(buffer, stop.Token) == 0) return;
-                        if (!refuseVersion) return;
-                        var hello = Encoding.UTF8.GetBytes(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
-                            Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot talk to that server."))));
+                        if (!refuseVersion && answers is null) return;
+                        var hello = Encoding.UTF8.GetBytes(Frames.Serialize(answers is { } version
+                            ? new HelloFrame(version, "9.9.9", Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum)
+                            : new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
+                                Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot talk to that server."))));
                         byte[] frame = hello.Length < 126 ? [0x81, (byte)hello.Length, .. hello] : [0x81, 126, (byte)(hello.Length >> 8), (byte)hello.Length, .. hello];
                         await ssl.WriteAsync(frame, stop.Token);
                         await ssl.FlushAsync(stop.Token);

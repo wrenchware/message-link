@@ -1303,11 +1303,14 @@ internal static class ProtocolNetworkChecks
         // Refusals are sampled as the door's are: the first of each reason, then one in a hundred.
         Check(wire.Log.Count("^server join refused reason=method$") == 1 && wire.Log.Count("^server join refused reason=nonce$") == 1, string.Join(" | ", wire.Log.All()));
 
-        // A device of 22 asks only a server of 22 or later, before any step: anything answering at the address could
-        // otherwise say it is older and skip the proof. No harness server speaks less on its join door, so this is read
-        // from the source.
+        // A joining device asks only a server that proves the approval, before any step: anything answering at the
+        // address could otherwise say it is older and skip the proof. Its client refuses any server older than
+        // ProtocolVersion.OldestServer, which is past the finish code (MlinkConnectionChecks has one refused), and it is
+        // made with that floor. No harness server speaks less on its join door, so the order is read from the source.
+        Check(ProtocolVersion.OldestServer >= ProtocolVersion.JoinFinish, "a client takes a server that cannot prove an approval");
         var endpoint = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Protocol", "NetworkEndpoint.cs"));
-        var guard = endpoint.IndexOf("if (client.Version is not >= ProtocolVersion.JoinFinish) throw new JoinNotOfferedException();", StringComparison.Ordinal);
+        var join = endpoint.IndexOf("public static async Task<JoinedDevice> JoinAsync(", StringComparison.Ordinal);
+        var guard = endpoint.IndexOf("using var client = new ProtocolClient(channel, appVersion);", join, StringComparison.Ordinal);
         var check = endpoint.IndexOf("if (JoinMatch.FinishMatches(typed, approved.Proof, seen, mine, committed, started.RequestId)) break;", StringComparison.Ordinal);
         Check(guard > 0 && guard < endpoint.IndexOf("NetworkPairing.JoinStartMethod, new(deviceName)", StringComparison.Ordinal) && check > guard
             && check < endpoint.IndexOf("NetworkPairing.JoinFinishMethod, new(started.RequestId)", StringComparison.Ordinal)

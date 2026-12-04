@@ -387,9 +387,9 @@ internal static class StateImportChecks
         using (var rig = new Rig())
         {
             var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
-            var dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", null, rig.Lines.Add, rig.Journal) { HighestProtocol = ProtocolVersion.ScheduledDiscard };
+            var dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", null, rig.Lines.Add, rig.Journal);
             _ = dispatcher.Start();
-            using var client = new ProtocolClient(clientEnd, "0.0.0-test");
+            using var client = new ProtocolClient(clientEnd, "0.0.0-test", protocol: ProtocolVersion.ScheduledDiscard);
             var upload = await UploadAsync(client, Bundle().ToBytes(), CancellationToken.None);
             var failure = await Catch(() => new StateImportProxy(client).ImportAsync(new StateImportParams("op-old", upload)));
             Check(failure is not null && (await rig.RowsAsync()).Count == 0 && !File.Exists(rig.SpaceFile), "a version 10 connection imported: " + failure?.GetType().Name);

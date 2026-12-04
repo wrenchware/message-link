@@ -306,7 +306,15 @@ public static class ProtocolVersion
     public const int ScheduledDiscard = 10;
     /// <summary>The first version with <see cref="ProtocolMethods.StateImport"/>.</summary>
     public const int StateImport = 11;
+    /// <summary>The oldest client a server still answers, below <see cref="Supported"/> without the promise.</summary>
     public const int Minimum = 1;
+    /// <summary>
+    /// The oldest server a Windows or mlink client accepts, as the phone does (its <c>MIN_PROTOCOL</c>): an older one is
+    /// refused with <see cref="ProtocolClient.VersionSentence"/>, so no client code keeps a path for a server without
+    /// the ordered feed or anything before it. A server's own floor for its clients is <see cref="Minimum"/>, which this
+    /// does not move.
+    /// </summary>
+    public const int OldestServer = Feed;
     /// <summary>The first protocol: what a method, frame kind or signal from before the version numbers counted
     /// anything has as its <c>Since</c>.</summary>
     public const int Original = 1;

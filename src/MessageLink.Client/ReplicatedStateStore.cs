@@ -829,7 +829,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         try { wake.Release(); } catch (ObjectDisposedException) { }
     }
 
-    private bool Available => !hostLacks && client.IsConnected && client.Version >= ProtocolVersion.SharedState;
+    private bool Available => !hostLacks && client.IsConnected;
 
     // One worker, so the replica's changes from the server are applied in the order they came and no two syncs or
     // flushes overlap.
@@ -860,14 +860,6 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         var number = Volatile.Read(ref connections);
         hostLacks = false;
         if (!client.IsConnected) return;
-        if (client.Version is { } version && version < ProtocolVersion.SharedState)
-        {
-            // Everything stays in the replica; what is pending waits for a server that keeps it.
-            hostLacks = true;
-            log?.Invoke($"shared state unavailable host_protocol={version}");
-            await SettleAsync(number, version, token).ConfigureAwait(false);
-            return;
-        }
         log?.Invoke($"shared pending n={await PendingCountAsync(token).ConfigureAwait(false)}");
         Interlocked.Exchange(ref syncWanted, 1);
         Interlocked.Exchange(ref flushWanted, 1);

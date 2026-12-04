@@ -122,9 +122,9 @@ internal static class ServerSetupChecks
     private static ClientToken TokenOf(Pc pc, IStateProtector protector) => new(Folder(pc.Root), protector, RemoteServer.TokenFile);
     private static ServerBinding BindingOf(Pc pc, IStateProtector protector) => new(Path.Combine(Folder(pc.Root), RemoteServer.ServerFile), protector);
 
-    private static Task<ConnectResult> ConnectAsync(Pc pc, SpyProtector spy, Lines log, string address, string fingerprint, string? code, int minimum = ProtocolVersion.StateImport) =>
+    private static Task<ConnectResult> ConnectAsync(Pc pc, SpyProtector spy, Lines log, string address, string fingerprint, string? code) =>
         ServerSetup.ConnectAsync(address, fingerprint, code, new SavedServerStore(Folder(pc.Root), spy), TokenOf(pc, spy), BindingOf(pc, spy), "0.0.0-test", "Test PC", log.Add,
-            minimumVersion: minimum, limit: TimeSpan.FromSeconds(10));
+            limit: TimeSpan.FromSeconds(10));
 
     private static async Task ConnectingAsync()
     {
@@ -173,12 +173,23 @@ internal static class ServerSetupChecks
             Check((await ConnectAsync(pc, spy, log, goneAddress, goneFingerprint, goneCode)).Outcome == ConnectOutcome.NotReached && await store.ReadAsync() is null, "a stopped server connected");
         }
 
-        // Too old: paired (the code is spent, so the token is kept) but not saved; the next try needs no code.
+        // A server whose greeting refuses this PC's version: paired (the code is spent, so the token is kept) but not
+        // saved, and the next try needs no code. A server older than this PC accepts is refused the same way
+        // (ProtocolTransportChecks).
+        using (var olderPc = new Pc())
+        await using (var older = new Server(extend: services => services with { RequiredProtocol = () => ProtocolVersion.Current + 1 }))
+        {
+            await older.StartAsync();
+            var olderStore = new SavedServerStore(Folder(olderPc.Root), spy);
+            var (olderAddress, olderFingerprint) = ($"wss://127.0.0.1:{older.Socket.Port}", Convert.ToHexStringLower(older.Pin));
+            var tooOld = await ConnectAsync(olderPc, spy, log, olderAddress, olderFingerprint, older.Code());
+            Check(tooOld.Outcome == ConnectOutcome.TooOld && await olderStore.ReadAsync() is null && await TokenOf(olderPc, spy).ReadAsync() is not null, tooOld.Outcome.ToString());
+            Check(tooOld.Sentence.Contains("Update the server", StringComparison.Ordinal) && tooOld.Sentence != new ConnectResult(ConnectOutcome.NotReached).Sentence, "too old has no sentence of its own");
+            Check((await ConnectAsync(olderPc, spy, log, olderAddress, olderFingerprint, null)).Outcome == ConnectOutcome.TooOld && await olderStore.ReadAsync() is null,
+                "the kept token was not tried again");
+        }
         var spent = server.Code();
-        var tooOld = await ConnectAsync(pc, spy, log, address, fingerprint, spent, minimum: ProtocolVersion.Current + 1);
-        Check(tooOld.Outcome == ConnectOutcome.TooOld && await store.ReadAsync() is null && await TokenOf(pc, spy).ReadAsync() is not null, tooOld.Outcome.ToString());
-        Check(tooOld.Sentence.Contains("Update the server", StringComparison.Ordinal) && tooOld.Sentence != new ConnectResult(ConnectOutcome.NotReached).Sentence, "too old has no sentence of its own");
-        var connected = await ConnectAsync(pc, spy, log, address + "/", fingerprint.ToUpperInvariant(), null);
+        var connected = await ConnectAsync(pc, spy, log, address + "/", fingerprint.ToUpperInvariant(), spent);
         Check(connected is { Outcome: ConnectOutcome.Connected, Server: not null } && (await store.ReadAsync())!.ServerId == fingerprint, "the kept token did not connect: " + connected.Outcome);
         // The code is used once to claim the token and dropped: nowhere it could have been kept.
         Check(spent.Length >= 6 && spy.Protected.Count >= 3 && spy.Protected.All(text => !text.Contains(spent, StringComparison.Ordinal)) && !log.All.Any(line => line.Contains(spent, StringComparison.Ordinal))
@@ -189,7 +200,7 @@ internal static class ServerSetupChecks
         // Nothing logged names the server or its secrets: words and outcomes only.
         Check(log.All.All(line => !line.Contains("127.0.0.1", StringComparison.Ordinal) && !line.Contains(fingerprint, StringComparison.OrdinalIgnoreCase) && !line.Contains("WRONG-CODE", StringComparison.Ordinal)
             && !line.Contains(server.Socket.Port.ToString(), StringComparison.Ordinal)), "a log line names the server");
-        Check(log.Count("^server setup connect outcome=connected$") == 2 && log.Count("^server setup connect outcome=tooold$") == 1 && log.Count("^server setup connect outcome=coderefused$") == 1, string.Join(" | ", log.All));
+        Check(log.Count("^server setup connect outcome=connected$") == 2 && log.Count("^server setup connect outcome=tooold$") == 2 && log.Count("^server setup connect outcome=coderefused$") == 1, string.Join(" | ", log.All));
         Console.WriteLine("PASS Connect pairs once and checks the server before saving anything: bad input, a wrong code, another fingerprint, a stopped server and a server too old each leave nothing saved and have a sentence of their own; the code is never kept or logged");
     }
 

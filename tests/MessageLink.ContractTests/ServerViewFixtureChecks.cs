@@ -158,7 +158,8 @@ internal static class ServerViewFixtureChecks
         public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) => Task.FromResult(new Done());
     }
 
-    private static ProtocolClient Client(ViewServer server) => new(server.Connect, "0.0.0-test")
+    // The fixture's server stands in for older ones too (Highest); a client's own floor is ProtocolTransportChecks'.
+    private static ProtocolClient Client(ViewServer server) => new(server.Connect, "0.0.0-test", minProtocol: ProtocolVersion.Minimum)
     {
         ReconnectDelay = TimeSpan.FromMilliseconds(5), MaxReconnectDelay = TimeSpan.FromMilliseconds(40), CallRetryInterval = TimeSpan.FromMilliseconds(5),
     };

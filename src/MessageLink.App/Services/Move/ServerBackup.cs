@@ -21,14 +21,15 @@ internal sealed class ServerBackupSession : IDisposable
     private readonly Func<CancellationToken, Task<IFrameChannel>> connector;
     private readonly string appVersion;
     private readonly Action<string> log;
-    private readonly int protocol, minProtocol;
+    private readonly int protocol;
+    private readonly int? minProtocol;
     private readonly TimeSpan bound;
     private int refused, restored, certificate;
     private ProtocolClient? client;
     private bool disposed;
 
     internal ServerBackupSession(Func<CancellationToken, Task<IFrameChannel>> connector, string appVersion, Action<string> log, int protocol = ProtocolVersion.Current,
-        int minProtocol = ProtocolVersion.Minimum, TimeSpan? limit = null)
+        int? minProtocol = null, TimeSpan? limit = null)
     {
         this.connector = connector; this.appVersion = appVersion; this.log = log; this.protocol = protocol; this.minProtocol = minProtocol;
         bound = limit ?? TimeSpan.FromSeconds(20);

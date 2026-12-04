@@ -72,7 +72,7 @@ internal static class Joining
             catch (Exception failure) when (NeverUpgraded(failure)) { }
             catch (BackendException refused) when (refused is { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence })
             {
-                return Said($"This version of Message Link can't talk to {JoinedServer.NameOf(socket)}. Update Message Link, then make a new link on the server's page and join again.",
+                return Said($"This version of Message Link can't talk to {JoinedServer.NameOf(socket)}. Update Message Link or the server, then make a new link on the server's page and join again.",
                     "version");
             }
             catch (Exception failure)
@@ -181,6 +181,8 @@ internal static class Joining
             ("Nobody can approve a request on this server yet. Set a password for its page, or use the join link from the server's page instead.", "no_approver"),
         JoinNotOfferedException { NotHome: true } =>
             ("The server takes requests to join only from its home network. Ask from there, or use the join link from the server's page instead.", "not_home"),
+        BackendException { Failure: BackendFailure.InvalidResponse, Message: ProtocolClient.VersionSentence } =>
+            ($"This version of Message Link can't talk to {name}. Update Message Link or the server, then ask again.", "version"),
         JoinNotOfferedException => ("This server can't take requests to join. Update the server, or use the join link from its page instead.", "not_offered"),
         JoinUntrustedException => ("The server answered in a way Message Link didn't expect, so it stopped and saved nothing. Check the address, then ask again.", "untrusted"),
         JoinFinishMismatchException =>

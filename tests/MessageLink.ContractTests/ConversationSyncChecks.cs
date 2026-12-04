@@ -170,10 +170,11 @@ internal static class ConversationSyncChecks
         catch (NotSupportedException) { }
         var (newEnd, oldEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(oldEnd, new ProtocolServices(Chats: source), "0-test") { HighestProtocol = 22 }.Start();
+        // A client of today refuses a host that old (ProtocolVersion.OldestServer).
         using var newer = new ProtocolClient(newEnd, "0-test");
-        await newer.ConnectAsync();
-        Check(newer.Version == 22 && (await newer.CallAsync<ChatsListParams, Page<ChatSummary>>(ProtocolMethods.ChatsList, new())).Items.Count > 0);
-        Console.WriteLine("PASS Protocol 22 clients keep listing; newer clients negotiate 22 with older hosts; sync is gated at 23");
+        try { await newer.ConnectAsync(); throw new Exception("A client took a host of 22"); }
+        catch (MessageLink.Core.Backend.BackendException refused) when (refused.Message == ProtocolClient.VersionSentence) { }
+        Console.WriteLine("PASS Protocol 22 clients keep listing; sync is gated at 23; a client of today refuses a host of 22");
     }
 
     private sealed class Rows(int count = 2001, string pad = "", int pageSize = 73) : IChatReader

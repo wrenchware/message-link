@@ -218,9 +218,9 @@ public sealed class GoogleMessagesAccountProxy : IGoogleMessagesAccount
         AccountWire.MutateAsync<GoogleSignInParams, Done>(client, ProtocolMethods.AccountsGoogleSignIn,
             new(AccountWire.OperationId(), cookies as Dictionary<string, string> ?? new Dictionary<string, string>(cookies), asNewDevice, profileCookies is { Count: > 0 } ? profileCookies : null), cancellationToken, pairingEmoji);
 
-    /// <summary>The one sentence Settings shows when the server's Chrome is out of date (protocol 14), or null. A host
-    /// that does not say so, or speaks less than 14, gets none.</summary>
-    public string? ChromeOutOfDateSentence => cache.Limits.ChromeOutOfDate && client.Version is >= ProtocolVersion.ChromeAge ? RemoteSignIn.ChromeOutOfDateSentence : null;
+    /// <summary>The one sentence Settings shows when the server's Chrome is out of date, or null when the host does not
+    /// say so.</summary>
+    public string? ChromeOutOfDateSentence => cache.Limits.ChromeOutOfDate ? RemoteSignIn.ChromeOutOfDateSentence : null;
 
     // Per conversation: read from a copy of the host's answer (see the header).
     public GoogleSimChip? SimFor(string? chatId) => sims.Get(chatId ?? "");

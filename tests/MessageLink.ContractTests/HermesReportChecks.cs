@@ -24,8 +24,6 @@ internal static partial class HermesReportChecks
 {
     private const string Chat = "hermes:mltest";
     internal const string Password = "correct horse battery";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan ClientDeadline = TimeSpan.FromSeconds(2);
 
     public static async Task RunAsync()
     {
@@ -52,26 +50,6 @@ internal static partial class HermesReportChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at HermesReportChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
     }
 
     // ---- Rigs ----
@@ -192,7 +170,7 @@ internal static partial class HermesReportChecks
                 SslOptions = { RemoteCertificateValidationCallback = (_, certificate, _, _) => certificate is not null && NetworkEndpoint.Fingerprint(certificate) == pin },
             };
             if (connect is not null) handler.ConnectCallback = connect;
-            return new HttpClient(handler) { BaseAddress = new Uri($"https://127.0.0.1:{Host.Port}"), Timeout = ClientDeadline };
+            return new HttpClient(handler) { BaseAddress = new Uri($"https://127.0.0.1:{Host.Port}"), Timeout = Patience };
         }
 
         /// <summary>A client whose every connection comes through the relay socket, as the tailnet device <paramref

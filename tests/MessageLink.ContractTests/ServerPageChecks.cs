@@ -44,19 +44,9 @@ internal static partial class ServerPageChecks
         Composition();
     }
 
-    // Polls the page until `done` holds; a measurement runs on a background task, so a check waits for it, and never
-    // longer than a few seconds.
-    private static async Task<string> PageWhenAsync(Site site, string cookie, Func<string, bool> done)
-    {
-        var until = DateTime.UtcNow + TimeSpan.FromSeconds(4);
-        while (true)
-        {
-            var (_, body) = await site.GetAsync("/manage/storage", cookie);
-            if (done(body)) return body;
-            if (DateTime.UtcNow > until) throw new TimeoutException("The page never showed what the check waited for.");
-            await Task.Delay(40);
-        }
-    }
+    // Reads the page until `done` holds; a measurement runs on a background task, so a check waits for it.
+    private static Task<string> PageWhenAsync(Site site, string cookie, Func<string, bool> done) =>
+        Until(async () => (await site.GetAsync("/manage/storage", cookie)).Body, done, "the page to show what the check waited for");
 
     private static void Put(string path, int bytes)
     {
@@ -219,13 +209,7 @@ internal static partial class ServerPageChecks
             var (saved, _) = await site.PostAsync("/hermes", first, cookie);
             Check(saved.StatusCode == HttpStatusCode.SeeOther && saved.Headers.Location?.OriginalString == "/manage/hermes?done=hermes_saved", "saved: " + saved.StatusCode);
             Check(backend.State is { Address: "http://hermes.test:8642/" } state && state.Agents.Single() is { Name: "mltest", HasKey: true }, "the address and the profile");
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            string card;
-            while (!(card = (await site.GetAsync("/manage/hermes", cookie)).Body).Contains("Ready", StringComparison.Ordinal))
-            {
-                Check(clock.Elapsed < TimeSpan.FromSeconds(4), "the profile checked");
-                await Task.Delay(20);
-            }
+            var card = await Until(async () => (await site.GetAsync("/manage/hermes", cookie)).Body, body => body.Contains("Ready", StringComparison.Ordinal), "the profile checked");
             Check(!card.Contains("http://hermes.test:8642/", StringComparison.Ordinal) && card.Contains(">Mltest<", StringComparison.Ordinal) && !card.Contains("Hermes profile mltest", StringComparison.Ordinal), "the card: the assistant by its name, the address only in the form");
             var (_, again) = await site.GetAsync("/hermes", cookie);
             Check(again.Contains("<div class=\"pn\">mltest</div><input type=\"hidden\" name=\"name-0\" value=\"mltest\">", StringComparison.Ordinal) && again.Contains("placeholder=\"Saved\"", StringComparison.Ordinal)
@@ -256,12 +240,7 @@ internal static partial class ServerPageChecks
             // words and on the front page.
             site.Clock.Now += PairingCodes.LongestWait;
             Check((await site.PostAsync("/hermes", Fields("http://hermes.test:8642", ("mltest", "wrong-key", false), ("default", "key-default", false)), cookie)).Response.StatusCode == HttpStatusCode.SeeOther, "two profiles");
-            clock.Restart();
-            while (!(card = (await site.GetAsync("/manage/hermes", cookie)).Body).Contains("Wrong API key", StringComparison.Ordinal))
-            {
-                Check(clock.Elapsed < TimeSpan.FromSeconds(4), "the refused key seen");
-                await Task.Delay(20);
-            }
+            card = await Until(async () => (await site.GetAsync("/manage/hermes", cookie)).Body, body => body.Contains("Wrong API key", StringComparison.Ordinal), "the refused key seen");
             (_, home) = await site.GetAsync("/", cookie);
             Check(home.Contains("Hermes rejected an API key", StringComparison.Ordinal) && Regex.IsMatch(home, "id=\"row-hermes\".*?2 assistants.*?Wrong API key", RegexOptions.Singleline), "the front page says so");
             // MESSAGELINK_PAGE_DUMP=<folder> keeps the front page, the card and the form, to look at.
@@ -279,12 +258,7 @@ internal static partial class ServerPageChecks
             // Another address is checked again at once, with the key kept from before.
             var asked = fake.Requests.Count;
             Check((await site.PostAsync("/hermes", Fields("http://hermes.other:8642", ("mltest", "", false)), cookie)).Response.StatusCode == HttpStatusCode.SeeOther, "a blank key");
-            clock.Restart();
-            while (fake.Requests.Count == asked)
-            {
-                Check(clock.Elapsed < TimeSpan.FromSeconds(4), "checked again at the new address");
-                await Task.Delay(20);
-            }
+            await Until(() => fake.Requests.Count != asked, "checked again at the new address");
             Check(fake.Requests.Skip(asked).All(seen => seen.Authorization == "Bearer key-one"), "a blank key kept the saved one");
 
             // No key anywhere: not on a page, not in the server's log, not in Hermes's.
@@ -922,10 +896,10 @@ internal static partial class ServerPageChecks
         Check(paired.StatusCode == HttpStatusCode.OK && code.Length >= PairingCodes.Length && pairBody.Contains(site.Host.Fingerprint, StringComparison.Ordinal), "no code was made");
         var socket = new Uri($"wss://127.0.0.1:{site.Host.Port}{NetworkEndpoint.Target}");
         var pin = Convert.FromHexString(site.Host.Fingerprint);
-        var (deviceId, deviceToken) = await NetworkEndpoint.ClaimAsync(socket, pin, code, "Office PC", "0.0.0-test").WaitAsync(TimeSpan.FromSeconds(20));
+        var (deviceId, deviceToken) = await Within(NetworkEndpoint.ClaimAsync(socket, pin, code, "Office PC", "0.0.0-test"));
         using (var client = new ProtocolClient(NetworkEndpoint.Connector(socket, pin, _ => Task.FromResult<byte[]?>(deviceToken)), "0.0.0-test"))
         {
-            await client.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(20));
+            await Within(client.ConnectAsync());
             Check(client.Version == ProtocolVersion.Current, "the socket beside the page did not serve the paired PC");
         }
         (_, body) = await site.GetAsync("/", cookie);
@@ -942,7 +916,7 @@ internal static partial class ServerPageChecks
         Check(removed.StatusCode == HttpStatusCode.SeeOther && removed.Headers.Location?.OriginalString == "/?done=removed" && !site.Host.Devices.Has(deviceId));
         var refused = false;
         using (var gone = new ProtocolClient(NetworkEndpoint.Connector(socket, pin, _ => Task.FromResult<byte[]?>(deviceToken)), "0.0.0-test"))
-            try { await gone.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(10)); }
+            try { await Within(gone.ConnectAsync()); }
             catch (Exception) { refused = true; }
         Check(refused, "a removed device's key still opened the socket");
         Check((await site.GetAsync("/?done=removed", cookie)).Body.Contains("The device was removed.", StringComparison.Ordinal));
@@ -986,7 +960,7 @@ internal static partial class ServerPageChecks
         Check((await site.GetAsync("/", fresh)).Response.StatusCode == HttpStatusCode.OK, "no one could sign in after signing out");
         // Each answer closed its connection, so the page holds none of the door's places (two per address here, as on
         // the real server).
-        for (var waited = 0; site.Host.Pending > 0 && waited < 50; waited++) await Task.Delay(100);
+        await Until(() => site.Host.Pending == 0, "the page to let go of the door's places");
         Check(site.Host.Pending == 0 && site.Host.Dropped == 0, $"the page kept places in the door: pending={site.Host.Pending} dropped={site.Host.Dropped}");
         Console.WriteLine("PASS The server's page shows the status, the accounts and devices as text, the address and fingerprint; makes a pairing code (with the password asked again) a PC pairs with; removes a device after asking and with the password (its key then refused); shows the log's end as text; needs its token and origin for every form; ends every sign-in when anyone signs out; and holds no place in the door");
     }
@@ -1138,8 +1112,7 @@ internal static partial class ServerPageChecks
         Check(File.ReadAllText(Path.Combine(folder, FirebaseTransport.AppSettingsFile)) == files["settings"] && File.ReadAllText(Path.Combine(folder, FirebaseTransport.ServiceAccountFile)) == files["account"]
             && Directory.GetFiles(folder).Length == 2, "the two files kept, and nothing half written beside them");
         Check(switched.Current is { Offer: { Available: true, ProjectId: "test-project", Apps.Count: 2 } }, "offered to phones from now on");
-        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(4);
-        while (events.SubscriberCount != 1 && DateTime.UtcNow < deadline) await Task.Delay(20);
+        await Until(() => events.SubscriberCount == 1, "the notifier to start");
         Check(events.SubscriberCount == 1, "the notifier did not start when pushes were turned on");
         Check(site.Lines.All.Contains("push setup outcome=on apps=2 replaced=no"), "logged");
         Check(FirebaseTransport.TryLoad(folder, _ => { }) is { Offer.ProjectId: "test-project" }, "the next start reads them");
@@ -1160,6 +1133,7 @@ internal static partial class ServerPageChecks
         var (again, _) = await site.PostFilesAsync("/push", With(Password), files, cookie);
         Check(again.StatusCode == HttpStatusCode.SeeOther && again.Headers.Location?.OriginalString == "/manage/notifications?done=push_on_unchecked" && site.Lines.All.Contains("push setup outcome=on_unchecked apps=2 replaced=yes"),
             "replaced while Google was out of reach");
+        // Fixed: nothing signals that the notifier did not start a second time.
         await Task.Delay(100);
         Check(events.SubscriberCount == 1, "a second notifier");
 
@@ -1263,7 +1237,7 @@ internal static partial class ServerPageChecks
         using var rsa = System.Security.Cryptography.RSA.Create(2048);
         Check(await site.Host.Pushes!.InstallAsync(FirebaseSettings(), FirebaseKey(rsa)) == PushInstall.On);
         EventItem? item;
-        do item = await feed.ReadAsync().WaitAsync(TimeSpan.FromSeconds(4));
+        do item = await Within(feed.ReadAsync());
         while (item is not null && item.Signal is null);
         Check(item?.Signal?.Name == AccountSignals.Push && site.Lines.All.Contains("push announced"), "pushes turned on were not announced");
 
@@ -1331,7 +1305,6 @@ internal static partial class ServerPageChecks
         await using var site = await Site.StartAsync(Password, parts: parts => parts with { DeviceOnline = device => device == other });
         var (cookie, token) = await SignedInAsync(site);
         var socket = new Uri($"wss://127.0.0.1:{site.Host.Port}{NetworkEndpoint.Target}");
-        var patience = TimeSpan.FromSeconds(20);
         var old = (await site.Host.Devices.AddAsync("Office PC"))!.Value.Id;
         other = (await site.Host.Devices.AddAsync("Office PC"))!.Value.Id;
 
@@ -1340,8 +1313,8 @@ internal static partial class ServerPageChecks
             var typed = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
             var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var asking = NetworkEndpoint.JoinAsync(socket, "office pc", "0.0.0-test", code => shown.TrySetResult(code), finishCode: (_, stop) => typed.Task.WaitAsync(stop));
-            await shown.Task.WaitAsync(patience);
-            for (var waited = 0; waited < 1000 && site.Host.Joins.Waiting().Count == 0; waited++) await Task.Delay(10);
+            await Within(shown.Task);
+            await Until(() => site.Host.Joins.Waiting().Count > 0, "the request to reach the page");
             return (asking, typed, site.Host.Joins.Waiting().Single().Id);
         }
         async Task<string> ApproveAsync(string id, string replace)
@@ -1358,9 +1331,9 @@ internal static partial class ServerPageChecks
         var finish = await ApproveAsync(first.Id, old);
         Check(site.Host.Devices.Has(old), "the old entry went before the new one had joined");
         first.Typed.SetResult(finish);
-        var joined = await first.Asking.WaitAsync(patience);
+        var joined = await Within(first.Asking);
         // Said only after the old entries have gone.
-        for (var waited = 0; waited < 1000 && !site.Lines.All.Contains("server join replaced removed=1 failed=0"); waited++) await Task.Delay(10);
+        await Until(() => site.Lines.All.Contains("server join replaced removed=1 failed=0"), "the old entries to be replaced");
         Check(!site.Host.Devices.Has(old) && site.Host.Devices.Has(other) && site.Host.Devices.Has(joined.DeviceId) && site.Lines.All.Contains("server join replaced removed=1 failed=0"), "the old entry was not replaced");
 
         // A form naming what the page did not offer takes nothing with it.
@@ -1368,7 +1341,7 @@ internal static partial class ServerPageChecks
         var second = await AskAsync();
         var again = await ApproveAsync(second.Id, other);
         second.Typed.SetResult(again);
-        await second.Asking.WaitAsync(patience);
+        await Within(second.Asking);
         Check(site.Host.Devices.Has(other), "a connected device was removed by a form naming it");
         Console.WriteLine("PASS A device asking again offers to remove its old entry, which goes only once the new one has joined, and never one that is connected");
     }
@@ -1499,7 +1472,6 @@ internal static partial class ServerPageChecks
         await using var site = await Site.StartAsync(Password);
         var (cookie, token) = await SignedInAsync(site);
         var socket = new Uri($"wss://127.0.0.1:{site.Host.Port}{NetworkEndpoint.Target}");
-        var patience = TimeSpan.FromSeconds(20);
         // The finish code typed on the device: whatever the page showed, once it showed one.
         var typedOnDevice = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         (Task<JoinedDevice> Asking, Task<string> Shown) Ask(string name)
@@ -1509,14 +1481,14 @@ internal static partial class ServerPageChecks
         }
         async Task<Exception?> Failure(Task task)
         {
-            try { await task.WaitAsync(patience); return null; }
+            try { await Within(task); return null; }
             catch (Exception ex) { return ex; }
         }
 
         var (_, quiet) = await site.GetAsync("/", cookie);
         Check(quiet.Contains("<meta http-equiv=\"refresh\" content=\"30;url=/\">", StringComparison.Ordinal) && !quiet.Replace(ServerPage.JoinScript, "", StringComparison.Ordinal).Contains("wants to join", StringComparison.Ordinal), "the quiet page reloads too often or shows a request");
         var (asking, shown) = Ask("<i>Laptop</i>");
-        var code = await shown.WaitAsync(patience);
+        var code = await Within(shown);
         await WaitForRequestAsync();
         var (_, body) = await site.GetAsync("/", cookie);
         Check(body.Contains("wants to join", StringComparison.Ordinal) && body.Contains("&lt;i&gt;Laptop&lt;/i&gt;", StringComparison.Ordinal) && !body.Contains("<i>Laptop", StringComparison.Ordinal)
@@ -1564,7 +1536,7 @@ internal static partial class ServerPageChecks
         Check(approvedBody.Contains("data-copy-code=\"" + finishShown.Groups[1].Value + "\">Copy</button>", StringComparison.Ordinal), "the finish code has no Copy button");
         if (Environment.GetEnvironmentVariable("MESSAGELINK_PAGE_DUMP") is { Length: > 0 } dumped) File.WriteAllText(Path.Combine(dumped, "approved.html"), approvedBody);
         typedOnDevice.SetResult(finishShown.Groups[1].Value);
-        var joined = await asking.WaitAsync(patience);
+        var joined = await Within(asking);
         Check(site.Host.Devices.Authenticate(joined.Token) == joined.DeviceId, "the page's approval did not pair the device");
         Check((await site.GetAsync("/?done=joined", cookie)).Body.Contains("The device joined.", StringComparison.Ordinal));
         var (again, _) = await site.GetAsync("/joins/approve?id=" + Uri.EscapeDataString(id), cookie);
@@ -1573,7 +1545,7 @@ internal static partial class ServerPageChecks
         // Denying is the page's form: not a link, not a form without its token.
         site.Clock.Now += JoinRequests.SourceSpacing;
         var (declined, declinedShown) = Ask("Stranger");
-        var strangerCode = await declinedShown.WaitAsync(patience);
+        var strangerCode = await Within(declinedShown);
         await WaitForRequestAsync();
         var strangerId = site.Host.Joins.Waiting().Single().Id;
         Check((await site.GetAsync("/joins/deny?id=" + Uri.EscapeDataString(strangerId), cookie)).Response.StatusCode == HttpStatusCode.MethodNotAllowed, "a link denied a request");
@@ -1598,11 +1570,7 @@ internal static partial class ServerPageChecks
         await site.PostAsync("/joins/pause", new Dictionary<string, string> { ["form"] = token, ["paused"] = "no" }, cookie);
         Check(!site.Host.Joins.Paused && !File.Exists(Path.Combine(site.Keys, "join-requests-paused")));
         Console.WriteLine("PASS The server's page answers requests to join: shown as text with their code and address (the page reloading every 10 s while one waits), approved only after the code is shown and with the password itself denied only by the page's own form");
-        async Task WaitForRequestAsync()
-        {
-            using var timeout = new CancellationTokenSource(patience);
-            while (site.Host.Joins.Waiting().Count == 0) await Task.Delay(10, timeout.Token);
-        }
+        Task WaitForRequestAsync() => Until(() => site.Host.Joins.Waiting().Count > 0, "the request to reach the page");
     }
 
     // The Backups card: the folder and how the backup stands, the backup's password set only with the page's own and
@@ -2028,7 +1996,7 @@ internal static partial class ServerPageChecks
             var hold = Tuple.Create(new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously), new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
             holdSignedIn = hold;
             var first = site.PostAsync("/restore/review", new Dictionary<string, string> { ["form"] = token, ["choice"] = choice, ["password"] = Password }, cookie);
-            await hold.Item1.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(hold.Item1.Task);
             var applied = await site.PostAsync("/restore/review", new Dictionary<string, string> { ["form"] = token, ["choice"] = choice, ["password"] = Password }, cookie);
             Check(applied.Response.StatusCode == HttpStatusCode.OK && applied.Body.Contains("Restoring", StringComparison.Ordinal) && restarted == "restore" && MessageLink.Server.Backup.ServerRestore.Pending(paths) == MessageLink.Server.Backup.PendingRestore.PlanWaiting);
             restarted = null;

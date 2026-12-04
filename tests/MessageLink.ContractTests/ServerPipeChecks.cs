@@ -28,7 +28,6 @@ internal static class ServerPipeChecks
         Guards();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
@@ -452,15 +451,10 @@ internal static class ServerPipeChecks
         Check((await Within(new ServerShutdownProxy(stopper).RequestAsync())).Outcome == ServerShutdownOutcomes.Stopping, "the request that began the stop was cut off");
         // No new connection: the name is free again, so a client finds nothing there.
         var connect = PipeEndpoint.Connector(rig.Name, rig.Token, connectTimeout: TimeSpan.FromMilliseconds(50));
-        var refused = false;
-        for (var clock = Stopwatch.StartNew(); !refused && clock.Elapsed < Patience;)
-            refused = await Fails(() => connect(CancellationToken.None));
-        Check(refused, "a new client was admitted while the server was stopping");
+        await Until(() => Fails(() => connect(CancellationToken.None)), "a new client was admitted while the server was stopping");
         // No new request on a connection that is open: refused before anything runs, while the old one is still waited
         // for.
-        BackendException? turnedAway = null;
-        for (var clock = Stopwatch.StartNew(); turnedAway is null && clock.Elapsed < Patience;)
-            turnedAway = await Catch(() => stopper.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList)) as BackendException;
+        var turnedAway = await Until<BackendException?>(async () => await Catch(() => stopper.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList)) as BackendException, seen => seen is not null, "a request was served while the server was stopping");
         Check(turnedAway is { Failure: BackendFailure.Unavailable }, "a request was served while the server was stopping");
         Check(!slow.IsCompleted && !rig.Stopping.IsCompleted, "the stop did not wait for the answer it owed");
         release.SetResult();

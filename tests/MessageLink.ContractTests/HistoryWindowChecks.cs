@@ -55,6 +55,7 @@ internal static class HistoryWindowChecks
         conversation.WindowLeaving += (_, _) => leaving++;
         sender.Refuse("refused later");
         await Until(() => outbox.ForChat(deep.Chat.Id).Any(item => item.Text == "refused later" && item.State != OutgoingState.Sending));
+        // Fixed: nothing signals that the window did not leave after the refusal.
         await Task.Delay(300);
         Check(conversation.IsInWindow && leaving == 0 && conversation.Messages[0].Message.Id == "messenger:d40");
         _ = outbox.SendAsync(deep.Chat.Id, "from the window");
@@ -98,12 +99,6 @@ internal static class HistoryWindowChecks
         Console.WriteLine("PASS A window whose kept history ends before the loaded history stops there, with Latest the way back");
     }
 
-    private static async Task Until(Func<bool> condition)
-    {
-        for (var until = DateTimeOffset.UtcNow.AddSeconds(5); DateTimeOffset.UtcNow < until; await Task.Delay(10))
-            if (condition()) return;
-        Check(condition());
-    }
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"History window assertion failed at HistoryWindowChecks.cs:{line}"); }
 

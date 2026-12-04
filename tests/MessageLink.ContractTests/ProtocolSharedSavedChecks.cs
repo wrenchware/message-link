@@ -244,6 +244,7 @@ internal static class ProtocolSharedSavedChecks
         var puts = pair.A.Lines.Count("^shared put ");
         await pair.SavedA.SaveAsync(Scope, chat, first with { Text = "edited later" });
         await pair.SavedB.SaveAsync(Scope, chat, first with { Text = "edited later" });
+        // Fixed: nothing signals that the repeated save sent nothing.
         await Task.Delay(100);
         Check((await HeldAsync(pair.SavedB, chat, first))!.Message.Text == "first words" && pair.A.Lines.Count("^shared put ") == puts && pair.B.Lines.Count("^shared put ") == 0);
         // Another message, saved on B, reaches A, and a different account's scope does not see either.
@@ -556,7 +557,7 @@ internal static class ProtocolSharedSavedChecks
         var later = Start.AddHours(5);
         // A's first write is committed by the server, and its answer is on its way.
         await pair.SavedA.SetReminderAsync(Scope, chat, message, at);
-        await slow.Committed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await Within(slow.Committed.Task);
         // The reminder is raised on A and marked; another device then sets a later time.
         Check(await pair.SavedA.MarkRemindedAsync(Scope, chat.Id, message.Id, at));
         await Until(async () => (await HeldAsync(pair.SavedB, chat, message)) is { } seen && seen.RemindAt == at, "B holding A's reminder");
@@ -906,6 +907,7 @@ internal static class ProtocolSharedSavedChecks
         await pair.SavedA.SaveAsync(Scope, chat, message);
         await onA.StoreAsync(await pair.A.State.EpochAsync(), "contact:messenger:alex", "messenger:alex", [9, 9]);
         await photosA.WhenIdleAsync();
+        // Fixed: nothing signals that the writes stayed on this device.
         await Task.Delay(100);
         // Everything stays on A: nothing reached the host or B, the writes wait, and A keeps the original itself
         // (nothing else will).

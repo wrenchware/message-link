@@ -15,7 +15,6 @@ using MessageLink.Protocol;
 internal static class ServerUnarchiveChecks
 {
     private const string LocalKey = "google-direct:synthetic-device";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     public static async Task RunAsync()
     {
@@ -37,16 +36,6 @@ internal static class ServerUnarchiveChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ServerUnarchiveChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
     }
 
     // ---- Fakes ----
@@ -273,7 +262,7 @@ internal static class ServerUnarchiveChecks
 
     private static async Task<Host> StartAsync(Host host, params Client[] clients)
     {
-        await host.Feed.Started.Task.WaitAsync(Patience);
+        await Within(host.Feed.Started.Task);
         await Until(() => host.Log.SubscriberCount == clients.Length, "every client to subscribe");
         return host;
     }
@@ -561,32 +550,29 @@ internal static class ServerUnarchiveChecks
         var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(),
                 new ServerUnarchive(new PrivateState(new MemoryState(), new Tokens())), line => { lock (lines) lines.Add(line); })
             .RunAsync((_, _) => { Interlocked.Increment(ref passed); return Task.CompletedTask; }, stop.Token);
-        await feed.Started.Task.WaitAsync(Patience);
+        await Within(feed.Started.Task);
         await feed.Emit(Connected(provider.At));
         var emitting = Task.Run(async () => { for (var i = 0; i < 300; i++) await feed.Emit(Arrival("messenger:one", "m" + i)); });
-        await emitting.WaitAsync(Patience);
+        await Within(emitting);
         Check(passed == 301, $"{passed} events went on");
         provider.BeforeSettings = null;
         hang.TrySetResult();
         // Room again: the next event that fits reports the drops.
-        await Until(() => { lock (lines) return lines.Any(line => Regex.IsMatch(line, "^incoming unarchive via=host skipped=\\d+$")); },
+        await UntilProdded(() => { lock (lines) return lines.Any(line => Regex.IsMatch(line, "^incoming unarchive via=host skipped=\\d+$")); },
             "the drop count", () => feed.Emit(Arrival("messenger:other-" + Guid.NewGuid().ToString("N"))));
         stop.Cancel();
-        try { await running.WaitAsync(Patience); } catch (OperationCanceledException) { }
+        try { await Within(running); } catch (OperationCanceledException) { }
         Console.WriteLine("PASS Host unarchive: a hung provider read never holds the providers' feed (the unarchive's queue drops and counts)");
     }
 
     // Until, prodding between looks (an event that lets the feed report).
-    private static async Task Until(Func<bool> condition, string what, Func<Task> prod)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
+    private static Task UntilProdded(Func<bool> condition, string what, Func<Task> prod) =>
+        Until(async () =>
         {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
+            if (condition()) return true;
             await prod();
-            await Task.Delay(5);
-        }
-    }
+            return false;
+        }, what);
 
     private static async Task RestartBeforeSubmitAsync()
     {
@@ -602,10 +588,10 @@ internal static class ServerUnarchiveChecks
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(),
                     new ServerUnarchive(new PrivateState(state, new Tokens())), _ => { })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
-            await feed.Started.Task.WaitAsync(Patience);
+            await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
             await feed.Emit(Arrival("messenger:group"));
-            try { await running.WaitAsync(Patience); } catch (OperationCanceledException) { }
+            try { await Within(running); } catch (OperationCanceledException) { }
         }
         state.OnWrite = null;
         Check(provider.Mutations == 0 && state.Count("incoming-unarchive:") == 1, "the first run asked, or wrote no watermark");
@@ -634,14 +620,14 @@ internal static class ServerUnarchiveChecks
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(store: store),
                     new ServerUnarchive(new PrivateState(state, new Tokens())), _ => { })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
-            await feed.Started.Task.WaitAsync(Patience);
+            await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
             await feed.Emit(Arrival("messenger:group"));
-            await provider.MutationStarted.Task.WaitAsync(Patience);
+            await Within(provider.MutationStarted.Task);
             // What the disk held at the moment of the crash.
             died.Blob = store.Blob;
             stop.Cancel();
-            try { await running.WaitAsync(Patience); } catch (OperationCanceledException) { }
+            try { await Within(running); } catch (OperationCanceledException) { }
         }
         Check(provider.Mutations == 1 && died.Blob is not null);
         provider.DuringMutation = null;
@@ -654,12 +640,12 @@ internal static class ServerUnarchiveChecks
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(store: died),
                     new ServerUnarchive(new PrivateState(state, new Tokens())), line => { lock (lines) lines.Add(line); })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
-            await feed.Started.Task.WaitAsync(Patience);
+            await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
             await feed.Emit(Arrival("messenger:group"));
             await Until(() => { lock (lines) return lines.Count > 0; }, "the replay's outcome");
             stop.Cancel();
-            try { await running.WaitAsync(Patience); } catch (OperationCanceledException) { }
+            try { await Within(running); } catch (OperationCanceledException) { }
         }
         Check(provider.Mutations == 1, $"{provider.Mutations} unarchives reached the provider");
         Check(lines.SequenceEqual(["incoming unarchive via=host outcome=failed code=outcome_unknown"]), string.Join(" | ", lines));

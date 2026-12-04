@@ -206,11 +206,14 @@ internal static class VoiceServerChecks
             // Not signed in yet: nothing; half a sign-in; the whole account but not Voice's own cookie (Voice has not
             // loaded: still not done); then the whole.
             rig.Cookies.Set(null);
+            // Fixed: nothing signals that the sign-in saw the empty jar and did not take it.
             await Task.Delay(50);
             rig.Cookies.Set(ScriptedCookies.VoiceJar(complete: false, osid: false));
+            // Fixed: nothing signals that the sign-in saw the incomplete jar and did not take it.
             await Task.Delay(50);
             Check(!run.IsCompleted && rig.Voice.Adds.Count == 0, "an incomplete sign-in was taken");
             rig.Cookies.Set(ScriptedCookies.VoiceJar("voice-sidts-seen", osid: false));
+            // Fixed: nothing signals that the sign-in saw the jar without Voice's cookie and did not take it.
             await Task.Delay(80);
             Check(!run.IsCompleted && rig.Voice.Adds.Count == 0 && rig.Output.SignedInCount == 0, "a jar without Voice's OSID was taken");
             rig.Cookies.Set(ScriptedCookies.VoiceJar("voice-sidts-done"));
@@ -266,6 +269,7 @@ internal static class VoiceServerChecks
             File.WriteAllBytes(Path.Combine(sessions, "Session_13400000000000001"), [.. Record("https://voice.google.com/signup"), .. Record("https://accounts.google.com/v3/signin/identifier?service=grandcentral"),
                 .. Record("https://myaccount.google.com/security")]);
             rig.Cookies.Set(ScriptedCookies.VoiceJar(complete: false, osid: false));
+            // Fixed: nothing signals that the sign-in looked at the session file and did not end.
             await Task.Delay(80);
             Check(!run.IsCompleted, "a session file without the check page ended the sign-in");
             File.WriteAllBytes(Path.Combine(sessions, "Session_13400000000000002"), Record("https://myaccount.google.com/verification/selfie/precollection?ef=2&service=grandcentral"));

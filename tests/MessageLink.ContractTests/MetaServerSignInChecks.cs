@@ -19,8 +19,6 @@ using static RemoteSignInChecks;
 // nothing reaches Facebook or Instagram.
 internal static class MetaServerSignInChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     public static async Task RunAsync()
     {
         await CookieRulesAsync();
@@ -208,6 +206,7 @@ internal static class MetaServerSignInChecks
             Check(rig.X.Ops.Contains($"key {FakeXServer.KeycodeOf('a')} down"), string.Join(",", rig.X.Ops));
             // Another connection's input and Done are refused, and change nothing.
             Check(await Catch(() => rig.Done(new object())) is InvalidOperationException { Message: "no_sign_in" });
+            // Fixed: nothing signals that the refused input and Done were ignored.
             await Task.Delay(60);
             Check(!run.IsCompleted && rig.Cookies.Count == 0, "the sign-in ended, or the cookies were read, before the person chose Done");
             // Done in the same batch as the last key: the key goes in first.
@@ -333,6 +332,7 @@ internal static class MetaServerSignInChecks
             Check(await Catch(() => rig.Start(RemoteSignInServices.Messenger, owner: new object())) is InvalidOperationException { Message: "sign_in_busy" }, "a Meta sign-in was let in beside Google's");
             // Done means nothing to Google's sign-in, which ends only when Google's cookies are there.
             await rig.Done();
+            // Fixed: nothing signals that Done was ignored by Google's sign-in.
             await Task.Delay(50);
             Check(!google.IsCompleted, "Done ended a Google sign-in");
             rig.Cookies.Answer = ScriptedCookies.Jar("sidts-meta-check", sid: "sid-meta-check");

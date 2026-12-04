@@ -45,7 +45,7 @@ internal static class ActivityStreamChecks
         var chat = Chat("messenger:g1", people: [new("p1", "Ann"), new("p2", "Bob")]);
         run.Peek.Put(Msg("m1", chat.Id, sender: "p2"));
         run.Stream.Offer(Batch([New(chat.Id, "m1")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 1);
+        await Until(() => run.Stream.Snapshot().Count == 1);
         var entry = run.Stream.Snapshot()[0];
         Check(entry.Kind == ActivityKind.Message && entry.Source == ActivitySource.Peek && entry.SenderName == "Bob" && entry.Message?.Id == "m1" &&
             !entry.IsOutgoing && entry.IsGroup && entry.ChatId == chat.Id && entry.DisplayChatId == chat.Id && entry.Network == "Messenger");
@@ -54,7 +54,7 @@ internal static class ActivityStreamChecks
             run.Peek.Put(Msg("n" + index, chat.Id, sender: "p1"));
             run.Stream.Offer(Batch([New(chat.Id, "n" + index)], chat));
         }
-        await UntilAsync(() => run.Stream.Snapshot().Count == 201);
+        await Until(() => run.Stream.Snapshot().Count == 201);
         Check(run.Peek.Resolves == 0 && run.Peek.Reads == 0 && run.Peek.Peeks >= 201);
         Check(run.Stream.Snapshot().Skip(1).All(e => e.SenderName == "Ann" && e.Source == ActivitySource.Peek));
         // In the order offered.
@@ -71,7 +71,7 @@ internal static class ActivityStreamChecks
         var two = Chat("messenger:two", type: "single", title: "Dan");
         run.Stream.Offer(Batch([New(one.Id, "p1m")], one));
         run.Stream.Offer(Batch([New(two.Id, "x1")], two));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         var first = run.Stream.Snapshot();
         Check(first[0].Source == ActivitySource.ListPreview && first[0].Message?.Text == "from the list" && first[0].SenderName == "Carol");
         Check(first[1].Source == ActivitySource.Generic && first[1].Message is null && first[1].Kind == ActivityKind.Message && first[1].SenderName == "Dan");
@@ -81,7 +81,7 @@ internal static class ActivityStreamChecks
         run.Stream.Offer(Batch([New(two.Id, "x1"), New(one.Id, "p1m")], one, two));
         run.Peek.Put(Msg("marker", two.Id));
         run.Stream.Offer(Batch([New(two.Id, "marker")], two));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 3);
+        await Until(() => run.Stream.Snapshot().Count == 3);
         var after = run.Stream.Snapshot();
         Check(ReferenceEquals(after[0], first[0]) && ReferenceEquals(after[1], first[1]) && after[2].Message?.Id == "marker");
         // A miss was asked three times (now, +750 ms, +2 s) before it fell back; the checks' clock fires every wait at
@@ -109,7 +109,7 @@ internal static class ActivityStreamChecks
         run.Stream.ObserveSent(echoed);
         run.Peek.Put(Msg("end", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "end")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
         var entries = run.Stream.Snapshot();
         Check(entries.Count(e => e.Message?.Id == "d1") == 1 && entries.Count(e => e.Message?.Id == "s1") == 1 && entries.Count(e => e.Message?.Id == "s2") == 1);
         Check(entries.Single(e => e.Message?.Id == "s1") is { Source: ActivitySource.Outbox, IsOutgoing: true });
@@ -126,14 +126,14 @@ internal static class ActivityStreamChecks
         var chat = Chat("messenger:g3", people: [new("p1", "Ann"), new("p2", "Bob")]);
         run.Peek.Put(Msg("e1", chat.Id, text: "first"));
         run.Stream.Offer(Batch([New(chat.Id, "e1")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 1);
+        await Until(() => run.Stream.Snapshot().Count == 1);
         // Each change is looked up before the next is put in memory, as a backend's memory would move.
         async Task Change(ChatMessage next)
         {
             var before = run.Peek.PeeksOf(next.Id);
             run.Peek.Put(next);
             run.Stream.Offer(Batch([Update(chat.Id, next.Id)], chat));
-            await UntilAsync(() => run.Peek.PeeksOf(next.Id) > before);
+            await Until(() => run.Peek.PeeksOf(next.Id) > before);
         }
         // Edited: EditedAt newly set and the text changed.
         await Change(Msg("e1", chat.Id, text: "second", edited: T0.AddMinutes(1)));
@@ -144,7 +144,7 @@ internal static class ActivityStreamChecks
         await Change(Msg("e1", chat.Id, text: "second", edited: T0.AddMinutes(1), delivery: new("DELIVERED", 1, null, null, new Dictionary<string, bool?>())));
         // Taken back, announced as a deletion.
         run.Stream.Offer(Batch([new(RealtimeKind.MessageDeleted, chat.Id, ["e1"])], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 5);
+        await Until(() => run.Stream.Snapshot().Count == 5);
         var kinds = run.Stream.Snapshot().Select(e => e.Kind).ToArray();
         Check(kinds.SequenceEqual([ActivityKind.Message, ActivityKind.Edited, ActivityKind.Reaction, ActivityKind.Reaction, ActivityKind.Unsent]));
         var reactions = run.Stream.Snapshot().Where(e => e.Kind == ActivityKind.Reaction).ToArray();
@@ -157,7 +157,8 @@ internal static class ActivityStreamChecks
         snapshots[chat.Id] = new HistorySnapshot(chat, [Msg("c1", chat.Id, text: "cached")], null, false, new HashSet<string>());
         run.Peek.Put(Msg("c1", chat.Id, text: "cached, edited", edited: T0.AddMinutes(3)));
         run.Stream.Offer(Batch([Update(chat.Id, "c1")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 6);
+        await Until(() => run.Stream.Snapshot().Count == 6);
+        // Fixed: nothing signals that the cached edit was not added a second time.
         await Task.Delay(100);
         Check(run.Stream.Snapshot().Count == 6 && run.Stream.Snapshot()[5] is { Kind: ActivityKind.Edited, Message.Id: "c1" });
         Check(run.Peek.Resolves == 0 && run.Peek.Reads == 0);
@@ -175,22 +176,22 @@ internal static class ActivityStreamChecks
             var before = run.Peek.PeeksOf(next.Id);
             run.Peek.Put(next);
             run.Stream.Offer(Batch([new(RealtimeKind.MessageChanged, chat.Id, [next.Id], false, T0, ReceiptOnly: true)], chat));
-            await UntilAsync(() => run.Peek.PeeksOf(next.Id) > before);
+            await Until(() => run.Peek.PeeksOf(next.Id) > before);
         }
         static MessageDelivery Seen(params string[] people) =>
             new("SUCCESS", null, null, null, people.ToDictionary(person => person, _ => (bool?)true));
         run.Stream.ObserveSent(Msg("older", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(1)));
         run.Stream.ObserveSent(Msg("newest", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(2)));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         await Change(Msg("older", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(1), delivery: Seen("p2")));
         await Change(Msg("newest", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(2), delivery: Seen("p3")));
         await Change(Msg("newest", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(2), delivery: Seen("p3")));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 3);
+        await Until(() => run.Stream.Snapshot().Count == 3);
         Check(run.Stream.Snapshot()[2] is { Kind: ActivityKind.Read, SenderName: "Cy", IsOutgoing: true, Message.Id: "newest" });
         run.Peek.Put(Msg("call", chat.Id, sender: "p2", text: null) with { CallKind = "missed" });
         run.Peek.Put(Msg("vm", chat.Id, sender: "p2", text: "call me back") with { CallKind = "voicemail" });
         run.Stream.Offer(Batch([New(chat.Id, "call", "vm")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 5);
+        await Until(() => run.Stream.Snapshot().Count == 5);
         Check(run.Stream.Snapshot()[3] is { Kind: ActivityKind.Call, Detail: "missed", SenderName: "Bob" } &&
             run.Stream.Snapshot()[4] is { Kind: ActivityKind.Voicemail, Detail: "call me back" });
         TypingUpdate Typing(params string[] people) => new(chat.Id, people.Select(person => new TypingParticipant(person, "Bob", T0.AddSeconds(5))).ToArray());
@@ -205,7 +206,7 @@ internal static class ActivityStreamChecks
         run.Stream.ObserveTyping(Typing("p2"));
         run.Peek.Put(Msg("end", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "end")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
         Check(run.Stream.Snapshot().Count(e => e.Kind == ActivityKind.Typing) == 2 &&
             run.Stream.Snapshot().Where(e => e.Kind == ActivityKind.Typing).All(e => e is { SenderName: "Bob", Message: null, Source: ActivitySource.State }));
         Check(run.Stream.Summary().Contains(" reads=1 calls=2 typing=2 ", StringComparison.Ordinal));
@@ -223,10 +224,10 @@ internal static class ActivityStreamChecks
         run.Peek.Put(Msg("g1", gone.Id));
         run.Peek.Put(Msg("k1", kept.Id));
         run.Stream.Offer(Batch([New(spam.Id, "sp1"), New(gone.Id, "g1"), New(kept.Id, "k1")], spam, gone, kept));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         Check(run.Stream.Snapshot().All(e => e.ChatId != spam.Id));
         run.Stream.Offer(Batch([new(RealtimeKind.ChatDeleted, Ids: [gone.Id])]));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 1);
+        await Until(() => run.Stream.Snapshot().Count == 1);
         Check(run.Stream.Snapshot()[0].ChatId == kept.Id);
         Console.WriteLine("PASS Activity: a spam conversation records nothing and a deleted one removes its entries");
     }
@@ -239,7 +240,7 @@ internal static class ActivityStreamChecks
         var ids = Enumerable.Range(0, 1001).Select(index => "b" + index).ToArray();
         foreach (var id in ids) run.Peek.Put(Msg(id, chat.Id));
         run.Stream.Offer(Batch([new(RealtimeKind.MessageChanged, chat.Id, ids, true)], chat));
-        await UntilAsync(() => run.Stream.Summary().Contains(" dropped=1", StringComparison.Ordinal));
+        await Until(() => run.Stream.Summary().Contains(" dropped=1", StringComparison.Ordinal));
         var entries = run.Stream.Snapshot();
         Check(entries.Count == 1000 && entries[0].Message?.Id == "b1" && entries[^1].Message?.Id == "b1000");
         Console.WriteLine("PASS Activity: capacity 1,000 keeps the newest thousand and counts the one dropped");
@@ -259,7 +260,8 @@ internal static class ActivityStreamChecks
         run.Stream.Offer(Batch([new(RealtimeKind.Connected, Scope: "messenger:"), new(RealtimeKind.Connected, Scope: "instagram:")]));
         run.Stream.Offer(Batch([new(RealtimeKind.AuthenticationRequired, Scope: "gvoice:acct:")]));
         run.Stream.Offer(Batch([new(RealtimeKind.AuthenticationRequired, Scope: "google-direct:", SignInOnly: true)]));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 4);
+        await Until(() => run.Stream.Snapshot().Count == 4);
+        // Fixed: nothing signals that the stream took no further entries.
         await Task.Delay(100);
         var entries = run.Stream.Snapshot();
         Check(entries.Count == 4 && entries[0] is { Kind: ActivityKind.Disconnected, Network: "Messenger", Source: ActivitySource.State } &&
@@ -279,7 +281,7 @@ internal static class ActivityStreamChecks
         run.Peek.Put(Msg("old", chat.Id, at: T0.AddMinutes(-5)));
         run.Peek.Put(Msg("new", chat.Id, at: T0.AddSeconds(3)));
         run.Stream.Offer(Batch([New(chat.Id, "old"), New(chat.Id, "new")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count(e => e.Kind == ActivityKind.Message) == 2);
+        await Until(() => run.Stream.Snapshot().Count(e => e.Kind == ActivityKind.Message) == 2);
         var messages = run.Stream.Snapshot().Where(e => e.Kind == ActivityKind.Message).ToArray();
         Check(messages[0] is { IsBackfill: true, Message.Id: "old" } && messages[1] is { IsBackfill: false, Message.Id: "new" });
         // A resync moves the since as a reconnect does, as it does the notifier's, and is no line of its own.
@@ -288,7 +290,7 @@ internal static class ActivityStreamChecks
         run.Peek.Put(Msg("replayed", chat.Id, at: T0.AddMinutes(30)));
         run.Peek.Put(Msg("live", chat.Id, at: T0.AddHours(1).AddSeconds(1)));
         run.Stream.Offer(Batch([New(chat.Id, "replayed", "live")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count(e => e.Kind == ActivityKind.Message) == 4);
+        await Until(() => run.Stream.Snapshot().Count(e => e.Kind == ActivityKind.Message) == 4);
         messages = run.Stream.Snapshot().Where(e => e.Kind == ActivityKind.Message).ToArray();
         Check(messages[2] is { IsBackfill: true, Message.Id: "replayed" } && messages[3] is { IsBackfill: false, Message.Id: "live" });
         // From before launch, however the event labels it: the rows a history page stores, and a reaction on an older
@@ -300,7 +302,7 @@ internal static class ActivityStreamChecks
         run.Stream.Offer(Batch([New(chat.Id, "h1", "h2"), New(chat.Id, "mine")], chat));
         run.Peek.Put(Msg("end", chat.Id, at: T0.AddHours(2)));
         run.Stream.Offer(Batch([New(chat.Id, "end")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
         var entries = run.Stream.Snapshot();
         Check(entries.Count(e => e.Kind == ActivityKind.Message) == 5 && !entries.Any(e => e.Message?.Id is "h1" or "h2" or "mine"));
         Check(entries.Count(e => e.Kind is ActivityKind.Connected or ActivityKind.Disconnected) == 1);
@@ -323,12 +325,12 @@ internal static class ActivityStreamChecks
         snapshots[chat.Id] = new HistorySnapshot(chat, [older, b], null, false, new HashSet<string>());
         run.Peek.Put(b);
         run.Stream.Offer(Batch([New(chat.Id, "B")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 1);
+        await Until(() => run.Stream.Snapshot().Count == 1);
         Check(run.Stream.Snapshot()[0] is { Kind: ActivityKind.Message, Source: ActivitySource.Peek, SenderName: "Bob", Message.Id: "B" });
         // A reaction on an older message the cache holds, announced as new the way Messenger announces one: a reaction.
         run.Peek.Put(older with { Reactions = [new("❤", "p2")] });
         run.Stream.Offer(Batch([New(chat.Id, "old")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         Check(run.Stream.Snapshot()[1] is { Kind: ActivityKind.Reaction, Detail: "+❤", SenderName: "Bob", IsOutgoing: false, Message.Id: "old" });
         // One receipt naming two outgoing messages the stream never saw, the older first: one read, for the newer.
         var r1 = Msg("r1", chat.Id, sender: "me", outgoing: true, at: T0.AddMinutes(1));
@@ -340,7 +342,7 @@ internal static class ActivityStreamChecks
         run.Stream.Offer(Batch([new(RealtimeKind.MessageChanged, chat.Id, ["r1", "r2"], false, T0, ReceiptOnly: true)], chat));
         run.Peek.Put(Msg("end", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "end")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end"));
         var reads = run.Stream.Snapshot().Where(e => e.Kind == ActivityKind.Read).ToArray();
         Check(reads.Length == 1 && reads[0] is { Message.Id: "r2", SenderName: "Cy", IsOutgoing: true });
         Check(run.Stream.Summary().Contains("messages=2 peek=2 ", StringComparison.Ordinal) && run.Stream.Summary().Contains(" reactions=1 reads=1 ", StringComparison.Ordinal));
@@ -383,22 +385,22 @@ internal static class ActivityStreamChecks
             new(RealtimeKind.MessageDeleted, chat.Id, [gone.Id], false, T0, IsHistory: true)], chat));
         run.Peek.Put(Msg("marker", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "marker")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "marker"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "marker"));
         Check(run.Stream.Snapshot().Count == 1 && run.Stream.Summary().Contains(" edits=0 unsends=0 reactions=0 reads=0 ", StringComparison.Ordinal));
 
         run.Peek.Put(refreshed with { Reactions = [new("👍", "me"), new("❤", "p2")] });
         run.Stream.Offer(Batch([Update(chat.Id, old.Id)], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         Check(run.Stream.Snapshot()[1] is { Kind: ActivityKind.Reaction, Detail: "+❤", SenderName: "Synthetic", At: var at } && at == T0);
         // Removing that live reaction must use the hydrated baseline as well, retaining the historical self-reaction.
         run.Peek.Put(refreshed);
         run.Stream.Offer(Batch([Update(chat.Id, old.Id)], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 3);
+        await Until(() => run.Stream.Snapshot().Count == 3);
         Check(run.Stream.Snapshot()[2] is { Kind: ActivityKind.Reaction, Detail: "-❤" });
         run.Stream.Offer(Batch([Update(chat.Id, old.Id), new(RealtimeKind.MessageDeleted, chat.Id, [gone.Id])], chat));
         run.Peek.Put(Msg("end-history", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "end-history")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end-history"));
+        await Until(() => run.Stream.Snapshot().Any(e => e.Message?.Id == "end-history"));
         Check(run.Stream.Snapshot().Count == 4 && run.Peek.Resolves == 0 && run.Peek.Reads == 0);
         Console.WriteLine("PASS Activity: history hydrates reactions, edits, reads and deletions quietly; later live reactions on an old message appear once");
     }
@@ -414,17 +416,17 @@ internal static class ActivityStreamChecks
         var chat = Chat("messenger:pr");
         run.Peek.Put(Msg("a1", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "a1")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 1);
+        await Until(() => run.Stream.Snapshot().Count == 1);
         run.Tokens.Value = "another-profile";
         run.Peek.Put(Msg("a2", chat.Id));
         run.Stream.Offer(Batch([New(chat.Id, "a2")], chat));
-        await UntilAsync(() => resets == 1 && run.Stream.Snapshot().Count == 1);
+        await Until(() => resets == 1 && run.Stream.Snapshot().Count == 1);
         Check(run.Stream.Snapshot()[0].Message?.Id == "a2" && run.Stream.Summary().Contains(" messages=1 ", StringComparison.Ordinal));
         // What the first profile's counts came to is handed out before they are zeroed, so the log keeps it.
         Check(cleared is not null && cleared.StartsWith("activity summary messages=1 peek=1 ", StringComparison.Ordinal));
         // The first profile's message is not known to the second: offered again, it is new to it.
         run.Stream.Offer(Batch([New(chat.Id, "a1")], chat));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         Console.WriteLine("PASS Activity: a profile change hands out the counts, then clears the list, tables and counts and raises Reset");
     }
 
@@ -437,7 +439,7 @@ internal static class ActivityStreamChecks
         run.Stream.Offer(Batch([New(chat.Id, "SENTINEL-TEXT"), new(RealtimeKind.Disconnected, Scope: "messenger:")], chat));
         run.Stream.ObserveTyping(new(chat.Id, [new("p1", "SENTINEL-NAME", T0.AddSeconds(5))]));
         run.Stream.ObserveSent(Msg("SENTINEL-SENT", chat.Id, sender: "me", text: "SENTINEL-TEXT", outgoing: true));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 4);
+        await Until(() => run.Stream.Snapshot().Count == 4);
         var summary = run.Stream.Summary();
         Check(Regex.IsMatch(summary, @"^activity summary( [a-z_]+=\d+)+$") && !summary.Contains("SENTINEL", StringComparison.Ordinal));
         Check(summary == "activity summary messages=1 peek=1 preview=0 generic=0 sent=1 edits=0 unsends=0 reactions=0 reads=0 calls=0 typing=1 connections=1 dropped=0");
@@ -481,39 +483,41 @@ internal static class ActivityStreamChecks
         AppliedBatch[] Taps() { lock (taps) return [.. taps]; }
         sync.Start();
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-        await UntilAsync(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy && Taps().Length == 1);
+        await Until(() => composer.IsLive && chats.Chats.Count == 1 && !chats.IsBusy && Taps().Length == 1);
         Check(Taps()[0] is { Full: true } first && first.Events.Single().Kind == RealtimeKind.Connected);
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "one"));
-        await UntilAsync(() => Taps().Length == 2);
+        await Until(() => Taps().Length == 2);
         Check(Taps()[1] is { Full: false } second && second.Events.Single().ChatId == "one" && second.Chats.ContainsKey("one") && second.Chats.Count == 1);
         // Held by a busy list: nothing until it is applied, then once.
         backend.Hold = new();
         var loading = chats.RefreshCommand.ExecuteAsync(null);
-        await UntilAsync(() => chats.IsBusy);
+        await Until(() => chats.IsBusy);
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "held"));
-        await UntilAsync(() => sync.Status.StartsWith("Waiting", StringComparison.Ordinal));
+        await Until(() => sync.Status.StartsWith("Waiting", StringComparison.Ordinal));
+        // Fixed: the check is that the event is held back while the load waits, and no signal says it was not let through.
         await Task.Delay(400);
         Check(!Taps().Any(tap => tap.Events.Any(e => e.ChatId == "held")));
         var hold = backend.Hold!; backend.Hold = null;
         hold.SetResult(new Page<ChatSummary>([], false, null, null)); await loading;
-        await UntilAsync(() => Taps().Any(tap => tap.Events.Any(e => e.ChatId == "held")));
+        await Until(() => Taps().Any(tap => tap.Events.Any(e => e.ChatId == "held")));
+        // Fixed: nothing signals that the held event was not delivered a second time.
         await Task.Delay(400);
         Check(Taps().Count(tap => tap.Events.Any(e => e.ChatId == "held")) == 1);
         // A throwing listener leaves the sync live and is reported by its type alone.
         EventHandler<AppliedBatch> throwing = (_, _) => throw new InvalidOperationException("listener");
         sync.BatchApplied += throwing;
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "after"));
-        await UntilAsync(() => chats.Chats.Any(c => c.Chat.Id == "after") && sync.ConnectionState == SyncState.Live);
+        await Until(() => chats.Chats.Any(c => c.Chat.Id == "after") && sync.ConnectionState == SyncState.Live);
         lock (lines) Check(lines.Contains("activity tap failed error=InvalidOperationException"));
         sync.BatchApplied -= throwing;
         // Offline: the connection events alone, not full, with no conversations.
         var before = Taps().Length;
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Disconnected, Scope: "messenger:"));
-        await UntilAsync(() => !composer.IsLive && Taps().Length == before + 1);
+        await Until(() => !composer.IsLive && Taps().Length == before + 1);
         Check(Taps()[^1] is { Full: false } offline && offline.Events.Single().Kind == RealtimeKind.Disconnected && offline.Chats.Count == 0);
         // Connected again: a full resync, and the tap says so.
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
-        await UntilAsync(() => composer.IsLive && Taps().Length == before + 2);
+        await Until(() => composer.IsLive && Taps().Length == before + 2);
         Check(Taps()[^1] is { Full: true });
         await sync.StopAsync();
         Console.WriteLine("PASS Activity: the sync tap fires once per applied batch, once for a held one, offline for connections, full on resync, and survives a throwing listener");
@@ -534,9 +538,9 @@ internal static class ActivityStreamChecks
             var id = outbox.Submit("messenger:o1", "hello");
             Check(outbox.Find(id) is { State: OutgoingState.Sending, CanRestoreText: true } && sender.Sends == 1);
             receipt.SetResult(new("messenger:o1", "pending-1"));
-            await UntilAsync(() => outbox.Find(id)?.State == OutgoingState.Pending);
+            await Until(() => outbox.Find(id)?.State == OutgoingState.Pending);
             confirmation.SetResult(Msg("real-1", "messenger:o1", outgoing: true, delivery: new("SUCCESS", null, null, null, new Dictionary<string, bool?>())));
-            await UntilAsync(() => outbox.Find(id) is null);
+            await Until(() => outbox.Find(id) is null);
             lock (changes) Check(changes.Count == 3 && changes.All(change => change == id));
             Check(sender.Sends == 1);
         }
@@ -544,7 +548,8 @@ internal static class ActivityStreamChecks
             var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(true, "unknown")) };
             using var outbox = new Outbox(sender, followUpDelays: []);
             var id = outbox.Submit("messenger:o2", "hello");
-            await UntilAsync(() => outbox.Find(id)?.State == OutgoingState.Unknown);
+            await Until(() => outbox.Find(id)?.State == OutgoingState.Unknown);
+            // Fixed: nothing signals that an unknown send was not resolved or resent.
             await Task.Delay(200);
             Check(sender.Sends == 1 && outbox.Find(id)?.State == OutgoingState.Unknown && sender.Resolves == 0);
         }
@@ -552,7 +557,7 @@ internal static class ActivityStreamChecks
             var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(false, "refused")) };
             using var outbox = new Outbox(sender, followUpDelays: []);
             var id = outbox.Submit("messenger:o3", "restore me");
-            await UntilAsync(() => outbox.Find(id)?.State == OutgoingState.Rejected);
+            await Until(() => outbox.Find(id)?.State == OutgoingState.Rejected);
             Check(outbox.TakeRejectedOperation("messenger:o3") is { Text: "restore me" } taken && taken.LocalId == id && outbox.Find(id) is null && sender.Sends == 1);
         }
         {
@@ -586,7 +591,7 @@ internal static class ActivityStreamChecks
         run.Clock.Now = T0.AddMinutes(10);
         run.Peek.Put(Msg("t2", a.Id, sender: "p1"));
         run.Stream.Offer(Batch([New(a.Id, "t2")], a));
-        await UntilAsync(() => run.Stream.Snapshot().Count == 2);
+        await Until(() => run.Stream.Snapshot().Count == 2);
         var entries = run.Stream.Snapshot();
         Check(merges.Find(merged) is { Muted: true } && entries.All(e => e.DisplayChatId == merged));
         Check(entries[0] is { Message.Id: "t1", IsMuted: true } && entries[1] is { Message.Id: "t2", IsMuted: false });
@@ -613,11 +618,6 @@ internal static class ActivityStreamChecks
     private static AppliedBatch Batch(RealtimeEvent[] events, params ChatSummary[] chats) =>
         new(events, false, chats.ToDictionary(chat => chat.Id, StringComparer.Ordinal));
 
-    private static async Task UntilAsync(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!condition()) await Task.Delay(10, timeout.Token);
-    }
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Activity stream assertion failed at ActivityStreamChecks.cs:{line}");

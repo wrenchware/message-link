@@ -136,7 +136,7 @@ internal static class IncomingArchiveChecks
                 var notifications = new NotificationObserver(f.Backend, f.Backend, f.Backend, new Credentials(), new NotificationStore(), presenter, preferences);
                 var inner = new Feed();
                 var feed = new NotificationRealtimeFeed(inner, notifications, f.Observer);
-                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                using var stop = new CancellationTokenSource(Patience);
                 var refreshed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 var running = feed.RunAsync((change, _) =>
                 {

@@ -39,8 +39,6 @@ internal static class ServerLogChecks
         yield return (typeof(ServerLogChunk), new ServerLogChunk(true, 8192, 6000, "12:00:00.000 server step=one count=2\n", "0123456789abcdef"));
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
-
     // A server's data folder with its logs, and the port over it that counts what reached it.
     private sealed class Logs : IDisposable
     {
@@ -106,14 +104,14 @@ internal static class ServerLogChecks
         var lines = new StateImportChecks.Lines();
         using var firstPc = new Pc();
         using var first = NetworkRig.ClientOf(firstPc, server, lines);
-        await first.ConnectAsync().WaitAsync(Patience);
+        await Within(first.ConnectAsync());
         using var secondPc = new Pc();
         using var second = NetworkRig.ClientOf(secondPc, server, lines);
-        await second.ConnectAsync().WaitAsync(Patience);
+        await Within(second.ConnectAsync());
 
         foreach (var client in new[] { first, second })
         {
-            var read = await new ServerLogsProxy(client).ReadAsync(ServerLogNames.Server, 0).WaitAsync(Patience);
+            var read = await Within(new ServerLogsProxy(client).ReadAsync(ServerLogNames.Server, 0));
             Check(read.Exists && read.Text == Lines(0, 20), "a paired device was not served");
         }
         Check(!server.Lines.All.Any(line => line.Contains("refused", StringComparison.Ordinal)), "a refusal line");
@@ -122,14 +120,14 @@ internal static class ServerLogChecks
         var said = new StateImportChecks.Lines();
         var folder = Path.Combine(secondPc.Root, ServerLogCopies.FolderName);
         var copies = new ServerLogCopies(new ServerLogsProxy(second), () => second.Version, folder, said.Add);
-        Check(await copies.PassAsync(CancellationToken.None).WaitAsync(Patience) is null && Text(ServerLogCopies.PathOf(folder, ServerLogNames.Server)) == Lines(0, 20), string.Join(" | ", said.All));
+        Check(await Within(copies.PassAsync(CancellationToken.None)) is null && Text(ServerLogCopies.PathOf(folder, ServerLogNames.Server)) == Lines(0, 20), string.Join(" | ", said.All));
 
         // A server from before protocol 28 refuses a device that was not paired first: the loop ends on that, in one
         // line, and writes nothing.
         var refusedSaid = new StateImportChecks.Lines();
         var refusedFolder = Path.Combine(firstPc.Root, "older-" + ServerLogCopies.FolderName);
         var refused = new ServerLogCopies(new Refusing(), () => ProtocolVersion.ServerLogs, refusedFolder, refusedSaid.Add);
-        await refused.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None).WaitAsync(Patience);
+        await Within(refused.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None));
         Check(refusedSaid.All.SequenceEqual(["server logs stopped reason=not_owner"]) && !Directory.Exists(refusedFolder), string.Join(" | ", refusedSaid.All));
         Console.WriteLine("PASS Every paired device reads the server's logs, whichever paired first, and keeps its copies; an older server's refusal ends the copy loop in one line");
     }
@@ -147,19 +145,19 @@ internal static class ServerLogChecks
         var proxy = new ServerLogsProxy(protocol.Client);
         foreach (var name in new[] { "../state.db", "server.log/../x", "server.log", "state.db", "../../x", "/etc/passwd", "C:\\Windows\\win.ini", "Server", "server ", "", "server.previous/../../state.db" })
         {
-            var chunk = await proxy.ReadAsync(name, 0).WaitAsync(Patience);
+            var chunk = await Within(proxy.ReadAsync(name, 0));
             Check(chunk == ServerLogChunk.Missing, "a name off the list was answered: " + name);
         }
         Check(logs.Reached.Count == 0, "a name off the list reached the host's logs");
         // A negative offset is not a place in a file.
-        Check(await proxy.ReadAsync(ServerLogNames.Server, -5).WaitAsync(Patience) == ServerLogChunk.Missing && logs.Reached.Count == 0);
-        Check((await proxy.ReadAsync(ServerLogNames.Server, 0).WaitAsync(Patience)).Text == Lines(0, 3));
+        Check(await Within(proxy.ReadAsync(ServerLogNames.Server, -5)) == ServerLogChunk.Missing && logs.Reached.Count == 0);
+        Check((await Within(proxy.ReadAsync(ServerLogNames.Server, 0))).Text == Lines(0, 3));
 
         // The server cannot widen the list either: a map with another name in it gives only the listed ones.
         var widened = new ServerLogFiles(new Dictionary<string, string> { ["state"] = Path.Combine(logs.Data, "state.db"), [ServerLogNames.Server] = logs.ServerLog });
         Check(await widened.ReadAsync("state", 0) == ServerLogChunk.Missing && widened.Names.SequenceEqual([ServerLogNames.Server]), "a host's map widened the list");
         // A listed log that is not written is "not there", and says nothing of where it would be.
-        var absent = await proxy.ReadAsync(ServerLogNames.GoogleVoice, 0).WaitAsync(Patience);
+        var absent = await Within(proxy.ReadAsync(ServerLogNames.GoogleVoice, 0));
         Check(absent == ServerLogChunk.Missing);
 
         // The Linux server names exactly the list, each a log file under its data folder or the Messenger helper's
@@ -182,7 +180,7 @@ internal static class ServerLogChecks
         Check(Encoding.UTF8.GetByteCount(whole) > 2 * ServerLogChunk.MaxChunk + 10_000);
         await File.WriteAllTextAsync(logs.ServerLog, whole + "12:00:00.000 server half");
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
-        await protocol.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol.Client.ConnectAsync());
         var said = new StateImportChecks.Lines();
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, said.Add) { ChunksPerPass = 2 };
 
@@ -211,7 +209,7 @@ internal static class ServerLogChecks
         var firstRun = Lines(0, 400);
         await File.WriteAllTextAsync(logs.ServerLog, firstRun);
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
-        await protocol.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol.Client.ConnectAsync());
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { });
         await copies.PassAsync(CancellationToken.None);
         Check(Text(logs.Copy(ServerLogNames.Server)) == firstRun);
@@ -247,7 +245,7 @@ internal static class ServerLogChecks
         Check(System.Text.Encoding.UTF8.GetByteCount(shortRun) == 20);
         await File.WriteAllTextAsync(logs.ServerLog, shortRun);
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
-        await protocol.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol.Client.ConnectAsync());
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { });
         await copies.PassAsync(CancellationToken.None);
         Check(Text(logs.Copy(ServerLogNames.Server)) == shortRun);
@@ -260,7 +258,7 @@ internal static class ServerLogChecks
         using var restarted = new Logs();
         await File.WriteAllTextAsync(restarted.ServerLog, shortRun);
         using var protocol2 = LoopbackProtocol.Start(new ProtocolServices(Logs: restarted.Port), "0.0.0-test");
-        await protocol2.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol2.Client.ConnectAsync());
         var copies2 = new ServerLogCopies(new ServerLogsProxy(protocol2.Client), () => protocol2.Client.Version, restarted.Copies, _ => { });
         await copies2.PassAsync(CancellationToken.None);
         Check(Text(restarted.Copy(ServerLogNames.Server)) == shortRun);
@@ -274,7 +272,7 @@ internal static class ServerLogChecks
         using var rewritten = new Logs();
         await File.WriteAllTextAsync(rewritten.ServerLog, shortRun);
         using var protocol3 = LoopbackProtocol.Start(new ProtocolServices(Logs: rewritten.Port), "0.0.0-test");
-        await protocol3.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol3.Client.ConnectAsync());
         var copies3 = new ServerLogCopies(new ServerLogsProxy(protocol3.Client), () => protocol3.Client.Version, rewritten.Copies, _ => { });
         await copies3.PassAsync(CancellationToken.None);
         Check(Text(rewritten.Copy(ServerLogNames.Server)) == shortRun);
@@ -292,7 +290,7 @@ internal static class ServerLogChecks
     {
         using var logs = new Logs();
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(Logs: logs.Port), "0.0.0-test");
-        await protocol.Client.ConnectAsync().WaitAsync(Patience);
+        await Within(protocol.Client.ConnectAsync());
         const int cap = 16 * 1024;
         var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, _ => { }) { Cap = cap };
         Check(new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => 18, logs.Copies, _ => { }).Cap == 2 * 1024 * 1024, "the copies' cap is not 2 MB");
@@ -321,10 +319,10 @@ internal static class ServerLogChecks
         // A server without logs to give (the Windows server, the app's own) answers not supported.
         using (var protocol = LoopbackProtocol.Start(new ProtocolServices(), "0.0.0-test"))
         {
-            await protocol.Client.ConnectAsync().WaitAsync(Patience);
+            await Within(protocol.Client.ConnectAsync());
             var said = new StateImportChecks.Lines();
             var copies = new ServerLogCopies(new ServerLogsProxy(protocol.Client), () => protocol.Client.Version, logs.Copies, said.Add);
-            await copies.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None).WaitAsync(Patience);
+            await Within(copies.RunAsync(Task.CompletedTask, TimeSpan.FromMilliseconds(10), CancellationToken.None));
             Check(said.All.SequenceEqual(["server logs stopped reason=not_supported"]) && !Directory.Exists(logs.Copies), string.Join(" | ", said.All));
         }
         Console.WriteLine("PASS The copies' loop ends quietly, in one line and with nothing written, on a server that keeps no logs to give");

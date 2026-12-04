@@ -45,13 +45,13 @@ internal static class ProgressIndicatorChecks
         clock.Advance(TimeSpan.FromMilliseconds(2999));
         Check(!wait.IsCompleted, "a wait ended early");
         clock.Advance(TimeSpan.FromMilliseconds(1));
-        await wait.WaitAsync(TimeSpan.FromSeconds(1));
+        await Within(wait);
 
         using var cancel = new CancellationTokenSource();
         var cancelled = Task.Delay(TimeSpan.FromSeconds(10), clock, cancel.Token);
         Check(clock.Pending == 1, "the wait is not pending");
         cancel.Cancel();
-        try { await cancelled.WaitAsync(TimeSpan.FromSeconds(1)); Check(false, "a cancelled wait ended"); }
+        try { await Within(cancelled); Check(false, "a cancelled wait ended"); }
         catch (OperationCanceledException) { }
         Check(clock.Pending == 0, "a cancelled wait left its timer");
         Console.WriteLine("PASS the shared manual clock ends a one-shot wait at its moment and not before, and a cancelled wait leaves no timer");

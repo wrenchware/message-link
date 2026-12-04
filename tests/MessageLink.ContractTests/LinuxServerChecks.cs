@@ -317,11 +317,12 @@ internal static class LinuxServerChecks
                 var gated = new GatedXor();
                 var ledger = RestoreLedger.For(together, gated, clock, lines.Add);
                 var first = ledger.PermitAsync();
-                await gated.Saving.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                await Within(gated.Saving.Task);
                 var second = ledger.PermitAsync();
+                // Fixed: the second permit waits behind the first, and nothing signals that it has started waiting.
                 await Task.Delay(50);
                 gated.Release.TrySetResult();
-                var waits = await Task.WhenAll(first, second).WaitAsync(TimeSpan.FromSeconds(10));
+                var waits = await Within(Task.WhenAll(first, second));
                 var file = Path.Combine(together, "Server", RestoreLedger.FileName);
                 using var stored = System.Text.Json.JsonDocument.Parse(await protector.UnprotectAsync(File.ReadAllBytes(file)));
                 Check(waits.All(wait => wait == TimeSpan.Zero) && stored.RootElement.GetProperty("restores").GetArrayLength() == RestoreLedger.MaxPerWindow,
@@ -421,7 +422,7 @@ internal static class LinuxServerChecks
             {
                 code = Regex.Match(shown.Single(), "^server pairing code=(\\S+) expires_s=600$").Groups[1].Value;
                 var socket = new Uri($"wss://127.0.0.1:{network.Port}{NetworkEndpoint.Target}");
-                token = (await NetworkEndpoint.ClaimAsync(socket, Convert.FromHexString(network.Fingerprint), code, "Scan PC", "0.0.0-test").WaitAsync(TimeSpan.FromSeconds(15))).Token;
+                token = (await Within(NetworkEndpoint.ClaimAsync(socket, Convert.FromHexString(network.Fingerprint), code, "Scan PC", "0.0.0-test"))).Token;
             }
             lock (lines) Check(lines.Contains("server pairing code issued expires_s=600") && !lines.Any(line => line.Contains(code, StringComparison.Ordinal)), "the code reached the log");
             Check(File.Exists(Path.Combine(keys.Folder, "tls", "server.key")) && File.Exists(Path.Combine(keys.Folder, MessageLink.Server.Network.DeviceRegistry.GenerationFile))
@@ -525,9 +526,9 @@ internal static class LinuxServerChecks
                 var code = Regex.Match(shown.Single(), "^server pairing code=(\\S+) expires_s=600$").Groups[1].Value;
                 var socket = new Uri($"wss://127.0.0.1:{network.Port}{NetworkEndpoint.Target}");
                 var pin = Convert.FromHexString(network.Fingerprint);
-                var (_, token) = await NetworkEndpoint.ClaimAsync(socket, pin, code, "Kept phone", "0.0.0-test").WaitAsync(TimeSpan.FromSeconds(15));
+                var (_, token) = await Within(NetworkEndpoint.ClaimAsync(socket, pin, code, "Kept phone", "0.0.0-test"));
                 using var client = new ProtocolClient(NetworkEndpoint.Connector(socket, pin, _ => Task.FromResult<byte[]?>(token)), "0.0.0-test", client: "android");
-                await client.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(15));
+                await Within(client.ConnectAsync());
                 var proxy = new KeptHistoryProxy(client);
                 var windowsSide = new MessageLink.App.Services.Messenger.MessengerKeptHistory(() => account with { DatabasePath = windowsStore },
                     messenger.KnownChat, _ => { }, new MessageLink.WindowsPlatform.MessengerSealedCells());
@@ -541,8 +542,8 @@ internal static class LinuxServerChecks
                 var found = 0;
                 foreach (var request in requests)
                 {
-                    var served = await proxy.SearchAsync(request, default).WaitAsync(TimeSpan.FromSeconds(15));
-                    var expected = await windowsSide.SearchAsync(request, default).WaitAsync(TimeSpan.FromSeconds(15));
+                    var served = await Within(proxy.SearchAsync(request, default));
+                    var expected = await Within(windowsSide.SearchAsync(request, default));
                     Check(Json(served) == Json(expected), $"the server's kept answer differs from the Windows app's for '{request.Query}' {request.ChatId} {Json(request.Filters)}: {served.Count} against {expected.Count}");
                     found += served.Count > 0 ? 1 : 0;
                 }
@@ -558,7 +559,7 @@ internal static class LinuxServerChecks
                     && birthday.Single(hit => hit.Message!.Id == "messenger:m1").Chat.Title == "Ana Synthetic", "the conversations are not named as the list and the store name them");
 
                 // The warm-up is served (not refused as a server without kept history refuses it).
-                var warm = await client.CallAsync<Done>(ProtocolMethods.SearchWarmKept).WaitAsync(TimeSpan.FromSeconds(15));
+                var warm = await Within(client.CallAsync<Done>(ProtocolMethods.SearchWarmKept));
                 Check(warm is not null, "search.warmKept was not served");
 
                 // Signed out: the list names nobody, and the kept source answers nothing rather than the last account's
@@ -719,7 +720,7 @@ internal static class LinuxServerChecks
                 Check(await restarts.RestartAsync(scope, false, false) is { Outcome: "refused", Code: AccountFailureWords.NotOnThisServer }, "a restart of " + scope + " was not refused");
             Check(await restarts.RestartAsync("nowhere:", false, false) is { Outcome: "refused", Code: "unknown_scope" });
             // The state: those two are not set up and not connected, with nothing that reads as a failure.
-            await Until(() => host.StatePublisher.Latest is not null);
+            await Until(() => host.StatePublisher.Latest is not null, "the host's first state");
             var state = host.StatePublisher.Latest!.Value.State;
             Check(state.Scopes.Single(item => item.Scope == ProviderScopes.Google) is { Connected: false, Configured: false }, "Google shows as set up");
             Check(state.Google is { PairingLost: false, SignInExpired: false, LastSignInFailure: null }
@@ -742,7 +743,7 @@ internal static class LinuxServerChecks
             Check(host.Journal.RunningCount == 0);
             lock (lines) Check(!lines.Any(line => line.Contains("value", StringComparison.Ordinal) || line.Contains("synthetic", StringComparison.Ordinal)));
             clientEnd.Close();
-            await serving.WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(serving);
         }
         finally
         {
@@ -853,16 +854,6 @@ internal static class LinuxServerChecks
     {
         try { await call(); return null; }
         catch (Exception failure) { return failure; }
-    }
-
-    private static async Task Until(Func<bool> condition)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("the host's first state never came");
-            await Task.Delay(5);
-        }
     }
 
     private static string Temporary()

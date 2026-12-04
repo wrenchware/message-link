@@ -587,6 +587,7 @@ internal static class ProtocolAccountChecks
         var one = client.MutateAsync<MessengerConnectParams, int>(ProtocolMethods.AccountsMessengerConnect, new("op-running", Cookies("m")));
         await Until(() => rig.Messenger.Log.CountOf(ProtocolMethods.AccountsMessengerConnect) == 1);
         var two = client.MutateAsync<MessengerConnectParams, int>(ProtocolMethods.AccountsMessengerConnect, new("op-running", Cookies("m")));
+        // Fixed: the check is that a repeat does not start a second sign-in, and no signal says the server has seen and refused it.
         await Task.Delay(50);
         Check(!one.IsCompleted && !two.IsCompleted);
         gate.SetResult();
@@ -666,6 +667,7 @@ internal static class ProtocolAccountChecks
         other.Client.Close();
         Check(await Catch(() => signOut) is SendException { OutcomeUnknown: true });
         blocked.SetResult();
+        // Fixed: the check is that nothing repeats the sign-out, and no signal says the client has stopped trying.
         await Task.Delay(50);
         Check(rig.Messenger.Log.CountOf(ProtocolMethods.AccountsMessengerSignOut) == 1, "sign-out was repeated after the connection ended");
         Console.WriteLine("PASS A sign-in or sign-out interrupted after it started is reported as an unknown outcome and never repeated; the journal keeps its answer for a client that reconnects");
@@ -709,6 +711,7 @@ internal static class ProtocolAccountChecks
         var messenger = connection.Messenger.RestoreAsync(() => Volatile.Read(ref stopMessenger));
         var instagram = connection.Instagram.RestoreAsync(() => Volatile.Read(ref stopInstagram));
         await Until(() => rig.Messenger.Log.CountOf(ProtocolMethods.AccountsMessengerRestore) == 1 && rig.Instagram.Log.CountOf(ProtocolMethods.AccountsInstagramRestore) == 1);
+        // Fixed: the check is that a restore that was not stopped keeps running, and no signal says it would have ended.
         await Task.Delay(300);
         Check(!messenger.IsCompleted && !instagram.IsCompleted, "a restore that was not stopped ended");
         Volatile.Write(ref stopMessenger, true);
@@ -1075,6 +1078,7 @@ internal static class ProtocolAccountChecks
         // A client that does not know the kinds (no cache) is not disturbed: it sees its realtime event, in its place
         // in the sequence.
         var old = rig.Connect(withCache: false, feed: true);
+        // Fixed: no signal says the connection without a cache has finished starting.
         await Task.Delay(100);
         await rig.EventSource.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, "chat-1", ["m-1"]));
         await Until(() => old.Received.Any(change => change.Kind == RealtimeKind.MessageChanged));
@@ -1111,12 +1115,14 @@ internal static class ProtocolAccountChecks
         await Until(() => Volatile.Read(ref asked) == 1, "the first question");
         remembered.Put("chat", "put");
         Next().SetResult("old");
+        // Fixed: nothing signals that the older answer was ignored.
         await Task.Delay(50);
         Check(remembered.Get("chat") == "put" && Volatile.Read(ref asked) == 1, "a refresh asked before a Put put its older answer back");
         remembered.MarkStale();
         await Until(() => remembered.Get("chat") == "put" && Volatile.Read(ref asked) == 2, "the stale entry asked again");
         remembered.MarkStale();
         Next().SetResult("before the stale mark");
+        // Fixed: nothing signals that the answer from before the stale mark was ignored.
         await Task.Delay(50);
         Check(remembered.Get("chat") == "put", "an answer from before the stale mark was kept");
         await Until(() => Volatile.Read(ref asked) == 3, "a read after the stale mark asked again");
@@ -1170,6 +1176,7 @@ internal static class ProtocolAccountChecks
         Check(Volatile.Read(ref changes) > before);
         // Without an announcement, a read after the lifetime asks again (a changed summary renders again).
         rig.Google.Sim = new("SIM 2 · Carrier", "#112233");
+        // Fixed: lets the cached summary's lifetime pass.
         await Task.Delay(120);
         await Until(() => google.SimFor("google-direct:1")?.Label == "SIM 2 · Carrier", "the SIM after a changed summary");
 
@@ -1189,6 +1196,7 @@ internal static class ProtocolAccountChecks
         rig.Instagram.Held = true;
         await Until(() => instagram.AnswersFromMemory("instagram:1", "m-1"), "the host saying it holds the message");
         rig.Instagram.Held = false;
+        // Fixed: lets the cached answer's lifetime pass.
         await Task.Delay(100);
         _ = instagram.AnswersFromMemory("instagram:1", "m-1");
         await Until(() => !instagram.AnswersFromMemory("instagram:1", "m-1"), "the host saying it no longer holds the message");
@@ -1197,6 +1205,7 @@ internal static class ProtocolAccountChecks
         Check(google.KnownConversations.Count == 0);
         await Until(() => google.KnownConversations.Count == 1, "the known conversations");
         rig.Google.KnownCount = 3;
+        // Fixed: lets the cached list's lifetime pass.
         await Task.Delay(250);
         _ = google.KnownConversations;
         await Until(() => google.KnownConversations.Count == 3, "the refreshed list");

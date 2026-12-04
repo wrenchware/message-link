@@ -44,8 +44,6 @@ internal static class ProtocolEventChecks
         Switch();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private static RealtimeEvent Full(int n) => new(RealtimeKind.MessageChanged, "chat-" + n, [$"m-{n}", $"m-{n}b"], n % 2 == 0, new DateTimeOffset(2026, 10, 12, 8, 0, n % 60, TimeSpan.Zero),
         "messenger:", ReceiptOnly: n % 3 == 0, SignInOnly: n % 5 == 0, IsHistory: n % 7 == 0);
 
@@ -267,6 +265,7 @@ internal static class ProtocolEventChecks
             var items = await Read(reader, 9);
             Check(items.Skip(1).Select(item => item.Seq).SequenceEqual(Enumerable.Range(1, 8).Select(n => (long)n)), "a reader missed an event another one had");
         }
+        // Fixed: nothing signals that the source was not run a second time.
         await Task.Delay(50);
         Check(log.SourceRuns == 1 && source.Runs == 1 && log.SubscriberCount == 5, "the source is run once however many readers there are");
         // A reader that comes and goes does not start it again.
@@ -694,6 +693,7 @@ internal static class ProtocolEventChecks
         await Within(entered.Task);
         // While the first event is still being handled, nothing else is handed over, however much has arrived.
         await Until(() => rig.Log.Head == 30);
+        // Fixed: nothing signals that the feed did not hand over the next event.
         await Task.Delay(200);
         Check(receiver.Count == 1, "the next event was delivered before the previous one finished");
         Check(rig.Feed.Position.Since == 0, "an event counted as seen before it was handled");

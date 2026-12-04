@@ -205,7 +205,7 @@ internal static class ProtocolSharedReadChecks
         // nothing waiting.
         public async Task SettledAsync(string what)
         {
-            await Marks.Settled.WaitAsync(Deadline);
+            await Within(Marks.Settled);
             await Until(async () => await Device.Replica.PendingCountAsync() == 0, what);
         }
 
@@ -378,7 +378,7 @@ internal static class ProtocolSharedReadChecks
         var real = a.Shared.Writer;
         a.Shared.Writer = async (writeKey, bytes, rev, epoch) => { entered.TrySetResult(); await release.Task; await real(writeKey, bytes, rev, epoch); };
         a.Reading.Set(ReadService.Messenger, false);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(entered.Task);
         // The write is suspended between the choice and the queue. The server's file is made anew (rev 1 again,
         // private) and the replica takes its snapshot.
         host.Down = true;
@@ -462,6 +462,7 @@ internal static class ProtocolSharedReadChecks
         a.Reading.Set(ReadService.Messenger, true);
         a.Reading.Set(ReadService.Instagram, false);
         await a.SettledAsync("A's changes sent");
+        // Fixed: B is cut off and nothing signals that a change did not reach it.
         await Task.Delay(50);
         Check(!b.Reading.IsOn(ReadService.Messenger) && b.Reading.IsOn(ReadService.Instagram), "B did not keep its last known value while offline");
         b.Reading.Set(ReadService.GoogleVoice, false);
@@ -550,6 +551,7 @@ internal static class ProtocolSharedReadChecks
         // Never heard a server: private for every service, and a change is refused.
         using var down = new TestServer { Down = true };
         using var c = new Peer(down, root.Sub("c"), local: []);
+        // Fixed: no server answers, so nothing signals that the peer has decided the host is unknown.
         await Task.Delay(100);
         Check(c.AllPrivate && c.Shared.SourceWord == "unknown", c.Shared.SourceWord);
         c.Reading.Set(ReadService.Messenger, false);
@@ -578,6 +580,7 @@ internal static class ProtocolSharedReadChecks
         Check(a.Reading.IsOn(ReadService.Instagram) && !a.Reading.IsOn(ReadService.Messenger) && !b.AllPrivate && !b.Reading.IsOn(ReadService.Instagram));
         a.Reading.Set(ReadService.Messenger, true);
         Check(a.LocalSaves == 1 && a.LocalChoice.Contains(ReadService.Messenger) && a.LocalChoice.Contains(ReadService.Instagram), "a change was not saved on this PC");
+        // Fixed: below version 7 nothing is sent, so nothing signals that no row was shared.
         await Task.Delay(50);
         Check(!b.Reading.IsOn(ReadService.Messenger) && (await host.RowsAsync()).All(row => !row.Key.StartsWith("preferences:", StringComparison.Ordinal)), "a row was shared below version 7");
         // The marks stay on this device too: the server never gets them, and the replica holds the write for a server
@@ -585,6 +588,7 @@ internal static class ProtocolSharedReadChecks
         await a.Marks.EnsureLoadedAsync();
         await b.Marks.EnsureLoadedAsync();
         a.Marks.Mark("messenger:x", At(10));
+        // Fixed: below version 7 nothing is sent, so nothing signals that the mark stayed here.
         await Task.Delay(100);
         Check(a.Marks.Through("messenger:x") == At(10) && b.Marks.Through("messenger:x") is null && await HostMarksAsync(host) is null && a.Marks.Unconfirmed == 0);
         // Two writes wait for a server that keeps them: the mark, and the row of the choice the person made (so a stale
@@ -628,6 +632,7 @@ internal static class ProtocolSharedReadChecks
         host.Down = true;
         using (var offline = new Peer(host, root.Sub("a")))
         {
+            // Fixed: the check is that nothing was decided without a connection, and no signal says the peer has stopped looking.
             await Task.Delay(150);
             Check(offline.AllPrivate && offline.Shared.SourceWord == "unknown", "the last run's row was used before a connection settled: " + offline.Shared.SourceWord);
             await offline.Gate.MarkReadAsync("messenger:x", "m1");
@@ -638,6 +643,7 @@ internal static class ProtocolSharedReadChecks
         host.Down = false;
         using var again = new Peer(host, root.Sub("a"));
         await Until(() => again.Device.Client.IsConnected && again.Device.Replica.ServerNow.Settling, "a connection that is not settled");
+        // Fixed: the check is that nothing was applied before the sync settled, and no signal says the peer has stopped looking.
         await Task.Delay(100);
         Check(again.AllPrivate && again.Shared.SourceWord == "unknown");
         await again.Gate.MarkReadAsync("messenger:x", "m2");
@@ -672,6 +678,7 @@ internal static class ProtocolSharedReadChecks
         // And the person can still turn it off there: the saved choice and the row both say so, so it is not private
         // again at the next look.
         a.Reading.Set(ReadService.Messenger, false);
+        // Fixed: below version 7 nothing is sent, so nothing signals that the change stayed here.
         await Task.Delay(100);
         await a.Shared.RefreshAsync();
         Check(!a.Reading.IsOn(ReadService.Messenger) && !a.LocalChoice.Contains(ReadService.Messenger), "a service could not be turned off below version 7");
@@ -747,6 +754,7 @@ internal static class ProtocolSharedReadChecks
             await Until(() => a.Device.Client.IsConnected && a.Device.Replica.ServerNow.Settling && a.AllPrivate, "a connection that began under the look");
         };
         await a.Shared.RefreshAsync();
+        // Fixed: no signal says the look has finished ignoring the rows of the earlier connection.
         await Task.Delay(100);
         Check(a.AllPrivate && a.Shared.SourceWord == "unknown", "the rows of the last connection were applied over the one that began: " + a.Shared.SourceWord);
         held.Release();
@@ -764,6 +772,7 @@ internal static class ProtocolSharedReadChecks
         using var root = new Folder();
         using var down = new TestServer { Down = true };
         using var c = new Peer(down, root.Sub("c"));
+        // Fixed: no signal says the peer has finished starting against a server that is down.
         await Task.Delay(100);
         // A change refused while the server is unknown is put back at once, in the same call, not at the next look.
         c.Reading.Set(ReadService.Messenger, false);
@@ -793,6 +802,7 @@ internal static class ProtocolSharedReadChecks
         // before the mark. Not dropped, here or anywhere.
         b.Marks.Settle([Read("messenger:x") with { UnreadCount = 0, LastActivity = At(5) }]);
         await b.SettledAsync("B's settle sent");
+        // Fixed: a copy that drops nothing sends nothing, so nothing signals that the mark stayed.
         await Task.Delay(100);
         Check(a.Marks.Through("messenger:x") == At(10) && b.Marks.Through("messenger:x") == At(10) && (await HostMarksAsync(host))!.ContainsKey("messenger:x"), "a mark was dropped by a copy older than it");
         // The service has caught up with the read: dropped, and gone from both devices.
@@ -842,8 +852,6 @@ internal static class ProtocolSharedReadChecks
         }
     }
 
-    private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(4);
-
     private static byte[] Marked(params (string Chat, DateTimeOffset At)[] marks) => JsonSerializer.SerializeToUtf8Bytes(marks.ToDictionary(pair => pair.Chat, pair => pair.At));
 
     private static async Task FakeRowsAsync()
@@ -851,23 +859,22 @@ internal static class ProtocolSharedReadChecks
         var delay = TimeSpan.FromMilliseconds(30);
         // (8) A newer server row handed over while the same profile's row is read again is not replaced by what that
         // read found. A load and a catch-up never overlap, so the catch-up waits for the read: it is started, the read
-        // let go, and both are awaited under one deadline.
+        // let go, and both are awaited.
         var rows = new Rows();
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(1)));
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, delay);
         await marks.EnsureLoadedAsync();
         await rows.Follower!.AbandonAsync();
         rows.HoldRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        var paused = System.Diagnostics.Stopwatch.StartNew();
         var reload = marks.EnsureLoadedAsync();
-        await rows.Reading.Task.WaitAsync(Deadline);
+        await Within(rows.Reading.Task);
         var caught = rows.Follower!.CatchUpAsync(Marked(("messenger:x", At(1)), ("messenger:y", At(9))), CancellationToken.None);
         rows.HoldRead.SetResult();
-        await Task.WhenAll(reload, caught).WaitAsync(Deadline - paused.Elapsed);
+        await Within(Task.WhenAll(reload, caught));
         Check(!caught.Result.Wrote);
         Check(marks.Through("messenger:y") == At(9), "a newer host row was replaced by an older read");
         marks.Mark("messenger:z", At(3));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(rows.Written.Count > 0 && rows.Written[^1].ContainsKey("messenger:y") && rows.Written[^1].ContainsKey("messenger:z"), "the next write was made over the older row");
 
         // (9) Marks made while the row could not be brought up to date are held and written once it is read, and the
@@ -883,7 +890,7 @@ internal static class ProtocolSharedReadChecks
         Check(marks.Through("messenger:a") == At(5) && marks.Through("messenger:b") == At(4) && marks.Unconfirmed == 2 && rows.Written.Count == 0, "a mark was let go, or written over a row given up");
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(1)), ("messenger:h", At(2)));
         await marks.EnsureLoadedAsync();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Through("messenger:a") == At(5) && marks.Through("messenger:b") == At(4) && marks.Through("messenger:h") == At(2), "a mark made while stale, or held when given up, was lost");
         Check(rows.Written.Count == 1 && rows.Written[^1].Count == 4 && marks.Unconfirmed == 0, "they were not written over the row read");
 
@@ -896,7 +903,7 @@ internal static class ProtocolSharedReadChecks
         marks.Mark("messenger:w", At(2));
         Check(marks.Unconfirmed == 0, "a mark the server does not keep yet was counted as unconfirmed");
         rows.SharesNow = true;
-        var merged = await rows.Follower!.CatchUpAsync(Marked(("messenger:x", At(3)), ("messenger:y", At(4)), ("messenger:w", At(8))), CancellationToken.None).WaitAsync(Deadline);
+        var merged = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:x", At(3)), ("messenger:y", At(4)), ("messenger:w", At(8))), CancellationToken.None));
         Check(merged.Wrote && marks.Through("messenger:x") == At(10) && marks.Through("messenger:y") == At(4) && marks.Through("messenger:w") == At(8), "pre-7 marks were not merged by the later moment");
         Check(rows.Written[^1].Count == 3 && rows.Written[^1]["messenger:x"] == At(10) && rows.Written[^1]["messenger:w"] == At(8));
         Console.WriteLine("PASS The marks keep a newer host row over a stale read, hold marks made while stale and those held when the row was given up and write them over the row read, and merge marks made before the host kept the row by the later moment");
@@ -916,12 +923,12 @@ internal static class ProtocolSharedReadChecks
         marks.Mark("messenger:a", At(5));
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:b", At(6));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Through("messenger:a") == At(5) && marks.Through("messenger:b") == At(6) && marks.Unconfirmed == 2, "a held mark is not shown");
         Check(rows.Written.Count == 0 && rows.Values[ReadHereKey].AsSpan().SequenceEqual(unreadable), "marks were written over a row that could not be read");
         rows.Values[ReadHereKey] = Marked(("messenger:h", At(2)));
         await marks.EnsureLoadedAsync();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Through("messenger:a") == At(5) && marks.Through("messenger:b") == At(6) && marks.Through("messenger:h") == At(2), "the held marks were lost with the row that could not be read");
         Check(rows.Written.Count == 1 && rows.Written[^1].Count == 3 && marks.Unconfirmed == 0, "the held marks were not written over the row read");
 
@@ -937,7 +944,7 @@ internal static class ProtocolSharedReadChecks
         Check(marks.Through("messenger:a") == At(5) && marks.Through("messenger:b") == At(6) && rows.Written.Count == 0, "a load with no profile let held marks go, or wrote them");
         signedIn = Profile;
         await marks.EnsureLoadedAsync();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(rows.Written.Count == 1 && rows.Written[^1].Count == 3 && marks.Unconfirmed == 0, "the marks held while no profile was known were not written for the profile found");
         Console.WriteLine("PASS Marks made before the first load and while the row cannot be read are held for their profile: shown at once, never written over that row, and written over the row once a load can read it; a load that finds no profile keeps them for the next one");
     }
@@ -951,13 +958,13 @@ internal static class ProtocolSharedReadChecks
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromMilliseconds(10));
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:a", At(5));
-        var caught = await rows.Follower!.CatchUpAsync(Marked(("messenger:h", At(2))), CancellationToken.None).WaitAsync(Deadline);
-        await marks.Settled.WaitAsync(Deadline);
+        var caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:h", At(2))), CancellationToken.None));
+        await Within(marks.Settled);
         Check(caught.Wrote && marks.Through("messenger:a") == At(5) && marks.Through("messenger:h") == At(2), "the readable row did not recover the marks");
         Check(rows.Written.Count == 1 && rows.Written[^1].Count == 2 && marks.Unconfirmed == 0, "the held mark was not written over the readable row");
         // Loaded now: a mark made next is written at once, not held for a load.
         marks.Mark("messenger:c", At(7));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(rows.Written.Count == 2 && rows.Written[^1].Count == 3, "a mark after the recovery was held");
         Console.WriteLine("PASS A readable row from the host after a load that could not read it is taken as a load: the held marks are made over it and written, and marks made after are written as usual");
     }
@@ -971,19 +978,19 @@ internal static class ProtocolSharedReadChecks
         var rows = new Rows();
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromSeconds(30));
         await marks.EnsureLoadedAsync();
-        await marks.WriteNowAsync().WaitAsync(Deadline);
+        await Within(marks.WriteNowAsync());
         Check(rows.Written.Count == 0, "nothing waited, and something was written");
         marks.Mark("messenger:q", At(1));
         marks.Mark("messenger:r", At(2));
         Check(rows.Written.Count == 0, "the write did not wait out the delay");
-        await marks.WriteNowAsync().WaitAsync(Deadline);
+        await Within(marks.WriteNowAsync());
         Check(rows.Written.Count == 1 && rows.Written[^1].Count == 2, "the marks waiting out the delay were not written");
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         // A write that fails says so, for the quit to log.
         rows.FailWrites = true;
         marks.Mark("messenger:s", At(3));
         Exception? failed = null;
-        try { await marks.WriteNowAsync().WaitAsync(Deadline); }
+        try { await Within(marks.WriteNowAsync()); }
         catch (IOException error) { failed = error; }
         Check(failed is not null && marks.Through("messenger:s") == At(3), "a write that failed was not reported");
         // Saved marks read from a server that does not keep the row are a seed no write takes until a mark is made:
@@ -992,7 +999,7 @@ internal static class ProtocolSharedReadChecks
         rows.Values[ReadHereKey] = Marked(("messenger:t", At(4)));
         marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromSeconds(30));
         await marks.EnsureLoadedAsync();
-        await marks.WriteNowAsync().WaitAsync(Deadline);
+        await Within(marks.WriteNowAsync());
         Check(rows.Written.Count == 0 && marks.Through("messenger:t") == At(4), "the seed of the row read was written");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS Writing now writes the marks waiting out the delay in one write, nothing when none wait, and reports a write that failed ({clock.ElapsedMilliseconds} ms)");
@@ -1012,17 +1019,18 @@ internal static class ProtocolSharedReadChecks
         var clock = System.Diagnostics.Stopwatch.StartNew();
         for (var index = 0; index < 40; index++) marks.Mark("messenger:burst-" + index, At(index + 1));
         var burst = clock.Elapsed;
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(rows.Written.Count >= 1 && rows.Written.Count <= Most(burst, delay) && rows.Written[^1].Count == 40, $"{rows.Written.Count} writes for 40 marks in {burst.TotalMilliseconds:0} ms");
         var before = rows.Written.Count;
         clock.Restart();
         for (var index = 0; index < 20; index++)
         {
             marks.Mark("messenger:spread-" + index, At(100 + index));
+            // Fixed: the marks are made at a set pace on purpose, to be written against real time.
             if (index < 19) await Task.Delay(25);
         }
         var spread = clock.Elapsed;
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         var writes = rows.Written.Count - before;
         Check(writes >= 2 && writes <= Most(spread, delay) && rows.Written[^1].Count == 60, $"{writes} writes for 20 marks over {spread.TotalMilliseconds:0} ms (at most {Most(spread, delay)})");
         Console.WriteLine($"PASS A burst of 40 marks is {before} write, and 20 marks over {spread.TotalMilliseconds:0} ms are {writes} writes, one a delay at most");
@@ -1045,13 +1053,13 @@ internal static class ProtocolSharedReadChecks
         _ = adapter.FailNextWrite(ReadHereKey);
         marks.Mark("messenger:f", At(1));
         Exception? failure = null;
-        try { await marks.LastSave.WaitAsync(Deadline); }
+        try { await Within(marks.LastSave); }
         catch (IOException error) { failure = error; }
         Check(failure is not null, "the failed write was not reported through the last save");
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Through("messenger:f") == At(1) && marks.Unconfirmed == 1 && adapter.FailedWrites(ReadHereKey) == 1 && await HostMarksAsync(host) is null, "the mark whose write failed was not held");
         await marks.EnsureLoadedAsync();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Unconfirmed == 0 && (await HostMarksAsync(host))?.GetValueOrDefault("messenger:f") == At(1), "the held mark was not written at the next load");
 
         // Cut off: one mark reaches the replica and waits for the server, the next one's write fails. The next load
@@ -1059,17 +1067,17 @@ internal static class ProtocolSharedReadChecks
         // the connection comes back does not lose it.
         a.Cut();
         marks.Mark("messenger:g", At(2));
-        await marks.LastSave.WaitAsync(Deadline);
+        await Within(marks.LastSave);
         _ = adapter.FailNextWrite(ReadHereKey);
         marks.Mark("messenger:h", At(3));
-        try { await marks.LastSave.WaitAsync(Deadline); } catch (IOException) { }
+        try { await Within(marks.LastSave); } catch (IOException) { }
         var landed = adapter.Landed(ReadHereKey).Count;
         await marks.EnsureLoadedAsync();
-        for (var waited = 0; adapter.Landed(ReadHereKey).Count == landed && waited < 200; waited++) await Task.Delay(10);
+        await Until(() => adapter.Landed(ReadHereKey).Count != landed, "the held mark's write");
         var here = adapter.Landed(ReadHereKey) is { Count: > 0 } written ? JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(written[^1]) : null;
         Check(here?.GetValueOrDefault("messenger:h") == At(3) && here.GetValueOrDefault("messenger:g") == At(2), "a held mark waited behind one the server had not taken");
         a.Mend();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Unconfirmed == 0 && (await HostMarksAsync(host))?.GetValueOrDefault("messenger:h") == At(3), "the held mark did not reach the host");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS A mark whose local write failed stays shown and held, its save reports the failure, and the next load writes it, at once even while an earlier mark waits for the host ({clock.ElapsedMilliseconds} ms)");
@@ -1089,14 +1097,14 @@ internal static class ProtocolSharedReadChecks
         var marks = a.Marks;
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:f", At(1));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         _ = adapter.FailNextWrite(ReadHereKey);
         marks.Forget(id => id == "messenger:f");
-        try { await marks.LastSave.WaitAsync(Deadline); } catch (IOException) { }
+        try { await Within(marks.LastSave); } catch (IOException) { }
         marks.Mark("messenger:f", At(3));
-        await marks.LastSave.WaitAsync(Deadline);
+        await Within(marks.LastSave);
         await marks.EnsureLoadedAsync();
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         var saved = JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(adapter.Landed(ReadHereKey)[^1]);
         Check(marks.Through("messenger:f") == At(3) && saved?.GetValueOrDefault("messenger:f") == At(3), "an older forget held after its write failed was made again over a newer mark");
         Check(adapter.FailedWrites(ReadHereKey) == 1 && clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
@@ -1124,7 +1132,7 @@ internal static class ProtocolSharedReadChecks
             first.Marks.Mark("messenger:w", At(2));
             first.Marks.Mark("messenger:v", At(1));
             first.Marks.Forget(id => id == "messenger:v");
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
             Check(await HostMarksAsync(host) is null, "a mark was shared below version 7");
         }
         host.Highest = 7;
@@ -1172,7 +1180,7 @@ internal static class ProtocolSharedReadChecks
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("google-direct:y", At(4));
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
         }
         host.Highest = 7;
         held.Hold();
@@ -1181,7 +1189,7 @@ internal static class ProtocolSharedReadChecks
         await a.Marks.EnsureLoadedAsync();
         held.Release();
         await Until(async () => await HostMarksAsync(host) is { Count: 2 }, "A's marks from the run before on the host");
-        await a.Marks.Settled.WaitAsync(Deadline);
+        await Within(a.Marks.Settled);
         using var b = new Peer(host, root.Sub("b"));
         await b.ReadyAsync();
         b.Marks.Forget(id => id.StartsWith("google-direct:", StringComparison.Ordinal));
@@ -1209,7 +1217,7 @@ internal static class ProtocolSharedReadChecks
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
         }
         host.Highest = 7;
         using var b = new Peer(host, root.Sub("b"));
@@ -1225,8 +1233,9 @@ internal static class ProtocolSharedReadChecks
         {
             _ = a.Device.Adapter.FailNextWrite(ReadHereKey);
             await a.Marks.EnsureLoadedAsync();
-            await a.Marks.Settled.WaitAsync(Deadline);
+            await Within(a.Marks.Settled);
             Check(a.Device.Adapter.FailedWrites(ReadHereKey) == 1 && a.Marks.Through("messenger:x") == At(10), "the fold's first write did not fail, or the fold was not held");
+            // Fixed: a write that failed signals nothing more, so nothing says the copy was kept rather than not yet dropped.
             await Task.Delay(50);
             Check(await a.Device.Replica.ReadAsync(ISharedRows.ReplacedPrefix + ReadHereKey) is not null, "the copy went with a write that failed");
         }
@@ -1267,6 +1276,7 @@ internal static class ProtocolSharedReadChecks
         host.Sever();
         await Until(() => a.Marks.Through("messenger:other") == At(5), "the other device's row on A");
         await a.SettledAsync("A caught up");
+        // Fixed: nothing signals that a row read back was not offered as this device's own.
         await Task.Delay(100);
         var kept = await HostMarksAsync(host);
         Check(kept is { Count: 1 } && !kept.ContainsKey("messenger:x") && a.Marks.Through("messenger:x") is null, "a mark the server's row let go was folded back");
@@ -1306,6 +1316,7 @@ internal static class ProtocolSharedReadChecks
         await a.ReadyAsync();
         await Until(() => a.Marks.Through("messenger:other") == At(5), "the other device's row on A");
         await a.SettledAsync("A caught up");
+        // Fixed: nothing signals that a stopped read-back did not fold the mark back.
         await Task.Delay(100);
         var kept = await HostMarksAsync(host);
         Check(kept is { Count: 1 } && !kept.ContainsKey("messenger:x") && a.Marks.Through("messenger:x") is null, "a mark the server's row let go was folded back after the read-back stopped");
@@ -1332,7 +1343,7 @@ internal static class ProtocolSharedReadChecks
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
         }
         host.Highest = 7;
         using var b = new Peer(host, root.Sub("b"));
@@ -1360,6 +1371,7 @@ internal static class ProtocolSharedReadChecks
         await a.Device.SyncedAsync();
         await a.Marks.EnsureLoadedAsync();
         Check(a.Marks.Through("messenger:x") == At(10), "the waiting fold was not read");
+        // Fixed: nothing signals that the held write did not go out early.
         await Task.Delay(50);
         hold.TrySetResult();
         var expected = new[] { ("messenger:x", At(10)), ("messenger:y", At(4)), ("messenger:w", At(8)), ("messenger:z", At(6)) };
@@ -1390,7 +1402,7 @@ internal static class ProtocolSharedReadChecks
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
         }
         host.Highest = 7;
         using var b = new Peer(host, root.Sub("b"));
@@ -1406,7 +1418,7 @@ internal static class ProtocolSharedReadChecks
             await Until(() => second.Lines.Has("^shared put failed"), "A's offer sent and not answered");
             await second.Marks.EnsureLoadedAsync();
             second.Marks.Mark("messenger:n", At(7));
-            await second.Marks.WriteNowAsync().WaitAsync(Deadline);
+            await Within(second.Marks.WriteNowAsync());
             Check(await second.Device.Replica.PendingCountAsync() == 2, "A's newer mark is not waiting behind the offer");
         }
         puts.Fail = false;
@@ -1446,7 +1458,7 @@ internal static class ProtocolSharedReadChecks
             await first.Marks.EnsureLoadedAsync();
             first.Marks.Mark("messenger:x", At(10));
             first.Marks.Mark("messenger:w", At(2));
-            await first.Marks.Settled.WaitAsync(Deadline);
+            await Within(first.Marks.Settled);
         }
         host.Highest = 7;
         using var b = new Peer(host, root.Sub("b"));
@@ -1497,14 +1509,14 @@ internal static class ProtocolSharedReadChecks
         rows.Values[copy] = Marked(("messenger:x", At(10)));
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
         var loading = marks.EnsureLoadedAsync();
-        await rows.Reading.Task.WaitAsync(Deadline);
+        await Within(rows.Reading.Task);
         rows.Follower!.Confirmed(1, last: true);
         rows.HoldRead.TrySetResult();
-        await loading.WaitAsync(Deadline);
+        await Within(loading);
         Check(marks.Unconfirmed == 0, "the copy's seed waits for a confirmation that came during the load");
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         await Until(() => { lock (rows.Values) return !rows.Values.ContainsKey(copy); }, "the copy let go");
-        var caught = await rows.Follower!.CatchUpAsync(Marked(("messenger:y", At(4))), CancellationToken.None).WaitAsync(Deadline);
+        var caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:y", At(4))), CancellationToken.None));
         Check(!caught.Wrote && marks.Through("messenger:x") is null, "a copy the server held was folded in again");
         Console.WriteLine("PASS A waiting write confirmed while the load reads it lets the copy go: nothing waits for it, and a row that let a mark go since does not get it back");
     }
@@ -1519,12 +1531,12 @@ internal static class ProtocolSharedReadChecks
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(10)), ("messenger:y", At(4)));
         rows.Values[copy] = Marked(("messenger:x", At(10)));
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
-        await marks.EnsureLoadedAsync().WaitAsync(Deadline);
+        await Within(marks.EnsureLoadedAsync());
         marks.Mark("messenger:n", At(7));
-        await marks.LastSave.WaitAsync(Deadline);
+        await Within(marks.LastSave);
         rows.Follower!.Confirmed(1, last: false);
         await Until(() => { lock (rows.Values) return !rows.Values.ContainsKey(copy); }, "the copy let go with the confirmation of the write that carried it");
-        var caught = await rows.Follower!.CatchUpAsync(Marked(("messenger:y", At(4))), CancellationToken.None).WaitAsync(Deadline);
+        var caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:y", At(4))), CancellationToken.None));
         Check(caught.Wrote && marks.Through("messenger:x") is null && marks.Through("messenger:n") == At(7), "a copied mark the server let go came back, or the new mark was lost");
         Console.WriteLine("PASS A copy goes with the confirmation of the waiting fold that carried it, even with a newer write behind it, so a row that let a copied mark go does not get it back");
     }
@@ -1585,14 +1597,14 @@ internal static class ProtocolSharedReadChecks
         var rows = new Rows { SharesNow = false };
         rows.Values[ReadHereKey] = Marked(("messenger:a", At(2)), ("messenger:b", At(5)));
         var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
-        await marks.EnsureLoadedAsync().WaitAsync(Deadline);
+        await Within(marks.EnsureLoadedAsync());
         rows.SharesNow = true;
         // The write sent before the restart (a tag of that run) carried a only; the one with b waits behind it.
         rows.Follower!.Confirmed(1, last: false);
         // The one behind loses to another device's row: b is folded in from the seed.
-        var caught = await rows.Follower!.CatchUpAsync(Marked(("messenger:o", At(7))), CancellationToken.None).WaitAsync(Deadline);
+        var caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:o", At(7))), CancellationToken.None));
         Check(caught.Wrote && marks.Through("messenger:b") == At(5) && marks.Through("messenger:o") == At(7), "a mark of the write behind the confirmed one was lost");
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(rows.Written[^1].ContainsKey("messenger:b") && rows.Written[^1].ContainsKey("messenger:o"), "the fold was not written");
 
         // Confirmed as the row's last waiting write, the seed goes: another device's row that let b go since does not
@@ -1600,10 +1612,10 @@ internal static class ProtocolSharedReadChecks
         rows = new Rows { SharesNow = false };
         rows.Values[ReadHereKey] = Marked(("messenger:b", At(5)));
         marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
-        await marks.EnsureLoadedAsync().WaitAsync(Deadline);
+        await Within(marks.EnsureLoadedAsync());
         rows.SharesNow = true;
         rows.Follower!.Confirmed(1, last: true);
-        caught = await rows.Follower!.CatchUpAsync(Marked(("messenger:o", At(7))), CancellationToken.None).WaitAsync(Deadline);
+        caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:o", At(7))), CancellationToken.None));
         Check(!caught.Wrote && marks.Through("messenger:b") is null && marks.Through("messenger:o") == At(7), "a seed the server held was folded in again");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5), $"took {clock.ElapsedMilliseconds} ms");
         Console.WriteLine($"PASS The fold seed outlasts a confirmed write sent before the restart while another waits behind it, and goes with the row's last ({clock.ElapsedMilliseconds} ms)");
@@ -1627,12 +1639,12 @@ internal static class ProtocolSharedReadChecks
         var marks = a.Marks;
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:r1", At(1));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         // Cut off, A reads another conversation; meanwhile another device writes the row.
         a.Cut();
         marks.Mark("messenger:r2", At(2));
         // Written here; the server cannot take it while A is cut off.
-        await marks.LastSave.WaitAsync(Deadline);
+        await Within(marks.LastSave);
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(ReadHereKey, JsonSerializer.SerializeToElement(new Dictionary<string, DateTimeOffset>
         {
             ["messenger:r1"] = At(1), ["messenger:other"] = At(5),
@@ -1644,17 +1656,13 @@ internal static class ProtocolSharedReadChecks
         {
             var landed = adapter.Landed(ReadHereKey).Count;
             await marks.EnsureLoadedAsync();
-            for (var waited = 0; adapter.Landed(ReadHereKey).Count == landed; waited++)
-            {
-                if (waited == 200) throw new TimeoutException("The reload wrote nothing.");
-                await Task.Delay(10);
-            }
+            await Until(() => adapter.Landed(ReadHereKey).Count != landed, "the reload's write");
         });
         a.Mend();
         // The reload's write holds A's mark made again over the other device's row, and the server takes it.
         await Until(async () => await HostMarksAsync(host) is { } held && held.GetValueOrDefault("messenger:r2") == At(2) && held.GetValueOrDefault("messenger:other") == At(5),
             "the reload's recovery write on the host");
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(marks.Through("messenger:r2") == At(2) && marks.Through("messenger:other") == At(5) && marks.Through("messenger:r1") == At(1) && marks.Unconfirmed == 0, "A's marks are not the host's");
         // It came that way, not by an ordinary catch-up: the catch-up failed, and the reload ran before the cleanup.
         Check(adapter.FailedCatchUps(ReadHereKey) == 1 && adapter.StepsAfterAbandon(ReadHereKey) == 1, "the abandon and the reload at once never happened");
@@ -1676,7 +1684,7 @@ internal static class ProtocolSharedReadChecks
         a.Marks.Mark("messenger:x", At(10));
         b.Marks.Mark("messenger:y", At(20));
         b.Marks.Mark("messenger:x", At(5));
-        await Task.WhenAll(a.Marks.Settled, b.Marks.Settled).WaitAsync(Deadline);
+        await Within(Task.WhenAll(a.Marks.Settled, b.Marks.Settled));
         host.Highest = 7;
         host.Sever();
         var expected = new[] { ("messenger:x", At(10)), ("messenger:y", At(20)) };
@@ -1690,6 +1698,7 @@ internal static class ProtocolSharedReadChecks
         var looks = b.Shared.Refreshes;
         a.Marks.Mark("messenger:z", At(30));
         await Until(() => b.Marks.Through("messenger:z") == At(30), "A's mark on B");
+        // Fixed: nothing signals that a mark did not make the choice look again.
         await Task.Delay(100);
         Check(b.Shared.Refreshes == looks, "a mark made the choice look again");
         a.Reading.Set(ReadService.Messenger, false);
@@ -1758,7 +1767,7 @@ internal static class ProtocolSharedReadChecks
         var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         a.Shared.AfterRead = async () => { a.Shared.AfterRead = null; paused.TrySetResult(); await go.Task; };
         var look = a.Shared.RefreshAsync();
-        await paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(paused.Task);
         // The other device's newer, private row reaches the replica while the look is paused with the older row.
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(ChoiceKey(ReadService.Messenger), Bool(true))]));
         await Until(() => a.Reading.IsOn(ReadService.Messenger), "the private row applied at once");
@@ -1766,6 +1775,7 @@ internal static class ProtocolSharedReadChecks
         a.Reading.Changed += (_, _) => { if (!a.Reading.IsOn(ReadService.Messenger)) wentOff = true; };
         go.SetResult();
         await look;
+        // Fixed: nothing signals that the older look did not apply its row.
         await Task.Delay(150);
         Check(!wentOff, "an older look put \"not private\" back over a newer private row");
         Check(a.Reading.IsOn(ReadService.Messenger) && await HostChoiceAsync(host, ReadService.Messenger) == true);
@@ -1812,6 +1822,7 @@ internal static class ProtocolSharedReadChecks
         a.Mend();
         // The sync has settled and A's write is on its way (held): the choice is read from the rows again.
         await Until(() => holds.Entered && a.Shared.SourceWord == "rows", "A's connection settled with its own off still unanswered");
+        // Fixed: nothing signals that the held private row was not hidden afterwards.
         await Task.Delay(200);
         Check(a.Reading.IsOn(ReadService.Messenger), "A's own pending off hid another device's newer private row");
         await a.Gate.MarkReadAsync("messenger:x", "m1");
@@ -1842,6 +1853,7 @@ internal static class ProtocolSharedReadChecks
             await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(ChoiceKey(ReadService.Messenger), Bool(true))]));
             a.Mend();
             await Until(() => holds.Entered && a.Shared.SourceWord == "rows", "A's connection settled with its own off unanswered");
+            // Fixed: nothing signals that the newer private row was not hidden afterwards.
             await Task.Delay(200);
             Check(a.Reading.IsOn(ReadService.Messenger), "the newer private row was not applied");
             // The connection drops before the answer, and comes back: the server's row is not sent again.
@@ -1850,6 +1862,7 @@ internal static class ProtocolSharedReadChecks
             await Until(() => !a.Device.Client.IsConnected, "A cut off again");
             a.Mend();
             await Until(() => holds.Entered && a.Shared.SourceWord == "rows", "A's second connection settled with its own off unanswered");
+            // Fixed: nothing signals that the reconnect did not forget the newer private row.
             await Task.Delay(200);
             Check(a.Reading.IsOn(ReadService.Messenger), "a new connection forgot the newer private row");
             await a.Gate.MarkReadAsync("messenger:x", "m1");
@@ -1860,6 +1873,7 @@ internal static class ProtocolSharedReadChecks
             a.Dispose();
             a = new Peer(host, root.Sub("a"));
             await Until(() => holds.Entered && a.Shared.SourceWord == "rows", "the restarted A settled with its own off unanswered");
+            // Fixed: nothing signals that the restart did not forget the newer private row.
             await Task.Delay(200);
             Check(a.Reading.IsOn(ReadService.Messenger), "a restart forgot the newer private row");
             await a.Gate.MarkReadAsync("messenger:x", "m1");
@@ -1867,11 +1881,13 @@ internal static class ProtocolSharedReadChecks
 
             // The person can still turn it off on purpose, and it stays off.
             a.Reading.Set(ReadService.Messenger, false);
+            // Fixed: nothing signals that a deliberate off was not undone.
             await Task.Delay(300);
             Check(!a.Reading.IsOn(ReadService.Messenger), "a deliberate off was undone by the row it had already seen");
             holds.Release();
             await Until(() => HostChoiceAsync(host, ReadService.Messenger).GetAwaiter().GetResult() == false, "the deliberate off at the host");
             await a.SettledAsync("A's deliberate off sent");
+            // Fixed: nothing signals that a deliberate off was not undone after it was sent.
             await Task.Delay(200);
             Check(!a.Reading.IsOn(ReadService.Messenger), "a deliberate off did not stay off");
             Console.WriteLine("PASS A newer private row passed over while A's own off was pending is still private after the connection drops and after a restart, and a deliberate off afterwards stays off");
@@ -1904,6 +1920,7 @@ internal static class ProtocolSharedReadChecks
             holds.Arm();
             a = new Peer(host, root.Sub("a"));
             await Until(() => holds.Entered && a.Shared.SourceWord == "rows", "the restarted A settled with its own off unanswered");
+            // Fixed: nothing signals that the restart did not forget the newer private row.
             await Task.Delay(200);
             Check(a.Reading.IsOn(ReadService.Messenger), "a newer private row first seen after a restart was forgotten while A's own off was pending");
             await a.Gate.MarkReadAsync("messenger:x", "m1");
@@ -1931,7 +1948,7 @@ internal static class ProtocolSharedReadChecks
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         b.Shared.Writer = async (_, _, _, _) => { entered.TrySetResult(); await release.Task; };
         b.Reading.Set(ReadService.Instagram, false);
-        await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(entered.Task);
         // A turns Messenger private; B's replica takes the row. The look cannot run yet.
         a.Reading.Set(ReadService.Messenger, true);
         await Until(() => b.Reading.IsOn(ReadService.Messenger), "A's private choice on B while its look waits");
@@ -1970,6 +1987,7 @@ internal static class ProtocolSharedReadChecks
         Check(b.Service.Reads == 0, "a receipt went out from a device that cannot know the shared choice");
         // The person can still read normally: turn it off again, which is saved here and sticks.
         b.Reading.Set(ReadService.Messenger, false);
+        // Fixed: nothing signals that an explicit off was not undone.
         await Task.Delay(100);
         await b.Shared.RefreshAsync();
         Check(!b.Reading.IsOn(ReadService.Messenger) && !b.LocalChoice.Contains(ReadService.Messenger) && b.Reading.IsOn(ReadService.Instagram), "an explicit off was not kept");
@@ -2023,12 +2041,12 @@ internal static class ProtocolSharedReadChecks
         marks.Mark("messenger:y", At(20));
         marks.Mark("messenger:x", At(5));
         marks.Settle([Read("messenger:y") with { LastActivity = At(20) }]);
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         var expected = new Dictionary<string, DateTimeOffset> { ["messenger:early"] = At(1), ["messenger:x"] = At(10) };
         Check(JsonSerializer.SerializeToUtf8Bytes(expected).AsSpan().SequenceEqual(store.Values[ReadHereKey]), "the row is not what it always was");
         Check(marks.Unconfirmed == 0 && marks.Wants("messenger:z") && !marks.Wants("instagram:z"));
         marks.Forget(id => id.EndsWith("early", StringComparison.Ordinal));
-        await marks.Settled.WaitAsync(Deadline);
+        await Within(marks.Settled);
         Check(JsonSerializer.Deserialize<Dictionary<string, DateTimeOffset>>(store.Values[ReadHereKey])!.Keys.Single() == "messenger:x");
 
         // The choice: PrivateReading as it was made, saved by the saver it was given, never followed by anything.

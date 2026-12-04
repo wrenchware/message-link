@@ -625,8 +625,7 @@ internal static class ServerFirstRunChecks
                 "a made-up grant made a code");
             // The phone pairs with what it read: the pinned fingerprint, then the code, nothing typed.
             var pin = Convert.FromHexString(JoinLink.Parse(link)!.Fingerprint);
-            var (deviceId, deviceToken) = await NetworkEndpoint.ClaimAsync(new Uri($"wss://127.0.0.1:{site.Host.Port}{NetworkEndpoint.Target}"), pin, second!, "Pixel", "0.0.0-test")
-                .WaitAsync(TimeSpan.FromSeconds(10));
+            var (deviceId, deviceToken) = await Within(NetworkEndpoint.ClaimAsync(new Uri($"wss://127.0.0.1:{site.Host.Port}{NetworkEndpoint.Target}"), pin, second!, "Pixel", "0.0.0-test"));
             Check(deviceId.Length > 0 && deviceToken.Length > 0 && site.Host.Devices.Count == 1, "the phone did not pair with the code it read");
             Check(!site.Lines.All.Any(line => line.Contains(second!, StringComparison.Ordinal) || line.Contains("owner@example.com", StringComparison.Ordinal)), "the code or the account reached the log");
             // The grant ends with setup's window, even for the session that typed the password.

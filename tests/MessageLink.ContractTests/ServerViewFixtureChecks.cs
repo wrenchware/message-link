@@ -271,10 +271,10 @@ internal static class ServerViewFixtureChecks
         probe = () => AnswersAsync().GetAwaiter().GetResult();
         server.Allowed = true;
         await client.ConnectAsync();
-        lines.Add($"{scenario.Name} untold: {await untold.Task.WaitAsync(TimeSpan.FromSeconds(3))}");
+        lines.Add($"{scenario.Name} untold: {await Within(untold.Task)}");
         if (hold)
         {
-            await server.Holding.Task.WaitAsync(TimeSpan.FromSeconds(3));
+            await Within(server.Holding.Task);
             await RecordAsync("told");
             server.Release();
         }
@@ -291,7 +291,7 @@ internal static class ServerViewFixtureChecks
         untold = new(TaskCreationOptions.RunContinuationsAsynchronously);
         probe = () => AnswersAsync().GetAwaiter().GetResult();
         server.Allowed = true;
-        lines.Add($"{scenario.Name} again untold: {await untold.Task.WaitAsync(TimeSpan.FromSeconds(3))}");
+        lines.Add($"{scenario.Name} again untold: {await Within(untold.Task)}");
         await SettledAsync(client, replica, "the next connection settling");
         await RecordAsync("again settled", look: true);
         server.Sever();

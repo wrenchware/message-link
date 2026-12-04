@@ -75,7 +75,7 @@ internal static class OpenChatDetailsChecks
         var reader = new Reader { Hold = held };
         using var history = new ConversationViewModel(reader, new ConversationCache());
         var opening = history.OpenAsync(Chat("c", "Provider"));
-        await reader.Asked.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(reader.Asked.Task);
         Check(history.ApplyShared(Shared("c", "Named")) && history.Title == "Named");
         held.SetResult();
         await opening;
@@ -94,7 +94,7 @@ internal static class OpenChatDetailsChecks
         reader.Asked = new(TaskCreationOptions.RunContinuationsAsynchronously);
         reader.Hold = held;
         var applying = history.ApplyEventsAsync(reader, [new(RealtimeKind.ChatChanged, null, ["c"])], false, default);
-        await reader.Asked.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(reader.Asked.Task);
         Check(history.ApplyShared(Shared("c", "Named")));
         held.SetResult();
         await applying;

@@ -78,7 +78,7 @@ internal static class ChatPreviewChecks
         var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         pendingRow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ChatItemViewModel.IsLoading) && !pendingRow.IsLoading) finished.TrySetResult(); };
         pendingReader.HistoryPending.SetResult(new Page<ChatMessage>([Reader.Message("visible", false)], false, null, null));
-        await finished.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(finished.Task);
         Check(!pendingRow.IsLoading && pendingRow.Preview == "visible message");
 
         // A row whose work finishes quickly never swirls: a changed row is read from what the follower holds, and announcing that makes a
@@ -216,7 +216,7 @@ internal static class ChatPreviewChecks
         // New activity is a new answer: the line is read again for it.
         reader.Chat = reader.Chat with { LastActivity = reader.Chat.LastActivity!.Value.AddSeconds(5) };
         await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        await Task.Delay(50);
+        await Until(() => reader.HistoryReads == 2, "the line read again");
         Check(reader.HistoryReads == 2);
         Console.WriteLine("PASS A filled preview line survives a fresh list with unchanged activity and is re-read after new activity");
     }

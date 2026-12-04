@@ -84,7 +84,7 @@ internal static class StorageChecks
             await parallelCache.WriteAsync("synthetic", "b", photo, TimeSpan.FromDays(1));
             var firstRead = parallelCache.ReadAsync("synthetic", "a");
             var secondRead = parallelCache.ReadAsync("synthetic", "b");
-            try { await parallelProtector.BothReading.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
+            try { await Within(parallelProtector.BothReading.Task); }
             finally { parallelProtector.Release.TrySetResult(); }
             Check((await firstRead)!.SequenceEqual(photo) && (await secondRead)!.SequenceEqual(photo));
             Pass("independent cached media decryptions do not hold the database gate");
@@ -168,7 +168,7 @@ internal static class StorageChecks
                 // one is an encrypted transaction of its own and the composer stutters while they run.
                 countingStore.Writes = 0;
                 composer.Text = "draft for four, still being written";
-                for (var wait = 0; wait < 100 && countingStore.Writes == 0; wait++) await Task.Delay(50);
+                await Until(() => countingStore.Writes != 0, "the draft written");
                 Check(countingStore.Writes == 1);
                 // Leaving a conversation writes that conversation, and restores the next one from memory.
                 countingStore.Writes = 0;

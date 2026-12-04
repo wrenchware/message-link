@@ -267,6 +267,7 @@ internal static class ProtocolSharedPreferenceChecks
         // The pinned order is a row of the replica in every mode: it stays here, queued but never sent to a server that
         // would refuse it (and so drop it).
         await device.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:pin" });
+        // Fixed: nothing signals that the row was not sent to a host that would refuse it.
         await Task.Delay(100);
         Check(await device.Replica.PendingCountAsync() == 1 && host.Served.Count(ProtocolMethods.StatePut) == 0, "a version 2 host was sent a version 3 row");
         Check(await device.State.ReadAsync<string[]>(Profile, "preferences", "pinned-order") is ["messenger:pin"]);

@@ -45,10 +45,11 @@ internal static class ComposerSendingChecks
         var second = outbox.SendAfter(Chat, "second words", first.Accepted);
         Check(outbox.ForChat(Chat).Select(item => item.Text).SequenceEqual(["first words", "second words"]) &&
             outbox.ForChat(Chat).All(item => item.State == OutgoingState.Sending && item.CanRestoreText));
+        // Fixed: nothing is sent while the upload waits, and nothing signals that a send did not start.
         await Task.Delay(100);
         Check(sender.Texts.Count == 0);
         upload.SetResult(true);
-        Check(await first.Accepted.WaitAsync(TimeSpan.FromSeconds(5)) && await second.Accepted.WaitAsync(TimeSpan.FromSeconds(5)));
+        Check(await Within(first.Accepted) && await Within(second.Accepted));
         Check(sender.Texts.SequenceEqual(["first words", "second words"]));
         Check(!await outbox.AcceptedAsync("local:never-made"));
         Console.WriteLine("PASS Composer sending: words queued during an upload are drawn at once, sent only after it is accepted, and in the order written");
@@ -65,7 +66,8 @@ internal static class ComposerSendingChecks
             var first = outbox.SendAfter(Chat, "first words", upload.Task);
             var second = outbox.SendAfter(Chat, "second words", first.Accepted);
             upload.SetResult(false);
-            Check(!await first.Accepted.WaitAsync(TimeSpan.FromSeconds(5)) && !await second.Accepted.WaitAsync(TimeSpan.FromSeconds(5)));
+            Check(!await Within(first.Accepted) && !await Within(second.Accepted));
+            // Fixed: nothing signals that a refused upload sent nothing afterwards.
             await Task.Delay(50);
             Check(sender.Texts.Count == 0 && outbox.ForChat(Chat).Count == 0);
         }
@@ -77,7 +79,8 @@ internal static class ComposerSendingChecks
             var first = outbox.SendAfter(Chat, "first words", upload.Task);
             var second = outbox.SendAfter(Chat, "second words", first.Accepted);
             upload.SetResult(true);
-            Check(!await first.Accepted.WaitAsync(TimeSpan.FromSeconds(5)) && !await second.Accepted.WaitAsync(TimeSpan.FromSeconds(5)));
+            Check(!await Within(first.Accepted) && !await Within(second.Accepted));
+            // Fixed: nothing signals that the second send did not go after the first was settled.
             await Task.Delay(50);
             // The first was submitted once and stays as refused (restorable) or uncertain; the second never went.
             Check(sender.Texts.SequenceEqual(["first words"]) && outbox.ForChat(Chat).Single().State == (uncertain ? OutgoingState.Unknown : OutgoingState.Rejected));
@@ -88,7 +91,7 @@ internal static class ComposerSendingChecks
             var sender = new ScriptedSender { Fail = _ => refused ? new SendException(false, "Synthetic refusal") : null };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(20));
             var words = outbox.SendAfter(Chat, "at once", Task.FromResult(true));
-            Check(await words.Accepted.WaitAsync(TimeSpan.FromSeconds(5)) == !refused && sender.Texts.Count == 1);
+            Check(await Within(words.Accepted) == !refused && sender.Texts.Count == 1);
         }
         Console.WriteLine("PASS Composer sending: queued words never overtake an upload or words that were not accepted, and nothing is resent");
     }

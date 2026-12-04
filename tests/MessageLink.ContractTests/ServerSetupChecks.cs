@@ -124,7 +124,7 @@ internal static class ServerSetupChecks
 
     private static Task<ConnectResult> ConnectAsync(Pc pc, SpyProtector spy, Lines log, string address, string fingerprint, string? code) =>
         ServerSetup.ConnectAsync(address, fingerprint, code, new SavedServerStore(Folder(pc.Root), spy), TokenOf(pc, spy), BindingOf(pc, spy), "0.0.0-test", "Test PC", log.Add,
-            limit: TimeSpan.FromSeconds(10));
+            limit: Patience);
 
     private static async Task ConnectingAsync()
     {
@@ -154,11 +154,11 @@ internal static class ServerSetupChecks
             var claimed = new TaskCompletionSource();
             var waiting = ServerSetup.ConnectAsync(address, fingerprint, "ABCDE-FGHJK", store, TokenOf(pc, spy), BindingOf(pc, spy), "0.0.0-test", "Test PC", log.Add,
                 claim: async (_, token) => { claimed.TrySetResult(); await Task.Delay(Timeout.Infinite, token); return []; }, cancellationToken: giveUp.Token);
-            await claimed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Within(claimed.Task);
             var asked = System.Diagnostics.Stopwatch.StartNew();
             giveUp.Cancel();
             var stopped = false;
-            try { await waiting.WaitAsync(TimeSpan.FromSeconds(10)); }
+            try { await Within(waiting); }
             catch (OperationCanceledException) { stopped = true; }
             Check(stopped && asked.Elapsed < TimeSpan.FromSeconds(5) && await store.ReadAsync() is null && !File.Exists(TokenOf(pc, spy).Path), "a connect given up kept running or saved something");
         }
@@ -215,9 +215,9 @@ internal static class ServerSetupChecks
         using var pc = new Pc();
         await using var server = new Server(configure: WithPassword);
         await server.StartAsync();
-        var pairedToken = (await NetworkEndpoint.ClaimAsync(server.Socket, server.Pin, server.Code(), "Paired PC", "0.0.0-test").WaitAsync(TimeSpan.FromSeconds(20))).Token;
+        var pairedToken = (await Within(NetworkEndpoint.ClaimAsync(server.Socket, server.Pin, server.Code(), "Paired PC", "0.0.0-test"))).Token;
         using var paired = new ProtocolClient(NetworkEndpoint.Connector(server.Socket, server.Pin, _ => Task.FromResult<byte[]?>(pairedToken)), "0.0.0-test");
-        await paired.ConnectAsync().WaitAsync(TimeSpan.FromSeconds(20));
+        await Within(paired.ConnectAsync());
         var spy = new SpyProtector();
         var log = new Lines();
         var store = new SavedServerStore(Folder(pc.Root), spy);
@@ -229,21 +229,18 @@ internal static class ServerSetupChecks
         var shown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var joining = ServerSetup.JoinAsync(address, store, TokenOf(pc, spy), BindingOf(pc, spy), "0.0.0-test", "Test PC", log.Add, code => shown.TrySetResult(code),
-            (_, token) => finish.Task.WaitAsync(token), limit: TimeSpan.FromSeconds(10));
-        var code = await shown.Task.WaitAsync(TimeSpan.FromSeconds(20));
+            (_, token) => finish.Task.WaitAsync(token), limit: Patience);
+        var code = await Within(shown.Task);
         // Showing the code happens before the joining socket sends its wait. A paired device's separate connection must
         // wait for that arrival, since a nonce alone makes no notice.
-        using var arrival = new CancellationTokenSource(TimeSpan.FromSeconds(20));
-        IReadOnlyList<JoinRequest> waiting;
-        while ((waiting = await paired.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests, arrival.Token)).Count == 0)
-            await Task.Delay(10, arrival.Token);
+        var waiting = await Until(() => paired.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests, CancellationToken.None), list => list.Count > 0, "this PC's request to reach the paired device");
         var request = waiting.Single();
         Check(request.Code == code && request.DeviceName == "Test PC" && await store.ReadAsync() is null, "a paired device did not see this PC's request");
         // Approved: the page is given the finish code, and this PC saves nothing until it is typed here.
-        var approval = await server.Host.Joins.ApproveAsync(request.Id, "page").WaitAsync(TimeSpan.FromSeconds(20));
+        var approval = await Within(server.Host.Joins.ApproveAsync(request.Id, "page"));
         Check(approval is { Approved: true, FinishCode: { } } && await store.ReadAsync() is null && !joining.IsCompleted, "the approval joined before the finish code was typed");
         finish.SetResult(approval.FinishCode);
-        var joined = await joining.WaitAsync(TimeSpan.FromSeconds(20));
+        var joined = await Within(joining);
         Check(joined is { Outcome: JoinOutcome.Connected, Server: not null } && (await store.ReadAsync())!.ServerId == fingerprint && joined.Sentence == "Joined.", joined.Outcome.ToString());
         // Kept as a pairing keeps it: connecting again needs no code.
         Check((await ConnectAsync(pc, spy, log, address, fingerprint, null)).Connected, "the joined PC's key did not connect");

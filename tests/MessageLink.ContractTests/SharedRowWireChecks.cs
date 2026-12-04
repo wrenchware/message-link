@@ -34,9 +34,6 @@ internal static class SharedRowWireChecks
     private static readonly string LabelsKey = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
     private static readonly string MergesKey = PrivateState.KeyOf(Profile, "merges", "groups");
     private static readonly string ReadHereKey = PrivateState.KeyOf(Profile, "preferences", "read-here");
-    // Every save and every store's whole run of changes is awaited under this, so one that never lands fails the check
-    // rather than holding it.
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(4);
 
     // ---- What a store wrote ----
 
@@ -194,21 +191,21 @@ internal static class SharedRowWireChecks
     {
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue", applyTo: "messenger:alpha");
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         var cafe = labels.Create("Café", "green");
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         Check(labels.Set("google-direct:beta", cafe.Id, true));
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         Check(labels.Rename(work.Id, "Office"));
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         Check(labels.Recolor(cafe.Id, "purple"));
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         // Recoloring to the color it has changes nothing, and writes nothing.
         Check(!labels.Recolor(cafe.Id, "purple"));
         Check(labels.Merge("merged:fixed", ["messenger:alpha", "google-direct:beta"]));
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         Check(labels.Delete(work.Id) == 1);
-        await labels.LastSave.WaitAsync(Bound);
+        await Within(labels.LastSave);
         return new Dictionary<string, string> { ["{work}"] = work.Id, ["{cafe}"] = cafe.Id };
     }
 
@@ -218,13 +215,13 @@ internal static class SharedRowWireChecks
         using (var client = Client(host, host.Folder.Sub("labels")))
         {
             await ConnectedAsync(client);
-            var ids = await ChangeLabelsAsync(client.Labels).WaitAsync(Bound);
+            var ids = await Within(ChangeLabelsAsync(client.Labels));
             await client.SettledAsync("every write to reach the server");
             Same("the label book over a replica", Seam(client).Writes.All, LabelsFixture, ids);
             await HeldAsync(host, LabelsKey, Seam(client).Writes.All, "the label book");
         }
         var local = new Local();
-        var made = await ChangeLabelsAsync(new LabelStore(new PrivateState(local, new Tokens(LocalKey)))).WaitAsync(Bound);
+        var made = await Within(ChangeLabelsAsync(new LabelStore(new PrivateState(local, new Tokens(LocalKey)))));
         Same("the label book over state.db", local.Writes.All, LabelsFixture, made);
         Console.WriteLine("PASS The label book writes the fixture's key and bytes for a create, an assignment, a rename, a recolor, a merge's move and a delete, over a replica and over state.db alike");
     }
@@ -274,13 +271,13 @@ internal static class SharedRowWireChecks
         using (var client = Client(host, host.Folder.Sub("merges"), new FixedClock(MergeNow)))
         {
             await ConnectedAsync(client);
-            var ids = await ChangeMergesAsync(client.Merges).WaitAsync(Bound);
+            var ids = await Within(ChangeMergesAsync(client.Merges));
             await client.SettledAsync("every write to reach the server");
             Same("the merges over a replica", Seam(client).Writes.All, MergesFixture, ids);
             await HeldAsync(host, MergesKey, Seam(client).Writes.All, "the merges");
         }
         var local = new Local();
-        var made = await ChangeMergesAsync(new MergedConversations(new PrivateState(local, new Tokens(LocalKey)), clock: new FixedClock(MergeNow))).WaitAsync(Bound);
+        var made = await Within(ChangeMergesAsync(new MergedConversations(new PrivateState(local, new Tokens(LocalKey)), clock: new FixedClock(MergeNow))));
         Same("the merges over state.db", local.Writes.All, MergesFixture, made);
         Console.WriteLine("PASS The merges write the fixture's key and bytes for a merge, a timed mute, a sending choice, an added and a removed member, a rename and an unmerge, over a replica and over state.db alike");
     }
@@ -306,19 +303,19 @@ internal static class SharedRowWireChecks
     {
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:alpha", ReadAt);
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Mark("google-direct:beta", new DateTimeOffset(2027, 1, 15, 9, 30, 0, TimeSpan.FromHours(-5)));
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Mark("instagram:gamma", ReadAt.AddMinutes(20));
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Mark("messenger:alpha", ReadAt.AddMinutes(45).AddMilliseconds(250));
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Mark("messenger:alpha", ReadAt.AddMinutes(-10));
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Settle([Chat("google-direct:beta", "Google Messages") with { LastActivity = ReadAt.AddHours(2) }]);
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         marks.Forget(chatId => chatId.StartsWith("instagram:", StringComparison.Ordinal));
-        await marks.Settled.WaitAsync(Bound);
+        await Within(marks.Settled);
         Check(marks.Count == 1 && marks.Through("messenger:alpha") == ReadAt.AddMinutes(45).AddMilliseconds(250), "the marks held are not the ones made");
     }
 
@@ -329,13 +326,13 @@ internal static class SharedRowWireChecks
         using (var client = Client(host, host.Folder.Sub("read-here")))
         {
             await ConnectedAsync(client);
-            await ChangeReadHereAsync(client.Marks).WaitAsync(Bound);
+            await Within(ChangeReadHereAsync(client.Marks));
             await client.SettledAsync("every write to reach the server");
             Same("the read-here marks over a replica", Seam(client).Writes.All, ReadHereFixture, none);
             await HeldAsync(host, ReadHereKey, Seam(client).Writes.All, "the read-here marks");
         }
         var local = new Local();
-        await ChangeReadHereAsync(new ReadHereMarks(new PrivateState(local, new Tokens(LocalKey)), writeDelay: TimeSpan.Zero)).WaitAsync(Bound);
+        await Within(ChangeReadHereAsync(new ReadHereMarks(new PrivateState(local, new Tokens(LocalKey)), writeDelay: TimeSpan.Zero)));
         Same("the read-here marks over state.db", local.Writes.All, ReadHereFixture, none);
         Console.WriteLine("PASS The read-here marks write the fixture's key and bytes for three reads, a later and an earlier read again, a mark the service caught up with and a forgotten service, over a replica and over state.db alike");
     }

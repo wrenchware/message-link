@@ -43,6 +43,7 @@ internal static class UndoSendChecks
         var sending = outbox.SendAsync("messenger:1", "Held words", owner);
         var held = outbox.ForChat("messenger:1").Single();
         Check(held.State == OutgoingState.Held && outbox.IsHeld(held.LocalId) && sender.Sends == 0);
+        // Fixed: the wait has to pass in real time to show nothing was sent during it.
         await Task.Delay(100);
         Check(sender.Sends == 0 && outbox.IsHolding);
         await sending;
@@ -62,6 +63,7 @@ internal static class UndoSendChecks
         var held = outbox.ForChat("messenger:1").Single();
         Check(outbox.TryUndo(held.LocalId));
         await sending;
+        // Fixed: the wait has to pass in real time to show nothing was sent after it.
         await Task.Delay(Hold + TimeSpan.FromMilliseconds(100));
         Check(sender.Sends == 0 && outbox.ForChat("messenger:1").Count == 0 && !outbox.HasUnsettled);
         Check(undone is { } back && ReferenceEquals(back.Owner, owner) && back.Message.Text == "Take this back" && back.Message.ReplyToId == "quoted");
@@ -80,6 +82,7 @@ internal static class UndoSendChecks
             var taken = outbox.TakeHeld();
             Check(taken.Count == 1 && taken[0].Message.Text == "Held at quit" && ReferenceEquals(taken[0].Owner, owner));
             await sending;
+            // Fixed: the wait has to pass in real time to show nothing was sent after it.
             await Task.Delay(Hold + TimeSpan.FromMilliseconds(100));
             Check(sender.Sends == 0 && !outbox.IsHolding && !outbox.HasUnsettled && outbox.TakeHeld().Count == 0);
         }
@@ -94,12 +97,13 @@ internal static class UndoSendChecks
             var taken = outbox.TakeQueued();
             Check(taken.Count == 1 && taken[0].Message.Text == "Queued behind a photo" && outbox.ForChat("messenger:1").Count == 0);
             photos.SetResult(true);
-            Check(!await accepted.WaitAsync(TimeSpan.FromSeconds(5)));
+            Check(!await Within(accepted));
+            // Fixed: nothing signals that a taken-back message was not sent after the photos were accepted.
             await Task.Delay(100);
             Check(sender.Sends == 0 && outbox.TakeQueued().Count == 0 && !outbox.HasUnsettled);
             // One already let go is not taken back: it is the provider's now.
             var ready = outbox.SendAfter("messenger:1", "Let go", Task.FromResult(true));
-            Check(await ready.Accepted.WaitAsync(TimeSpan.FromSeconds(5)) && outbox.TakeQueued().Count == 0 && sender.Sends == 1);
+            Check(await Within(ready.Accepted) && outbox.TakeQueued().Count == 0 && sender.Sends == 1);
         }
         {
             // With no wait chosen, or with no composer asking (the console's sends), nothing waits.
@@ -117,6 +121,7 @@ internal static class UndoSendChecks
             var sending = outbox.SendAsync("messenger:1", "Never sent", new object());
             outbox.Clear();
             await sending;
+            // Fixed: the wait has to pass in real time to show nothing was sent after it.
             await Task.Delay(Hold);
             Check(sender.Sends == 0 && !outbox.HasUnsettled);
         }
@@ -127,7 +132,7 @@ internal static class UndoSendChecks
             using var outbox = new Outbox(sender, [], Step) { Hold = TimeSpan.FromMilliseconds(50) };
             var sending = outbox.SendAsync("messenger:1", "Already going", new object());
             var local = outbox.ForChat("messenger:1").Single().LocalId;
-            for (var wait = 0; wait < 100 && sender.Sends == 0; wait++) await Task.Delay(20);
+            await Until(() => sender.Sends != 0, "the send to start");
             Check(sender.Sends == 1 && outbox.Find(local)?.State == OutgoingState.Sending);
             Check(!outbox.IsHeld(local) && !outbox.IsHolding && outbox.TakeHeld().Count == 0 && !outbox.TryUndo(local));
             Check(outbox.Find(local) is not null);
@@ -176,6 +181,7 @@ internal static class UndoSendChecks
         await next.SelectAsync("messenger:2"); Check(next.Text == "Window words");
         await next.SelectAsync("messenger:3"); Check(next.Text == "Saved before" + Environment.NewLine + "Orphan words");
         await next.SelectAsync("messenger:4"); Check(next.Text == "Replied words" && next.HasReply);
+        // Fixed: nothing signals that nothing was sent while the drafts loaded.
         await Task.Delay(100);
         Check(sender.Sends == 0);
         Console.WriteLine("PASS Undo send: quitting puts each held message back in its conversation's saved draft, after what was there, with its reply, and sends nothing");

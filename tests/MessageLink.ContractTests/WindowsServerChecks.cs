@@ -483,12 +483,13 @@ internal static class WindowsServerChecks
         var clock = System.Diagnostics.Stopwatch.StartNew();
         Check(!await LocalPageLink.WaitForPageAsync(port, TimeSpan.FromMilliseconds(300), CancellationToken.None), "a page that never listened was taken as ready");
         Check(clock.ElapsedMilliseconds < 2000, "the wait outlasted its limit");
-        var waiting = LocalPageLink.WaitForPageAsync(port, TimeSpan.FromSeconds(4), CancellationToken.None);
+        var waiting = LocalPageLink.WaitForPageAsync(port, Patience, CancellationToken.None);
+        // Fixed: the wait must be shown still waiting, and nothing signals that it has looked.
         await Task.Delay(250);
         Check(!waiting.IsCompleted, "the wait ended before the page listened");
         var late = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, port);
         late.Start();
-        try { Check(await waiting.WaitAsync(TimeSpan.FromSeconds(2)), "the page listened and the wait didn't see it"); }
+        try { Check(await Within(waiting), "the page listened and the wait didn't see it"); }
         finally { late.Stop(); }
         // page.json is the last run's while the server starts, and a development copy's names another port each run:
         // the page is read again until where it says listens.
@@ -496,7 +497,8 @@ internal static class WindowsServerChecks
         {
             Check((await LocalPageLink.WaitForListeningPageAsync(root, TimeSpan.FromMilliseconds(300), CancellationToken.None)) is (null, false), "a page was found where none was said");
             LocalPageLink.WritePort(root, port, new string('a', 64));
-            var reading = LocalPageLink.WaitForListeningPageAsync(root, TimeSpan.FromSeconds(4), CancellationToken.None);
+            var reading = LocalPageLink.WaitForListeningPageAsync(root, Patience, CancellationToken.None);
+            // Fixed: the wait must be shown still waiting, and nothing signals that it has looked.
             await Task.Delay(300);
             Check(!reading.IsCompleted, "the last run's page was taken while nothing listened there");
             var fresh = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
@@ -505,7 +507,7 @@ internal static class WindowsServerChecks
             {
                 var now = ((System.Net.IPEndPoint)fresh.LocalEndpoint).Port;
                 LocalPageLink.WritePort(root, now, new string('b', 64));
-                var found = await reading.WaitAsync(TimeSpan.FromSeconds(2));
+                var found = await Within(reading);
                 Check(found.Listening && found.Page is { } page && page.Port == now && page.Fingerprint == new string('b', 64), "the page the server says now wasn't the one taken");
             }
             finally { fresh.Stop(); }

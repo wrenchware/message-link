@@ -18,7 +18,7 @@ internal static class NativeAuthenticationChecks
         Console.WriteLine("PASS The exact server-auth argument starts only its dedicated authentication application, before normal paths, locks and inbox activation");
         var root = Path.Combine(Path.GetTempPath(), "messages-auth-contract-" + Guid.NewGuid().ToString("N"));
         var protector = new StateImportChecks.Protector();
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(4));
+        using var timeout = new CancellationTokenSource(Patience);
         var ct = timeout.Token;
         string? locator = null;
         var completions = new List<string>();
@@ -155,7 +155,7 @@ internal static class NativeAuthenticationChecks
             start.ArgumentList.Add("--server-auth=" + Guid.NewGuid().ToString("N"));
             start.Environment["MESSAGELINK_DATA_ROOT"] = root;
             using var process = System.Diagnostics.Process.Start(start)!;
-            try { await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(4)); }
+            try { await Within(process.WaitForExitAsync()); }
             catch (TimeoutException) { process.Kill(); throw new Exception("The sign-in process with no ticket was still running after 4 s."); }
             if (process.ExitCode != 0) throw new Exception($"The sign-in process ended with 0x{process.ExitCode:x8} instead of 0.");
         }

@@ -67,7 +67,7 @@ internal static class ListRowChecks
             if (row is not null) firstSeen = row.DraftPreview;
         };
         var load = list.RefreshCommand.ExecuteAsync(null);
-        for (var i = 0; i < 100 && list.Chats.Count == 0; i++) await Task.Delay(20);
+        await Until(() => list.Chats.Count != 0, "the cache on screen");
         // Only the cache is on screen: the provider's page has not come back.
         Check(!load.IsCompleted && list.Chats.Count == 4);
         var b = list.Chats.Single(item => item.Chat.Id == "gm:b");
@@ -112,7 +112,7 @@ internal static class ListRowChecks
         main.Text = "Hello from A";
         main.Text = "Hello from A, still typing";
         // The pause in typing saves the draft; the open row shows nothing.
-        for (var i = 0; i < 150 && drafts.For("gm:a") is null; i++) await Task.Delay(20);
+        await Until(() => drafts.For("gm:a") is not null, "the draft saved");
         Check(drafts.For("gm:a") == "Hello from A, still typing" && drafts.IsOpen("gm:a") && aChanges.Count == 0 && a.DraftPreview is null);
 
         await main.SelectAsync("gm:b");

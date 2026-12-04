@@ -36,7 +36,7 @@ internal static class ProtocolReadingChecks
         await TypingConnectionsAsync();
         await TypingSourceRestartsAsync();
         await TypingFramesAsync();
-        SlotRules();
+        await SlotRulesAsync();
         await LinkPreviewsAsync();
         await WindowAsync();
         await RefreshAsync();
@@ -44,8 +44,6 @@ internal static class ProtocolReadingChecks
         LogLines();
         Exit();
     }
-
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     // ---- What this suite owns ----
 
@@ -409,6 +407,7 @@ internal static class ProtocolReadingChecks
         Check(throttled.Noted.Count == 2, $"{throttled.Noted.Count} notes crossed in 800 ms for one conversation and one more");
         time.Advance(TimeSpan.FromMilliseconds(190));
         port.NoteComposerActivity("messenger:1");
+        // Fixed: nothing signals that the throttled note was not sent.
         await Task.Delay(50);
         Check(throttled.Noted.Count == 2, "an edit went 990 ms after the last one sent");
         time.Advance(TimeSpan.FromMilliseconds(10));
@@ -433,6 +432,7 @@ internal static class ProtocolReadingChecks
         var orphan = new ComposerActivityProxy(gone.Client, new ActivityClock());
         gone.Dispose();
         orphan.NoteComposerActivity("messenger:1");
+        // Fixed: a note lost on a closed connection is silent, so there is nothing to wait for.
         await Task.Delay(50);
         Console.WriteLine("PASS An edit reaches the host's sink as it does in one process without touching typing, at most once a second per conversation, the first at once, and a lost note is silent");
     }
@@ -731,13 +731,12 @@ internal static class ProtocolReadingChecks
         // Typing is never replayed, so a probe is repeated until the watcher has heard one.
         public async Task SubscribedAsync(TypingFake host)
         {
-            var clock = Stopwatch.StartNew();
-            while (!Snapshot().Any(update => update.ChatId == "probe"))
+            await Until(() =>
             {
-                if (clock.Elapsed > Patience) throw new TimeoutException("the watcher never heard a probe");
+                if (Snapshot().Any(update => update.ChatId == "probe")) return true;
                 host.Emit(Typists("probe", "probe"));
-                await Task.Delay(20);
-            }
+                return false;
+            }, "the watcher to hear a probe");
         }
 
         public async Task StopAsync()
@@ -794,13 +793,12 @@ internal static class ProtocolReadingChecks
         // A reader that has subscribed and then stops reading, while a thousand updates for three conversations go by.
         var slow = connection.Typing.WatchAsync(CancellationToken.None).GetAsyncEnumerator();
         var firstProbe = slow.MoveNextAsync().AsTask();
-        var clock = Stopwatch.StartNew();
-        while (!firstProbe.IsCompleted)
+        await Until(() =>
         {
-            if (clock.Elapsed > Patience) throw new TimeoutException("the slow reader never heard a probe");
+            if (firstProbe.IsCompleted) return true;
             rig.Host.Emit(Typists("probe", "probe"));
-            await Task.Delay(20);
-        }
+            return false;
+        }, "the slow reader to hear a probe");
         Check(await firstProbe && slow.Current.ChatId == "probe");
         // A second, quick reader subscribed after it: the cache hands each update to its readers in the order they
         // subscribed, so when this one has heard the last update the slow one's slot holds everything that was sent.
@@ -813,10 +811,9 @@ internal static class ProtocolReadingChecks
         // Read it all after the fact: at most one snapshot of each conversation is waiting, and it is the newest.
         var waiting = new Dictionary<string, string>();
         var reads = 0;
-        using var patience = new CancellationTokenSource(Patience);
         while (!waiting.ContainsKey("flood-end"))
         {
-            Check(await slow.MoveNextAsync().AsTask().WaitAsync(patience.Token), "the reader ended");
+            Check(await Within(slow.MoveNextAsync().AsTask(), "the next update for the reader"), "the reader ended");
             var update = slow.Current;
             if (update.ChatId != "probe") waiting[update.ChatId] = update.Participants[0].DisplayName;
             reads++;
@@ -840,6 +837,7 @@ internal static class ProtocolReadingChecks
             await quiet.ReadyAsync();
             using var watcher = new Watcher(quiet.Typing);
             rig.Host.Emit(Typists("chat-a", "Ann Marker"));
+            // Fixed: nothing signals that typing was not sent to a client that did not ask.
             await Task.Delay(150);
             Check(watcher.Count == 0 && rig.Hub.SubscriberCount == 0 && !rig.Hub.Watching && rig.Host.WatchStarts == 0, "typing was sent to, or watched for, a client that did not ask");
         }
@@ -868,6 +866,7 @@ internal static class ProtocolReadingChecks
             await watcher.StopAsync();
             var count = watcher.Count;
             rig.Host.Emit(Typists("chat-after", "Late Marker"));
+            // Fixed: nothing signals that a stopped watcher heard no more.
             await Task.Delay(100);
             Check(watcher.Count == count, "a stopped watcher heard typing");
             // And a watcher can come and go on one connection.
@@ -1024,7 +1023,7 @@ internal static class ProtocolReadingChecks
 
     // ---- The coalescing rules, on a subscription ----
 
-    private static void SlotRules()
+    private static async Task SlotRulesAsync()
     {
         var source = new TypingFake();
         using var hub = new TypingHub(source) { RetryDelay = TimeSpan.FromMilliseconds(10) };
@@ -1034,13 +1033,13 @@ internal static class ProtocolReadingChecks
         source.Emit(Typists("a", "a1"));
         source.Emit(Typists("b", "b1"));
         source.Emit(Typists("a", "a2"));
-        WaitFor(() => small.Replaced == 1);
+        await Until(() => small.Replaced == 1, "the replaced update counted");
         var read = new List<string>();
         for (var n = 0; n < 2; n++) read.Add(small.ReadAsync().Result!.Participants[0].DisplayName);
         Check(read.SequenceEqual(["a2", "b1"]), "replaced or reordered: " + string.Join(",", read));
         // Past capacity the one waiting longest is dropped.
         foreach (var chat in new[] { "c", "d", "e", "f" }) source.Emit(Typists(chat, chat));
-        WaitFor(() => small.Dropped == 1);
+        await Until(() => small.Dropped == 1, "the dropped update counted");
         var rest = new List<string>();
         for (var n = 0; n < 3; n++) rest.Add(small.ReadAsync().Result!.ChatId);
         Check(rest.SequenceEqual(["d", "e", "f"]), "the oldest was not the one dropped: " + string.Join(",", rest));
@@ -1053,16 +1052,6 @@ internal static class ProtocolReadingChecks
         Check(small.ReadAsync().Result is null && hub.SubscriberCount == 0 && !hub.Watching);
         Check(Throws(() => { hub.Dispose(); hub.Subscribe(); }) is ObjectDisposedException, "a disposed hub took a reader");
         Console.WriteLine("PASS A typing reader keeps the newest snapshot of each conversation in the order they were first waiting, drops the longest-waiting past its capacity, reads as a channel does, and ends when disposed");
-
-        static void WaitFor(Func<bool> condition)
-        {
-            var clock = Stopwatch.StartNew();
-            while (!condition())
-            {
-                if (clock.Elapsed > Patience) throw new TimeoutException("a condition never held");
-                Thread.Sleep(5);
-            }
-        }
         static Exception? Throws(Action action)
         {
             try { action(); return null; }
@@ -1150,6 +1139,7 @@ internal static class ProtocolReadingChecks
         var fresh = await Within(window.Refreshed!);
         Check(Json(fresh) == Json(Fresher("chat-r")), "the fresher rows differ through the wire");
         Check(wired.Protocol.Served.Count(ProtocolMethods.HistoryWindowRefresh) == 1 && wired.Protocol.Calls.Count(ProtocolMethods.HistoryWindowRefresh) == 1, "the refresh crossed once");
+        // Fixed: nothing signals that asking for the refresh did not read the window again.
         await Task.Delay(30);
         Check(wired.Protocol.Served.Count(ProtocolMethods.HistoryWindow) == 1, "asking for the refresh read the window again");
 

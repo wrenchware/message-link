@@ -10,8 +10,6 @@ using MessageLink.Presentation.ViewModels;
 // until the check lets it go, so "together" is what was asked before anything answered.
 internal static class ConversationOpenChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(2);
-
     public static async Task RunAsync()
     {
         await PlainReadsTogetherAsync();

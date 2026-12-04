@@ -225,16 +225,6 @@ internal static class ComposerExtrasChecks
 
     private sealed record SavedWords(string Text, string? ReplyId = null, string? ReplyPreview = null);
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        for (var i = 0; i < 300; i++)
-        {
-            if (condition()) return;
-            await Task.Delay(10);
-        }
-        throw new Exception("Timed out: " + what);
-    }
-
     private static void Check(bool value, string what, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ComposerExtrasChecks.cs:{line} {what}");
@@ -456,7 +446,7 @@ internal static class ComposerExtrasChecks
         sent.AttachOutbox(sendOutbox);
         await sent.OpenAsync(chat);
         await sendOutbox.SendAsync(chat.Id, "Mine, just sent");
-        await Task.Delay(50);
+        await Until(() => sending.Submits == 1 && sent.Messages.Any(row => row.Message.Id == "sent1"), "the sent message drawn");
         Check(sending.Submits == 1 && sent.Messages.Any(row => row.Message.Id == "sent1"));
         var onSent = EditTarget.ProviderHolds(sent.IsFromProviderPage, sending.Holds);
         Check(!sent.IsFromProviderPage(sending.Sent) && !onSent(sending.Sent));
@@ -523,6 +513,7 @@ internal static class ComposerExtrasChecks
         Check(dialog is not null && actions.IsDialogOpen && actions.BeginDialog() is null);
         Check(actions.SavedEdit(message, profile) is null);
         dialog!.Dispose();
+        // Fixed: nothing signals that closing the dialog changed nothing afterwards.
         await Task.Delay(50);
         Check(!actions.IsDialogOpen && mutations.Edits == 0 && mutations.Deletes == 0 && backend.Sends == 0);
         // Asking again at once reuses the answer rather than asking the service twice for one key press.
@@ -808,6 +799,7 @@ internal static class ComposerExtrasChecks
         Check(ComposerInsertion.Stage(composer, "More", composer.Text.Length + 2) == ComposerInsertion.Staged.TooLong);
         Check(composer.Text == "A draft\rForwarded words" && composer.Status == ComposerInsertion.TooLongToAdd);
         Check(ComposerInsertion.Stage(composer, "", 65536) == ComposerInsertion.Staged.NotReady);
+        // Fixed: nothing signals that staging made no send.
         await Task.Delay(100);
         Check(sender.Sends == 0 && !outbox.HasUnsettled && outbox.ForChat("messenger:forward").Count == 0);
         Console.WriteLine("PASS Forward: staging into a ready composer appends the text, refuses what does not fit, and makes no send call");

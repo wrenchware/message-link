@@ -387,7 +387,7 @@ internal static class PhoneLinkStatusChecks
             var reached = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             void Changed(object? sender, PropertyChangedEventArgs args) { if (condition()) reached.TrySetResult(); }
             Status.PropertyChanged += Changed;
-            try { await reached.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+            try { await Within(reached.Task); }
             catch (TimeoutException) { throw new Exception($"Phone link status never reached the state awaited at PhoneLinkStatusChecks.cs:{line}"); }
             finally { Status.PropertyChanged -= Changed; }
         }

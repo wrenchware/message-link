@@ -62,7 +62,7 @@ internal static class GoogleEncryptionChecks
             var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var loading = archive.LoadAsync("account", async () => { paused.TrySetResult(); await resume.Task; });
-            await paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(paused.Task);
             archive.RememberChats("account", [Rcs("on"), Rcs("mls"), Rcs("tie"), Rcs("live")]);
             archive.RememberMessages("account", [
                 new("on-1", "on", "p1", "Synthetic", Now.AddDays(-9), "INCOMING_COMPLETE"),
@@ -74,7 +74,7 @@ internal static class GoogleEncryptionChecks
                 new("live-switch", "live", "p1", "Synthetic", Now.AddDays(-1), "MESSAGE_STATUS_TOMBSTONE_PROTOCOL_SWITCH_TEXT_TO_E2EE")]);
             Check(archive.Switch("on") is null && !archive.IsLoaded);
             resume.SetResult();
-            Check(await loading.WaitAsync(TimeSpan.FromSeconds(5)) && archive.IsLoaded);
+            Check(await Within(loading) && archive.IsLoaded);
             // Without a finished crawl, only the line itself is known.
             Check(archive.Switch("on") == new SavedEncryptionSwitch(true, Now.AddDays(-8)));
             // A finished crawl vouches for everything up to its boundary.

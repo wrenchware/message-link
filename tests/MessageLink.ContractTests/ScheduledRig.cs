@@ -16,8 +16,6 @@ using MessageLink.Protocol;
 internal sealed class ScheduledRig : IDisposable
 {
     public static readonly DateTimeOffset Start = new(DateTimeOffset.UtcNow.Year, DateTimeOffset.UtcNow.Month, DateTimeOffset.UtcNow.Day, 10, 0, 0, TimeSpan.Zero);
-    // How long SettleAsync waits for the module to go quiet before the check fails rather than hangs.
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
 
     public ManualClock Clock { get; }
     public MemoryStore Store { get; }
@@ -81,18 +79,12 @@ internal sealed class ScheduledRig : IDisposable
 
     /// <summary> Until the module has finished what it was doing (<see cref="ScheduledSends.Idle"/>), delivering the
     /// replica's catching up on the way (<see cref="FakeLink.Deliver"/>), whose event starts more work the next
-    /// <c>Idle</c> includes. A call the check holds is the check's to release. Fails, never hangs, past <see
-    /// cref="Patience"/>.
+    /// <c>Idle</c> includes. A call the check holds is the check's to release. Fails, never hangs, past the harness's
+    /// patience.
     /// </summary>
     public async Task SettleAsync()
     {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        do
-        {
-            var left = Patience - waited.Elapsed;
-            try { await Scheduled.Idle.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero); }
-            catch (TimeoutException) { throw new TimeoutException("The scheduled sends never settled."); }
-        }
+        do await Within(Scheduled.Idle, "the scheduled sends to settle");
         while (Link?.Deliver() == true);
     }
 

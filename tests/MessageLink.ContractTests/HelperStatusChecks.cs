@@ -61,8 +61,7 @@ internal static class HelperStatusChecks
         var talker = new HelperConnection(Shell, "/d /c \"(echo SECRET words)1>&2 & exit 2\"") { Scope = scope };
         try
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            while (talker.LastError?.Contains("SECRET", StringComparison.Ordinal) != true && DateTime.UtcNow < deadline) await Task.Delay(50);
+            await Until(() => talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true, "the helper's last words");
             Check(talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true);
             // Gone by itself and not yet closed by its owner: stopped, with its code, before anything closed it.
             var gone = Find(scope);

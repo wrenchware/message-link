@@ -31,7 +31,7 @@ internal static class LifecycleProbeChecks
             helper.Received += (kind, _) => { if (kind == "started") started.TrySetResult(); };
             helper.Disconnected += () => disconnected.TrySetResult();
             var pending = helper.CallAsync("slow", null, cancelled.Token);
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Within(started.Task);
             cancelled.Cancel();
             try { await pending; Check(false, "the cancelled call reports cancellation"); }
             catch (OperationCanceledException) { }
@@ -39,7 +39,7 @@ internal static class LifecycleProbeChecks
             var died = await Task.WhenAny(disconnected.Task, Task.Delay(Slow * 3)) == disconnected.Task;
             Check(!died, "the helper survives an ordinary cancellation");
             // The abandoned answer must have been consumed, not left for whoever calls next.
-            var next = await helper.CallAsync("echo", null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
+            var next = await Within(helper.CallAsync("echo", null, CancellationToken.None));
             Check(next.TryGetProperty("echoed", out var echoed) && echoed.GetString() == "echo",
                 "the next call receives its own answer, not the abandoned one");
         }
@@ -48,8 +48,8 @@ internal static class LifecycleProbeChecks
         // What a dying helper says last is the reason it died; the startup chatter is not.
         await using (var helper = Start(HelperFlag))
         {
-            await helper.CallAsync("diagnostics", null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(10));
-            for (var wait = 0; wait < 100 && helper.LastError?.Contains("fatal error") != true; wait++) await Task.Delay(20);
+            await Within(helper.CallAsync("diagnostics", null, CancellationToken.None));
+            await Until(() => helper.LastError?.Contains("fatal error") == true, "the fatal line");
             Check(helper.LastError?.Contains("fatal error") == true, "the fatal reason is kept");
         }
         Console.WriteLine("PASS Lifecycle: the fatal line a helper writes last is kept as its reason");
@@ -63,7 +63,7 @@ internal static class LifecycleProbeChecks
             helper.Disconnected += () => disconnected.TrySetResult();
             var id = helper.ProcessId;
             _ = helper.CallAsync("garble", null, CancellationToken.None).ContinueWith(call => _ = call.Exception, TaskScheduler.Default);
-            await disconnected.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(disconnected.Task);
             Check(helper.LastError?.Contains("the connection to the helper failed (JsonReaderException)", StringComparison.Ordinal) == true, "the failure is named by its type");
             Check(await ExitsWithinAsync(id, TimeSpan.FromSeconds(2)), "a helper nobody can read is stopped");
         }
@@ -75,9 +75,9 @@ internal static class LifecycleProbeChecks
         { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true })!)
         {
             string[] said;
-            try { said = (await parent.StandardOutput.ReadLineAsync().WaitAsync(TimeSpan.FromSeconds(10)))?.Split(' ') ?? []; }
+            try { said = (await Within(parent.StandardOutput.ReadLineAsync()))?.Split(' ') ?? []; }
             finally { parent.Kill(); }
-            await parent.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(parent.WaitForExitAsync());
             Check(said is ["ok", _], "the helper was placed in the kill-on-close job");
             Check(said is [_, var id] && await ExitsWithinAsync(int.Parse(id), TimeSpan.FromSeconds(2)), "the busy helper ends within 2 s of its parent being killed");
         }

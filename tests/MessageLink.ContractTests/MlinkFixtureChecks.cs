@@ -22,7 +22,6 @@ internal static class MlinkFixtureChecks
     private const string Other = "google-direct:another-device-profile";
     private static readonly string OtherProfile = NotificationIdentity.ProfileOf(Other)!;
     private const string Research = "hermes:research";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     // How long nothing more may happen once what was waited for is seen: a second read of /queue, or a write of the
     // terminal's own.
     private static readonly TimeSpan Quiet = TimeSpan.FromMilliseconds(300);
@@ -38,16 +37,6 @@ internal static class MlinkFixtureChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at MlinkFixtureChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
     }
 
     // What the terminal asks the server to write, counted where the server takes it.
@@ -128,6 +117,7 @@ internal static class MlinkFixtureChecks
             (SharedCategories.KeyOf(OtherProfile, SharedCategories.Refused, "other-unsettled"), Unsettled("other-unsettled", "theirs too")),
         ]);
         await Until(() => session.Host.Queue.Count(item => item.Text is "later" or "maybe") == 2, "both of the profile's sends in /queue");
+        // Fixed: nothing signals that the terminal made no second read of /queue.
         await Task.Delay(Quiet);
         var reads = session.QueueReads - before;
         var shown = session.Host.Queue.Select(item => $"queue {item.State.Word()} {item.ChatId} {item.Text} due={(item.Due is null ? "none" : "set")}").ToList();
@@ -152,14 +142,8 @@ internal static class MlinkFixtureChecks
             (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "repeat-not-hermes"), Repeat("repeat-not-hermes", Alex, "Not Hermes", RepeatRule.Everyday, 10 * 60)),
             (SharedCategories.KeyOf(OtherProfile, SharedCategories.Repeat, "repeat-theirs"), Repeat("repeat-theirs", Research, "Theirs", RepeatRule.Everyday, 11 * 60)),
         ]);
-        IReadOnlyList<RepeatingSend> research = [];
-        var clock = Stopwatch.StartNew();
         // The rows came in one commit, so the one every reader keeps being there means they all are.
-        while (!(research = await session.Host.RepeatsAsync(Research)).Any(r => r.Id == "repeat-kept"))
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("the repeats reaching the terminal never held");
-            await Task.Delay(5);
-        }
+        var research = await Until(() => session.Host.RepeatsAsync(Research), list => list.Any(r => r.Id == "repeat-kept"), "the repeats reaching the terminal");
         var alex = await session.Host.RepeatsAsync(Alex);
         FixtureFiles.Same("mlink-repeats.txt", [.. research.Select(r => $"repeats {Research} {r.Id}"), .. alex.Select(r => $"repeats {Alex} {r.Id}")]);
         Console.WriteLine($"PASS mlink fixture: mlink lists its repeats as the window reads them ({research.Count + alex.Count}), the malformed rows and another profile's left out");

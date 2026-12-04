@@ -104,11 +104,6 @@ internal static class ConnectionWarningChecks
 
     private static readonly Page<ChatSummary> Empty = new([], false, null, null);
     private static TaskCompletionSource<Page<ChatSummary>> Hold() => new(TaskCreationOptions.RunContinuationsAsynchronously);
-    private static async Task Until(Func<bool> ready)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!ready()) await Task.Delay(10, timeout.Token);
-    }
     private static void Check(bool passed, string reason)
     {
         if (!passed) throw new Exception(reason);

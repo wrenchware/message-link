@@ -16,13 +16,12 @@ using MessageLink.Storage;
 // executable, account or network service is started.
 internal static class ServerAdminReviewChecks
 {
-    private static readonly TimeSpan Bound = TimeSpan.FromSeconds(10);
     private static TaskCompletionSource Signal() => new(TaskCreationOptions.RunContinuationsAsynchronously);
     private static class Assert
     {
         public static async Task<T> ThrowsAsync<T>(Func<Task> call) where T : Exception
         {
-            try { await call().WaitAsync(Bound); }
+            try { await Within(call()); }
             catch (T expected) { return expected; }
             throw new Exception("Expected " + typeof(T).Name);
         }
@@ -102,7 +101,7 @@ internal static class ServerAdminReviewChecks
                 File.WriteAllBytes(path, replacement);
             }
             finally { backendGate.Leave(); }
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => waiting.WaitAsync(Bound));
+            var refused = await Within(Assert.ThrowsAsync<InvalidOperationException>(() => waiting));
             Check(refused.Message == MessengerFailure.SessionUnusable && File.ReadAllBytes(path).AsSpan().SequenceEqual(replacement), "connect reused cookies from before the replacement");
             Console.WriteLine("PASS A queued saved-session connect rereads and uses the replacement under the backend lock; an existing unusable replacement cannot reconnect the earlier account");
         }
@@ -123,7 +122,7 @@ internal static class ServerAdminReviewChecks
             {
                 Pause = false;
                 Copied.TrySetResult();
-                await Continue.Task.WaitAsync(Bound);
+                await Within(Continue.Task);
             }
             return plain;
         }
@@ -157,9 +156,9 @@ internal static class ServerAdminReviewChecks
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes(envelope.GetRawText()));
                 return 0;
             }, automatic: true);
-            await protector.Copied.Task.WaitAsync(Bound);
+            await Within(protector.Copied.Task);
             var mutation = ReplaceAsync();
-            await Task.WhenAll(recovery, mutation).WaitAsync(Bound);
+            await Within(Task.WhenAll(recovery, mutation));
             var saved = (await store.ReadSessionAsync()).Session!;
             Check(saved.AsSpan().SequenceEqual(System.Text.Encoding.UTF8.GetBytes(replacement)), "a delayed recovery replaced the new Instagram account with the removed account");
             Console.WriteLine("PASS Instagram recovery cannot carry a saved session across removal and replacement; the new account remains the saved account");
@@ -170,7 +169,7 @@ internal static class ServerAdminReviewChecks
                 // A replacement blocked by the resume lets that resume finish first. If it acquired the lock, complete
                 // replacement before the paused old read returns.
                 if (!acquired.IsCompletedSuccessfully) protector.Continue.TrySetResult();
-                await acquired.WaitAsync(Bound);
+                await Within(acquired);
                 try
                 {
                     await store.ForgetAsync(firstKey);

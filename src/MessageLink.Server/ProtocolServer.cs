@@ -253,6 +253,7 @@ internal sealed class ProtocolServer : IDisposable
         if (options.SharedState is { } unsettledRows && identity is not null)
         {
             unsettled = new ServerUnsettledSends(unsettledRows, log: log);
+            if (history is not null) unsettled.Watch(eventLog, history);
             unsettled.Serve(journal);
         }
         // Files on their way to a send wait here, in memory only unless the server gives a folder: everything else this

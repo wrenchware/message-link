@@ -1,4 +1,6 @@
 using System.Text.Json;
+using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 
@@ -44,22 +46,26 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
     /// </summary>
     public void Serve(OperationJournal journal)
     {
+        this.journal = journal;
         journal.UnsettledSendRecorder = RecordAsync;
         _ = journal.PublishUnsettledSendsAsync();
         _ = ExpireIfDueAsync();
     }
 
-    /// <summary>An ordinary send the journal could not settle (its words were never kept). The journal's
-    /// publisher.</summary>
-    public Task RecordAsync(UnsettledSendOperation operation) =>
-        RecordAsync(new SharedUnsettledSend(operation.OperationId, operation.ChatId, null,
-            operation.OutcomeUnknown ? UnsettledStates.Unknown : UnsettledStates.Failed, operation.Started, RecordedAt: clock.GetUtcNow()));
+    /// <summary>An ordinary send the journal could not settle. The journal's publisher. Its words are never written; an
+    /// uncertain text send's, handed over from this run, wait in memory for its copy (<see cref="Watch"/>).</summary>
+    public async Task RecordAsync(UnsettledSendOperation operation)
+    {
+        var kept = await RecordAsync(new SharedUnsettledSend(operation.OperationId, operation.ChatId, null,
+            operation.OutcomeUnknown ? UnsettledStates.Unknown : UnsettledStates.Failed, operation.Started, RecordedAt: clock.GetUtcNow())).ConfigureAwait(false);
+        if (kept && operation is { OutcomeUnknown: true, Text.Length: > 0 }) Await(new(operation.OperationId, operation.ChatId, operation.Text, operation.Started));
+    }
 
     /// <summary>
     /// Keeps the record, pinning the space's key as any first row does. Throws when it could not be kept: nothing may
-    /// go on as if it had been. One the person dismissed already is done, and nothing is written.
+    /// go on as if it had been. One the person dismissed already is done, and nothing is written: false.
     /// </summary>
-    public async Task RecordAsync(SharedUnsettledSend send)
+    public async Task<bool> RecordAsync(SharedUnsettledSend send)
     {
         await ExpireIfDueAsync().ConfigureAwait(false);
         await writing.WaitAsync().ConfigureAwait(false);
@@ -67,8 +73,9 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
         {
             var filed = await rows.FiledAsync().ConfigureAwait(false) ?? throw new IOException("There is no key to file the send under.");
             await filed.WriteAsync([(send.OperationId, send)], pin: true, makes: [RetirementId(send.OperationId)]).ConfigureAwait(false);
+            return true;
         }
-        catch (RetiredIdException) { log?.Invoke("unsettled record outcome=dismissed_before"); }
+        catch (RetiredIdException) { log?.Invoke("unsettled record outcome=dismissed_before"); return false; }
         finally { writing.Release(); }
     }
 
@@ -76,6 +83,7 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
     /// settles a refusal before the journal publishes it).</summary>
     public async Task DismissAsync(string operationId)
     {
+        lock (awaiting) awaiting.Remove(operationId);
         await writing.WaitAsync().ConfigureAwait(false);
         try
         {
@@ -83,6 +91,117 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
             await filed.WriteAsync([(operationId, null)], retire: [RetirementId(operationId)]).ConfigureAwait(false);
         }
         finally { writing.Release(); }
+    }
+
+    // ---- An uncertain text send settled by its copy ----
+    //
+    // The owner decided (2026-12-03) that a copy matching an uncertain send settles it on every device. The record goes
+    // when the account's own message with the send's words reaches this server's history (SendCopies), wherever it was
+    // sent from, so no device has to be open. The words are this run's only: a send recorded before a restart, an album or
+    // a file is never matched, and stays until the person dismisses it or its week ends.
+
+    private sealed record Awaited(string OperationId, string ChatId, string Text, DateTimeOffset Started);
+    // By operation id. Few at a time: each is a send whose service did not answer.
+    private readonly Dictionary<string, Awaited> awaiting = new(StringComparer.Ordinal);
+    private const int AwaitedLimit = 64;
+    // The copies that settled a send already, so two sends of the same words take one copy each.
+    private readonly Queue<string> taken = new();
+    private EventLog? events;
+    private OperationJournal? journal;
+    private IHistoryWindowReader? history;
+    private bool following;
+
+    /// <summary>The server's event log and whole history, where the copies arrive: without them nothing is settled by its
+    /// copy. Set before <see cref="Serve"/>.</summary>
+    public void Watch(EventLog events, IHistoryWindowReader history) { this.events = events; this.history = history; }
+
+    private void Await(Awaited send)
+    {
+        if (events is null || history is null) return;
+        EventSubscription? subscription = null;
+        lock (awaiting)
+        {
+            if (awaiting.Count >= AwaitedLimit) awaiting.Remove(awaiting.Values.MinBy(oldest => oldest.Started)!.OperationId);
+            awaiting[send.OperationId] = send;
+            // Followed only while a send waits: subscribed before the history is read below, so a copy written between
+            // the two is in one or the other.
+            if (!following) { following = true; subscription = events.Subscribe(); }
+        }
+        if (subscription is not null) _ = FollowAsync(subscription);
+        _ = HeldAsync(send.ChatId);
+    }
+
+    private async Task FollowAsync(EventSubscription subscription)
+    {
+        using var _ = subscription;
+        try
+        {
+            while (await subscription.ReadAsync().ConfigureAwait(false) is { } item)
+            {
+                if (item.History is { Truncated: false, Reset: false } change) await SettleAsync(change.ChatId, change.Messages).ConfigureAwait(false);
+                // A change too large to carry, or a gap the log announces: what the history holds is read instead.
+                else if (item.History is { } large) await HeldAsync(large.ChatId).ConfigureAwait(false);
+                else if (item.IsResync) foreach (var chatId in Chats()) await HeldAsync(chatId).ConfigureAwait(false);
+                lock (awaiting) if (awaiting.Count == 0) { following = false; return; }
+            }
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException) { log?.Invoke($"unsettled copy watch failed error={failure.GetType().Name}"); }
+        lock (awaiting) following = false;
+    }
+
+    private string[] Chats() { lock (awaiting) return [.. awaiting.Values.Select(send => send.ChatId).Distinct(StringComparer.Ordinal)]; }
+
+    private async Task HeldAsync(string chatId)
+    {
+        Awaited[] sends;
+        lock (awaiting) sends = [.. awaiting.Values.Where(send => send.ChatId == chatId)];
+        if (sends.Length == 0 || history is null) return;
+        try
+        {
+            var from = sends.Min(send => send.Started) - SendCopies.Before - TimeSpan.FromTicks(1);
+            if (await history.ReadHeldAsync(chatId, from, WholeHistoryLimits.MaxPage).ConfigureAwait(false) is { } held)
+                await SettleAsync(chatId, held.Messages).ConfigureAwait(false);
+        }
+        catch (Exception failure) when (failure is not OperationCanceledException) { log?.Invoke($"unsettled copy read failed error={failure.GetType().Name}"); }
+    }
+
+    // Oldest send first, each taking the first copy not taken already.
+    private async Task SettleAsync(string chatId, IReadOnlyList<ChatMessage> messages)
+    {
+        var settled = new List<(Awaited Send, ChatMessage Copy)>();
+        lock (awaiting)
+        {
+            foreach (var send in awaiting.Values.Where(send => send.ChatId == chatId).OrderBy(send => send.Started).ToArray())
+            {
+                if (messages.FirstOrDefault(copy => SendCopies.Resembles(send.ChatId, send.Text, send.Started, copy) && !taken.Contains(MessageIdentity.Key(copy))) is not { } copy) continue;
+                taken.Enqueue(MessageIdentity.Key(copy));
+                while (taken.Count > AwaitedLimit * 4) taken.Dequeue();
+                awaiting.Remove(send.OperationId);
+                settled.Add((send, copy));
+            }
+        }
+        foreach (var (send, copy) in settled)
+        {
+            try
+            {
+                // The journal first: a device that asks after the send is then told it went, with the copy to look up.
+                journal?.SettleByCopy(send.OperationId, new SendReceipt(send.ChatId, copy.Id));
+                await DismissAsync(send.OperationId).ConfigureAwait(false);
+                log?.Invoke("unsettled record outcome=settled_by_copy");
+            }
+            catch (Exception failure) when (failure is not OperationCanceledException)
+            {
+                // Waits again for its copy, so the next change to the conversation tries once more.
+                lock (awaiting)
+                {
+                    awaiting.TryAdd(send.OperationId, send);
+                    var kept = taken.Where(key => key != MessageIdentity.Key(copy)).ToArray();
+                    taken.Clear();
+                    foreach (var key in kept) taken.Enqueue(key);
+                }
+                log?.Invoke($"unsettled settle failed error={failure.GetType().Name}");
+            }
+        }
     }
 
     /// <summary>
@@ -103,6 +222,7 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
                 .Select(row => (row.Id, (SharedUnsettledSend?)null)).ToList();
             for (var at = 0; at < old.Count; at += SharedLimits.PutWrites)
                 await filed.WriteAsync(old.Skip(at).Take(SharedLimits.PutWrites).ToArray()).ConfigureAwait(false);
+            lock (awaiting) foreach (var (id, _) in old) awaiting.Remove(id);
             Interlocked.Exchange(ref expiredAt, now.ToUnixTimeMilliseconds());
             if (old.Count > 0) log?.Invoke($"unsettled expired n={old.Count}");
         }

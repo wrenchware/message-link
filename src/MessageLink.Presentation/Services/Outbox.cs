@@ -621,6 +621,18 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         Notify(item.ChatId, localId);
     }
 
+    /// <summary>
+    /// A send whose outcome was unknown, now known by its copy (PendingRows): it went, so it is let go here, is no longer carried as
+    /// interrupted, and its server's record retires on the server's own match (ServerUnsettledSends). Nothing for any other state.
+    /// </summary>
+    public void SettleByCopy(string localId)
+    {
+        if (!messages.TryGetValue(localId, out var item) || item.State != OutgoingState.Unknown) return;
+        Timed?.Invoke(this, "send unknown settled via=copy");
+        messages.Remove(localId);
+        Notify(item.ChatId, localId);
+    }
+
     public async Task ReconcileAsync(string? chatId = null, CancellationToken cancellationToken = default, IReadOnlyList<RealtimeEvent>? changes = null)
     {
         var version = generation;

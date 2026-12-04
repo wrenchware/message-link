@@ -47,6 +47,7 @@ internal static partial class ServerScheduledChecks
     {
         ComposedReconcile();
         await ReviewOrdinaryUnknownIsSharedAsync();
+        await UnknownSendSettledByCopyAsync();
         await ReviewOrdinarySendCrashIsSharedAsync();
         await ReviewSharedReadSuppressesNotificationAsync();
         Catalogue();
@@ -300,6 +301,8 @@ internal static partial class ServerScheduledChecks
         public ServerUnsettledSends Unsettled { get; private set; } = null!;
         public EventLog Log { get; private set; } = null!;
         public UploadStore Uploads { get; } = new();
+        /// <summary>What the server's whole history holds, as its held reads answer.</summary>
+        public HeldCopies Held { get; } = new();
         public MessageLink.Storage.ScheduledFileStore Files { get; private set; } = null!;
         public long FilesCapacity { get; } = MessageLink.Storage.ScheduledFileStore.DefaultCapacity;
         public ServerScheduledSends? Scheduled { get; private set; }
@@ -354,6 +357,7 @@ internal static partial class ServerScheduledChecks
                 });
             Journal = new OperationJournal(Clock, Lines.Add, journalStore);
             Unsettled = new ServerUnsettledSends(Store, Clock, Lines.Add);
+            Unsettled.Watch(Log, Held);
             Unsettled.Serve(Journal);
             if (!Schedules) return;
             var history = WholeHistory ? new History(Provider) : null;
@@ -594,6 +598,82 @@ internal static partial class ServerScheduledChecks
             && host.Provider.Sends == 5 && host.Provider.ReadMarks == 0);
         NoWords(host, first, second);
         Console.WriteLine("PASS Ordinary text, reply, photo and album outcomes are shared, successful sends leave no warning, dismissal clears both and journal replay never resends");
+    }
+
+    // The server's whole history, as the records of uncertain sends read it: the messages held, nothing more.
+    private sealed class HeldCopies : IHistoryWindowReader
+    {
+        public List<ChatMessage> Messages { get; } = [];
+        public bool CanReadWindow(string chatId) => false;
+        public Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default)
+        {
+            lock (Messages) return Task.FromResult<HeldHistory?>(new([.. Messages.Where(m => m.ChatId == chatId && m.Timestamp > after)], true));
+        }
+    }
+
+    private static ChatMessage OwnCopy(string id, string? text, DateTimeOffset at) =>
+        new(id, Chat, "self", "You", at, id, text, "text", true, false, false, null, null, [], [], new("SUCCESS", null, null, null, new Dictionary<string, bool?>()));
+
+    // The owner's decision of 2026-12-03: a copy that matches an uncertain send settles it everywhere. The server retires
+    // the record when the copy reaches its history, by the words this run kept in memory; never a second send.
+    private static async Task UnknownSendSettledByCopyAsync()
+    {
+        using var host = new Host();
+        await host.Scheduled!.StartAsync();
+        using var device = new Device(host);
+        await device.ReadyAsync();
+        host.Provider.Fail = _ => new SendException(true, "Synthetic unknown outcome");
+        async Task Unknown<TParams>(string method, TParams request, bool recorded = true) where TParams : MutationParams
+        {
+            try { await device.Client.MutateAsync<TParams, SendReceipt>(method, request); Check(false); }
+            catch (SendException ex) when (ex.OutcomeUnknown) { }
+            if (recorded) await UntilAsync(async () => (await Unsettled(host)).Any(row => row.OperationId == request.ClientOpId), "the uncertain send's record");
+        }
+        // A copy with other words, or before the send, settles nothing; the copy with its words does, as a history change.
+        await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("unknown-then-copy", Chat, Words));
+        host.Log.AppendHistory(new HistoryChange(Chat, "r1", "r2", [OwnCopy("other-words", "other words", Start.AddSeconds(2)), OwnCopy("too-early", Words, Start.AddSeconds(-30))], []));
+        await Task.Delay(200);
+        Check((await Unsettled(host)).Any(row => row.OperationId == "unknown-then-copy"), "a copy with other words or from before the send settled it");
+        host.Log.AppendHistory(new HistoryChange(Chat, "r2", "r3", [OwnCopy("the-copy", Words, Start.AddSeconds(3))], []));
+        await UntilAsync(async () => (await Unsettled(host)).Length == 0, "the record settled by its copy");
+        // The journal now answers it as done with the copy as its receipt, so a device that asks after it settles it too.
+        Check(host.Journal.Lookup("unknown-then-copy") is { State: OpState.Done, Result: { } settledBy } &&
+            settledBy.Deserialize<SendReceipt>(ProtocolJson.Options) is { ChatId: Chat, PendingMessageId: "the-copy" }, "the journal still called the settled send uncertain");
+        // A record whose removal could not be written waits for its copy again, and the next change settles it.
+        await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("unknown-write-fails", Chat, "written later"));
+        Interlocked.Exchange(ref host.KeyFailures, 1);
+        host.Log.AppendHistory(new HistoryChange(Chat, "w1", "w2", [OwnCopy("written-copy", "written later", Start.AddSeconds(1))], []));
+        await UntilAsync(() => Task.FromResult(host.Lines.All.Any(line => line.StartsWith("unsettled settle failed", StringComparison.Ordinal))), "the failed removal");
+        Check((await Unsettled(host)).Any(row => row.OperationId == "unknown-write-fails"));
+        host.Log.AppendHistory(new HistoryChange(Chat, "w2", "w3", [OwnCopy("written-copy", "written later", Start.AddSeconds(1))], []));
+        await UntilAsync(async () => (await Unsettled(host)).Length == 0, "the record settled at the next change");
+        // Already in the history when the record is made: settled at once. A reply is a text send too.
+        lock (host.Held.Messages) host.Held.Messages.Add(OwnCopy("held-reply-copy", "a reply's words", Start.AddSeconds(1)));
+        await Unknown(ProtocolMethods.MessagesReply, new ReplyParams("unknown-reply", Chat, "prior", "a reply's words"), recorded: false);
+        await UntilAsync(() => Task.FromResult(host.Lines.All.Count(line => line == "unsettled record outcome=settled_by_copy") == 3), "the reply's record settled by the copy held already");
+        Check((await Unsettled(host)).Length == 0);
+        // Two uncertain sends of the same words and one copy: one settles, the other stays.
+        await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("same-words-1", Chat, "twice"));
+        await Unknown(ProtocolMethods.MessagesSend, new SendTextParams("same-words-2", Chat, "twice"));
+        host.Log.AppendHistory(new HistoryChange(Chat, "r3", "r4", [OwnCopy("one-of-two", "twice", Start.AddSeconds(1))], []));
+        await UntilAsync(async () => (await Unsettled(host)).Length == 1, "one of two records settled by one copy");
+        await device.Link.DismissUnsettledAsync((await Unsettled(host)).Single().OperationId);
+        // A photo is never matched by its caption, count, kind or time.
+        async Task<UploadRef> Upload()
+        {
+            var id = host.Uploads.Begin("image/jpeg", 0); await host.Uploads.EndAsync(id);
+            return new UploadRef(id, "synthetic.jpg", "image/jpeg", 0);
+        }
+        await Unknown(ProtocolMethods.AttachmentsSend, new AttachmentSendParams("unknown-photo", Chat, await Upload(), Words));
+        host.Log.AppendHistory(new HistoryChange(Chat, "r4", "r5", [OwnCopy("photo-copy", Words, Start.AddSeconds(1)) with { Attachments = [new("p.jpg", "img", "image/jpeg", 1, false, false, false, "p")] }], []));
+        await Task.Delay(200);
+        Check((await Unsettled(host)).Single().OperationId == "unknown-photo", "a photo's record was settled by a look-alike");
+        // Nothing was sent again, and the words were written nowhere: not in the record, the journal or a log line.
+        Check(host.Provider.Sends == 6 && (await Unsettled(host)).All(row => row.Text is null));
+        Check(!System.Text.Encoding.UTF8.GetString(host.JournalBlob!).Contains("twice", StringComparison.Ordinal) && host.Lines.All.Count(line => line == "unsettled record outcome=settled_by_copy") == 4);
+        NoWords(host, device);
+        Console.WriteLine("PASS An uncertain text send's record is retired when its copy reaches the history, a photo's never by look, and the words are kept nowhere");
     }
 
     private static async Task ReviewOrdinarySendCrashIsSharedAsync()

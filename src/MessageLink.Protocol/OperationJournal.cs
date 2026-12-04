@@ -44,6 +44,9 @@ public sealed partial class OperationJournal : IDisposable
         public DateTimeOffset Started;
         public DateTimeOffset Finished;
         public string? SendChatId;
+        // A text send's words, in memory only and never written: held from its start until it ends known, or until its
+        // uncertain outcome is published, so the server can settle that record by its copy (ServerUnsettledSends).
+        public string? SendText;
         // Started with durableStart (a scheduled send's own attempt): only such an entry speaks for that attempt after
         // a restart (LookupDurable).
         public bool Durable;
@@ -124,7 +127,7 @@ public sealed partial class OperationJournal : IDisposable
     /// absence after a restart (<see cref="RemembersFrom"/>) asks for it.
     /// </param>
     public async Task<byte[]> ExecuteAsync(string clientOpId, string fingerprint, Func<CancellationToken, Task<byte[]>> call, CancellationToken cancellationToken,
-        string? sendChatId = null, bool durableStart = false)
+        string? sendChatId = null, bool durableStart = false, string? sendText = null)
     {
         Entry entry;
         bool owner;
@@ -146,7 +149,8 @@ public sealed partial class OperationJournal : IDisposable
             }
             else
             {
-                entry = new Entry(clientOpId, fingerprint) { Started = clock.GetUtcNow(), SendChatId = UnsettledSendRecorder is null ? null : sendChatId, Durable = durableStart };
+                entry = new Entry(clientOpId, fingerprint) { Started = clock.GetUtcNow(), SendChatId = UnsettledSendRecorder is null ? null : sendChatId,
+                    SendText = UnsettledSendRecorder is null || sendChatId is null ? null : sendText, Durable = durableStart };
                 entries[clientOpId] = entry;
                 begun = ++version;
                 owner = true;
@@ -203,6 +207,8 @@ public sealed partial class OperationJournal : IDisposable
             entry.Finished = clock.GetUtcNow();
             if (error is null || !error.OutcomeUnknown && error.Code != ProtocolErrorCodes.OutcomeUnknown && (error.Done || error.Code == ProtocolErrorCodes.Cancelled))
                 entry.SendChatId = null;
+            // Only an uncertain send's record can be settled by its copy.
+            if (error is null || !error.OutcomeUnknown && error.Code != ProtocolErrorCodes.OutcomeUnknown) entry.SendText = null;
             entry.Node = finished.AddLast(entry);
             version++;
             Prune(reserve: 0);

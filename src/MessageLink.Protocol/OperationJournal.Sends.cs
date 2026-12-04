@@ -1,8 +1,11 @@
+using MessageLink.Core.Services;
+
 namespace MessageLink.Protocol;
 
-/// <summary>Identifiers and time for an ordinary send that failed or may have gone through; never its words or
-/// attachment.</summary>
-public sealed record UnsettledSendOperation(string OperationId, string ChatId, DateTimeOffset Started, bool OutcomeUnknown);
+/// <summary>Identifiers and time for an ordinary send that failed or may have gone through; never its attachment.
+/// <paramref name="Text"/>: an uncertain text send's words, handed over in memory from this run only, for the server to settle
+/// the record by the copy; never written.</summary>
+public sealed record UnsettledSendOperation(string OperationId, string ChatId, DateTimeOffset Started, bool OutcomeUnknown, string? Text = null);
 
 public sealed partial class OperationJournal
 {
@@ -40,6 +43,28 @@ public sealed partial class OperationJournal
         }
     }
 
+    /// <summary>
+    /// An uncertain send whose copy has come (ServerUnsettledSends): it went, so from now on the journal answers it as
+    /// done with that copy as its receipt, and a device that asks after it (a PC reopened with the send carried, the
+    /// phone) settles it by the same lookup a lost answer gets. False when the entry is not an uncertain send any more.
+    /// </summary>
+    public bool SettleByCopy(string operationId, SendReceipt receipt)
+    {
+        lock (gate)
+        {
+            if (!entries.TryGetValue(operationId, out var entry) || entry.State != OpState.Failed ||
+                entry.Error is not ({ OutcomeUnknown: true } or { Code: ProtocolErrorCodes.OutcomeUnknown })) return false;
+            entry.State = OpState.Done;
+            entry.Error = null;
+            entry.Result = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(receipt, ProtocolJson.Options);
+            entry.SendChatId = null;
+            entry.SendText = null;
+            version++;
+        }
+        ScheduleFlush();
+        return true;
+    }
+
     private static bool Owed(Entry entry) => entry.SendChatId is not null && entry.State == OpState.Failed;
 
     // Drains until nothing is owed. After a pass with a failed write it stops unless another signal came in meanwhile,
@@ -64,8 +89,8 @@ public sealed partial class OperationJournal
                 try
                 {
                     await record(new(entry.Id, entry.SendChatId!, entry.Started,
-                        entry.Error is { OutcomeUnknown: true } or { Code: ProtocolErrorCodes.OutcomeUnknown })).ConfigureAwait(false);
-                    lock (gate) { entry.SendChatId = null; version++; }
+                        entry.Error is { OutcomeUnknown: true } or { Code: ProtocolErrorCodes.OutcomeUnknown }, entry.SendText)).ConfigureAwait(false);
+                    lock (gate) { entry.SendChatId = null; entry.SendText = null; version++; }
                 }
                 catch (Exception) { failed = true; log?.Invoke("outbox shared write failed reason=io"); }
             }

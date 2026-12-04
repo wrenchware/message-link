@@ -71,6 +71,17 @@ internal static class SendingChecks
             await outbox.SendAsync("c", "message"); await outbox.ReconcileAsync();
             Check(sends == 1 && outbox.ForChat("c").Single().State == OutgoingState.Unknown && outbox.TakeRejected("c") is null);
         });
+        await Test("An unknown send whose copy arrives is one message, and the outbox lets it go", async () =>
+        {
+            var sends = 0;
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(true, "Unknown"); } });
+            using var history = new ConversationViewModel(new Reader(), new());
+            history.AttachOutbox(outbox); await history.OpenAsync(Chat("c"));
+            await outbox.SendAsync("c", "message");
+            Check(outbox.ForChat("c").Single().State == OutgoingState.Unknown);
+            await history.ApplyEventsAsync(new Sender(), [new(RealtimeKind.MessageChanged, "c", ["canonical"])], false, default);
+            Check(history.Messages.Count == 1 && history.Messages[0].Message.Id == "canonical" && !outbox.HasUnsettled && sends == 1);
+        });
         await Test("Confirmation keeps the realized outgoing row and stable own-message grouping", async () =>
         {
             var ack=new TaskCompletionSource<SendReceipt>();

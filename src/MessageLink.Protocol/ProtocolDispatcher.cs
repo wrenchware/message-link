@@ -28,7 +28,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     /// <summary>A mutation checked and ready: the caller's operation id and the call, not yet made.</summary>
     private sealed record Prepared(string ClientOpId, Func<CancellationToken, Task<byte[]>> Call, string? SendChatId = null,
-        Func<CancellationToken, Task>? Before = null, bool Outlives = false);
+        Func<CancellationToken, Task>? Before = null, bool Outlives = false, string? SendText = null);
 
     private delegate Prepared Prepare(ProtocolDispatcher connection, ProtocolServices services, RequestFrame request);
 
@@ -457,7 +457,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 // Connection admission applies to cached answers too: the journal skips Call on a replay.
                 if (mutation.Before is { } before) await before(source.Token).ConfigureAwait(false);
                 response = Frames.SerializeResult(request.Id, await Journal.ExecuteAsync(mutation.ClientOpId,
-                    OperationJournal.Fingerprint(request.Method, request.Params), mutation.Call, source.Token, mutation.SendChatId).ConfigureAwait(false));
+                    OperationJournal.Fingerprint(request.Method, request.Params), mutation.Call, source.Token, mutation.SendChatId, sendText: mutation.SendText).ConfigureAwait(false));
             }
             else response = Frames.SerializeResult(request.Id, await route.Run!(services, Journal, request, source.Token).ConfigureAwait(false));
         }
@@ -604,7 +604,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 AttachmentSendParams p => p.ChatId,
                 AttachmentBatchParams p => p.ChatId,
                 _ => null,
-            }, Outlives: true);
+            }, Outlives: true, SendText: parameters switch { SendTextParams p => p.Text, ReplyParams p => p.Text, _ => null });
         }, Settles: settles);
 
     // Void ports answer an empty object.

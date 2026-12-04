@@ -347,7 +347,7 @@ Message Link never sends anything twice on its own.
 
 - If a service turns a message, photo or file down, it stays in the conversation marked **Not sent** in red; point at the words to see why. **Retry** sends it again from there, once. **Edit** (text only) puts the words back in the message box, and **Remove** takes it out of the conversation. Nothing is sent again unless you choose Retry.
 - "**Not confirmed yet** · It won't be sent twice" means the service hasn't answered yet. **Check again** in the message's menu asks it, without resending.
-- "**May not have sent** · Check the conversation before sending it again" means Message Link can't know. It never resends; look at the conversation on another device first.
+- "**May not have sent** · Check the conversation before sending it again" means Message Link can't know. It never resends; look at the conversation on another device first. If a text message then shows up in the conversation, the warning goes on every device.
 - If Message Link closed while messages were still unconfirmed, it tells you when it next starts: "A message sent at 3:42 PM wasn't confirmed before Message Link closed." A scheduled message that was on its way says "A scheduled message sent at 3:42 PM may not have gone through."
 - At most 100 sends can be waiting for confirmation at once.
 

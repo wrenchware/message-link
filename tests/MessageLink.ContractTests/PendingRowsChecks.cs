@@ -31,6 +31,21 @@ internal static class PendingRowsChecks
             rows = Project([other with { Text = "The report" }], [file with { State = OutgoingState.Pending, Text = "The report" }]);
             Check(rows.Any(m => m.Id == "other-file") && Local(rows, "local:file") == LocalSendState.Pending);
         }
+        // An Unknown text and its copy: one message, no pending row, and the outbox lets the send go, so it is no longer
+        // carried as interrupted. A copy before the send's window settles nothing.
+        {
+            var unknown = Send("local:unknown-text", "Did it go", OutgoingState.Unknown);
+            var arrived = new List<OutgoingMessage>();
+            var rows = new PendingRows().Project([Copy("unknown-copy", "Did it go", At.AddSeconds(20))], [], [unknown], [], _ => null, arrived: arrived.Add).ToList();
+            Check(rows.Select(m => m.Id).SequenceEqual(["unknown-copy"]) && arrived.Single().LocalId == "local:unknown-text");
+            arrived.Clear();
+            rows = new PendingRows().Project([Copy("old-copy", "Did it go", At.AddSeconds(-30))], [], [unknown], [], _ => null, arrived: arrived.Add).ToList();
+            Check(Local(rows, "local:unknown-text") == LocalSendState.Unknown && arrived.Count == 0);
+            // A send still going is matched as before but is not the outbox's to let go here: its lookups settle it.
+            arrived.Clear();
+            new PendingRows().Project([Copy("going-copy", "Did it go", At.AddSeconds(1))], [], [unknown with { State = OutgoingState.Pending }], [], _ => null, arrived: arrived.Add).ToList();
+            Check(arrived.Count == 0);
+        }
         // An album its journal named the photos of: the copies wait behind it, and once confirmed it is the copy alone.
         {
             var album = Send("local:named", "", OutgoingState.Pending, attachments: [Photo("n1"), Photo("n2")]) with { PendingMessageIds = ["copy-1", "copy-2"] };

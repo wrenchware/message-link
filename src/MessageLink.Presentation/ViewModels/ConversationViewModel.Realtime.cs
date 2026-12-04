@@ -250,9 +250,13 @@ public sealed partial class ConversationViewModel
         var targets = IsMerged ? CurrentChat?.MemberChatIds ?? [] : ActiveChatId is null ? [] : new[] { ActiveChatId };
         // Expected route until the phone reports the actual one.
         string? Family(string chatId) => MessageLink.Presentation.Services.ComposeTransport.BubbleFamily(IsMerged ? SourceChat(chatId).ExpectedTransport : ExpectedTransport);
-        return pendingRows.Project(history, confirmations.Values.Where(m => ContainsChat(m.ChatId)), targets.SelectMany(id => outbox?.ForChat(id) ?? []),
+        List<OutgoingMessage>? arrived = null;
+        var rows = pendingRows.Project(history, confirmations.Values.Where(m => ContainsChat(m.ChatId)), targets.SelectMany(id => outbox?.ForChat(id) ?? []),
             scheduled is null ? [] : targets.SelectMany(scheduled.ForChat).Where(item => outbox?.Find(item.Id) is null), Family,
-            item => outbox?.CanRetry(item.LocalId) == true);
+            item => outbox?.CanRetry(item.LocalId) == true, item => (arrived ??= []).Add(item));
+        // Let go once the rows are made, so the outbox's change is not raised in the middle of them; it redraws the same rows.
+        if (arrived is not null) foreach (var item in arrived) outbox?.SettleByCopy(item.LocalId);
+        return rows;
     }
 
     /// <summary>

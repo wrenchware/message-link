@@ -11,12 +11,6 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 public sealed class PendingRows
 {
-    /// <summary>
-    /// A copy with no receipt is a send's when it has the same words, is the account's own, and is timed from this long before
-    /// the send to <see cref="EchoAfter"/> after it: the same rule as Android's.
-    /// </summary>
-    public static readonly TimeSpan EchoBefore = TimeSpan.FromSeconds(5), EchoAfter = TimeSpan.FromMinutes(2);
-
     // When each send confirmed here was made on this PC (Outbox CreatedAt), by its message: a send still on its way is
     // drawn after what was sent before it, never after what was sent after it (Project).
     private readonly Dictionary<string, DateTimeOffset> sentAt = [];
@@ -95,8 +89,10 @@ public sealed class PendingRows
     /// messages, in the order drawn. <paramref name="items"/> are the outbox's for the conversation (or each member of a merge);
     /// <paramref name="scheduled"/> the schedule's not taken by the outbox yet.
     /// </summary>
+    /// <param name="arrived">Told of each send whose outcome was unknown and whose copy has come: it went, and the outbox lets it go
+    /// (<see cref="Outbox.SettleByCopy"/>).</param>
     public IEnumerable<ChatMessage> Project(IReadOnlyList<ChatMessage> history, IEnumerable<ChatMessage> confirmations, IEnumerable<OutgoingMessage> items,
-        IEnumerable<ScheduledSend> scheduled, Func<string, string?> bubbleFamily, Func<OutgoingMessage, bool>? canRetry = null)
+        IEnumerable<ScheduledSend> scheduled, Func<string, string?> bubbleFamily, Func<OutgoingMessage, bool>? canRetry = null, Action<OutgoingMessage>? arrived = null)
     {
         var rows = history.ToDictionary(MessageIdentity.Key);
         foreach (var message in confirmations) rows[MessageIdentity.Key(message)] = message;
@@ -137,11 +133,13 @@ public sealed class PendingRows
             else if (item is { ConfirmedId: null, PendingId: { } single }) copyHidden = HideCopy(item.ChatId, single);
             // Linked only by a pending id the network's copy does not carry (Google's transaction id) counts as unlinked too:
             // that gap, between the send call returning and the copy being confirmed, would draw a second copy for half a second.
-            if (!copyHidden && item.Attachments is not { Count: > 0 } && item.ConfirmedId is null && item.State is OutgoingState.Sending or OutgoingState.Pending &&
+            // A send whose outcome is unknown is matched the same way: its copy says it went.
+            if (!copyHidden && item.Attachments is not { Count: > 0 } && item.ConfirmedId is null && item.State is OutgoingState.Sending or OutgoingState.Pending or OutgoingState.Unknown &&
                 EchoOf(item, history, claimed) is { } echo)
             {
                 claimed.Add(MessageIdentity.Key(echo));
                 if (!taken.ContainsKey(MessageIdentity.Key(echo))) { taken[MessageIdentity.Key(echo)] = item.LocalId; Keep(taken, takenOrder, MessageIdentity.Key(echo), 1000); }
+                if (item.State == OutgoingState.Unknown) arrived?.Invoke(item);
                 continue;
             }
             drawn.Add(item);
@@ -170,14 +168,12 @@ public sealed class PendingRows
         return waiting.Length == 0 ? ordered : ordered.Concat(waiting);
     }
 
-    // The service's copy of a text send with no receipt: the account's own message with the same words in the same
-    // conversation, timed from EchoBefore before the send to EchoAfter after it, not one the conversation held when Send was
-    // pressed, and not one an earlier send took.
+    // The service's copy of a text send with no receipt (SendCopies), not one the conversation held when Send was pressed, and
+    // not one an earlier send took.
     private ChatMessage? EchoOf(OutgoingMessage item, IReadOnlyList<ChatMessage> history, HashSet<string> claimed)
     {
         var held = known.TryGetValue(item.LocalId, out var seen) && seen.At == item.CreatedAt ? seen.Rows : null;
-        return history.FirstOrDefault(m => m.ChatId == item.ChatId && m.IsOutgoing && m.Text == item.Text &&
-            m.Timestamp >= item.CreatedAt - EchoBefore && m.Timestamp <= item.CreatedAt + EchoAfter &&
+        return history.FirstOrDefault(m => SendCopies.Resembles(item.ChatId, item.Text, item.CreatedAt, m) &&
             !claimed.Contains(MessageIdentity.Key(m)) && held?.Contains(MessageIdentity.Key(m)) != true &&
             // Taken by another send already, or confirmed as one (its time noted when it was).
             (taken.TryGetValue(MessageIdentity.Key(m), out var by) ? by == item.LocalId : !sentAt.ContainsKey(MessageIdentity.Key(m))));

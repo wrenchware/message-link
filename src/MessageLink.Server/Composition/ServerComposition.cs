@@ -63,10 +63,9 @@ internal static class ServerComposition
         step.Took("container");
 
         var protector = platform.Protector;
-        var gates = new LoginGates();
         // What the administration asks of the server itself (Google's connection) exists only once the server does.
         ProtocolServer? built = null;
-        var backends = new ServerBackends(services, platform, gates,
+        var backends = new ServerBackends(services, platform,
             () => built?.StatePublisher.Latest?.State.Scopes.Any(scope => scope.Scope == ProviderScopes.Google && scope.Connected) == true);
         var google = backends.Google;
         var messenger = backends.Messenger;
@@ -74,7 +73,7 @@ internal static class ServerComposition
         var voice = backends.Voice;
         var hermes = services.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>();
         step.Took("backends");
-        var (feed, scopes) = Feed(platform.Feeds, google, messenger, instagram, services.GetRequiredService<GoogleVoiceBackend>(), hermes);
+        var (gate, feed, scopes) = Feed(platform.Feeds, backends.Accounts, google, services.GetRequiredService<GoogleVoiceBackend>(), hermes);
         backends.Unavailable = platform.Unavailable?.Invoke(backends);
         var remoteSignIn = platform.RemoteSignIn?.Invoke(backends) ?? new RemoteSignIns(null, null, null);
         step.Took("feed");
@@ -112,7 +111,7 @@ internal static class ServerComposition
             Scheduled: new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(layout.ScheduledFiles, protector)),
             // Each provider's lifecycle lock in front of the ports the page and the clients sign in through, shared
             // with the start's restore and a removal.
-            AccountLocks: gates.For,
+            AccountLocks: backends.LoginGate,
             RemoteSignIn: remoteSignIn.Messages, VoiceRemoteSignIn: remoteSignIn.Voice, MetaRemoteSignIn: remoteSignIn.Meta,
             BrowserOutOfDate: platform.BrowserOutOfDate,
             // The server's own logs, by name, for the server's owner's copies (protocol 18): never a path from a
@@ -143,36 +142,47 @@ internal static class ServerComposition
         // (the whole history's copies).
         admin.Ended = host.Services.AccountEnded;
         step.Took("host");
-        return new ComposedServer(layout, services, host, feed, scopes, backup, shared, admin, options, platform.Restores, gates, log);
+        var restores = new AccountRestores(backends.Accounts, platform.Restores, services.GetRequiredService<IMessengerAccount>(),
+            services.GetRequiredService<IInstagramAccount>(), log);
+        return new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, options, platform.Restores, restores);
     }
 
-    // Messenger's, Instagram's and Hermes' feeds always. Google's, when it runs, is gated on a saved pairing, since let
-    // go it connects that pairing by itself; held by its own gate within, so a skipped or held restore can let the
-    // others go (GatedRealtimeFeed.OpenPassive). Google Voice's joins them where it runs: left out, no Voice arrival
-    // reaches a client, a push or the whole history as it happens.
-    private static (GatedRealtimeFeed Feed, IReadOnlyList<string> Scopes) Feed(ServerFeeds feeds, GoogleMessagesBackend google, MessengerBackend messenger,
-        InstagramBackend instagram, GoogleVoiceBackend voice, MessageLink.App.Services.Hermes.HermesBackend hermes)
+    // Every account's feed, the first of each service and each added one (ProviderAccounts.Over), and Hermes' always.
+    // Each Google Messages account's, when Google runs here, is held by Google's gate and runs once its own pairing is
+    // saved, since let go it connects that pairing by itself; that gate sits within the others' own, so a skipped or held
+    // restore can let the others go (GatedRealtimeFeed.OpenPassive). Google Voice's joins them where it runs: left out,
+    // no Voice arrival reaches a client, a push or the whole history as it happens. The scopes are the services', in the
+    // order the server has always named them.
+    private static (GatedRealtimeFeed Gate, IRealtimeFeed Feed, IReadOnlyList<string> Scopes) Feed(ServerFeeds feeds, ProviderAccounts accounts,
+        GoogleMessagesBackend google, GoogleVoiceBackend voice, MessageLink.App.Services.Hermes.HermesBackend hermes)
     {
         var connecting = feeds.Google ? new GatedRealtimeFeed(google, runs: () => MessagingRouter.GoogleMessagesExpected) : null;
         var list = new List<(string Scope, IRealtimeFeed Feed)>();
-        if (connecting is not null) list.Add((ProviderScopes.Google, connecting));
-        list.Add((ProviderScopes.Messenger, messenger));
         if (feeds.Voice) list.Add((ProviderScopes.VoicePrefix, voice));
-        list.Add((ProviderScopes.Instagram, instagram));
         list.Add((ProviderScopes.Hermes, hermes));
-        // Google's gate answers whether its feed runs; the composite runs every feed it is given.
-        return (new GatedRealtimeFeed(new CompositeRealtimeFeed(() => true, [.. list]), connecting), [.. list.Select(item => item.Scope)]);
+        var gate = new GatedRealtimeFeed(new CompositeRealtimeFeed(() => true, [.. list]), connecting);
+        // The first Google account's feed is the gate's own; each added one's runs beside it once its own pairing is.
+        IRealtimeFeed? Hold(ProviderAccounts.Account account, IRealtimeFeed own) => account.Google switch
+        {
+            null => gate.Holding(own),
+            _ when connecting is null => null,
+            var first when ReferenceEquals(first, google) => connecting,
+            var added => connecting.Holding(own, () => added.Files.SessionSaved),
+        };
+        string[] scopes = [.. connecting is null ? [] : new[] { ProviderScopes.Google }, ProviderScopes.Messenger,
+            .. feeds.Voice ? new[] { ProviderScopes.VoicePrefix } : [], ProviderScopes.Instagram, ProviderScopes.Hermes];
+        return (gate, accounts.Over(gate, Hold), scopes);
     }
 }
 
 /// <summary>
 /// A composed server: its container, host, feed and backup, and the steps a platform's restore is made of. Each step
-/// goes through the host's one slot for its provider (<see cref="RestoreOnce"/>), so the restore a client asks for is
+/// goes through the host's one slot for its account (<see cref="RestoreOnce"/>), so the restore a client asks for is
 /// answered with the server's result or waits for it, and never logs in a second time. Outcomes are logged as words and
-/// counts, never a name.
+/// counts, never a name (<see cref="AccountRestores"/>).
 /// </summary>
 internal sealed class ComposedServer(ServerLayout layout, ServiceProvider services, ProtocolServer host, GatedRealtimeFeed feed, IReadOnlyList<string> feedScopes,
-    ServerBackupService backup, SharedStateStore shared, IComposedServerAdmin admin, ProtocolServerOptions options, RestoreOnce restores, LoginGates gates, Action<string> log) : IDisposable
+    ServerBackupService backup, SharedStateStore shared, IComposedServerAdmin admin, ProtocolServerOptions options, RestoreOnce restores, AccountRestores accounts) : IDisposable
 {
     public ServerLayout Layout => layout;
     public ServiceProvider Services => services;
@@ -183,12 +193,14 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     public IComposedServerAdmin Admin => admin;
     /// <summary>What the server was made from, for the harness.</summary>
     internal ProtocolServerOptions Options => options;
-    /// <summary>The providers' feeds, by scope, in the order they run.</summary>
+    /// <summary>The providers' feeds, by scope.</summary>
     public IReadOnlyList<string> FeedScopes => feedScopes;
     public RestoreOnce Restores => restores;
+    /// <summary>The restore's step for each account, for the harness.</summary>
+    internal AccountRestores AccountRestores => accounts;
 
-    /// <summary>The provider's lifecycle lock (<see cref="LoginGates"/>).</summary>
-    public SemaphoreSlim LoginGate(string provider) => gates.For(provider);
+    /// <summary>The first account's lifecycle lock for a provider word (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
+    public SemaphoreSlim LoginGate(string provider) => services.GetRequiredService<ProviderAccounts>().FirstLifecycle(provider);
 
     /// <summary>Lets every feed go, Google's too: done by the restore once the others have started.</summary>
     public void OpenFeed() => feed.Open();
@@ -211,28 +223,16 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
 
     /// <summary>One provider's step of the restore, logged by the word <paramref name="provider"/>: nothing is started
     /// once the stop has begun.</summary>
-    public async Task RestoreStepAsync(string provider, CancellationToken stop, Func<Task<string>> restore)
-    {
-        // Checked before the step starts anything, since each of them is the first thing that touches its provider.
-        if (stop.IsCancellationRequested) { log($"server restore provider={provider} outcome=stopped"); return; }
-        try { log($"server restore provider={provider} outcome={await restore().ConfigureAwait(false)}"); }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { log($"server restore provider={provider} outcome=stopped"); }
-        catch (Exception failure) { log($"server restore provider={provider} outcome=error type={failure.GetType().Name}"); }
-    }
+    public Task RestoreStepAsync(string provider, CancellationToken stop, Func<Task<string>> restore) => accounts.StepAsync(provider, stop, restore);
 
-    /// <summary>Messenger's and Instagram's saved sessions, side by side, each under its lifecycle lock. Instagram's is
-    /// its own restore, unchanged: at most three tries, none after an answer only the user can change.</summary>
-    public Task RestoreMessengerAndInstagramAsync(CancellationToken stop)
-    {
-        var messenger = services.GetRequiredService<IMessengerAccount>();
-        var instagram = services.GetRequiredService<IInstagramAccount>();
-        Func<bool> stopped = () => stop.IsCancellationRequested;
-        return Task.WhenAll(
-            RestoreStepAsync(RestoreOnce.Messenger, stop, () => RestoreAccountAsync(RestoreOnce.Messenger,
-                () => messenger.State is { Saved: true, Connected: false }, () => messenger.RestoreAsync(stopped), stop)),
-            RestoreStepAsync(RestoreOnce.Instagram, stop, () => RestoreAccountAsync(RestoreOnce.Instagram,
-                () => instagram.State is { Saved: true, Connected: false }, () => instagram.RestoreAsync(stopped), stop)));
-    }
+    /// <summary>Each added account's saved session, one after another, by the same step as the first account's
+    /// (<see cref="AccountRestores.RestoreAddedAsync"/>). The platforms run it first, ahead of the first accounts.</summary>
+    public Task RestoreAddedAccountsAsync(CancellationToken stop) => accounts.RestoreAddedAsync(stop);
+
+    /// <summary>The first Messenger and Instagram accounts' saved sessions, side by side, each under its lifecycle lock.
+    /// Instagram's is its own restore, unchanged: at most three tries, none after an answer only the user can
+    /// change.</summary>
+    public Task RestoreMessengerAndInstagramAsync(CancellationToken stop) => accounts.RestoreFirstAsync(stop);
 
     /// <summary>The word Google Voice's restore is logged with.</summary>
     public const string VoiceProvider = "gvoice";
@@ -256,34 +256,6 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
             await backend.DiscoverAsync(stop).ConfigureAwait(false);
             return $"accounts={(await backend.GetAccountsAsync(stop).ConfigureAwait(false)).Count}";
         }));
-
-    // A provider with no saved session, or already connected, is not restored: the answer a client gets for it is
-    // "skipped", as the app's own restore says.
-    private async Task<string> RestoreAccountAsync(string provider, Func<bool> restorable, Func<Task<AccountRestore>> restore, CancellationToken stop)
-    {
-        var outcome = "not_saved";
-        await restores.RunAsync(provider, async () =>
-        {
-            // The same lock as a removal on the server's page: whichever comes second finds the account already
-            // connected, or gone. A stop while it waits, or by the time it has it, ends the step there (its slot
-            // answers skipped): a removal or restart holding the lock never holds up the stop.
-            var gate = gates.For(provider);
-            await gate.WaitAsync(stop).ConfigureAwait(false);
-            try
-            {
-                stop.ThrowIfCancellationRequested();
-                if (!restorable()) return new AccountRestore(null, Skipped: true);
-                var restored = await restore().ConfigureAwait(false);
-                outcome = Describe(restored);
-                return restored;
-            }
-            finally { gate.Release(); }
-        }).ConfigureAwait(false);
-        return outcome;
-    }
-
-    private static string Describe(AccountRestore restored) =>
-        restored.Skipped ? "skipped" : restored.Refusal is not null ? "refused" : restored.Conversations is { } count ? $"connected chats={count}" : "failed";
 
     public void Dispose()
     {

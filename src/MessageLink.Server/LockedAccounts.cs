@@ -48,16 +48,14 @@ internal sealed class LockedInstagramAccount(IInstagramAccount inner, Func<Semap
     public bool AnswersFromMemory(string chatId, string messageId) => inner.AnswersFromMemory(chatId, messageId);
 }
 
-/// <summary>A helper restart reconnects from the saved session, so Messenger's and Instagram's take their provider's
-/// lock too; every other scope is the inner restarter's own.</summary>
-internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, SemaphoreSlim> locks) : IHelperRestarter
+/// <summary>A helper restart reconnects from the saved session, so a Messenger or Instagram account's takes that
+/// account's lifecycle lock too (<paramref name="locks"/> answers null for a scope with none); every other scope is the
+/// inner restarter's own.</summary>
+internal sealed class LockedHelperRestarter(IHelperRestarter inner, Func<string, SemaphoreSlim?> locks) : IHelperRestarter
 {
-    public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false)
-    {
-        var provider = scope == ProviderScopes.Messenger ? RestoreOnce.Messenger : scope == ProviderScopes.Instagram ? RestoreOnce.Instagram : null;
-        return provider is null ? inner.RestartAsync(scope, signingIn, force, token, settle)
-            : AccountLock.Under(() => locks(provider), () => inner.RestartAsync(scope, signingIn, force, token, settle));
-    }
+    public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false) =>
+        locks(scope) is { } held ? AccountLock.Under(() => held, () => inner.RestartAsync(scope, signingIn, force, token, settle))
+            : inner.RestartAsync(scope, signingIn, force, token, settle);
 }
 
 internal static class AccountLock

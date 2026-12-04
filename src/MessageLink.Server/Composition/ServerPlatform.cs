@@ -71,7 +71,7 @@ internal interface IComposedServerAdmin : IServerAdmin
 
 /// <summary>The composed backends, handed to the platform's parts that need them (its administration and the Linux
 /// image's ports).</summary>
-internal sealed class ServerBackends(ServiceProvider services, ServerPlatform platform, LoginGates gates, Func<bool> googleConnected)
+internal sealed class ServerBackends(ServiceProvider services, ServerPlatform platform, Func<bool> googleConnected)
 {
     private GoogleMessagesAccountPort? googleAccount;
     private GoogleVoiceAccountsPort? voicePort;
@@ -91,20 +91,9 @@ internal sealed class ServerBackends(ServiceProvider services, ServerPlatform pl
     public IGoogleVoiceAccounts VoicePort => voicePort ??= new(Voice);
     /// <summary>Whether Google Messages is connected now, as the server's state says.</summary>
     public Func<bool> GoogleConnected => googleConnected;
-    /// <summary>Each provider's lifecycle lock (<see cref="LoginGates"/>).</summary>
-    public Func<string, SemaphoreSlim> LoginGate => gates.For;
+    /// <summary>Each provider's first account's lifecycle lock (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
+    public Func<string, SemaphoreSlim> LoginGate => Accounts.FirstLifecycle;
     /// <summary>The ports in place of the providers this host does not run, once made; null where it runs them
     /// all.</summary>
     public ServerUnavailablePorts? Unavailable { get; internal set; }
-}
-
-/// <summary>
-/// Messenger's and Instagram's lifecycle locks: the start's restore, a removal on the server's page and the ports the
-/// clients sign in through take the provider's, so an account is never logged in while it is removed.
-/// </summary>
-internal sealed class LoginGates
-{
-    private readonly SemaphoreSlim messenger = new(1, 1), instagram = new(1, 1);
-
-    public SemaphoreSlim For(string provider) => provider == RestoreOnce.Messenger ? messenger : instagram;
 }

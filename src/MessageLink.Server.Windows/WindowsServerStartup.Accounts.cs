@@ -79,13 +79,12 @@ internal sealed partial class WindowsServerStartup
                         MessengerAccount = new MessengerAccount(account?.Messenger ?? Services.GetRequiredService<MessengerBackend>()),
                         InstagramAccount = new InstagramAccountLifecycle(account?.Instagram ?? Services.GetRequiredService<InstagramBackend>())
                     };
-                    // The original account's sign-in holds its provider's lifecycle lock across the connect and
-                    // encryption, as the start's restore and a removal on this page do, so neither runs in the middle
-                    // of it. An added account has its own lease (HoldSignInAsync).
-                    var gate = account is null ? server.LoginGate(provider) : null;
-                    if (gate is not null) await gate.WaitAsync(token);
+                    // The sign-in holds the account's lifecycle lock across the connect and encryption, as the start's
+                    // restore and a removal do, so neither runs in the middle of it.
+                    var gate = account?.Lifecycle ?? server.LoginGate(provider);
+                    await gate.WaitAsync(token);
                     try { await RemoteSignInFinish.ConnectAsync(selected, provider, cookies, progress, log, token); }
-                    finally { gate?.Release(); }
+                    finally { gate.Release(); }
                 }
                 if (account is not null) await accounts.FinishSignInAsync(slot);
                 accounts.NotifyChanged();

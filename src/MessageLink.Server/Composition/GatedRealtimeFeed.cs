@@ -17,13 +17,35 @@ namespace MessageLink.Server;
 /// makes early: a composite started during a hold, before the pairing was there, would leave Google out for the whole
 /// run.
 /// </para>
+/// <para>
+/// Each account's feed is held by one of these gates beside the feed that owns it (<see cref="Holding"/>): every
+/// Google Messages account's by Google's, every Messenger and Instagram account's by the providers' own.
+/// </para>
 /// </summary>
-internal sealed class GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting = null, Func<bool>? runs = null) : MessageLink.Core.Services.IRealtimeFeed
+internal sealed class GatedRealtimeFeed : MessageLink.Core.Services.IRealtimeFeed
 {
-    private readonly TaskCompletionSource open = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private readonly MessageLink.Core.Services.IRealtimeFeed inner;
+    private readonly GatedRealtimeFeed? connecting;
+    private readonly Func<bool>? runs;
+    private readonly TaskCompletionSource open;
+
+    public GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting = null, Func<bool>? runs = null)
+        : this(inner, connecting, runs, new(TaskCreationOptions.RunContinuationsAsynchronously)) { }
+
+    private GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting, Func<bool>? runs, TaskCompletionSource open)
+    {
+        this.inner = inner;
+        this.connecting = connecting;
+        this.runs = runs;
+        this.open = open;
+    }
 
     /// <summary>How often a feed that does not run yet asks <c>runs</c> again. Set short by the checks.</summary>
     internal TimeSpan RunsRecheck { get; init; } = TimeSpan.FromSeconds(2);
+
+    /// <summary><paramref name="other"/> behind this same gate: let go when this one is, and then run once its own
+    /// <paramref name="runs"/> says so.</summary>
+    public GatedRealtimeFeed Holding(MessageLink.Core.Services.IRealtimeFeed other, Func<bool>? runs = null) => new(other, null, runs, open) { RunsRecheck = RunsRecheck };
 
     public void Open()
     {

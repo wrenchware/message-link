@@ -125,7 +125,7 @@ internal sealed partial class LinuxServerStartup : IDisposable
         {
             // Inside the try: a stop during the added accounts' restore still answers a client waiting on the server's,
             // rather than holding the stop's drain.
-            await Services.GetRequiredService<ProviderAccounts>().RestoreAsync(stop);
+            await server.RestoreAddedAccountsAsync(stop);
             if (google is not null) { await RestoreWithGoogleAsync(stop).ConfigureAwait(false); return; }
             if (stop.IsCancellationRequested)
             {

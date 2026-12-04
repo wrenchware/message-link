@@ -88,7 +88,7 @@ internal sealed partial class WindowsServerStartup : IDisposable
         {
             // Inside the try: a stop during the added accounts' restore still answers a client waiting on the server's,
             // rather than holding the stop's drain.
-            await Services.GetRequiredService<ProviderAccounts>().RestoreAsync(stop);
+            await server.RestoreAddedAccountsAsync(stop);
             // The window starts the keeper as it is built, ahead of the launch's connect, so a refusal that connect
             // hears is renewed. Same here.
             var signIn = StartSignInKeeper(stop);

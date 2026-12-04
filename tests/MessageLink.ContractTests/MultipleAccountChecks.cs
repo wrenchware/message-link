@@ -162,34 +162,97 @@ internal static class MultipleAccountChecks
             Check(events.Select(e => e.ChatId).Distinct().Count() == 2 && events.Count(e => e.ReceiptOnly) == 2);
         }
         Console.WriteLine("PASS Identical native Messenger message, receipt and deletion IDs remain isolated in each account's events");
-        // An added Messenger account's events are heard with no restore run: its pump does not wait for the end of the
-        // start's restore, which would leave an account a client connected during a run whose restore was skipped or
-        // held unheard.
+        // Every live account's feed, the first of each service and each added one, runs as the server's gates hold it
+        // and under the account's own scope (which gate holds each is asked of the composed servers in
+        // ServerCompositionChecks). Here Messenger's go and Instagram's and Google's stay held: nothing runs that would
+        // poll or connect.
         var heardAccount = pool.Added.First(account => account.Messenger is not null);
+        var instagramAccount = pool.Added.First(account => account.Instagram is not null);
         var heard = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
+        var shut = new GatedRealtimeFeed(new QuietFeed());
+        var going = new GatedRealtimeFeed(new QuietFeed());
+        going.OpenPassive();
+        var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
+        IRealtimeFeed? Hold(ProviderAccounts.Account account, IRealtimeFeed own)
+        {
+            asked.Add(account.Scope.ToString());
+            return account.Messenger is not null ? going.Holding(own) : shut.Holding(own);
+        }
         using (var feedStop = new CancellationTokenSource())
         {
-            var running = pool.Over(new QuietFeed()).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
+            var running = pool.Over(new QuietFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
             heardAccount.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
-            // The first account's events come in the original feed alone, never a second time from a pump here.
             messenger.Announce(new(RealtimeKind.ChatChanged, "messenger:first-synthetic"));
-            for (var waited = 0; !heard.Any(change => change.Scope == heardAccount.Scope.ToString()); waited += 10)
+            instagramAccount.Instagram!.Announce(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
+            for (var waited = 0; !(heard.Any(change => change.ChatId == "messenger:synthetic" && change.Scope == heardAccount.Scope.ToString())
+                && heard.Any(change => change.ChatId == "messenger:first-synthetic" && change.Scope == "messenger:")); waited += 10)
             {
-                if (waited >= 2000) throw new Exception("An added account's event was held until a restore that never ran.");
+                if (waited >= 2000) throw new Exception("Multiple-account contract failed. A Messenger account's event, the first's or an added one's, was not heard under its scope.");
                 await Task.Delay(10);
             }
-            // An added Instagram account's feed runs its inbox poll, which reads Instagram: it waits for the restore,
-            // as Google's does.
-            var instagramAccount = pool.Added.First(account => account.Instagram is not null);
-            instagramAccount.Instagram!.Announce(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
-            await Task.Delay(300);
-            if (heard.Any(change => change.Scope == instagramAccount.Scope.ToString()))
-                throw new Exception("An added Instagram account's feed, and its poll, ran before the restore.");
-            Check(!heard.Any(change => change.ChatId == "messenger:first-synthetic"), "the first account's event was pumped beside the original feed");
+            await Task.Delay(200);
+            Check(heard.Count(change => change.ChatId == "messenger:first-synthetic") == 1, "the first account's event was heard twice");
+            Check(!heard.Any(change => change.ChatId == "instagram:synthetic"), "a held account's feed ran");
+            Check(pool.Live.All(account => asked.Contains(account.Scope.ToString())), "a live account's feed was not run by the account set");
             feedStop.Cancel();
             try { await running; } catch (OperationCanceledException) { }
         }
-        Console.WriteLine("PASS An added Messenger account's events are heard whether or not the start's restore ran; an added Instagram account's feed and poll wait for it");
+        Console.WriteLine("PASS Every live account's feed, the first and each added one, runs once under its own scope as the server's gates hold it");
+        // An added account's feed that fails is said under its own scope and run again, as the first account's is.
+        var failing = pool.Added.First(account => account.Messenger is not null);
+        var failingScope = failing.Scope.ToString();
+        var told = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
+        var thrown = 0;
+        Task Receive(RealtimeEvent change, CancellationToken _)
+        {
+            if (change.ChatId == "messenger:fails" && Interlocked.Exchange(ref thrown, 1) == 0) throw new IOException("synthetic feed failure");
+            told.Enqueue(change);
+            return Task.CompletedTask;
+        }
+        using (var feedStop = new CancellationTokenSource())
+        {
+            var running = pool.Over(new QuietFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync(Receive, feedStop.Token);
+            failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:fails"));
+            failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:after"));
+            try
+            {
+                for (var waited = 0; !(told.Any(change => change.Kind == RealtimeKind.Disconnected && change.Scope == failingScope)
+                    && told.Any(change => change.ChatId == "messenger:after" && change.Scope == failingScope)); waited += 10)
+                {
+                    if (waited >= 4000) throw new Exception("Multiple-account contract failed. An added account's failed feed was not said Disconnected and run again.");
+                    await Task.Delay(10);
+                }
+            }
+            finally
+            {
+                feedStop.Cancel();
+                try { await running; } catch (OperationCanceledException) { }
+            }
+        }
+        Console.WriteLine("PASS An added account's failed feed is said Disconnected under its scope and run again");
+        // An added account's restore takes its lifecycle lock, as the first account's does, and runs once: a second
+        // restore is answered from the first's slot without the lock. Nothing is saved here, so nothing connects.
+        var restoreLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        var restores = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Messenger, MessageLink.Protocol.RestoreOnce.Instagram,
+            MessageLink.Protocol.RestoreOnce.Google]), new MessengerAccount(messenger), new InstagramAccountLifecycle(instagram), restoreLog.Enqueue);
+        var lockedLine = $"server restore provider=messenger account={heardAccount.Registration.Key[..8]} outcome=not_saved";
+        await heardAccount.Lifecycle.WaitAsync();
+        Task restoring;
+        try
+        {
+            restoring = restores.RestoreAddedAsync(CancellationToken.None);
+            await Task.Delay(200);
+            Check(!restoring.IsCompleted && !restoreLog.Contains(lockedLine), "an added account's restore went past its lifecycle lock");
+        }
+        finally { heardAccount.Lifecycle.Release(); }
+        await restoring.WaitAsync(TimeSpan.FromSeconds(2));
+        Check(restoreLog.Contains(lockedLine) && pool.Added.All(account => restoreLog.Any(line => line.Contains($"account={account.Registration.Key[..8]} outcome=not_saved", StringComparison.Ordinal))),
+            "an added account's restore was not logged: " + string.Join(" | ", restoreLog));
+        await heardAccount.Lifecycle.WaitAsync();
+        try { await restores.RestoreAddedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)); }
+        finally { heardAccount.Lifecycle.Release(); }
+        Check(restoreLog.Count(line => line == lockedLine) == 2, "an added account's second restore did not answer from the first");
+        Console.WriteLine("PASS An added account's restore waits for its lifecycle lock and runs once");
         await BackupAsync(root, protector, pool);
         await NativeAuthenticationChecks.RunAsync();
         await MultipleAccountProtocolChecks.RunAsync();

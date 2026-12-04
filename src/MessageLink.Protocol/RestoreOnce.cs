@@ -19,6 +19,10 @@ namespace MessageLink.Protocol;
 /// </list>
 /// A server with no restore of its own (the app's in-process server, a server started without <c>--restore</c>) has no
 /// slots: a client runs its own restore.
+/// <para>
+/// An account added beside a provider's first has a slot of its own, <c>provider:key</c>, wherever the server owns the
+/// provider's: made when first named, so the server's restore of it runs once too.
+/// </para>
 /// </summary>
 public sealed class RestoreOnce
 {
@@ -53,7 +57,22 @@ public sealed class RestoreOnce
     public static RestoreOnce ForAll() => new([Messenger, Instagram, Voice, Google]);
 
     /// <summary>Whether the server restores <paramref name="provider"/> itself.</summary>
-    public bool Owns(string provider) => slots.ContainsKey(provider);
+    public bool Owns(string provider) => Find(provider) is not null;
+
+    // The slot a word names: a provider's own, or an added account's beside it, made the first time it is named.
+    private Slot? Find(string name)
+    {
+        lock (slots)
+        {
+            if (slots.TryGetValue(name, out var slot)) return slot;
+            var colon = name.IndexOf(':');
+            if (colon <= 0 || colon == name.Length - 1 || !slots.ContainsKey(name[..colon])) return null;
+            slot = new Slot();
+            _ = slot.Done.Task.ContinueWith(task => task.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            slots.Add(name, slot);
+            return slot;
+        }
+    }
 
     /// <summary>
     /// The server's own restore of <paramref name="provider"/>: runs <paramref name="restore"/> once and keeps its
@@ -62,7 +81,7 @@ public sealed class RestoreOnce
     /// </summary>
     public async Task<T> RunAsync<T>(string provider, Func<Task<T>> restore)
     {
-        if (!slots.TryGetValue(provider, out var slot)) return await restore().ConfigureAwait(false);
+        if (Find(provider) is not { } slot) return await restore().ConfigureAwait(false);
         if (Interlocked.Exchange(ref slot.Taken, 1) == 1)
         {
             var (ran, earlier) = await slot.Done.Task.ConfigureAwait(false);
@@ -88,7 +107,7 @@ public sealed class RestoreOnce
     /// when the server does not restore that provider itself (the client's call then runs). <paramref name="skipped"/>
     /// is the answer when the server's restore ended without reaching it.
     /// </summary>
-    public Task<T>? Joined<T>(string provider, T skipped) => slots.TryGetValue(provider, out var slot) ? Await(slot, skipped) : null;
+    public Task<T>? Joined<T>(string provider, T skipped) => Find(provider) is { } slot ? Await(slot, skipped) : null;
 
     private static async Task<T> Await<T>(Slot slot, T skipped)
     {
@@ -100,6 +119,7 @@ public sealed class RestoreOnce
     /// skipped.</summary>
     public void End()
     {
-        foreach (var slot in slots.Values) slot.Done.TrySetResult((false, null));
+        lock (slots)
+            foreach (var slot in slots.Values) slot.Done.TrySetResult((false, null));
     }
 }

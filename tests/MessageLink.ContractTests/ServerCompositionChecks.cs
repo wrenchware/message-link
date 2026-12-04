@@ -171,12 +171,13 @@ internal static class ServerCompositionChecks
                     && options.WholeHistory is { } history && Holds(history, layout.History)
                     && ReferenceEquals(options.ConversationSyncStore, services.GetRequiredService<IPrivateStateStore>()) && Holds(options.ConversationSyncStore!, layout.State)
                     && composed.Host.Services.ConversationSync?.Persistent == true, name + ": a store is not where the layout says");
-                // Every service's feed under its own tag; Google's gated, and Voice's where it runs.
-                Check(options.ProviderFeed is GatedRealtimeFeed held && Typed<IRealtimeFeed>(held) is MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
+                // Every account's feed through the account set, over Voice's (where it runs) and Hermes' behind the
+                // providers' gate.
+                Check(Typed<IRealtimeFeed>(options.ProviderFeed) is GatedRealtimeFeed held && Typed<IRealtimeFeed>(held) is MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
                     && Typed<Func<bool>>(composite)!(), name + ": the providers' feed is not held back, or leaves Google out when it starts");
                 // Google's feed, where it runs, behind a gate of its own that asks for a saved pairing each time it
                 // would run (FirstRunChecks, ServerLimitsChecks).
-                var google = Typed<GatedRealtimeFeed>((GatedRealtimeFeed)options.ProviderFeed);
+                var google = Typed<GatedRealtimeFeed>(Typed<IRealtimeFeed>(options.ProviderFeed)!);
                 Check(composed.FeedScopes.Contains(ProviderScopes.Google) == google is not null
                     && (google is null || Typed<IRealtimeFeed>(google) == (object)composed.Services.GetRequiredService<GoogleMessagesBackend>()
                         && Typed<Func<bool>>(google) is { } runs && RunsOnlyWhenPaired(runs)), name + ": Google's feed has no gate of its own, or runs unpaired");
@@ -424,27 +425,35 @@ internal static class ServerCompositionChecks
     private static bool Closes(object? value, object expected) =>
         value is Delegate { Target: { } target } && target.GetType().IsDefined(typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute)) && Holds(target, expected);
 
-    /// <summary> Whether the composed server's feed runs exactly these scopes, in this order, each from its own
-    /// service: Google's behind its gate over the backend, Voice's from its backend, and so on. Read from the
-    /// composite's own entries, not from what the composition says it made.
+    /// <summary> Whether the composed server's feed runs exactly these scopes, each from its own service: the first
+    /// Google Messages, Messenger and Instagram accounts' through the account set (Google's as its own gate over the
+    /// backend, the others' each beside Voice's and Hermes'), and Voice's and Hermes' in the composite, in this order.
+    /// Read from the feeds themselves, not from what the composition says it made.
     /// </summary>
     internal static bool FeedsAre(ComposedServer composed, params string[] scopes)
     {
-        var held = (GatedRealtimeFeed)composed.Options.ProviderFeed;
-        if (Typed<IRealtimeFeed>(held) is not MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
+        var feed = composed.Options.ProviderFeed;
+        if (Typed<IRealtimeFeed>(feed) is not GatedRealtimeFeed held || Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(feed) is not { } hold
+            || Typed<IRealtimeFeed>(held) is not MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
             || Typed<(string Scope, IRealtimeFeed Feed)[]>(composite) is not { } entries) return false;
         var services = composed.Services;
+        var connecting = Typed<GatedRealtimeFeed>(held);
         object Expected(string scope) => scope switch
         {
-            ProviderScopes.Google => Typed<GatedRealtimeFeed>(held)!,
-            ProviderScopes.Messenger => services.GetRequiredService<MessengerBackend>(),
             ProviderScopes.VoicePrefix => services.GetRequiredService<MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend>(),
-            ProviderScopes.Instagram => services.GetRequiredService<InstagramBackend>(),
             ProviderScopes.Hermes => services.GetRequiredService<MessageLink.App.Services.Hermes.HermesBackend>(),
             _ => new object(),
         };
-        return entries.Select(entry => entry.Scope).SequenceEqual(scopes) && composed.FeedScopes.SequenceEqual(scopes)
-            && entries.All(entry => ReferenceEquals(entry.Feed, Expected(entry.Scope)));
+        string[] accounts = [ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram];
+        bool Fed(string scope)
+        {
+            var account = services.GetRequiredService<ProviderAccounts>().Of(ConnectionScope.Parse(scope)!)!;
+            IRealtimeFeed own = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
+            return hold(account, own) is GatedRealtimeFeed gated && ReferenceEquals(Typed<IRealtimeFeed>(gated), own)
+                && (scope == ProviderScopes.Google ? ReferenceEquals(gated, connecting) : !ReferenceEquals(gated, connecting) && !ReferenceEquals(gated, held));
+        }
+        return entries.Select(entry => entry.Scope).SequenceEqual(scopes.Except(accounts)) && composed.FeedScopes.SequenceEqual(scopes)
+            && entries.All(entry => ReferenceEquals(entry.Feed, Expected(entry.Scope))) && accounts.All(scope => scopes.Contains(scope) == Fed(scope));
     }
 
     // Google's gate asks for a saved pairing each time: false with none, true once one is there (a stand-in file at the

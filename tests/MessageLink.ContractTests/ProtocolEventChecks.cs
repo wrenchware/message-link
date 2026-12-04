@@ -834,10 +834,10 @@ internal static class ProtocolEventChecks
         Check(Regex.IsMatch(app, "new NotificationRealtimeFeed\\(\\s*PortSet\\(sp\\)\\.Events"), "the decorators no longer wrap the port set's feed");
         Check(seams.Contains("Events = new RealtimeFeedProxy(client, state),", StringComparison.Ordinal)
             && !protocol.Contains("CompositeRealtimeFeed", StringComparison.Ordinal), "the app composes a providers' feed of its own");
-        // The servers' composites hold every service's feed under its own tag; the log's source is that feed, which
+        // The servers' feeds hold every account's and service's feed under its own tag; the log's source is that feed, which
         // only a server puts its incoming unarchive behind (ServerUnarchiveChecks). (Each server's composite, tag by
         // tag, is asked of the composed servers: ServerCompositionChecks.)
-        Check(host.Contains("var source = accounts.Over(options.ProviderFeed);", StringComparison.Ordinal)
+        Check(host.Contains("var source = options.ProviderFeed;", StringComparison.Ordinal)
             && host.Contains("new EventLog(source,", StringComparison.Ordinal) && seams.Contains("new RealtimeFeedProxy(client, state)", StringComparison.Ordinal)
             && host.Contains("Events: eventLog", StringComparison.Ordinal), "the host does not serve the providers' feed through the log, or the client does not read it");
         Console.WriteLine("PASS The decorators wrap a proxy over the server's event log, or the sample's feed; only the servers compose the providers' feed");

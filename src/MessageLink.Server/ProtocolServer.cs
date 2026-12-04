@@ -164,7 +164,10 @@ internal sealed class ProtocolServer : IDisposable
     /// most once.</summary>
     public OperationJournal Journal { get; }
 
-    private static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim>? locks) => locks is null ? restarter : new LockedHelperRestarter(restarter, locks);
+    // The first Messenger and Instagram accounts' restarts take their provider's lock, and each added one's its own.
+    private static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim>? locks, ProviderAccounts accounts) => locks is null ? restarter
+        : new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? locks(RestoreOnce.Messenger) : scope == ProviderScopes.Instagram ? locks(RestoreOnce.Instagram)
+            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? account.Lifecycle : null);
 
     public static ProtocolServer Create(ProtocolServerOptions options)
     {
@@ -196,7 +199,7 @@ internal sealed class ProtocolServer : IDisposable
         var roster = new ConnectionRoster();
         // A server runs the incoming unarchive in the log's source, so it sees every provider event once however many
         // clients read the log.
-        var source = accounts.Over(options.ProviderFeed);
+        var source = options.ProviderFeed;
         // A server's whole history sees each event first, nearest the providers: the messages it names are in the copy
         // before anything else reads them.
         var history = options.WholeHistory is { } historyStore
@@ -314,7 +317,7 @@ internal sealed class ProtocolServer : IDisposable
             InstagramAccount: options.AccountLocks is { } instagramLocks ? new LockedInstagramAccount(instagramAccount, () => instagramLocks(RestoreOnce.Instagram)) : instagramAccount,
             GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, State: statePublisher, Typing: new PrivateReadingServerTyping(options.Typing), TypingFeed: typingHub, ComposerActivity: options.Typing,
             Diagnostics: options.Diagnostics,
-            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), options.AccountLocks), KeptHistory: options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
+            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), options.AccountLocks, accounts), KeptHistory: options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
             MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
             GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Connections: roster, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
             AccountEnded: (account, key) => _ = Forget(account, key),

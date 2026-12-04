@@ -24,6 +24,9 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         InstagramBackend? Instagram = null, MessageArchive? Archive = null)
     {
         internal CancellationTokenSource Lifetime { get; } = new();
+        /// <summary>The account's lifecycle lock: its restore, sign-in, helper restart and removal wait for one
+        /// another, so it is never logged in while it is removed. Not reentrant.</summary>
+        internal SemaphoreSlim Lifecycle { get; } = new(1, 1);
         internal ServiceTag Service => Registration.Service switch
         { "google" => ServiceTags.GoogleMessages, "messenger" => ServiceTags.Messenger, _ => ServiceTags.Instagram };
         internal ConnectionScope Scope => new(Service, Slot.Key);
@@ -192,6 +195,9 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         return account;
     }
     private Account First(string service) => first.First(a => a.Registration.Service == service);
+    /// <summary>The first Messenger account's lifecycle lock for "messenger", the first Instagram account's for any
+    /// other word (the provider words the server's ports and its page name them by).</summary>
+    internal SemaphoreSlim FirstLifecycle(string provider) => First(provider == "messenger" ? "messenger" : "instagram").Lifecycle;
     // The account an id names: its slot key's, refused once removed or while signing in; the first account's for an id
     // with none.
     private Account For(string service, string id) => AccountNamespace.KeyOf(id) is { } key ? Published(key, service) : First(service);
@@ -245,6 +251,9 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             Volatile.Write(ref accounts, next);
         }
         finally { gate.Release(); }
+        // Under its lifecycle lock, as the first account's removal on the server's page: a restore under way ends
+        // before the sign-out.
+        await account.Lifecycle.WaitAsync(CancellationToken.None);
         try
         {
             if (account.Messenger is { } m) await m.SignOutAsync();
@@ -257,7 +266,11 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             await CloseAsync(account);
             if (account.Google is { } google && File.Exists(google.Files.SessionFile)) File.Delete(google.Files.SessionFile);
         }
-        finally { Changed?.Invoke(); }
+        finally
+        {
+            account.Lifecycle.Release();
+            Changed?.Invoke();
+        }
     }
     private static async Task CloseAsync(Account account)
     {

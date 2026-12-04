@@ -1,6 +1,4 @@
-using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.Messenger;
-using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
 using System.Threading.Channels;
@@ -10,13 +8,12 @@ namespace MessageLink.App.Services;
 internal sealed partial class ProviderAccounts
 {
     internal Action<Account, CancellationToken>? StartGoogleKeeper { get; set; }
-    private readonly TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HashSet<string> keeperStarted = [];
     private CancellationToken lifetime;
 
-    // The catalog, the restore and the feed below cover added accounts only. The server composes each first account's
-    // with Google Voice's and Hermes': its accounts list (MultipleAccountBackend's original), its restore under the
-    // lifecycle locks and RestoreOnce (ComposedServer), and its events in the provider feed behind Google's gate.
+    // The catalog below covers added accounts only: the first account's rows come from the original port
+    // (MultipleAccountBackend's, MultipleAccountIdentity's), whose Google row connects Google Messages and whose
+    // Messenger and Instagram accounts are no rows of the list at all.
     internal async Task<IReadOnlyList<ChatAccount>> CatalogAsync(CancellationToken token = default)
     {
         await LoadAsync(token);
@@ -47,34 +44,30 @@ internal sealed partial class ProviderAccounts
         Changed?.Invoke();
     }
 
-    internal async Task RestoreAsync(CancellationToken stop)
+    /// <summary>The start's restore begins (the server's AccountRestores): an account begun from now on, by the
+    /// restore or a sign-in, ends its own start (its Google keeper) with <paramref name="stop"/>.</summary>
+    internal Task BeginRestoreAsync(CancellationToken stop)
     {
         lifetime = stop;
-        await LoadAsync(stop);
-        foreach (var account in Added)
-        {
-            stop.ThrowIfCancellationRequested();
-            BeginAccount(account);
-            try
-            {
-                if (account.Google is { } g && g.Files.SessionSaved) await g.DiscoverAsync(stop);
-                else if (account.Messenger is { SessionSaved: true } m) await new MessengerAccount(m).RestoreAsync(() => stop.IsCancellationRequested);
-                else if (account.Instagram is { HasSavedSession: true } i) await new InstagramAccountLifecycle(i).RestoreAsync(() => stop.IsCancellationRequested);
-            }
-            catch (OperationCanceledException) when (stop.IsCancellationRequested) { throw; }
-            catch (Exception failure) { AppLog.Write($"account restore service={account.Registration.Service} outcome={failure.GetType().Name}"); }
-        }
-        started.TrySetResult();
-        Changed?.Invoke();
+        return LoadAsync(stop);
     }
 
-    internal IRealtimeFeed Over(IRealtimeFeed original) => new AccountFeed(this, original);
-    private sealed class AccountFeed(ProviderAccounts owner, IRealtimeFeed original) : IRealtimeFeed
+    /// <summary>
+    /// Every live account's events, the first account of each service and each added one alike, beside
+    /// <paramref name="original"/> (Google Voice's and Hermes'). Each account's feed runs as
+    /// <paramref name="hold"/> gives it (the server's gates; null when its service does not run here), under the
+    /// account's scope, and is said and run again when it fails (CompositeRealtimeFeed.KeepRunningAsync). An account
+    /// that joins gets a feed of its own, and one removed has its feed stopped.
+    /// </summary>
+    internal IRealtimeFeed Over(IRealtimeFeed original, Func<Account, IRealtimeFeed, IRealtimeFeed?> hold, TimeSpan? rerun = null) =>
+        new AccountFeed(this, original, hold, rerun);
+    private sealed class AccountFeed(ProviderAccounts owner, IRealtimeFeed original, Func<Account, IRealtimeFeed, IRealtimeFeed?> hold, TimeSpan? rerun) : IRealtimeFeed
     {
         public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
         {
             using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             var wake = Channel.CreateBounded<bool>(1);
+            // By the account's scope: every first account's key is the same word.
             var pumps = new Dictionary<string, (CancellationTokenSource Stop, Task Task)>();
             using var serial = new SemaphoreSlim(1);
             async Task Deliver(RealtimeEvent change, CancellationToken token)
@@ -88,30 +81,24 @@ internal sealed partial class ProviderAccounts
             owner.Changed += Changed;
             try
             {
-                // Messenger's pumps only pass on what their accounts do, so they go at once: waiting for the restore
-                // would leave an account a client connected unheard for a whole run whose restore was skipped or held.
-                // Google's connects by being run, and Instagram's starts the inbox poll, which reads Instagram: both
-                // wait for the restore (RestoreAsync wakes this once it has ended).
                 Changed();
                 await foreach (var _ in wake.Reader.ReadAllAsync(stop.Token))
                 {
-                    var accounts = owner.Added;
-                    foreach (var key in pumps.Keys.Except(accounts.Select(a => a.Registration.Key)).ToArray())
+                    var accounts = owner.Live;
+                    foreach (var scope in pumps.Keys.Except(accounts.Select(a => a.Scope.ToString())).ToArray())
                     {
-                        pumps[key].Stop.Cancel();
-                        try { await pumps[key].Task; } catch (OperationCanceledException) { }
-                        pumps[key].Stop.Dispose();
-                        pumps.Remove(key);
+                        pumps[scope].Stop.Cancel();
+                        try { await pumps[scope].Task; } catch (OperationCanceledException) { }
+                        pumps[scope].Stop.Dispose();
+                        pumps.Remove(scope);
                     }
-                    foreach (var account in accounts.Where(a => !pumps.ContainsKey(a.Registration.Key)))
+                    foreach (var account in accounts.Where(a => !pumps.ContainsKey(a.Scope.ToString())))
                     {
-                        // A Google feed connects by itself; never start it for an unfinished sign-in.
-                        if (account.Google is { } google && (!google.Files.SessionSaved || !owner.started.Task.IsCompleted)) continue;
-                        if (account.Instagram is not null && !owner.started.Task.IsCompleted) continue;
+                        IRealtimeFeed own = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
+                        if (hold(account, own) is not { } held) continue;
                         var ownStop = CancellationTokenSource.CreateLinkedTokenSource(stop.Token);
-                        IRealtimeFeed feed = (IRealtimeFeed?)account.Google ?? (IRealtimeFeed?)account.Messenger ?? account.Instagram!;
                         var scope = account.Scope.ToString();
-                        pumps.Add(account.Registration.Key, (ownStop, feed.RunAsync((change, token) => Deliver(change with { Scope = scope }, token), ownStop.Token)));
+                        pumps.Add(scope, (ownStop, CompositeRealtimeFeed.KeepRunningAsync(scope, held, Deliver, ownStop.Token, rerun)));
                     }
                 }
             }

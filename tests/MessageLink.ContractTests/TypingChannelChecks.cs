@@ -32,6 +32,9 @@ internal static class TypingChannelChecks
                 await service.ConnectAsync();
                 await RunAsync(service.Clock, build(service), end);
                 Expect(kind, "out " + name, service.Sent);
+                // The pipe broke under the write, so the helper stopped: the slot lets it go, and the service's own
+                // recovery decides what comes next.
+                if (name == "typing write fails") Check(service.LetGo());
             }
             Console.WriteLine($"PASS {Title(kind)} typing goes out at the moments it did: one key, thirty seconds, pauses, a send, another conversation, a new helper and a close");
             foreach (var (name, build, end) in Incoming(kind))
@@ -308,6 +311,14 @@ internal static class TypingChannelChecks
 
         protected abstract HelperSlot Helper { get; }
 
+        /// <summary>Whether the slot has let its helper go, as a stop the connection's own pump raises does. Waits a
+        /// moment for it, since that pump runs on its own.</summary>
+        public bool LetGo()
+        {
+            for (var waited = 0; waited < 200 && (Helper.IsReady || Helper.Current is not null); waited++) Thread.Sleep(10);
+            return !Helper.IsReady && Helper.Current is null;
+        }
+
         /// <summary>A start straight into the typing channel on the first helper this check put in place, as a request
         /// that read the helper before it went reaches the channel.</summary>
         public Task StartOnFirstHelperAsync(string chat) => Channel.SetAsync(helpers[0], chat, Native(chat), true);
@@ -430,7 +441,7 @@ internal static class TypingChannelChecks
         public override Task ConnectAsync()
         {
             var helper = NewHelper();
-            backend.Helper.Adopt(helper, default);
+            backend.Adopt(helper);
             Check(backend.Helper.MarkReady(helper) && backend.IsConnected);
             return Task.CompletedTask;
         }
@@ -680,8 +691,9 @@ internal static class TypingChannelChecks
             ]
         },
         // Recorded from the backends before the channel too, after it had first shipped: odd as some are (a stop with
-        // no start before it when the pipe was busy; Instagram losing the stop after a start made as its helper was
-        // replaced), they are what each service did.
+        // no start before it when the pipe was busy), they are what each service did. One changed since: Instagram's
+        // start on the new helper after a start made as its helper was replaced gets its own stop, as Messenger's did
+        // (#31), where Instagram used to lose it.
         {
             ("instagram", "out two clients"),
             [
@@ -701,6 +713,7 @@ internal static class TypingChannelChecks
             ("instagram", "out replaced inside a start"),
             [
                 "5.000 h2 t1 start",
+                "10.000 h2 t1 stop",
             ]
         },
         {

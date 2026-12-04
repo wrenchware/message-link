@@ -9,15 +9,16 @@ namespace MessageLink.App.Services;
 /// One account's typing on one service. Others' typing: who is typing in which conversation as the helper reports it,
 /// until each report runs out (<see cref="DirectTypingState"/>), told to every watching window over the one shared set
 /// (<see cref="TypingWatch"/>). This account's typing: a start as the person types, and the stop once they have paused
-/// (<see cref="OutgoingTyping"/>), on a timer the composer's edits put off and not tied to the window, so one closed
-/// mid-sentence still says the typing stopped. A stop the last helper owed is never sent on another.
+/// (<see cref="OutgoingTyping{TOwner}"/>), on a timer the composer's edits put off and not tied to the window, so one
+/// closed mid-sentence still says the typing stopped. A stop belongs to the helper its start went to: it is never sent on
+/// another, and a start on another arms a stop of its own.
 /// </summary>
 /// <remarks>
 /// The backend supplies what only it knows: reading its helper's reports, whether it hears typing now, the names its
 /// list gives the people typing, its ui.typing call, and where the services kept to different rules before they shared
-/// this (<see cref="TypingHeardEnds"/>, <see cref="TypingSends.NewHelperResets"/>, <c>clockPerConversation</c>). Starts
-/// are spaced where the keys are pressed (OutgoingTypingThrottle in the window, its twin on Android), not here: the
-/// server hears a client's edits a round trip late, and spacing them again here would move when a start goes out.
+/// this (<see cref="TypingHeardEnds"/>, <c>clockPerConversation</c>). Starts are spaced where the keys are pressed
+/// (OutgoingTypingThrottle in the window, its twin on Android), not here: the server hears a client's edits a round trip
+/// late, and spacing them again here would move when a start goes out.
 /// </remarks>
 internal sealed class TypingChannel
 {
@@ -53,7 +54,7 @@ internal sealed class TypingChannel
         this.clockPerConversation = clockPerConversation;
         if (sends is null) return;
         outgoing = new(sends, new(sends.Idle));
-        sends.Slot.Changed += HelperWent;
+        if (heardEnds == TypingHeardEnds.WithItsHelper) sends.Slot.Changed += HelperWent;
     }
 
     /// <summary>The checks' clock; the system's otherwise.</summary>
@@ -105,25 +106,16 @@ internal sealed class TypingChannel
         lock (sync) heard.Clear();
     }
 
-    // The slot's news that a helper stopped being current. It can come after a later change (the slot raises it
-    // outside its lock), so it clears only stops owed on a helper that is no longer current, or on none: a start the
-    // new helper has already made keeps its stop. A stop owed on an earlier helper that went before this news (a start
-    // that read the helper just before it went) goes with this one, as Instagram's reset on every release cleared it.
+    // The slot's news that a helper stopped being current, which forgets what that helper reported. It can come after a
+    // later change (the slot raises it outside its lock), so typing reported on the helper in place now is kept.
     private void HelperWent(HelperConnection? departed)
     {
         if (departed is null) return;
         lock (sync)
         {
-            if (outgoing!.Owner is not { } owner || !outgoing.How.Slot.IsCurrent(owner))
-            {
-                outgoing.Stops.Clear();
-                outgoing.Owner = null;
-            }
-            if (heardEnds == TypingHeardEnds.WithItsHelper && (heardFrom is null || ReferenceEquals(heardFrom, departed)))
-            {
-                heard.Clear();
-                heardFrom = null;
-            }
+            if (heardFrom is not null && !ReferenceEquals(heardFrom, departed)) return;
+            heard.Clear();
+            heardFrom = null;
         }
     }
 
@@ -160,13 +152,11 @@ internal sealed class TypingChannel
 
     // ---- This account's typing ----
 
-    // How it goes out, the stop pending in each conversation it went to, and the helper those stops are owed on: the
-    // one the latest start or stop went to, or none once that helper has gone.
-    private sealed class Outgoing(TypingSends how, OutgoingTyping stops)
+    // How it goes out, and the stop pending in each conversation it went to, each owed on the helper its start went to.
+    private sealed class Outgoing(TypingSends how, OutgoingTyping<HelperConnection> stops)
     {
         public TypingSends How { get; } = how;
-        public OutgoingTyping Stops { get; } = stops;
-        public HelperConnection? Owner { get; set; }
+        public OutgoingTyping<HelperConnection> Stops { get; } = stops;
     }
 
     private Outgoing Out => outgoing ?? throw new InvalidOperationException("This service's typing has no stop to time.");
@@ -183,15 +173,8 @@ internal sealed class TypingChannel
         var timer = false;
         lock (sync)
         {
-            if (!ReferenceEquals(sending.Owner, helper))
-            {
-                // Stops still pending for another helper cannot be sent; left in place they would keep this start from
-                // getting a timer of its own.
-                if (sending.How.NewHelperResets) sending.Stops.Clear();
-                sending.Owner = helper;
-            }
-            if (typing) timer = sending.Stops.Started(chatId, Clock.GetUtcNow());
-            else sending.Stops.Take(chatId);
+            if (typing) timer = sending.Stops.Started(chatId, helper, Clock.GetUtcNow());
+            else sending.Stops.Take(chatId, helper);
         }
         await sending.How.Send(helper, native, typing);
         if (timer) _ = StopWhenIdleAsync(sending, helper, chatId, native);
@@ -210,10 +193,12 @@ internal sealed class TypingChannel
     {
         var sending = Out;
         bool pending;
-        lock (sync) pending = sending.Stops.Take(chatId);
+        lock (sync) pending = sending.Stops.Take(chatId, helper);
         if (pending) _ = sending.How.Send(helper, native, false);
     }
 
+    // The timer of the stop owed on helper, which only ever sends or drops that one: a stop another helper's start put
+    // in its place has that start's own timer.
     private async Task StopWhenIdleAsync(Outgoing sending, HelperConnection helper, string chatId, string native)
     {
         while (true)
@@ -221,12 +206,15 @@ internal sealed class TypingChannel
             TimeSpan? wait;
             lock (sync)
             {
-                // A stop pending now belongs to the helper in place, whose own start timed it; this one has nothing to
-                // send, and taking it here would drop it.
-                if (!sending.How.Slot.IsCurrent(helper)) return;
+                // A helper that went can no longer send its stop.
+                if (!sending.How.Slot.IsCurrent(helper))
+                {
+                    sending.Stops.Take(chatId, helper);
+                    return;
+                }
                 var now = Clock.GetUtcNow();
-                if (sending.Stops.TakeDue(chatId, now)) break;
-                wait = sending.Stops.Remaining(chatId, now);
+                if (sending.Stops.TakeDue(chatId, helper, now)) break;
+                wait = sending.Stops.Remaining(chatId, helper, now);
             }
             if (wait is not { } delay) return;
             await Task.Delay(delay, Clock);
@@ -239,11 +227,7 @@ internal sealed class TypingChannel
 /// How a service's own typing goes out: its ui.typing call on the helper it names (best effort, never throwing), the
 /// slot whose current helper it must still be, and the pause in editing after which the stop goes.
 /// </summary>
-/// <param name="NewHelperResets">A start or stop on another helper than the one the pending stops are owed on drops
-/// them first, so the start gets a timer of its own (Messenger's rule). Without it a start made as the helper was
-/// replaced can leave a stop pending that no timer sends, and the next start on the new helper arms none (Instagram,
-/// as it always has).</param>
-internal sealed record TypingSends(HelperSlot Slot, TimeSpan Idle, Func<HelperConnection, string, bool, Task> Send, bool NewHelperResets = false);
+internal sealed record TypingSends(HelperSlot Slot, TimeSpan Idle, Func<HelperConnection, string, bool, Task> Send);
 
 /// <summary>How others' typing ends when the helper that reported it goes.</summary>
 internal enum TypingHeardEnds

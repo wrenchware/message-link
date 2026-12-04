@@ -114,7 +114,8 @@ internal static class TypingChecks
     {
         var start = new DateTimeOffset(2026, 9, 24, 12, 0, 0, TimeSpan.Zero);
         var throttle = new OutgoingTypingThrottle();
-        var stops = new OutgoingTyping(TimeSpan.FromSeconds(5));
+        var stops = new OutgoingTyping<object>(TimeSpan.FromSeconds(5));
+        var helper = new object();
         List<double> starts = [];
         var timers = 0;
         for (var ms = 0; ms <= 12_000; ms += 250)
@@ -123,27 +124,34 @@ internal static class TypingChecks
             stops.Activity("a", now);
             if (!throttle.TryAcquire("a", now)) continue;
             starts.Add(ms / 1000.0);
-            if (stops.Started("a", now)) timers++;
+            if (stops.Started("a", helper, now)) timers++;
         }
         Check(starts.SequenceEqual([0.0, 5.0, 10.0]) && timers == 1);
         // Five seconds after the first start, mid-sentence, is when a stop timed from the first start would go.
         // Nothing is due.
-        Check(!stops.TakeDue("a", start.AddSeconds(5)) && !stops.TakeDue("a", start.AddSeconds(16.9)));
-        Check(stops.Remaining("a", start.AddSeconds(12)) == TimeSpan.FromSeconds(5));
+        Check(!stops.TakeDue("a", helper, start.AddSeconds(5)) && !stops.TakeDue("a", helper, start.AddSeconds(16.9)));
+        Check(stops.Remaining("a", helper, start.AddSeconds(12)) == TimeSpan.FromSeconds(5));
         // One stop, five seconds after the last edit, and only one caller gets it.
-        Check(stops.TakeDue("a", start.AddSeconds(17)) && !stops.TakeDue("a", start.AddSeconds(18)));
-        Check(stops.Remaining("a", start.AddSeconds(18)) is null);
+        Check(stops.TakeDue("a", helper, start.AddSeconds(17)) && !stops.TakeDue("a", helper, start.AddSeconds(18)));
+        Check(stops.Remaining("a", helper, start.AddSeconds(18)) is null);
 
         // An edit with no conversation — one the app made itself — and an edit elsewhere move nothing.
-        stops.Started("a", start);
+        stops.Started("a", helper, start);
         stops.Activity(null, start.AddSeconds(4));
         stops.Activity("b", start.AddSeconds(4));
-        Check(stops.TakeDue("a", start.AddSeconds(5)));
+        Check(stops.TakeDue("a", helper, start.AddSeconds(5)));
         // Nor does an edit where no typing was sent start a stop.
-        Check(stops.Remaining("b", start.AddSeconds(5)) is null);
+        Check(stops.Remaining("b", helper, start.AddSeconds(5)) is null);
         // A stop sent now, as a message goes, is the pending one, and nothing is left to send after it.
-        stops.Started("a", start);
-        Check(stops.Take("a") && !stops.TakeDue("a", start.AddMinutes(1)) && !stops.Take("a"));
+        stops.Started("a", helper, start);
+        Check(stops.Take("a", helper) && !stops.TakeDue("a", helper, start.AddMinutes(1)) && !stops.Take("a", helper));
+
+        // A start through another helper owes its own stop and needs its own timer; the first helper's timer and stop
+        // find nothing of theirs, so neither takes the new one.
+        var next = new object();
+        Check(stops.Started("a", helper, start) && stops.Started("a", next, start.AddSeconds(1)));
+        Check(stops.Remaining("a", helper, start.AddSeconds(6)) is null && !stops.TakeDue("a", helper, start.AddSeconds(6)) && !stops.Take("a", helper));
+        Check(stops.TakeDue("a", next, start.AddSeconds(6)));
         Console.WriteLine("PASS This account's typing stops once, after a pause, and never in the middle of typing");
     }
 

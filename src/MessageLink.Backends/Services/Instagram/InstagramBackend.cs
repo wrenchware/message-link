@@ -272,7 +272,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             var clock = System.Diagnostics.Stopwatch.StartNew();
             var started = await Helper.LaunchAsync(Slot.Ids.Qualify("instagram:"), Slot.HelperEnvironment, cancellationToken);
             lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
-            Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping, Stopped: Stopped));
+            Adopt(started);
             // The helper took time to start, and the server may have held this account (or the app closed it)
             // meanwhile: a close that came then found no helper to close. Asked again now that there is one, and still
             // under this lock, so a hold's close cannot be followed by a login. The helper is put down here without a
@@ -795,6 +795,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     /// <summary>Attempts taken from the recovery budget now, for the checks.</summary>
     internal int RecoveryAttemptsUsed { get { lock (recovery) return recovery.Used; } }
+
+    // Puts a started helper in place with its events and its stop. The checks put their stand-in helpers in place here
+    // too, so a pipe that fails under them stops them as it stops a real one.
+    internal void Adopt(HelperConnection started) =>
+        Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping, Stopped: Stopped));
 
     // A helper that stops by itself takes every call after it down with it. Without recovery Instagram stays down,
     // silently, until the next launch or a Reconnect by hand.

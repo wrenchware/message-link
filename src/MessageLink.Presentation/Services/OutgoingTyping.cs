@@ -7,20 +7,23 @@ namespace MessageLink.Presentation.Services;
 /// </summary>
 /// <remarks>
 /// A stop is pending for a conversation from the start that went out until it is sent or superseded, and every edit in
-/// the meantime pushes it back. Starts stay throttled (<see cref="OutgoingTypingThrottle"/>), and a stop goes out at
-/// most once per pause. Not thread-safe: the caller locks.
+/// the meantime pushes it back. Each pending stop belongs to the owner its start went through (a helper), and only that
+/// owner's timer sends it or that owner's stop takes it: another owner cannot send it, so a start through another owner
+/// replaces it with a stop of its own. Starts stay throttled (<see cref="OutgoingTypingThrottle"/>), and a stop goes
+/// out at most once per pause. Not thread-safe: the caller locks.
 /// </remarks>
-public sealed class OutgoingTyping(TimeSpan idle)
+public sealed class OutgoingTyping<TOwner>(TimeSpan idle) where TOwner : class
 {
-    private readonly Dictionary<string, DateTimeOffset> stops = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (DateTimeOffset Due, TOwner Owner)> stops = new(StringComparer.Ordinal);
 
     public TimeSpan Idle => idle;
 
-    /// <summary>A start went out. True when no stop was pending, so the caller has no timer running for it yet.</summary>
-    public bool Started(string chat, DateTimeOffset now)
+    /// <summary>A start went out through <paramref name="owner"/>. True when no stop owed on it was pending, so the
+    /// caller has no timer running for it yet.</summary>
+    public bool Started(string chat, TOwner owner, DateTimeOffset now)
     {
-        var fresh = !stops.ContainsKey(chat);
-        stops[chat] = now + idle;
+        var fresh = Owed(chat, owner) is null;
+        stops[chat] = (now + idle, owner);
         return fresh;
     }
 
@@ -30,22 +33,24 @@ public sealed class OutgoingTyping(TimeSpan idle)
     /// </summary>
     public void Activity(string? chat, DateTimeOffset now)
     {
-        if (chat is not null && stops.ContainsKey(chat)) stops[chat] = now + idle;
+        if (chat is not null && stops.TryGetValue(chat, out var pending)) stops[chat] = (now + idle, pending.Owner);
     }
 
-    /// <summary>How long until the stop is due, or null when none is pending.</summary>
-    public TimeSpan? Remaining(string chat, DateTimeOffset now) => stops.TryGetValue(chat, out var due) ? due - now : null;
+    /// <summary>How long until the stop owed on <paramref name="owner"/> is due, or null when none is pending.</summary>
+    public TimeSpan? Remaining(string chat, TOwner owner, DateTimeOffset now) => Owed(chat, owner) is { } due ? due - now : null;
 
-    /// <summary>Takes the stop if it is due now; only one caller ever gets it.</summary>
-    public bool TakeDue(string chat, DateTimeOffset now)
+    /// <summary>Takes the stop owed on <paramref name="owner"/> if it is due now; only one caller ever gets it.</summary>
+    public bool TakeDue(string chat, TOwner owner, DateTimeOffset now)
     {
-        if (!stops.TryGetValue(chat, out var due) || due > now) return false;
+        if (Owed(chat, owner) is not { } due || due > now) return false;
         stops.Remove(chat);
         return true;
     }
 
-    /// <summary>Takes the stop whenever it was due, because it is being sent now: a message went, or typing ended.</summary>
-    public bool Take(string chat) => stops.Remove(chat);
+    /// <summary>Takes the stop owed on <paramref name="owner"/> whenever it was due, because it is being sent now or can
+    /// no longer be: a message went, typing ended, or the owner went.</summary>
+    public bool Take(string chat, TOwner owner) => Owed(chat, owner) is not null && stops.Remove(chat);
 
-    public void Clear() => stops.Clear();
+    private DateTimeOffset? Owed(string chat, TOwner owner) =>
+        stops.TryGetValue(chat, out var pending) && ReferenceEquals(pending.Owner, owner) ? pending.Due : null;
 }

@@ -100,25 +100,27 @@ public static class ProtocolErrors
     };
 
     /// <summary>
+    /// <see cref="ToException"/> for a mutation's error, read for what it says about the outcome. Done, whatever the code,
+    /// went. A code this build does not know, and the server's own failure (which can follow the provider call, as when its
+    /// answer cannot be written), say nothing certain, so they are unknown. Cancelled stays a cancellation: the caller that
+    /// cancelled is waiting for one, and a send reads it as unknown. What a client's call throws and what the server's scheduled outlet reads (SendAnswer)
+    /// both come from here; Android's SendReading reads the same cases (Fixtures/send-answers.json).
+    /// </summary>
+    public static Exception OfMutation(ProtocolError error)
+    {
+        if (error.Done) return new SendException(false, error.Message) { Done = true };
+        if (!IsKnown(error.Code)) return new SendException(true, ProtocolClient.UncertainSentence);
+        var exception = ToException(error);
+        return exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal } ? new SendException(true, ProtocolClient.UncertainSentence) : exception;
+    }
+
+    /// <summary>
     /// The exception a caller of a port would have seen had it called the backend directly. An error that says its
     /// outcome is unknown always becomes an unknown-outcome <see cref="SendException"/>, whatever its code, because
     /// treating a mutation that may have happened as one that did not is the mistake that resends it. A code this build
     /// does not know becomes a <see cref="BackendFailure.ServerError"/>, so a newer server cannot crash an older
     /// client.
     /// </summary>
-    /// <summary>
-    /// <see cref="ToException"/> for a mutation's error, read for what it says about the outcome: a code this build does
-    /// not know, and the server's own failure (which can follow the provider call, as when its answer cannot be written),
-    /// say nothing certain, so they are unknown. What a client's call throws and what the server's scheduled outlet reads
-    /// (SendAnswer) both come from here.
-    /// </summary>
-    public static Exception OfMutation(ProtocolError error)
-    {
-        if (!IsKnown(error.Code)) return new SendException(true, ProtocolClient.UncertainSentence);
-        var exception = ToException(error);
-        return exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal } ? new SendException(true, ProtocolClient.UncertainSentence) : exception;
-    }
-
     public static Exception ToException(ProtocolError error)
     {
         if (error.OutcomeUnknown || error.Code == ProtocolErrorCodes.OutcomeUnknown) return new SendException(true, error.Message);

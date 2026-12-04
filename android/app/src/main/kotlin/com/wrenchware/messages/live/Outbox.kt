@@ -52,7 +52,7 @@ internal data class OutboxMatches(val matches: List<OutboxMatch>, val aliases: M
  * that may never have gone, which would then read as sent.
  */
 internal object Outbox {
-    private val EARLY: Duration = Duration.ofSeconds(5)
+    internal val EARLY: Duration = Duration.ofSeconds(5)
 
     /**
      * [aliases]: the inbox's ids shown under other ids now (a copy already shown as one send's is never another's). [window]: how long after its send a
@@ -70,7 +70,7 @@ internal object Outbox {
             val shownAs = aliasOf(row.id) ?: row.pendingId?.let { aliasOf(it) }
             return shownAs == null || shownAs == send.localId
         }
-        fun inWindow(send: OutboxSend, row: ChatMessage) = !row.timestamp.isBefore(send.at.minus(EARLY)) && Duration.between(send.at, row.timestamp) < window
+        fun inWindow(send: OutboxSend, row: ChatMessage) = !row.timestamp.isBefore(send.at.minus(EARLY)) && Duration.between(send.at, row.timestamp) <= window
 
         val claimed = HashSet<String>()
         val matches = ArrayList<OutboxMatch>()

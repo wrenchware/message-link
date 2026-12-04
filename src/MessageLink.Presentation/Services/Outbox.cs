@@ -61,7 +61,7 @@ public sealed record PhotoSetOutcome(int Handled, OutgoingState? Failed, string?
 
 // Owned by the UI context, independent of conversation selection. Never retries a POST by itself: only the person's Retry on a
 // refused send's row sends it again (RetryAsync).
-// followUpDelays replaces the background confirmation schedule, and lookupStep the spacing of the quick lookups after a
+// followUpDelays replaces the background confirmation schedule (each lookup's time after the receipt), and lookupStep the spacing of the quick lookups after a
 // receipt (2 s, then 4 s, then 6 s); the offline checks use them to keep those checks fast.
 // outcomes, when the sender is a server over a connection that can be lost, says what became of a send whose answer was lost;
 // it arrives on another thread, so dispatcher (the interface thread) is where it is applied, and is required
@@ -73,8 +73,17 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         ? throw new ArgumentException("Outcomes are applied on the interface thread: a dispatcher is required with them.", nameof(dispatcher))
         : dispatcher;
     private readonly TimeSpan step = lookupStep ?? TimeSpan.FromSeconds(2);
-    // After the quick checks, a few spaced lookups (never a resend) before a message is shown as not confirmed yet.
-    private static readonly TimeSpan[] DefaultFollowUps = [TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), TimeSpan.FromSeconds(120)];
+    /// <summary>How long after its receipt an accepted send nothing has found says Not confirmed yet: the same on the phone
+    /// (Fixtures/send-answers.json).</summary>
+    public static readonly TimeSpan NotConfirmedAfter = TimeSpan.FromSeconds(120);
+    // After the quick checks, a few spaced lookups (never a resend), each this long after the receipt, the last at
+    // NotConfirmedAfter: then a message nothing has found is shown as not confirmed yet.
+    private static readonly TimeSpan[] DefaultFollowUps = [TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(60), NotConfirmedAfter];
+    /// <summary>How long the last lookup may hold off Not confirmed yet: a slow one must not keep a row Sending well past
+    /// NotConfirmedAfter, and one that finds the message afterwards still confirms it. Settable for the checks.</summary>
+    public static TimeSpan FinalLookupGrace { get; set; } = TimeSpan.FromSeconds(5);
+    // When each send was accepted (Stopwatch.GetTimestamp), by local id: the follow-ups are timed from it.
+    private readonly Dictionary<string, long> acceptedAt = [];
     private readonly Dictionary<string, OutgoingMessage> messages = [];
     private CancellationTokenSource lifetime = new();
     private int generation;
@@ -144,7 +153,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
             return false;
         }
         messages.Remove(localId);
-        started.Remove(localId); resends.Remove(localId);
+        started.Remove(localId); acceptedAt.Remove(localId); resends.Remove(localId);
         endings[localId] = end;
         PendingRows.Keep(endings, endingOrder, localId, 256);
         // A refused send taken out of the conversation (Remove, Edit) is dealt with: its record on the server goes too.
@@ -446,6 +455,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         if (accepted is not null)
         {
             resends.Remove(localId);
+            acceptedAt[localId] = System.Diagnostics.Stopwatch.GetTimestamp();
             if (receipt is null) Timed?.Invoke(this, "send accepted receipt=none");
         }
         return accepted;
@@ -705,14 +715,20 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     // Lookups only. Realtime reconciliation, its copy and Check again can still settle the message at any time.
     private async Task FollowUpAsync(string localId, int version, CancellationToken token)
     {
-        foreach (var delay in followUpDelays ?? DefaultFollowUps)
+        var since = acceptedAt.TryGetValue(localId, out var at) ? at : System.Diagnostics.Stopwatch.GetTimestamp();
+        var delays = followUpDelays ?? DefaultFollowUps;
+        for (var each = 0; each < delays.Count; each++)
         {
             if (version != generation || !messages.ContainsKey(localId)) return;
             try
             {
-                await Task.Delay(delay, token);
+                // Each lookup this long after the receipt, so the quick ones before it do not push the last one later.
+                var wait = delays[each] - System.Diagnostics.Stopwatch.GetElapsedTime(since);
+                if (wait > TimeSpan.Zero) await Task.Delay(wait, token);
                 if (version != generation) return;
-                await ResolveOneAsync(localId, version, token);
+                var lookup = ResolveOneAsync(localId, version, token);
+                if (each < delays.Count - 1) await lookup;
+                else await Task.WhenAny(lookup, Task.Delay(FinalLookupGrace, token));
             }
             catch (OperationCanceledException) { return; }
             catch { /* One failed lookup does not end the later checks. */ }
@@ -886,7 +902,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
     {
         generation++; lifetime.Cancel(); lifetime.Dispose(); lifetime = new();
         var removed = messages.Values.ToArray();
-        messages.Clear(); started.Clear(); resends.Clear(); refusedAs.Clear(); namedHere.Clear();
+        messages.Clear(); started.Clear(); acceptedAt.Clear(); resends.Clear(); refusedAs.Clear(); namedHere.Clear();
         foreach (var item in removed) { endings[item.LocalId] = SendEnd.Cleared; PendingRows.Keep(endings, endingOrder, item.LocalId, 256); }
         foreach (var item in removed) Ended?.Invoke(this, new(item, SendEnd.Cleared));
         Changed?.Invoke(this, "");

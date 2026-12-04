@@ -1,0 +1,227 @@
+{
+  "about": "How a send's answer reads: the window's SendAnswer (with ProtocolErrors.OfMutation for a refusal) and the phone's SendReading give these answers, written by the harness's SendCasesChecks and read by the phone's SendCasesTest. reads: receipt (lookups confirm it), accepted (it went, with no receipt to look it up by: a text is known by its copy's words), refused (Retry may send it again) or unknown (never sent again). notConfirmedAfterSeconds: how long after its receipt an accepted send nothing has found says Not confirmed yet.",
+  "chatId": "google-direct:cases",
+  "notConfirmedAfterSeconds": 120,
+  "cases": [
+    {
+      "name": "a receipt that names its copy",
+      "reads": "receipt",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": null
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt that names its parts",
+      "reads": "receipt",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": [
+          "m1",
+          "m2"
+        ]
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt for another conversation",
+      "reads": "accepted",
+      "receipt": {
+        "chatId": "google-direct:other",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": null
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt with no id",
+      "reads": "accepted",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "",
+        "pendingMessageIds": null
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt whose parts leave out its id",
+      "reads": "accepted",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": [
+          "m2",
+          "m3"
+        ]
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt whose parts repeat",
+      "reads": "accepted",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": [
+          "m1",
+          "m1"
+        ]
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a receipt with a part with no id",
+      "reads": "accepted",
+      "receipt": {
+        "chatId": "google-direct:cases",
+        "pendingMessageId": "m1",
+        "pendingMessageIds": [
+          "m1",
+          ""
+        ]
+      },
+      "error": null,
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "an answer that can't be read",
+      "reads": "accepted",
+      "receipt": null,
+      "error": null,
+      "unreadable": true,
+      "lost": false
+    },
+    {
+      "name": "sent, and only what followed failed",
+      "reads": "accepted",
+      "receipt": null,
+      "error": {
+        "code": "send_failed",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "done, whatever the code",
+      "reads": "accepted",
+      "receipt": null,
+      "error": {
+        "code": "internal",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the service refused it",
+      "reads": "refused",
+      "receipt": null,
+      "error": {
+        "code": "send_failed",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the service is limiting sends",
+      "reads": "refused",
+      "receipt": null,
+      "error": {
+        "code": "rate_limited",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the server says the call was cancelled: asked again of its journal",
+      "reads": "unknown",
+      "receipt": null,
+      "error": {
+        "code": "cancelled",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the server says it may have gone",
+      "reads": "unknown",
+      "receipt": null,
+      "error": {
+        "code": "outcome_unknown",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a refusal that says it may have gone",
+      "reads": "unknown",
+      "receipt": null,
+      "error": {
+        "code": "send_failed",
+        "done": false,
+        "outcomeUnknown": true
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the server's own failure",
+      "reads": "unknown",
+      "receipt": null,
+      "error": {
+        "code": "internal",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "a code this build doesn't know",
+      "reads": "unknown",
+      "receipt": null,
+      "error": {
+        "code": "some_new_code",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "unreadable": false,
+      "lost": false
+    },
+    {
+      "name": "the connection ended before the answer",
+      "reads": "unknown",
+      "receipt": null,
+      "error": null,
+      "unreadable": false,
+      "lost": true
+    }
+  ]
+}

@@ -33,6 +33,26 @@ internal static class OutboxLifecycleChecks
             outbox.TakeCopies([Copy("the-copy", "hello", item.CreatedAt.AddSeconds(1))]);
             Check(!outbox.HasUnsettled && ended.Single() is { End: SendEnd.Confirmed, Copy.Id: "the-copy" } && outbox.EndOf(item.LocalId) == SendEnd.Confirmed);
         }
+        // A last lookup that never answers holds Not confirmed yet back only for its grace, not until it answers.
+        {
+            var grace = Outbox.FinalLookupGrace;
+            Outbox.FinalLookupGrace = TimeSpan.FromMilliseconds(20);
+            try
+            {
+                var never = new TaskCompletionSource<ChatMessage>();
+                // The four quick lookups after the receipt find nothing; the last follow-up hangs.
+                var sender = new Sender
+                {
+                    Answer = id => Task.FromResult(new SendReceipt(id, "receipt-slow")),
+                    Lookup = n => n <= 4 ? Task.FromException<ChatMessage>(new InvalidOperationException("unknown_message")) : never.Task,
+                };
+                using var outbox = new Outbox(sender, [TimeSpan.FromMilliseconds(5)], TimeSpan.FromMilliseconds(1));
+                await outbox.SendAsync(Chat, "slow");
+                var item = await Until(outbox, item => item.State == OutgoingState.Unconfirmed);
+                Check(sender.Lookups == 5 && sender.Sends == 1, "the hanging last lookup held the send back from Not confirmed yet");
+            }
+            finally { Outbox.FinalLookupGrace = grace; }
+        }
         // Confirmed by a lookup: Resolved, then gone, with no copy given.
         {
             var sender = new Sender { Answer = id => Task.FromResult(new SendReceipt(id, "receipt-2")), Find = (chat, id) => Copy(id, "hi", DateTimeOffset.UtcNow) };
@@ -291,9 +311,13 @@ internal static class OutboxLifecycleChecks
         public int Sends;
         public Func<string, Task<SendReceipt>> Answer { get; set; } = id => Task.FromResult(new SendReceipt(id, "receipt"));
         public Func<string, string, ChatMessage>? Find { get; init; }
+        // Each lookup in turn, from the first: a task to answer it with (one never completed holds it open).
+        public Func<int, Task<ChatMessage>>? Lookup { get; init; }
+        public int Lookups;
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; return Answer(chatId); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
+            Lookup is { } lookup ? lookup(++Lookups) :
             Find is { } find ? Task.FromResult(find(chatId, messageId)) : throw new InvalidOperationException("unknown_message");
     }
 

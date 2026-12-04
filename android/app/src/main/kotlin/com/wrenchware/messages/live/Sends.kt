@@ -639,20 +639,21 @@ internal class Sends(
         val chatId = send.chatId
         try {
             val receipt = port.sendText(send) { leaving(send) }
-            sent(send, receipt)
+            // A receipt it can't look the copy up by (another conversation's, no id) went all the same: its copy is found by its words.
+            if (SendReading.of(chatId, receipt).kind == SendReading.Kind.Receipt) sent(send, receipt) else accepted(send)
         } catch (e: NoConnectionInTime) {
             refuse(send, NO_CONNECTION, onServer = false)
         } catch (e: CouldNotKeep) {
             notSent(send, COULD_NOT_KEEP, COULD_NOT_KEEP_TO_SEND)
-        } catch (e: OutcomeUnknown) {
-            move(send, Status.Unknown)
-            scope.launch { settle(send) }
-        } catch (e: ServerRefused) {
-            // "Done" means it went through and only what came after failed: never offered again (ProtocolError.cs).
-            if (e.error.done) accepted(send) else refuse(send, e.error.message.ifBlank { COULD_NOT_SEND }, onServer = true)
-        } catch (e: kotlinx.serialization.SerializationException) {
-            // It went (the server answered), and only its receipt could not be read: its own copy is found by its words.
-            accepted(send)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Read as the PC reads it (SendReading): "done" went and is never offered again, a doubt is never refused.
+            when ((SendReading.of(e) ?: throw e).kind) {
+                SendReading.Kind.Unknown -> { move(send, Status.Unknown); scope.launch { settle(send) } }
+                SendReading.Kind.Refused -> refuse(send, (e as? ServerRefused)?.error?.message?.ifBlank { null } ?: COULD_NOT_SEND, onServer = true)
+                SendReading.Kind.Accepted, SendReading.Kind.Receipt -> accepted(send)
+            }
         }
         host.publish(listOf(chatId), "send")
     }

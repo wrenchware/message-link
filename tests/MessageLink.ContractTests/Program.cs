@@ -1649,6 +1649,7 @@ await Suite.Run(AttachmentHoldsChecks.RunAsync);
 await Suite.Run(ComposerWindowChecks.RunAsync);
 await Suite.Run(AttachmentSendChecks.RunAsync);
 await Suite.Run(SendPlanChecks.Run);
+await Suite.Run(SendCasesChecks.RunAsync);
 await Suite.Run(ConversationWindowRestoreChecks.RunAsync);
 await Suite.Run(LocalDataHygieneChecks.RunAsync);
 await Suite.Run(MessengerHistorySearchChecks.RunAsync);

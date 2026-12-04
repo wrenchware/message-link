@@ -3327,7 +3327,7 @@ class LiveInbox(
         const val MESSENGER_ACCOUNT = "messenger:me"
         /** What a conversation that takes no message says in place of the composer, when its provider gives no words of its own. */
         const val CANNOT_REPLY = "This conversation can't be replied to."
-        private val MATCH_WINDOW: Duration = Duration.ofMinutes(2)
+        internal val MATCH_WINDOW: Duration = Duration.ofMinutes(2)
 
         private val order = compareBy<ChatMessage>({ it.timestamp }, { it.sortKey }, { it.id })
         // A row's newest message from a conversation held (rowSource).

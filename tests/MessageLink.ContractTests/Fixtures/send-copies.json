@@ -1,0 +1,672 @@
+{
+  "about": "Which server copy is a send's own: the window's outbox (TakeCopies, its lookups by receipt) and the phone's Outbox.match give these answers, written by the harness's SendCasesChecks and read by the phone's SendCasesTest. A copy with no receipt to say so is a text send's when it is the account's own, has the same words, and is timed from earlySeconds before the send to windowSeconds after it, both ends included. sends: state is sending, accepted, unconfirmed, unknown or refused; file is null for words, photo (photos: how many) or document; held: the copies shown when Send was pressed. copies: at is seconds from the send; own is the account's own. matches: each send's copy, or null.",
+  "earlySeconds": 5,
+  "windowSeconds": 120,
+  "cases": [
+    {
+      "name": "words, on its way",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "sending",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "words, accepted with no receipt",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "words, not confirmed yet",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "unconfirmed",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "words, may not have sent",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "unknown",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "words, never a refused send",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "refused",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "words must be the same",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hello",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "words, never someone else's",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": false,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "window, 5 s before",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": -5,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "window, 6 s before",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": -6,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "window, at its end",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 120,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c"
+      }
+    },
+    {
+      "name": "window, past its end",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "hi",
+          "at": 121,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "held when Send was pressed",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": [
+            "held"
+          ]
+        }
+      ],
+      "copies": [
+        {
+          "id": "held",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        },
+        {
+          "id": "came",
+          "pendingId": null,
+          "words": "hi",
+          "at": 2,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "came"
+      }
+    },
+    {
+      "name": "one copy per send",
+      "sends": [
+        {
+          "id": "a",
+          "words": "twice",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        },
+        {
+          "id": "b",
+          "words": "twice",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "twice",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c",
+        "b": null
+      }
+    },
+    {
+      "name": "two sends, two copies",
+      "sends": [
+        {
+          "id": "a",
+          "words": "twice",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        },
+        {
+          "id": "b",
+          "words": "twice",
+          "state": "accepted",
+          "receipt": null,
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c1",
+          "pendingId": null,
+          "words": "twice",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        },
+        {
+          "id": "c2",
+          "pendingId": null,
+          "words": "twice",
+          "at": 2,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "c1",
+        "b": "c2"
+      }
+    },
+    {
+      "name": "receipt, the copy's id",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": "r1",
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "r1",
+          "pendingId": null,
+          "words": "hi",
+          "at": 2,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "r1"
+      }
+    },
+    {
+      "name": "receipt before a look-alike",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": "r1",
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "x",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        },
+        {
+          "id": "r1",
+          "pendingId": null,
+          "words": "hi",
+          "at": 2,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "r1"
+      }
+    },
+    {
+      "name": "receipt, the copy's pending id",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": "p1",
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "m1",
+          "pendingId": "p1",
+          "words": "hi",
+          "at": 2,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "m1"
+      }
+    },
+    {
+      "name": "receipt's copy not here yet, its words are",
+      "sends": [
+        {
+          "id": "a",
+          "words": "hi",
+          "state": "accepted",
+          "receipt": "r1",
+          "file": null,
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "x",
+          "pendingId": null,
+          "words": "hi",
+          "at": 1,
+          "own": true,
+          "file": null,
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": "x"
+      }
+    },
+    {
+      "name": "a photo, never by its caption",
+      "sends": [
+        {
+          "id": "a",
+          "words": "Look",
+          "state": "accepted",
+          "receipt": null,
+          "file": "photo",
+          "photos": 1,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": "Look",
+          "at": 1,
+          "own": true,
+          "file": "photo",
+          "photos": 1
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "a photo that may not have sent, never by look",
+      "sends": [
+        {
+          "id": "a",
+          "words": "",
+          "state": "unknown",
+          "receipt": null,
+          "file": "photo",
+          "photos": 1,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": null,
+          "at": 1,
+          "own": true,
+          "file": "photo",
+          "photos": 1
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "an album, never by as many photos",
+      "sends": [
+        {
+          "id": "a",
+          "words": "",
+          "state": "accepted",
+          "receipt": null,
+          "file": "photo",
+          "photos": 2,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": null,
+          "at": 1,
+          "own": true,
+          "file": "photo",
+          "photos": 2
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    },
+    {
+      "name": "a file, never by its kind",
+      "sends": [
+        {
+          "id": "a",
+          "words": "",
+          "state": "unknown",
+          "receipt": null,
+          "file": "document",
+          "photos": 0,
+          "held": []
+        }
+      ],
+      "copies": [
+        {
+          "id": "c",
+          "pendingId": null,
+          "words": null,
+          "at": 1,
+          "own": true,
+          "file": "document",
+          "photos": 0
+        }
+      ],
+      "matches": {
+        "a": null
+      }
+    }
+  ]
+}

@@ -65,9 +65,18 @@ internal sealed partial class GoogleMessagesBackend
                     await ConnectAsync(CancellationToken.None);
                     return connected ? null : "not_connected";
                 }
-                catch (Exception failure) { return GoogleMessagesLog.Reason(failure); }
+                catch (Exception failure) { return RestartCode(failure); }
             });
         }
         finally { if (held) Helper.Leave(); }
     }
+
+    /// <summary>What a restart answers when Google refused the saved sign-in or the pairing: only signing in again
+    /// helps.</summary>
+    internal static readonly string RestartSignInRefused = GoogleMessagesLog.Reason(BackendFailure.AuthenticationRequired);
+
+    // The fixed code a restart's failed connect answers. A refusal the window is already renewing invisibly is said as
+    // signing in, not as a refusal: nothing needs doing, and in a moment it reconnects.
+    internal static string RestartCode(Exception failure) =>
+        failure is BackendException { Failure: BackendFailure.AuthenticationRequired, Transient: true } ? "signing_in" : GoogleMessagesLog.Reason(failure);
 }

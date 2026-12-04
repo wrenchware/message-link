@@ -11,6 +11,9 @@ internal sealed partial class GoogleVoiceAccounts
 {
     private GoogleVoiceAccount? Listed(string key) => Accounts.FirstOrDefault(account => account.Key == key);
 
+    /// <summary>What a restart answers when Google refused the saved sign-in: only signing in again helps.</summary>
+    internal const string RestartSignInRefused = "auth_required";
+
     /// <summary>Where every Voice account's helper comes from, one per account; a stand-in in the harness.</summary>
     internal IHelperLauncher Launcher { get; init; } = HelperProcesses.Launcher;
 
@@ -74,7 +77,7 @@ internal sealed partial class GoogleVoiceAccounts
                     // cannot renew it; that recovery is not run from here.
                     GoogleVoiceLog.Write($"restart account={tag} refused reason=user");
                     account.RequireSignIn();
-                    return "auth_required";
+                    return RestartSignInRefused;
                 }
                 catch (Exception failure) when (failure is not OperationCanceledException)
                 {

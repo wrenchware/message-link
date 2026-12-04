@@ -230,7 +230,10 @@ internal static class GoogleMessagesLog
         OperationCanceledException => "cancelled",
         System.ComponentModel.Win32Exception refused => "win32_" + refused.NativeErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
         InvalidOperationException { Message: var code } when SafeReasons.Contains(code) || GooglePairingFailure.IsCode(code) => code,
-        BackendException backend => "backend_" + backend.Failure.ToString().ToLowerInvariant(),
+        BackendException backend => Reason(backend.Failure),
         _ => failure.GetType().Name,
     };
+
+    /// <summary>How a backend failure of this kind is logged.</summary>
+    public static string Reason(BackendFailure failure) => "backend_" + failure.ToString().ToLowerInvariant();
 }

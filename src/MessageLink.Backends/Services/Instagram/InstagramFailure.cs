@@ -53,6 +53,10 @@ internal static class InstagramConnectionFailure
     /// back.</summary>
     public static bool NeedsUser(string? code) => code is not null && Settled.Contains(code);
 
+    /// <summary>Instagram ended the saved session or refused its cookies: only signing in again helps. An account check or
+    /// a suspension is not one.</summary>
+    public static bool SignedOut(string code) => code is "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies";
+
     /// <summary>
     /// The realtime state word from a helper frame as it may be logged: one the helper is known to set, or "other".
     /// </summary>
@@ -71,9 +75,8 @@ internal static class InstagramConnectionFailure
         "request_timeout" => "Instagram took too long to connect. Try Reconnect again later.",
         "challenge_required" or "checkpoint_required" or "consent_required" =>
             "Instagram requires an account check. Open Instagram to complete it, then choose Sign out and Connect here to sign in again.",
-        "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies" when firstSignIn =>
-            "The Instagram sign-in didn't finish. Choose Connect to try again.",
-        "session_expired" or "invalid_session" or "identity_mismatch" or "invalid_cookies" or "missing_cookies" =>
+        var refused when SignedOut(refused) && firstSignIn => "The Instagram sign-in didn't finish. Choose Connect to try again.",
+        var refused when SignedOut(refused) =>
             "Instagram has signed Message Link out. Sign in again on your Message Link Server's page.",
         "account_suspended" => "Instagram reports that this account is suspended.",
         // Message Link already reloads once from the saved sign-in when Instagram asks for this, so reaching here means

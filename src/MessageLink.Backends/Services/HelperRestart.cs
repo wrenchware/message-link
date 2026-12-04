@@ -1,3 +1,7 @@
+using MessageLink.App.Services.GoogleMessages;
+using MessageLink.App.Services.GoogleVoice;
+using MessageLink.App.Services.Instagram;
+using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services;
@@ -162,10 +166,17 @@ internal sealed class HelperRestarts(TimeProvider time, Action<string> log)
         "asking" => Describe(HelperRestartStep.Asking),
         "settled" => Describe(HelperRestartStep.Restarting),
         "waiting" => Describe(HelperRestartStep.Waiting),
-        // The code is for the log (helper restart outcome=), never the row.
+        "failed" when SignInRefused(result.Code) => "Sign in again in Settings. A restart can't fix this.",
+        // Otherwise the code is for the log (helper restart outcome=), never the row.
         "failed" => "The restart didn't work. Try again in a minute.",
         _ => Refused(result.Code),
     };
+
+    /// <summary>Whether a failed restart's code says the service refused the saved sign-in, by each service's own
+    /// codes for that: trying again can't help.</summary>
+    internal static bool SignInRefused(string? code) => code is not null
+        && (InstagramConnectionFailure.SignedOut(code) || MessengerFailure.SignedOut(code)
+            || code == GoogleMessagesBackend.RestartSignInRefused || code == GoogleVoiceAccounts.RestartSignInRefused);
 
     private static string Refused(string? code) => code switch
     {

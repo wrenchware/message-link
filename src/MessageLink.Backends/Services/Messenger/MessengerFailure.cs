@@ -66,6 +66,10 @@ internal static class MessengerFailure
     public static bool IsLoginRefusal(string code) => code is "checkpoint_required" or "challenge_required"
         or "consent_required" or "session_expired" or "missing_cookies";
 
+    // Facebook refused the saved session itself: only signing in again helps. Its checks (checkpoint, challenge,
+    // consent) are done at facebook.com instead.
+    public static bool SignedOut(string code) => code is "session_expired" or "missing_cookies";
+
     // A connect attempt that a second one moments later cannot fix: a login refusal, a helper missing from the install
     // or from another version, or one Windows refused to start (HelperStartFailure).
     public static bool IsDefiniteConnectFailure(Exception failure) => failure is InvalidOperationException { Message: var code } &&
@@ -81,7 +85,7 @@ internal static class MessengerFailure
         "challenge_required" => "Facebook asked for an extra security check. Complete it at facebook.com, then connect again.",
         "consent_required" => "Facebook is waiting for you to accept something. Accept it at facebook.com, then connect again.",
         SessionUnusable => "Message Link can't read its saved Facebook sign-in. Sign in again on your Message Link Server's page.",
-        "session_expired" or "missing_cookies" or SessionGone when saved => "Facebook has signed Message Link out. Sign in again on your Message Link Server's page.",
+        var refused when saved && (SignedOut(refused) || refused == SessionGone) => "Facebook has signed Message Link out. Sign in again on your Message Link Server's page.",
         "session_expired" => "Facebook didn't accept this sign-in. Choose Connect to try again.",
         "missing_cookies" or SessionGone => "The Facebook sign-in didn't finish. Choose Connect to try again.",
         "login_failed" => "Couldn't sign in to Facebook. Check your internet connection and try again.",

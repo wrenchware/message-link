@@ -31,6 +31,7 @@ internal static class HelperRestartChecks
         await InstagramReadOfRequestAsync();
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
+        await SignInRefusedWordedAsync();
     }
 
     private static async Task WaitsForSendsAsync()
@@ -658,11 +659,70 @@ internal static class HelperRestartChecks
         var target = rig.Accounts.RestartTarget(key);
         var code = await target.RestartAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
         Check(code == "auth_required" && rig.Browser.Refreshes == asked);
+        Check(HelperRestarts.Describe(new HelperRestartResult("failed", code, 0)) == "Sign in again in Settings. A restart can't fix this.");
         var account = rig.Accounts.Accounts.Single();
         Check(account.NeedsSignIn && !account.IsConnected && rig.Port.Accounts.Single().State == "Sign in again");
         var refused = new HelperRestartResult("refused", target.Refusal(), 0);
         Check(refused.Code == "needs_sign_in" && HelperRestarts.Describe(refused) == "Needs signing in again in Settings. A restart can't fix that.");
         Console.WriteLine("PASS A Voice restart whose saved sign-in Google refuses stops at Sign in again without renewing it from the browser");
+    }
+
+    // A restart that failed because the service refused the saved sign-in says to sign in again, for every service, by
+    // the code that service's restart answers: Instagram's and Messenger's from a real restart whose login the helper
+    // refuses, Google Messages' from the failures its connect throws, Google Voice's in VoiceRestartRefusedAsync. Every
+    // other failure keeps its sentence, Google's invisible renewal among them, and so does the later refusal.
+    private static async Task SignInRefusedWordedAsync()
+    {
+        const string SignIn = "Sign in again in Settings. A restart can't fix this.";
+        const string Again = "The restart didn't work. Try again in a minute.";
+        static string Failed(string? code) => HelperRestarts.Describe(new HelperRestartResult("failed", code, 0));
+
+        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("invalid_cookies", SignIn), ("login_required", Again), ("challenge_required", Again) })
+        {
+            var root = Path.Combine(Path.GetTempPath(), "messages-instagram-refused-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var protector = new TestKit.XorProtector();
+                var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+                await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
+                using var backend = new InstagramBackend(protector, new Present(), store);
+                backend.Helper.Launcher = new FakeHelper((method, _, _) =>
+                    method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
+                await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                Check(code == refusal && Failed(code) == said);
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        }
+
+        foreach (var (refusal, said) in new[] { ("session_expired", SignIn), ("missing_cookies", SignIn), ("login_failed", Again), ("checkpoint_required", Again) })
+        {
+            var root = Path.Combine(Path.GetTempPath(), "messages-messenger-refused-" + Guid.NewGuid().ToString("N"));
+            try
+            {
+                var protector = new TestKit.XorProtector();
+                var helpers = new FakeHelper((method, _, _) =>
+                    method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
+                using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
+                { MayConnect = () => true, Helper = { Launcher = helpers } };
+                Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+                await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+                var code = await messenger.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                Check(code == refusal && Failed(code) == said);
+            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        }
+
+        // What Google Messages' connect throws when Google refused the sign-in or the pairing, when the window is
+        // renewing it invisibly, and when the phone can't be reached.
+        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("authentication_required"))) == SignIn);
+        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("pairing_lost"))) == SignIn);
+        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Renewing())) == Again);
+        Check(Failed(MessageLink.App.Services.GoogleMessages.GoogleMessagesBackend.RestartCode(MessageLink.App.Services.GoogleMessages.GoogleReadFailure.Map("phone_unavailable"))) == Again);
+        // Anything else, a code nobody gave, and the refusal a later restart meets.
+        Check(Failed("connection_failed") == Again && Failed("unreadable") == Again && Failed(null) == Again);
+        Check(HelperRestarts.Describe(new HelperRestartResult("refused", "needs_sign_in", 0)) == "Needs signing in again in Settings. A restart can't fix that.");
+        Console.WriteLine("PASS A restart that failed because the saved sign-in was refused says to sign in again, for every service, and every other failure says to try again");
     }
 
     // The harness's protector, which runs Reads once, at the next unseal, before it answers.

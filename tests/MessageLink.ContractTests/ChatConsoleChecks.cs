@@ -370,6 +370,7 @@ internal static partial class ChatConsoleChecks
             env.Offer(chat, Msg("x" + n, chat.Id, "text " + n, sender: chat.Id == fam.Id ? "sam" : "them", at: T0.AddSeconds(10 + n)));
         }
         await Until(() => env.Stream.Snapshot().Count == 160 && session.BufferCount == opening + 120);
+        // Fixed: nothing further should reach the sender or reader, and that has no event to wait for, only time for it to happen.
         await Task.Delay(50);
         Check(env.Sender.Resolves == 0 && env.Reader.Reads == 0 && env.Reads.Marks.Count == 0 && env.Reads.Asks == 0 && env.Sender.Sends == 0);
         Check(adds.Values.All(count => count == 1) && adds.Count == 80 && actions.All(a => a == NotifyCollectionChangedAction.Add) && changed.Count == 0);
@@ -396,6 +397,7 @@ internal static partial class ChatConsoleChecks
         env.Offer(alex, Msg("b2", alex.Id, "two", at: T0.AddMinutes(2)));
         env.Offer(alex, Msg("b3", alex.Id, "three", at: T0.AddMinutes(3)));
         await Until(() => env.Stream.Snapshot().Count(e => e.IsBackfill) == 3);
+        // Fixed: a line that should not be printed yet has no event to wait for, only time for it to appear.
         await Task.Delay(50);
         Check(!Lines(session).Any(l => l.Line.Body.Contains("Alex:", StringComparison.Ordinal)));
         env.Clock.Advance(TimeSpan.FromSeconds(2));
@@ -431,7 +433,7 @@ internal static partial class ChatConsoleChecks
         session.Lines.CollectionChanged += (_, _) => most = Math.Max(most, session.Lines.Count);
         env.Stream.Offer(new AppliedBatch([new RealtimeEvent(RealtimeKind.MessageChanged, alex.Id, ids, true, T0)], false,
             new Dictionary<string, ChatSummary> { [alex.Id] = alex }));
-        await Until(() => Lines(session).Any(l => l.Line.Body == "Alex: n2299"), 20);
+        await Until(() => Lines(session).Any(l => l.Line.Body == "Alex: n2299"));
         Check(session.BufferCount == 2049 + opening && session.Lines.Count == 2049 + opening && most <= ConsoleSessionViewModel.TrimAfter + 1);
         lock (Logs) Check(Logs.Contains("console trimmed lines=251"));
         Check(Lines(session)[0].Line.Body == "Alex: n" + (251 - opening));
@@ -500,6 +502,7 @@ internal static partial class ChatConsoleChecks
         env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(true, "The helper stopped."));
         await session.SubmitAsync("maybe");
         await Until(() => Lines(session).Any(l => l.Line.Body == "You → Bob: maybe" && l.SendState == ConsoleSendState.Unknown));
+        // Fixed: a second unknown-outcome note that should not be printed has no event to wait for, only time for it to appear.
         await Task.Delay(300);
         Check(env.Sender.Sends == 2 && Bodies(session).Count(b => b == "Outcome unknown. Check the conversation (/msgs) before sending again.") == 1);
         // A refusal says so, and Up brings the text back.
@@ -539,16 +542,19 @@ internal static partial class ChatConsoleChecks
         Check(Lines(session).Single(l => l.Line.Body == "You → Alex: second").SendState == ConsoleSendState.Sending);
         env.Offer(alex, Msg("real-2", alex.Id, "second", outgoing: true, at: T0.AddSeconds(4)));
         await Until(() => env.Stream.Snapshot().Any(e => e.Message?.Id == "real-2"));
+        // Fixed: an echo that should still be held back has no event to wait for, only time for it to print.
         await Task.Delay(50);
         Check(Lines(session).Count(l => l.Line.Kind == ConsoleLineKind.Outgoing) == 2);
         receipt.SetResult(new SendReceipt(alex.Id, "real-2"));
         await Until(() => Lines(session).Single(l => l.Line.Body == "You → Alex: second").SendState == ConsoleSendState.Sent);
+        // Fixed: a duplicate line that should not appear has no event to wait for, only time for it to print.
         await Task.Delay(50);
         Check(Lines(session).Count(l => l.Line.Kind == ConsoleLineKind.Outgoing) == 2 && env.Sender.Sends == 2);
         // Another device's text in the same conversation is still printed.
         // Held a moment first, while a console send there is not yet confirmed, then printed as its own line.
         env.Offer(alex, Msg("phone", alex.Id, "from my phone", outgoing: true, at: T0.AddSeconds(5)));
         await Until(() => env.Stream.Snapshot().Any(e => e.Message?.Id == "phone"));
+        // Fixed: a line that should still be held back has no event to wait for, only time for it to print.
         await Task.Delay(50);
         Check(!Lines(session).Any(l => l.Line.Body == "You → Alex: from my phone"));
         env.Clock.Advance(ConsoleSessionViewModel.EchoHold);
@@ -602,7 +608,7 @@ internal static partial class ChatConsoleChecks
             env.Stream.Offer(new AppliedBatch([new RealtimeEvent(RealtimeKind.MessageChanged, chat.Id, ids, true, T0)], false,
                 new Dictionary<string, ChatSummary> { [chat.Id] = chat }));
         }
-        await Until(() => session.BufferCount == opening + 500, 20);
+        await Until(() => session.BufferCount == opening + 500);
         Check(session.Lines.Count == opening + 500);
         Check(env.Reads.Marks.Count == 0 && env.Reads.Asks == 0);
         await session.SubmitAsync("/read Alex");
@@ -924,10 +930,11 @@ internal static partial class ChatConsoleChecks
         var slowSession = slow.Build(stuck);
         slowSession.Attach();
         var waiting = slowSession.SubmitAsync("/history");
+        // Fixed: the command waits on a read that never answers, and nothing signals that it has started waiting.
         await Task.Delay(50);
         Check(!waiting.IsCompleted);
         slow.Clock.Advance(ConsoleSessionViewModel.CommandHistoryBudget);
-        await waiting.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(waiting);
         Check(Bodies(slowSession).Last() == "Reading the last day took too long. Try a shorter span, such as /history 24.");
         lock (Logs) Check(Logs.Any(l => l.StartsWith("console history reason=command", StringComparison.Ordinal) && l.EndsWith(" outcome=timeout", StringComparison.Ordinal)));
         Console.WriteLine("PASS Console history: a read slower than its budget is given up on and says so");
@@ -973,12 +980,6 @@ internal static partial class ChatConsoleChecks
 
     private static ActivityEntry Conn(ActivityKind kind, string network) =>
         new(1, kind, T0, null, null, network, null, null, false, null, false, null, null, false, false, false, ActivitySource.State);
-
-    private static async Task Until(Func<bool> condition, int seconds = 10)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
-        while (!condition()) await Task.Delay(10, timeout.Token);
-    }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

@@ -28,7 +28,6 @@ internal static partial class ServerBackupChecks
     private const string Account = "0123456789abcdef0123456789abcdef";
     private const string Profile = "synthetic-profile";
     private const string LocalKey = "synthetic-local-key";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
 
     /// <summary>The methods this suite holds (protocol 26), which the transport's conformance leaves to it.</summary>
     public static bool Owns(string method) => method is ProtocolMethods.ServerBackupStatusRead or ProtocolMethods.ServerBackupRun or ProtocolMethods.ServerBackupPassword;
@@ -711,10 +710,10 @@ internal static partial class ServerBackupChecks
         }
         Check(answers.Count(answer => answer.Started) == 1 && answers.Where(answer => !answer.Started).All(answer => answer == new ServerBackupStarted(false, ServerBackupFailures.Busy)),
             "starts sent together were not one Started and the rest busy");
-        await messenger.Entered.Task.WaitAsync(Patience);
+        await Within(messenger.Entered.Task);
         Check(!await service.IdleAsync(TimeSpan.FromMilliseconds(50)), "a running backup read as idle");
         service.Stop();
-        Check(await service.IdleAsync(Patience), "a stopped backup kept running");
+        Check(await service.IdleAsync(Waits.Patience), "a stopped backup kept running");
         Check(!Directory.EnumerateFiles(made.Folder).Any(), "a stopped backup left a file");
         Check(!Directory.Exists(made.Paths.Snapshots) || !Directory.EnumerateFileSystemEntries(made.Paths.Snapshots).Any(), "a store's copy was left behind");
         Console.WriteLine("PASS A second start while a backup started by hand runs is told busy; stopping the server ends that backup and waits for it, leaving no file and no copy of a store behind");
@@ -1113,8 +1112,8 @@ internal static partial class ServerBackupChecks
         service.StaleNotice = _ => Task.FromResult(Interlocked.Increment(ref told) > 0);
         using var stop = new CancellationTokenSource();
         var schedule = service.RunScheduleAsync(stop.Token);
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (Volatile.Read(ref told) == 0 && waited.Elapsed < TimeSpan.FromSeconds(3)) await Task.Delay(20);
+        await Until(() => Volatile.Read(ref told) != 0, "the stale notice being told");
+        // Fixed: a second notice that should not come has no event to wait for, only time for it to arrive.
         await Task.Delay(200);
         stop.Cancel();
         await schedule;
@@ -1139,14 +1138,14 @@ internal static partial class ServerBackupChecks
         var unknown = RandomNumberGenerator.GetBytes(ClientToken.Length);
         var connect = NetworkEndpoint.Connector(server.Socket, server.Pin, _ => Task.FromResult<byte[]?>(unknown));
         Exception? refused = null;
-        try { await connect(CancellationToken.None).WaitAsync(Patience); }
+        try { await Within(connect(CancellationToken.None)); }
         catch (Exception failure) { refused = failure; }
         Check(refused is ServerRestoredException, "the client was not told the server was restored: " + refused?.GetType().Name + " " + string.Join(" | ", server.Lines.All.Where(line => line.Contains("refused", StringComparison.Ordinal))));
         Check(server.Lines.Count("^protocol connection refused reason=restored$") == 1);
         // Without the record, the same token is only refused.
         server.Host.Devices.Restored = null;
         refused = null;
-        try { await connect(CancellationToken.None).WaitAsync(Patience); }
+        try { await Within(connect(CancellationToken.None)); }
         catch (Exception failure) { refused = failure; }
         Check(refused is UnauthorizedAccessException and not ServerRestoredException);
         Console.WriteLine("PASS A restored server refuses a token it does not know with the word restored, which the client reads as \"This server was restored from an earlier backup. Ask to join again.\"");
@@ -1162,37 +1161,37 @@ internal static partial class ServerBackupChecks
         var lines = new StateImportChecks.Lines();
         using var firstPc = new Scratch();
         using var first = ClientAt(firstPc, server, lines, ProtocolVersion.Current);
-        await first.ConnectAsync().WaitAsync(Patience);
+        await Within(first.ConnectAsync());
         using var secondPc = new Scratch();
         using var second = ClientAt(secondPc, server, lines, ProtocolVersion.Current);
-        await second.ConnectAsync().WaitAsync(Patience);
+        await Within(second.ConnectAsync());
         foreach (var client in new[] { first, second })
         {
             var proxy = new ServerBackupProxy(client);
-            Check((await proxy.StatusAsync().WaitAsync(Patience)).State == ServerBackupStates.On, "a device could not read the status");
+            Check((await Within(proxy.StatusAsync())).State == ServerBackupStates.On, "a device could not read the status");
             Check(await Forbidden(() => proxy.RunAsync()) && await Forbidden(() => proxy.SetPasswordAsync(Password)), "a device managed the backup");
-            Check(await Throws(() => proxy.SetPasswordAsync("short").WaitAsync(Patience)), "a short password was taken");
+            Check(await Throws(() => Within(proxy.SetPasswordAsync("short"))), "a short password was taken");
         }
         Check(backup.Runs == 0 && backup.Password != Password, "a refused call reached the port");
         Check(server.Lines.Count("^protocol server backup refused reason=on_page$") == 4, "no refusal lines");
         // The same methods where the host has one user: they reach the port.
         using (var alone = LoopbackProtocol.Start(new ProtocolServices(Backup: backup), "0.0.0-test"))
         {
-            await alone.Client.ConnectAsync().WaitAsync(Patience);
+            await Within(alone.Client.ConnectAsync());
             var proxy = new ServerBackupProxy(alone.Client);
-            Check((await proxy.RunAsync().WaitAsync(Patience)).Started);
-            await proxy.SetPasswordAsync(Password).WaitAsync(Patience);
+            Check((await Within(proxy.RunAsync())).Started);
+            await Within(proxy.SetPasswordAsync(Password));
             Check(backup.Password == Password && backup.Runs == 1);
-            Check(await Throws(() => proxy.SetPasswordAsync("short").WaitAsync(Patience)) && backup.Password == Password, "a short password reached the port");
+            Check(await Throws(() => Within(proxy.SetPasswordAsync("short"))) && backup.Password == Password, "a short password reached the port");
         }
         using var olderPc = new Scratch();
         using var older = ClientAt(olderPc, server, lines, ProtocolVersion.ServerBackup - 1);
-        await older.ConnectAsync().WaitAsync(Patience);
+        await Within(older.ConnectAsync());
         var old = new ServerBackupProxy(older);
         foreach (var call in new Func<Task>[] { () => old.StatusAsync(), () => old.RunAsync(), () => old.SetPasswordAsync(Password) })
         {
             var unsupported = false;
-            try { await call().WaitAsync(Patience); }
+            try { await Within(call()); }
             catch (NotSupportedException) { unsupported = true; }
             Check(unsupported, "a client of 25 was served the backup");
         }
@@ -1220,17 +1219,17 @@ internal static partial class ServerBackupChecks
         using var pc = new Scratch();
         using (var reader = Session(pc, ProtocolVersion.Current))
         {
-            var view = await reader.LoadAsync().WaitAsync(Patience);
+            var view = await Within(reader.LoadAsync());
             // Settings says nothing while it works (when it wants a look is ServerAttentionChecks').
             Check(view.Page == MessageLink.App.Services.Move.ServerBackupPage.Ready && view.Status!.State == ServerBackupStates.On && !MessageLink.App.Services.Move.ServerBackupWords.WantsALook(view));
         }
         using var olderPc = new Scratch();
         using (var older = Session(olderPc, ProtocolVersion.ServerBackup - 1))
-            Check((await older.LoadAsync().WaitAsync(Patience)).Page == MessageLink.App.Services.Move.ServerBackupPage.TooOld);
+            Check((await Within(older.LoadAsync())).Page == MessageLink.App.Services.Move.ServerBackupPage.TooOld);
         // The server restored from a backup made before this PC joined: its key is unknown there, and the row says so.
         using var lostPc = new Scratch();
         var lost = Session(lostPc, ProtocolVersion.Current);
-        await lost.LoadAsync().WaitAsync(Patience);
+        await Within(lost.LoadAsync());
         var protector = new StateImportChecks.Protector();
         var mark = Path.Combine(server.Root, RestoredMark.FileName);
         await RestoredMark.WriteAsync(mark, protector, new DateTimeOffset(2026, 10, 9, 11, 0, 0, TimeSpan.Zero), new DateTimeOffset(2026, 10, 6, 11, 0, 0, TimeSpan.Zero));
@@ -1238,9 +1237,9 @@ internal static partial class ServerBackupChecks
         var lostId = server.Host.Devices.List(null)[^1].Id;
         Check(await server.Host.Devices.RevokeAsync(lostId));
         // Revoked after the restore: removed, and said as removed. A token the list never had is what a restore leaves.
-        Check((await lost.LoadAsync().WaitAsync(Patience)).Page == MessageLink.App.Services.Move.ServerBackupPage.NotPaired);
+        Check((await Within(lost.LoadAsync())).Page == MessageLink.App.Services.Move.ServerBackupPage.NotPaired);
         File.WriteAllBytes(Path.Combine(lostPc.Root, "Server", RemoteServer.TokenFile), await new TestKit.XorProtector().ProtectAsync(RandomNumberGenerator.GetBytes(ClientToken.Length)));
-        var restoredView = await lost.LoadAsync().WaitAsync(Patience);
+        var restoredView = await Within(lost.LoadAsync());
         Check(restoredView.Page == MessageLink.App.Services.Move.ServerBackupPage.Restored
             && MessageLink.App.Services.Move.ServerBackupWords.Row(restoredView, DateTimeOffset.UtcNow) == "This server was restored from an earlier backup. Connect to it again.");
         lost.Dispose();
@@ -1315,7 +1314,7 @@ internal static partial class ServerBackupChecks
 
     private static async Task<bool> Forbidden(Func<Task> call)
     {
-        try { await call().WaitAsync(Patience); }
+        try { await Within(call()); }
         catch (BackendException failure) when (failure.Failure == BackendFailure.Forbidden) { return true; }
         return false;
     }

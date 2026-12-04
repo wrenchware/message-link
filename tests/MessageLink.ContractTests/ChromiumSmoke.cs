@@ -86,10 +86,11 @@ internal static class ChromiumSmoke
         if (GoogleSignInProfile.TryOpen(profile, out var opened, GoogleSignInProfile.MessagesService) && opened is not null)
         {
             var running = launcher.Launch(opened.Path);
+            // Fixed: the real browser has to finish starting before its pipe is closed, and nothing signals that it has.
             await Task.Delay(1500);
             clock.Restart();
             running.ToBrowser.Dispose();
-            var ended = await Task.WhenAny(running.Exited, Task.Delay(10_000)) == running.Exited;
+            var ended = await Task.WhenAny(running.Exited, Task.Delay(Waits.Patience)) == running.Exited;
             Expect(ended, $"the browser ends when its pipe closes ms={clock.ElapsedMilliseconds}");
             await running.DisposeAsync();
         }

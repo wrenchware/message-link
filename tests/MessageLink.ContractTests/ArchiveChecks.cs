@@ -82,7 +82,7 @@ internal static class ArchiveChecks
                 Check(batch.Count is > 0 and <= 128);
                 streamed.AddRange(batch.Select(Encoding.UTF8.GetString));
                 if (++batches == 1)
-                    await streaming.UpsertAsync("stream", [new(Kind.Message, "late", "late"u8.ToArray())]).WaitAsync(TimeSpan.FromSeconds(5));
+                    await Within(streaming.UpsertAsync("stream", [new(Kind.Message, "late", "late"u8.ToArray())]));
             }
             Check(batches == 3 && streamed.Count == 302 && streamed.Distinct().Count() == 302 && streamed.Contains("late"));
             using (var db = Db(streamingPath))
@@ -186,14 +186,14 @@ internal static class ArchiveChecks
             var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var paced = new GoogleArchive(new MessageArchive(googlePath, protector));
             var warming = paced.LoadAsync("account-1", async () => { paused.TrySetResult(); await resume.Task; });
-            await paused.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(paused.Task);
             Check(!paced.IsLoaded && paced.MessageCount == 0);
             // The catch-up at connect reads crawl records while the paced load is still paused.
             Check(await paced.LoadCrawlStatesAsync("account-1") && paced.CrawlState("c1") is { Done: true } && !paced.IsLoaded);
             paced.RememberMessages("account-1", [new("m1", "c1", "p", "fresh revision", now, "INCOMING_COMPLETE")]);
-            await paced.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(paced.FlushAsync());
             resume.SetResult();
-            Check(await warming.WaitAsync(TimeSpan.FromSeconds(5)) && paced.IsLoaded);
+            Check(await Within(warming) && paced.IsLoaded);
             Check(paced.Search("fresh revision").Single().MessageId == "m1" && paced.Search("lunch").All(h => h.MessageId != "m1"));
             Pass("archive warm-up can pause before reading messages without blocking live writes or replacing newer live data");
 

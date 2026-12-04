@@ -120,7 +120,7 @@ internal static partial class DraftOwnerChecks
         BookCheck(await book.ReturnHeldAsync(box, Held(Group, "Held while signed out")));
         BookCheck(await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group) is null);
         f.Identity.Messenger = A; await f.Owners.RefreshAsync();
-        await WaitAsync(() => f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group).Result?.Text == "Held while signed out");
+        await Until(() => f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, A), "draft", Group).Result?.Text == "Held while signed out");
         box.Close();
 
         static OutgoingMessage Held(string chat, string words) => new("local:" + Guid.NewGuid().ToString("N"), chat, words, DateTimeOffset.UtcNow, OutgoingState.Rejected);
@@ -155,7 +155,7 @@ internal static partial class DraftOwnerChecks
         {
             using var composer = f.Composer();
             await composer.SelectAsync(Group);
-            await WaitAsync(() => composer.IsReady && composer.ChatId == Group);
+            await Until(() => composer.IsReady && composer.ChatId == Group);
             BookCheck(composer.Text == "" && (await f.State.ReadAsync<Draft>(rowA, "draft", Group))?.Text == "Written as A");
             composer.Text = "B is typing";
             BookCheck(await composer.FlushDraftAsync(Group) && (await f.State.ReadAsync<Draft>(DraftOwners.FileUnder(profile, Group, B), "draft", Group))?.Text == "B is typing");
@@ -176,7 +176,7 @@ internal static partial class DraftOwnerChecks
         await window.SelectAsync(X);
         window.Text = "Sent from its own window";
         _ = window.SendCommand.ExecuteAsync(null);
-        await WaitAsync(() => f.Outbox.ForChat(X).Count == 1 && window.Text == "");
+        await Until(() => f.Outbox.ForChat(X).Count == 1 && window.Text == "");
         window.Dispose();
         await main.SelectAsync(X);
         BookCheck(main.Text == "");

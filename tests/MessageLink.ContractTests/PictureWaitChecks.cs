@@ -214,6 +214,7 @@ internal static class PictureWaitChecks
             Check(await cache.ReadAsync("profile", "seen", renewFor: TimeSpan.FromDays(30)) is [4], "renewing read");
             Check(await cache.ReadAsync("profile", "plain") is [5], "plain read");
             // Past both lifetimes and the batched marks, which land after TouchDelay (2 s in the app).
+            // Fixed: the entries' lifetimes and the batched marks are real time, and both have to pass before the reads.
             await Task.Delay(TimeSpan.FromSeconds(2));
             Check(await cache.ReadAsync("profile", "seen") is [4] && await cache.HoldsAsync("profile", "seen"), "renewed entry outlives its first lifetime");
             Check(await cache.ReadAsync("profile", "plain") is null && !await cache.HoldsAsync("profile", "plain"), "plain entry expires");

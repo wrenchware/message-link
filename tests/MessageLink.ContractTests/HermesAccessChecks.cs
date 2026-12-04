@@ -149,12 +149,12 @@ internal static class HermesAccessChecks
             var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             sealer.Hold = hold;
             var removing = backend.ConfigureAsync("http://hermes.test:8642", [new("second", null)]);
-            await sealer.Holding.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(sealer.Holding.Task);
             AgentSetupIssue? late = null;
             try { late = backend.IssueSetupCode("mltest"); }
             catch (ArgumentException) { }
             hold.SetResult();
-            await removing.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(removing);
             await backend.ConfigureAsync("http://hermes.test:8642", [new("second", null), new("mltest", "key-one")]);
             Check(late is null || backend.ProbeSetupCode(AgentReportRules.Hash(late.Code)).Outcome == AgentSetupOutcome.Unknown, "the code issued mid-removal is dead");
             Check(late is null || backend.SetupState("mltest", late.Id) is null, "and unknown to the page");

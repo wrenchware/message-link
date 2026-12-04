@@ -11,8 +11,6 @@ using static HermesChecks;
 // that outlasts the follow, is uncertain. Stop on the server's page asks Hermes to stop exactly the run it showed.
 internal static class HermesRunChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
-
     public static async Task RunAsync()
     {
         await ResumedAsync();
@@ -30,18 +28,6 @@ internal static class HermesRunChecks
     {
         if (!value) throw new Exception($"Assertion failed at HermesRunChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
-
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
-    private static Task Until(Func<bool> condition, string what) => Until(() => Task.FromResult(condition()), what);
 
     private static async Task<ChatMessage[]> Replies(Rig rig) => [.. (await rig.MessagesAsync()).Where(m => !m.IsOutgoing && m.Type is null)];
     private static HermesChecks.Seen[] Reads(Rig rig) => [.. rig.Hermes.Requests.Where(r => r.Method == "GET" && r.Path.EndsWith("/events", StringComparison.Ordinal))];
@@ -184,6 +170,7 @@ internal static class HermesRunChecks
         await Until(async () => (await rig.MessagesAsync()).LastOrDefault()?.Text == HermesTurn.Sentence(HermesFailure.Unknown), "said as uncertain");
         Check((await rig.MessagesAsync()).Single(m => m.IsOutgoing).Delivery.SendState is null, "neither sent nor failed");
         await Until(() => rig.Events.Any(e => e.Kind == RealtimeKind.ChatChanged), "the history told");
+        // Fixed: a resend that should not happen has no event to wait for, only time for it to go out.
         await Task.Delay(100);
         Check(rig.Hermes.Turns == 1, "never sent again");
     }

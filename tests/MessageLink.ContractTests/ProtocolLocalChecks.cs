@@ -45,7 +45,6 @@ internal static class ProtocolLocalChecks
         Sources();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
     private static readonly (TimeSpan, TimeSpan) QuickReconnect = (TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(40));
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
@@ -254,18 +253,18 @@ internal static class ProtocolLocalChecks
         // exit code comes back.
         var cmd = Path.Combine(Environment.SystemDirectory, "cmd.exe");
         var started = ServerProcess.Spawn(cmd, ["/c", "exit", "7"], Environment.SystemDirectory);
-        Check(started.Id > 0 && started.Exited.Wait(Patience) && started.Exited.Result == 7, "the started process's exit code did not come back");
+        Check(started.Id > 0 && started.Exited.Wait(Waits.Patience) && started.Exited.Result == 7, "the started process's exit code did not come back");
         // The flag is accepted, or refused and the start made the ordinary way; both leave a process, and nothing else
         // is known of the job here.
         Console.WriteLine($"INFO server start breakaway={(started.Breakaway ? "yes" : "no")}");
         Check(started.Terminate(), "ending a process that has exited was refused");
         // Packaged runs pass allowBreakaway=false so the server stays in Windows' package job.
         var inJob = ServerProcess.Spawn(cmd, ["/c", "exit", "0"], Environment.SystemDirectory, allowBreakaway: false);
-        Check(!inJob.Breakaway && inJob.Exited.Wait(Patience) && inJob.Exited.Result == 0, "allowBreakaway=false broke away from the job");
+        Check(!inJob.Breakaway && inJob.Exited.Wait(Waits.Patience) && inJob.Exited.Result == 0, "allowBreakaway=false broke away from the job");
         // Ended through the handle its start kept, not looked up by an id another program may have by then: it ends,
         // and ending it again after is no error.
         var running = ServerProcess.Spawn(cmd, ["/c", "ping", "-n", "30", "127.0.0.1"], Environment.SystemDirectory);
-        Check(!running.Exited.IsCompleted && running.Terminate() && running.Exited.Wait(Patience) && running.Exited.Result == 1, "a running process was not ended");
+        Check(!running.Exited.IsCompleted && running.Terminate() && running.Exited.Wait(Waits.Patience) && running.Exited.Result == 1, "a running process was not ended");
         Check(running.Terminate(), "ending it again failed");
         var threw = false;
         try { ServerProcess.Spawn(Path.Combine(Path.GetTempPath(), "no-such-" + Guid.NewGuid().ToString("N") + ".exe"), [], null); }
@@ -337,10 +336,12 @@ internal static class ProtocolLocalChecks
             var gone = new TaskCompletionSource<int>();
             var lines = new Lines();
             var run = LocalQuit.RunAsync(() => Volatile.Read(ref open), host, true, gone.Task, ample, ample, poll, lines.Add);
+            // Fixed: a stop request that should not be sent yet has no event to wait for, only time for it to go out.
             await Task.Delay(150);
             Check(host.Count == 0 && !run.IsCompleted, "the server was asked to stop with a send still in flight");
             Volatile.Write(ref open, 0);
             await Until(() => host.Count == 1, "the server being asked");
+            // Fixed: the quit finishing early has no event to wait for, only time for it to happen.
             await Task.Delay(100);
             Check(!run.IsCompleted, "the quit did not wait for the server to go");
             gone.SetResult(0);
@@ -600,11 +601,13 @@ internal static class ProtocolLocalChecks
             var old = heldCurrent;
             heldCurrent = new Server();
             await old.DisposeAsync();
+            // Fixed: a restart that should not happen has no event to wait for, only time for the watch to make it.
             await Task.Delay(120);
             Check(Volatile.Read(ref heldStarts) == 1 && Volatile.Read(ref heldRelaunches) == 0, "a server closed while the watch was held was restarted or relaunched");
             Volatile.Write(ref restoreWaiting, false);
             Volatile.Write(ref packageClosing, true);
             held.HoldWatch(false);
+            // Fixed: a restart that should not happen has no event to wait for, only time for the watch to make it.
             await Task.Delay(120);
             Check(Volatile.Read(ref heldStarts) == 1, "a server was restarted while the package was closing");
             Volatile.Write(ref packageClosing, false);
@@ -624,6 +627,7 @@ internal static class ProtocolLocalChecks
             }, () => TimeSpan.Zero, QuickReconnect) { Headless = true };
             heldInitial.HoldWatch(true);
             heldInitial.Begin();
+            // Fixed: a server start that should not happen has no event to wait for, only time for it to begin.
             await Task.Delay(150);
             Check(Volatile.Read(ref initialStarts) == 0, "initial attach spawned a server while watch was held");
             heldInitial.HoldWatch(false);
@@ -669,6 +673,7 @@ internal static class ProtocolLocalChecks
             quitting.Quitting();
             quitRunning = false;
             await quitServer.DisposeAsync();
+            // Fixed: a restart that should not happen has no event to wait for, only time for the watch to make it.
             await Task.Delay(200);
             Check(quitStarts == 1, "a server stopped by the quit was started again");
         }
@@ -737,6 +742,7 @@ internal static class ProtocolLocalChecks
         linked.Link.Begin();
         await Within(linked.Link.Ready);
         Check(clock.Elapsed < TimeSpan.FromSeconds(3) && linked.Link.Failure == LinkFailure.Refused && linked.Link.Client.Refused && !linked.Link.State.HasState, "the wait for a refused server did not end at once");
+        // Fixed: a second start that should not happen has no event to wait for, only time for it to begin.
         await Task.Delay(300);
         Check(linked.Starts == 1 && linked.Lines.Count("^server start ms=\\d+ outcome=refused reason=version$") == 1 && linked.Lines.Count("^protocol refused reason=version$") == 1, "a refused server was started again, or the refusal was said twice");
     }

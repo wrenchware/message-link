@@ -180,6 +180,7 @@ internal static class StartupProgressChecks
         Check(ReferenceEquals(tracked, first.Task) && runs.IsRunning("instagram:") && !runs.IsRunning("google-direct:"));
         _ = runs.Track("instagram:", second.Task);
         first.SetResult();
+        // Fixed: a run that should still count as running has no event to wait for, only time for it to be wrongly dropped.
         await Task.Delay(20);
         Check(runs.IsRunning("instagram:"));
         second.SetCanceled();
@@ -218,6 +219,7 @@ internal static class StartupProgressChecks
             Check(failFirst ? backend.Snapshots == 2 : backend.Snapshots == 1);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ChatChanged, "c"));
             await Until(() => Volatile.Read(ref taps) >= (failFirst ? 1 : 2));
+            // Fixed: a second resync that should not happen has no event to wait for, only time for it to happen.
             await Task.Delay(300);
             Check(Resyncs().Length == 1);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.ResyncRequired));
@@ -291,12 +293,6 @@ internal static class StartupProgressChecks
 
     private static string Text(StartupProgress progress) => string.Join("\n", StartupProgress.Describe(progress.Pending()));
     private static bool Near(double value, double expected) => Math.Abs(value - expected) < 1e-9;
-
-    private static async Task Until(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!condition()) await Task.Delay(10, timeout.Token);
-    }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
 

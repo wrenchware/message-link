@@ -70,7 +70,7 @@ internal static class StoreUpdateChecks
         var running = updates.RunAsync(stop.Token);
         await Until(() => store.Checks >= 2);
         stop.Cancel();
-        await running.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(running);
         Check(store.Gap(0) >= Fast.Interval - Slack && store.Downloads == 0);
         Check(updates.Stage == StoreUpdateStage.Idle && !updates.IsReady);
         Check(log.All(line => line == "update check outcome=none available=0 mandatory=0"));
@@ -88,7 +88,7 @@ internal static class StoreUpdateChecks
             var running = updates.RunAsync(stop.Token);
             await Until(() => store.Checks >= 2);
             stop.Cancel();
-            await running.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(running);
         }
         Check(store.Gap(0) >= Fast.AfterFailure - Slack && Fast.AfterFailure > Fast.Interval);
         Check(log.Take(2).All(line => line == "update check outcome=failed_COMException available=0 mandatory=0"));
@@ -101,7 +101,7 @@ internal static class StoreUpdateChecks
             var running = updates.RunAsync(stop.Token);
             await Until(() => downloadFails.Checks >= 2);
             stop.Cancel();
-            await running.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(running);
         }
         Check(downloadFails.Gap(0) >= Fast.AfterFailure - Slack && downloadFails.Downloads >= 1 && !updates.IsReady);
         Check(downloadLog.Take(2).SequenceEqual(["update check outcome=available available=1 mandatory=0", "update download outcome=other_error available=1"]));
@@ -109,15 +109,6 @@ internal static class StoreUpdateChecks
     }
 
     private static readonly TimeSpan Slack = TimeSpan.FromMilliseconds(20);
-
-    private static async Task Until(Func<bool> condition)
-    {
-        for (var waited = 0; !condition(); waited++)
-        {
-            if (waited > 400) throw new TimeoutException("Store update condition not reached");
-            await Task.Delay(5);
-        }
-    }
 
     // The schedule and the person's button at the same moment: the quietness read is held open, so both are inside an
     // attempt together if nothing stops them. Only one gets to the install.
@@ -135,7 +126,7 @@ internal static class StoreUpdateChecks
         await Until(() => Volatile.Read(ref reads) == 1);
         Check(updates.IsReady && await updates.RestartNowAsync() == "in_progress");
         gate.SetResult(Idle());
-        await running.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(running);
         Check(installs == 1 && updates.Stage == StoreUpdateStage.Installing && await updates.RestartNowAsync() == "not_ready");
         Check(StoreUpdatePolicy.Explain("in_progress") == StoreUpdatePolicy.Explain("busy"));
         Console.WriteLine("PASS Store update: the schedule and Restart to update never start two installs; the second is told to wait");
@@ -157,7 +148,7 @@ internal static class StoreUpdateChecks
         }, origin => { installs.Add(origin); return Task.FromResult<string?>(null); }, log.Enqueue, Fast);
         var changes = 0;
         updates.Changed += () => changes++;
-        await updates.RunAsync(new CancellationTokenSource(TimeSpan.FromSeconds(3)).Token);
+        await updates.RunAsync(new CancellationTokenSource(Waits.Patience).Token);
         Check(installs.SequenceEqual(["quiet"]) && polls == 6 && updates.Stage == StoreUpdateStage.Installing);
         Check(store.Checks == 1 && store.Downloads == 1 && updates.Available == 2 && updates.Mandatory == 1);
         Check(log.SequenceEqual([
@@ -177,7 +168,7 @@ internal static class StoreUpdateChecks
         var stages = new List<StoreUpdateStage>();
         StoreUpdates? updates = null;
         updates = new StoreUpdates(store, () => Task.FromResult(Idle()), _ => { stages.Add(updates!.Stage); return Task.FromResult(answers.Dequeue()); }, log.Enqueue, Fast);
-        await updates.RunAsync(new CancellationTokenSource(TimeSpan.FromSeconds(3)).Token);
+        await updates.RunAsync(new CancellationTokenSource(Waits.Patience).Token);
         Check(answers.Count == 0 && stages.All(stage => stage == StoreUpdateStage.Installing));
         Check(log.Count(line => line == "update install deferred reason=unsaved origin=quiet mandatory=0") == 1);
         Console.WriteLine("PASS Store update: an install the quit refuses goes back to ready and is tried again at the next quiet moment");
@@ -196,7 +187,7 @@ internal static class StoreUpdateChecks
         var updates = new StoreUpdates(store, () => Task.FromResult(now), origin => { installs.Add(origin); return Task.FromResult<string?>(null); }, log.Enqueue, Fast);
         using var stop = new CancellationTokenSource();
         var running = updates.RunAsync(stop.Token);
-        for (var waited = 0; !updates.IsReady && waited < 200; waited++) await Task.Delay(5);
+        await Until(() => updates.IsReady);
         Check(updates.IsReady);
         // The schedule polls on another thread here (in the app both run on the interface thread), so the button may
         // meet one of its attempts and be told to wait; it asks again, as a person would.
@@ -209,7 +200,7 @@ internal static class StoreUpdateChecks
         Check(await Press() == "sending" && installs.Count == 0);
         now = now with { Sending = false };
         Check(await Press() is null && installs.SequenceEqual(["person"]) && updates.Stage == StoreUpdateStage.Installing);
-        await running.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(running);
         Check(log.Contains("update install deferred reason=sending origin=person mandatory=0"));
         Console.WriteLine("PASS Store update: Restart to update waits for sends like the schedule, and with nothing pending starts the install at once");
     }
@@ -228,7 +219,7 @@ internal static class StoreUpdateChecks
             installs.Enqueue(origin);
             return origin == "person" ? quit.Task : Task.FromResult<string?>(null);
         }, _ => { }, Fast);
-        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(3));
+        using var stop = new CancellationTokenSource(Waits.Patience);
         var running = updates.RunAsync(stop.Token);
         await Until(() => updates.IsReady);
         // The press may meet one of the schedule's attempts (another thread here) and be told to wait; it asks again.
@@ -245,7 +236,7 @@ internal static class StoreUpdateChecks
         now = Idle();
         quit.SetResult("unsaved");
         Check(await pressed == "unsaved");
-        await running.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(running);
         Check(installs.SequenceEqual(["person", "quiet"]) && updates.Stage == StoreUpdateStage.Installing);
         Console.WriteLine("PASS Store update: a Restart to update the quit refuses leaves the schedule waiting for the next quiet moment");
     }

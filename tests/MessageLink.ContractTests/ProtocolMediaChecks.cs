@@ -314,16 +314,6 @@ internal static partial class ProtocolMediaChecks
     private static MessageAttachment AttachmentOf(string id, string type = "img", string mime = "image/jpeg") =>
         new(id + ".x", type, mime, 10, false, false, false, Id: id);
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("a condition the test waits for never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static string TempFolder()
     {
         var folder = Path.Combine(Path.GetTempPath(), "protocol-media-checks-" + Guid.NewGuid().ToString("N"));
@@ -684,6 +674,7 @@ internal static partial class ProtocolMediaChecks
         var id1 = await raw.SendRequestAsync(ProtocolMethods.AttachmentsSend, held);
         await Within(entered.Task);
         var id2 = await raw.SendRequestAsync(ProtocolMethods.AttachmentsSend, held);
+        // Fixed: a repeat that should not start another send has no event to wait for, only time for it to start.
         await Task.Delay(100);
         Check(fake.CallsOf("send") == 2, "the repeat started another send");
         gate.SetResult();
@@ -1013,7 +1004,7 @@ internal static partial class ProtocolMediaChecks
             await Within(reading.Task);
             source.Cancel();
             Check(await Catch(async () => await sending) is OperationCanceledException, "a cancel during the upload");
-            await WaitUntil(() => rig.Uploads.Count == 0);
+            await Until(() => rig.Uploads.Count == 0);
             Check(rig.Fake.Calls.IsEmpty, "and nothing was sent");
         }
         Console.WriteLine("PASS A failure while the file goes up (its stream, its length, the host refusing, a lost connection) is a plain not-sent failure that never reaches the backend and leaves nothing on the host; a cancel is a cancel");
@@ -1047,7 +1038,7 @@ internal static partial class ProtocolMediaChecks
         rig.Protocol.Client.Close();
         var caught = await Catch(async () => await sending);
         Check(caught is SendException { OutcomeUnknown: true }, "a connection that closes after the send request is an unknown outcome: " + caught);
-        await WaitUntil(() => rig.Uploads.Count == 0);
+        await Until(() => rig.Uploads.Count == 0);
         Check(rig.Fake.CallsOf("send") == 1 && rig.Fake.Sends.IsEmpty, "nothing was retried and nothing finished");
         Console.WriteLine("PASS A connection lost after the send request went out is SendException(outcomeUnknown), never a plain failure, and the host drops the upload when its send ends");
 
@@ -1064,7 +1055,7 @@ internal static partial class ProtocolMediaChecks
         await Within(batchEntered.Task);
         batchRig.Protocol.Client.Close();
         Check(await Catch(async () => await batch) is SendException { OutcomeUnknown: true });
-        await WaitUntil(() => batchRig.Uploads.Count == 0);
+        await Until(() => batchRig.Uploads.Count == 0);
         Check(batchRig.Fake.CallsOf("batch") == 1);
         Console.WriteLine("PASS A batch whose connection is lost after the request is an unknown outcome too");
 
@@ -1458,11 +1449,7 @@ internal static partial class ProtocolMediaChecks
         // next read or the close.
         var timed = new MediaReadCache { Lifetime = TimeSpan.FromMilliseconds(100) };
         await timed.GetAsync("v", Fetch("v", 10), default);
-        for (var waited = 0; timed.Count > 0; waited += 20)
-        {
-            Check(waited < 3000, "an expired read's bytes were held with nothing asking for them");
-            await Task.Delay(20);
-        }
+        await Until(() => timed.Count == 0, "an expired read's bytes were held with nothing asking for them");
         Check(timed.HeldBytes == 0);
 
         // A connection that closes lets go of the bytes it was reading at once, and keeps nothing fetched after: its
@@ -1484,6 +1471,7 @@ internal static partial class ProtocolMediaChecks
         Func<CancellationToken, Task<byte[]>> slow = async _ => { Interlocked.Increment(ref starts); await gate.Task; return [1, 2, 3]; };
         var one = cache.GetAsync("shared", slow, default);
         var two = cache.GetAsync("shared", slow, default);
+        // Fixed: the second caller joining the pending fetch has no signal, only time for it to ask.
         await Task.Delay(50);
         gate.SetResult();
         Check((await Within(one)).AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }) && (await Within(two)).AsSpan().SequenceEqual(new byte[] { 1, 2, 3 }) && starts == 1, "callers that ask together share one fetch");

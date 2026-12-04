@@ -12,7 +12,6 @@ using static HermesChecks;
 // never reaches a log.
 internal static class HermesApprovalChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     private const string Command = "rm -rf /tmp/ml-scratch-PELICAN";
 
     public static async Task RunAsync()
@@ -39,18 +38,6 @@ internal static class HermesApprovalChecks
     {
         if (!value) throw new Exception($"Assertion failed at HermesApprovalChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
-
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
-    private static Task Until(Func<bool> condition, string what) => Until(() => Task.FromResult(condition()), what);
 
     // approval.request as Hermes's session authority writes it in a run's events (gateway/session_pending_controls.py,
     // v0.23.5); the run's id goes around it.
@@ -238,6 +225,7 @@ internal static class HermesApprovalChecks
         var card = await HeldAsync(rig);
         Check(await rig.Backend.AnswerApprovalAsync("hermes:mltest", card.Id, approve: true) == AgentApprovalStates.Unknown, "the answer may not have reached Hermes");
         Check((await StateAsync(rig, card.Id)) is { State: AgentApprovalStates.Unknown, Pending: true }, "said so, and still answerable");
+        // Fixed: an answer that should not be sent again has no event to wait for, only time for it to go out.
         await Task.Delay(100);
         Check(rig.Hermes.Approvals.Length == 1, "never sent again by itself");
         rig.Hermes.BreakApproval = false;
@@ -340,6 +328,7 @@ internal static class HermesApprovalChecks
         var card = await HeldAsync(rig);
         var answer = rig.Backend.AnswerApprovalAsync("hermes:mltest", card.Id, approve: true);
         await Until(() => rig.Hermes.Approvals.Length == 1, "the answer out");
+        // Fixed: Hermes's 0.4 s approval deadline is real time, and it has to pass without closing the card while the answer is out.
         await Task.Delay(600);
         Check((await StateAsync(rig, card.Id))!.State == AgentApprovalStates.Pending, "left to the answer while it is out");
         rig.Hermes.HoldApproval.SetResult();
@@ -359,6 +348,7 @@ internal static class HermesApprovalChecks
         rig.Hermes.BreakApproval = true;
         var card = await HeldAsync(rig);
         Check(await rig.Backend.AnswerApprovalAsync("hermes:mltest", card.Id, approve: true) == AgentApprovalStates.Unknown, "unknown");
+        // Fixed: Hermes's 0.5 s approval deadline is real time, and it has to pass.
         await Task.Delay(700);
         Check((await StateAsync(rig, card.Id))!.State == AgentApprovalStates.Closed, "past the deadline: closed, not expired");
         rig.Hermes.HoldBeforeEnd.SetResult();

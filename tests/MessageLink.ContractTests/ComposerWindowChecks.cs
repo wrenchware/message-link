@@ -37,7 +37,7 @@ internal static class ComposerWindowChecks
         rig.Store.Gate = save.Task;
         // The other member's words are being saved (put back by a send that did not go), so its turn waits.
         composer.RestoreSubmittedText(Chat, "member words");
-        await rig.Store.GateReached.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(rig.Store.GateReached.Task);
         var letting = composer.ReleaseAsync([Chat, Other]);
         Check(!composer.CanSendFiles, "files could be sent to the open member while another member's draft was saved");
         rig.Store.Gate = null;
@@ -68,7 +68,7 @@ internal static class ComposerWindowChecks
         rig.Store.GateReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Store.Gate = save.Task;
         var letting = popout.ReleaseAsync(Chat);
-        await rig.Store.GateReached.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(rig.Store.GateReached.Task);
         link.Plan(Verb.Edit, Answer.LostUnreached);
         Check(await popout.EditScheduledAsync(item.Id) == 0, "the uncertain Edit gave no words back");
         rig.Store.Gate = null;
@@ -102,7 +102,7 @@ internal static class ComposerWindowChecks
         var reading = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
         var read = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var slow = main.EditScheduledAsync(stand.Id, () => { read.TrySetResult(); return reading.Task; });
-        await read.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(read.Task);
         var asked = false;
         var fast = await popout.EditScheduledAsync(stand.Id, () => { asked = true; return Task.FromResult(true); });
         Check(fast is null && !asked, "a second Edit was asked while the first read its files");
@@ -130,13 +130,13 @@ internal static class ComposerWindowChecks
         link.Plan(Verb.Edit, Answer.LostUnreached);
         var edit = link.HoldNext(Verb.Edit);
         var editing = popout.EditScheduledAsync(item.Id);
-        await edit.Reached.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(edit.Reached);
         Check(await popout.ReleaseAsync(Chat), "the window could not let the conversation go");
         popout.Dispose();
         var check = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Sender.PermissionGate = check.Task;
         var opening = main.SelectAsync(Chat);
-        await rig.Sender.PermissionReached.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(rig.Sender.PermissionReached.Task);
         edit.Release();
         Check(await editing == 0, "the uncertain Edit gave no words back");
         rig.Sender.PermissionGate = null;
@@ -168,7 +168,7 @@ internal static class ComposerWindowChecks
         await popout.SelectAsync(Chat);
         var discard = link.HoldNext(Verb.Discard);
         var first = popout.EditScheduledAsync(stand.Id);
-        await discard.Reached.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(discard.Reached);
         var second = main.EditScheduledAsync(stand.Id);
         discard.Release();
         var answers = await Task.WhenAll(first, second);
@@ -195,7 +195,7 @@ internal static class ComposerWindowChecks
         rig.Store.GateReached = new(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Store.Gate = save.Task;
         var letting = composer.ReleaseAsync(Chat);
-        await rig.Store.GateReached.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(rig.Store.GateReached.Task);
         Check(!composer.CanSendFiles, "files could be sent while the window saved its draft to close");
         rig.Store.FailOnce = true;
         save.SetResult();
@@ -227,7 +227,7 @@ internal static class ComposerWindowChecks
             link.Plan(Verb.Edit, Answer.LostUnreached);
             var edit = link.HoldNext(Verb.Edit);
             var editing = popout.EditScheduledAsync(item.Id);
-            await edit.Reached.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(edit.Reached);
             // The window closes as ConversationWindow does: its composer lets the conversation go and is disposed. The
             // main window writes it again, before or after the Edit returns.
             Check(await popout.ReleaseAsync(Chat), "the window could not let the conversation go");

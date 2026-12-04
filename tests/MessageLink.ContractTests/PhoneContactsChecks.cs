@@ -60,7 +60,6 @@ internal static class PhoneContactsChecks
         await using var server = new NetworkRig.Server(extend: services => services with { Events = events, Admin = new ServerPageChecks.Admin() },
             configure: options => options with { PushFolder = Path.Combine(Path.GetTempPath(), "messages-contacts-push-" + Guid.NewGuid().ToString("N")), PushHandler = google });
         await server.StartAsync();
-        var patience = TimeSpan.FromSeconds(4);
         var lines = new StateImportChecks.Lines();
         var roots = new List<string>();
         ProtocolClient ClientAt(string name, int protocol, ServerStateCache? cache = null)
@@ -76,23 +75,23 @@ internal static class PhoneContactsChecks
         try
         {
             using var phone = ClientAt("Pixel", ProtocolVersion.PhoneContacts);
-            await phone.ConnectAsync().WaitAsync(patience);
+            await Within(phone.ConnectAsync());
             var cache = new ServerStateCache();
             using var pc = ClientAt("Office PC", ProtocolVersion.PhoneContacts, cache);
-            await pc.ConnectAsync().WaitAsync(patience);
+            await Within(pc.ConnectAsync());
             using var older = ClientAt("Older PC", ProtocolVersion.PhoneContacts - 1);
-            await older.ConnectAsync().WaitAsync(patience);
-            var pcFeed = await pc.SubscribeEventsAsync(null, null).WaitAsync(patience);
-            var olderFeed = await older.SubscribeEventsAsync(null, null).WaitAsync(patience);
+            await Within(older.ConnectAsync());
+            var pcFeed = await Within(pc.SubscribeEventsAsync(null, null));
+            var olderFeed = await Within(older.SubscribeEventsAsync(null, null));
             var queue = server.Host.PhoneContacts!;
             queue.SearchWait = TimeSpan.FromMilliseconds(400);
 
             // An older client is answered not supported, and never told the signal.
-            Check(await Throws<NotSupportedException>(() => older.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus).WaitAsync(patience)), "a client of 28 was served phoneContacts.status");
-            Check((await pc.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus).WaitAsync(patience)).Phones.Count == 0, "a phone before any turned it on");
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("r0", PhoneContactKinds.New, "Ann", "Lee", Number, "mobile")).WaitAsync(patience)).State
+            Check(await Throws<NotSupportedException>(() => Within(older.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus))), "a client of 28 was served phoneContacts.status");
+            Check((await Within(pc.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus))).Phones.Count == 0, "a phone before any turned it on");
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("r0", PhoneContactKinds.New, "Ann", "Lee", Number, "mobile")))).State
                 == PhoneContactStates.Refused, "a request with no phone to save it was kept");
-            Check((await pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Ann")).WaitAsync(patience)).State == PhoneContactSearchStates.NoPhone);
+            Check((await Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Ann")))).State == PhoneContactSearchStates.NoPhone);
 
             // Pushes on, the phone signed up, then the setting turned on: every device of 29 is told.
             using var rsa = RSA.Create(2048);
@@ -100,52 +99,52 @@ internal static class PhoneContactsChecks
             using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             var point = WebPushEncryption.Point(key);
-            await phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer).WaitAsync(patience);
-            await phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)).WaitAsync(patience);
-            Check(await Throws<Exception>(() => phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, " ")).WaitAsync(patience)), "on with no account");
-            await phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, Account)).WaitAsync(patience);
+            await Within(phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer));
+            await Within(phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
+                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
+            Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, " ")))), "on with no account");
+            await Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, Account)));
             events.AppendSignal(new AccountSignal(AccountSignals.Sims));
             async Task<List<string>> SignalsUntilMarker(ClientEvents feed)
             {
                 var seen = new List<string>();
-                while (await feed.ReadAsync().WaitAsync(patience) is { } item)
+                while (await Within(feed.ReadAsync()) is { } item)
                     if (item.Signal is { } signal) { if (signal.Name == AccountSignals.Sims) break; seen.Add(signal.Name); }
                 return seen;
             }
             Check((await SignalsUntilMarker(pcFeed)).Contains(AccountSignals.PhoneContacts), "a PC of 29 was not told a phone turned it on");
             Check(!(await SignalsUntilMarker(olderFeed)).Contains(AccountSignals.PhoneContacts), "a client of 28 was told a word it does not know");
-            var status = await pc.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus).WaitAsync(patience);
+            var status = await Within(pc.CallAsync<PhoneContactsStatus>(ProtocolMethods.PhoneContactsStatus));
             Check(status.Phones is [{ Name: "Pixel", Account: Account, Connected: true }], "the status: " + JsonSerializer.Serialize(status, ProtocolJson.Options));
 
             // Submitted: kept, the phone (in the background now) woken urgently with a push that names nothing.
-            await phone.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, new(false, false, [], false)).WaitAsync(patience);
+            await Within(phone.CallAsync<ClientStateParams, Done>(ProtocolMethods.ClientStateSet, new(false, false, [], false)));
             var sends = google.Sends.Count;
             var request = new PhoneContactRequest("r1", PhoneContactKinds.New, "Ann", "Lee", Number, "mobile", "Acme");
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request).WaitAsync(patience)).State == PhoneContactStates.Waiting);
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request))).State == PhoneContactStates.Waiting);
             await Until(() => google.Sends.Count > sends, "the phone was not woken");
             var message = JsonNode.Parse(google.Sends[^1])!["message"]!;
             var opened = JsonSerializer.Deserialize<PushMessage>(PushCryptoChecks.Open(Convert.FromBase64String((string)message["data"]!["p"]!), key, point, auth), ProtocolJson.Options)!;
             Check(opened is { Kind: "contacts", ChatId: "", Title: null, Text: null } && (string?)message["android"]!["priority"] == "HIGH", "the wake push: " + google.Sends[^1]);
             // The same id again is the same request, never a second.
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request).WaitAsync(patience)).State == PhoneContactStates.Waiting);
-            Check(await Throws<Exception>(() => pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request with { Id = "r2", Photo = "AAAA" }).WaitAsync(patience)),
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request))).State == PhoneContactStates.Waiting);
+            Check(await Throws<Exception>(() => Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request with { Id = "r2", Photo = "AAAA" }))),
                 "the door took a request the rules refuse");
 
             // Only the phone whose turn it is takes; a take left unanswered is offered again; an answer is kept for the
             // PC.
-            Check((await pc.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).WaitAsync(patience)).Requests.Count == 0, "a PC took the phone's request");
-            var taken = await phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).WaitAsync(patience);
+            Check((await Within(pc.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake))).Requests.Count == 0, "a PC took the phone's request");
+            var taken = await Within(phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake));
             Check(taken.Requests is [{ Id: "r1", Kind: PhoneContactKinds.New, GivenName: "Ann", FamilyName: "Lee", Phone: Number, PhoneType: "mobile", Company: "Acme" }], "the take: " + taken.Requests.Count);
-            Check((await phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).WaitAsync(patience)).Requests is [{ Id: "r1" }], "a take with no answer was not offered again");
-            Check(await Throws<Exception>(() => phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Waiting)).WaitAsync(patience)), "waiting as an answer");
-            await phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Saved, "Ann Lee")).WaitAsync(patience);
+            Check((await Within(phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake))).Requests is [{ Id: "r1" }], "a take with no answer was not offered again");
+            Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Waiting)))), "waiting as an answer");
+            await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Saved, "Ann Lee")));
             // An answer again (the phone's ack lost, its ledger answering a second offer) changes nothing.
-            await phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Already, "Someone")).WaitAsync(patience);
-            var results = await pc.CallAsync<PhoneContactResultsParams, PhoneContactResults>(ProtocolMethods.PhoneContactsResults, new(["r1", "never"])).WaitAsync(patience);
+            await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("r1", PhoneContactStates.Already, "Someone")));
+            var results = await Within(pc.CallAsync<PhoneContactResultsParams, PhoneContactResults>(ProtocolMethods.PhoneContactsResults, new(["r1", "never"])));
             Check(results.Results is [{ Id: "r1", State: PhoneContactStates.Saved, Name: "Ann Lee" }, { Id: "never", State: PhoneContactStates.Unknown }], "the results");
-            Check((await phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).WaitAsync(patience)).Requests.Count == 0, "an answered request was offered again");
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request).WaitAsync(patience)) is { State: PhoneContactStates.Saved },
+            Check((await Within(phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake))).Requests.Count == 0, "an answered request was offered again");
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request))) is { State: PhoneContactStates.Saved },
                 "the same id after its answer made a second request");
 
             // A search: the phone woken urgently, its matches handed to the PC; one it never answers runs out.
@@ -154,19 +153,19 @@ internal static class PhoneContactsChecks
             PhoneContactRequest? search = null;
             await Until(() => (search = phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).Result.Requests.FirstOrDefault(r => r.Kind == PhoneContactKinds.Search)) is not null, "no search to take");
             Check(search!.Query == "Ann", "the search's words");
-            await phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new(search.Id, PhoneContactStates.Saved, Matches: [new("raw-7", "Ann Lee", 2)])).WaitAsync(patience);
-            var found = await searching.WaitAsync(patience);
+            await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new(search.Id, PhoneContactStates.Saved, Matches: [new("raw-7", "Ann Lee", 2)])));
+            var found = await Within(searching);
             Check(found is { State: PhoneContactSearchStates.Answered, Matches: [{ Name: "Ann Lee", Numbers: 2 } match] } && match.Contact.EndsWith(".raw-7", StringComparison.Ordinal), "the search's answer");
             var contactKey = found.Matches![0].Contact;
             // A key the phone never gave, or one from another phone or account, goes nowhere.
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("x1", PhoneContactKinds.AddNumber, Phone: Number, Contact: "raw-7")).WaitAsync(patience)).State == PhoneContactStates.NotFound
-                && (await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("x2", PhoneContactKinds.AddNumber, Phone: Number, Contact: "000000000000.raw-7")).WaitAsync(patience)).State == PhoneContactStates.NotFound,
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("x1", PhoneContactKinds.AddNumber, Phone: Number, Contact: "raw-7")))).State == PhoneContactStates.NotFound
+                && (await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, new("x2", PhoneContactKinds.AddNumber, Phone: Number, Contact: "000000000000.raw-7")))).State == PhoneContactStates.NotFound,
                 "a contact key from elsewhere was kept");
             await Until(() => google.Sends.Count > sends, "the search did not wake the phone");
             Check((string?)JsonNode.Parse(google.Sends[^1])!["message"]!["android"]!["priority"] == "HIGH", "a search's wake was not urgent");
-            Check((await pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Bea")).WaitAsync(patience)).State == PhoneContactSearchStates.NoAnswer,
+            Check((await Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("Bea")))).State == PhoneContactSearchStates.NoAnswer,
                 "a search the phone never answered");
-            Check(await Throws<Exception>(() => pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("A")).WaitAsync(patience)), "a one-letter search");
+            Check(await Throws<Exception>(() => Within(pc.CallAsync<PhoneContactSearchParams, PhoneContactSearch>(ProtocolMethods.PhoneContactsSearch, new("A")))), "a one-letter search");
 
             // The PC's own service: told at once when the phone answers within its wait, later when it does not, and
             // nothing again by itself.
@@ -185,22 +184,22 @@ internal static class PhoneContactsChecks
                 await phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new(next.Id, PhoneContactStates.Already, "Ann Lee"));
             });
             var told = new List<PhoneContactState>();
-            var quick = await pcService.SubmitAsync(new("p1", PhoneContactKinds.AddNumber, Phone: Number, PhoneType: "work", Contact: contactKey), later: told.Add).WaitAsync(patience);
-            await answering.WaitAsync(patience);
+            var quick = await Within(pcService.SubmitAsync(new("p1", PhoneContactKinds.AddNumber, Phone: Number, PhoneType: "work", Contact: contactKey), later: told.Add));
+            await Within(answering);
             Check(quick is { State: PhoneContactStates.Already, Name: "Ann Lee" } && told.Count == 0, "an answer within the wait: " + quick.State);
             pcService.Settle = TimeSpan.FromMilliseconds(100);
-            var slow = await pcService.SubmitAsync(new("p2", PhoneContactKinds.Photo, Phone: Number, Photo: Convert.ToBase64String([0x89, 0x50, 0x4e, 0x47])), later: told.Add).WaitAsync(patience);
+            var slow = await Within(pcService.SubmitAsync(new("p2", PhoneContactKinds.Photo, Phone: Number, Photo: Convert.ToBase64String([0x89, 0x50, 0x4e, 0x47])), later: told.Add));
             Check(slow.State == PhoneContactStates.Waiting && told.Count == 0, "a request the phone had not answered");
-            var photo = (await phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake).WaitAsync(patience)).Requests.Single();
+            var photo = (await Within(phone.CallAsync<PhoneContactTake>(ProtocolMethods.PhoneContactsTake))).Requests.Single();
             Check(photo is { Id: "p2", Kind: PhoneContactKinds.Photo, Photo: "iVBORw==" }, "the photo's bytes");
-            await phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("p2", PhoneContactStates.Saved)).WaitAsync(patience);
+            await Within(phone.CallAsync<PhoneContactDoneParams, Done>(ProtocolMethods.PhoneContactsDone, new("p2", PhoneContactStates.Saved)));
             await Until(() => told.Count == 1, "the later answer was never told");
             Check(told[0] is { Id: "p2", State: PhoneContactStates.Saved }, "the later answer");
 
             // Turned off: nothing offered, nothing taken.
-            await phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(false)).WaitAsync(patience);
+            await Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(false)));
             await Until(() => pcService.PhoneAsync().Result is null, "the PC still offered it with the phone's setting off");
-            Check((await pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request with { Id = "r9" }).WaitAsync(patience)).State == PhoneContactStates.Refused);
+            Check((await Within(pc.CallAsync<PhoneContactRequest, PhoneContactState>(ProtocolMethods.PhoneContactsSubmit, request with { Id = "r9" }))).State == PhoneContactStates.Refused);
 
             var all = server.Lines.All.Concat(lines.All).ToList();
             Check(all.Any(line => line.StartsWith("phone contacts submitted kind=new", StringComparison.Ordinal)) && all.Any(line => line.StartsWith("phone contacts done kind=new outcome=saved", StringComparison.Ordinal)),
@@ -365,16 +364,6 @@ internal static class PhoneContactsChecks
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
             if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
         throw new InvalidOperationException("Repository root not found.");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(4)) throw new Exception("Never held: " + what);
-            await Task.Delay(20);
-        }
     }
 
     private static async Task<bool> Throws<T>(Func<Task> action) where T : Exception

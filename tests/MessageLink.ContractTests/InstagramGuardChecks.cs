@@ -35,7 +35,7 @@ internal static class InstagramGuardChecks
 
     private static async Task<Exception?> Catch(Func<Task> action)
     {
-        try { await action().WaitAsync(TimeSpan.FromSeconds(30)); return null; }
+        try { await Within(action()); return null; }
         catch (Exception ex) { return ex; }
     }
 
@@ -107,6 +107,7 @@ internal static class InstagramGuardChecks
         Check(RemoteSearchRules.MinimumLength == 3 && RemoteSearchRules.PerProvider == TimeSpan.FromMilliseconds(900), "the search rules were changed");
         // While one waits for its turn, another is refused (rate limited, transient) rather than queued behind it.
         var waiting = search.SearchAsync("acct", "third", Ask, CancellationToken.None);
+        // Fixed: the first search has to be waiting for its turn before the second asks, and nothing signals that it is.
         await Task.Delay(100);
         var refused = await Catch(() => search.SearchAsync("acct", "fourth", Ask, CancellationToken.None));
         Check(refused is BackendException { Failure: BackendFailure.RateLimited, Transient: true }, "a flood was queued: " + refused?.GetType().Name);
@@ -200,6 +201,7 @@ internal static class InstagramGuardChecks
         await signingOutOf.PersistGuardAsync();
         await WritesOf(signingOutOf).WaitAsync();
         var signingOut = signingOutOf.SignOutAsync();
+        // Fixed: a sign-out that should not finish yet has no event to wait for, only time for it to finish.
         await Task.Delay(200);
         Check(!signingOut.IsCompleted, "a sign-out was done before its release was written");
         WritesOf(signingOutOf).Release();

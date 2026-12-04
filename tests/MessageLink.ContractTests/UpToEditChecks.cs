@@ -83,14 +83,14 @@ internal static class UpToEditChecks
         // Under way: a second Up asks nothing and says nothing.
         Check(f.Up.Choose() is null && f.Log.Count == 0);
         f.Actions.Answer(new(false, [], [], CanEdit: true, MaxEditLength: 1234));
-        var start = await Settled(begin);
+        var start = await Within(begin);
         Check(start is { } s && ReferenceEquals(s.Message, message) && s.MaxEditLength == 1234 && s.Epoch?.Profile is not null && f.Log.Count == 0);
         Check(f.Up.Choose()?.Id == "mine" && f.Actions.MenuReads == 1);
         // A press soon after reuses the read rather than asking the service again (a second read would start at once,
         // and nothing here would answer it).
         var again = f.Up.BeginAsync(message);
         Check(f.Actions.MenuReads == 1, "a second press read the menu again");
-        Check(await Settled(again) is not null);
+        Check(await Within(again) is not null);
         Check(!f.Composer.IsEditing && f.Sender.Sends == 0);
         Console.WriteLine("PASS Up to edit: one menu read, a second Up meanwhile does nothing, and the message, profile and edit length come back for the view to begin the edit");
     }
@@ -101,7 +101,7 @@ internal static class UpToEditChecks
         var begin = f.Up.BeginAsync(f.Up.Choose()!);
         await f.Actions.Asked(1);
         f.Actions.Answer(new(false, [], [], CanEdit: false));
-        Check(await Settled(begin) is null && f.Log.SequenceEqual(["edit shortcut none reason=not_editable"]));
+        Check(await Within(begin) is null && f.Log.SequenceEqual(["edit shortcut none reason=not_editable"]));
         Console.WriteLine("PASS Up to edit: the service saying the message can't be edited gives edit shortcut none reason=not_editable");
     }
 
@@ -112,14 +112,14 @@ internal static class UpToEditChecks
         await f.Actions.Asked(1);
         f.Screen.Closed = true;
         f.Actions.Answer(new(false, [], [], CanEdit: true));
-        Check(await Settled(begin) is null && f.Log.Count == 0);
+        Check(await Within(begin) is null && f.Log.Count == 0);
         // Closed wins even over a refusal.
         await using var refused = await Fixture.OpenAsync(Messenger);
         var refusing = refused.Up.BeginAsync(refused.Up.Choose()!);
         await refused.Actions.Asked(1);
         refused.Screen.Closed = true;
         refused.Actions.Answer(new(false, [], [], CanEdit: false));
-        Check(await Settled(refusing) is null && refused.Log.Count == 0);
+        Check(await Within(refusing) is null && refused.Log.Count == 0);
         Console.WriteLine("PASS Up to edit: the view closing while the service is asked ends it silently");
     }
 
@@ -142,7 +142,7 @@ internal static class UpToEditChecks
             await f.Actions.Asked(1);
             await change(f);
             f.Actions.Answer(new(false, [], [], CanEdit: true));
-            Check(await Settled(begin) is null && f.Log.SequenceEqual(["edit shortcut none reason=changed"]), what);
+            Check(await Within(begin) is null && f.Log.SequenceEqual(["edit shortcut none reason=changed"]), what);
         }
         // In a merged conversation the conversation stays the same while its sending member changes: that is the route
         // that moved, not the conversation.
@@ -152,14 +152,14 @@ internal static class UpToEditChecks
         await merged.Actions.Asked(1);
         Check(merged.History.SelectSendRoute(merged.Other.Id) && merged.History.ActiveChatId == active && merged.History.SendChatId == merged.Other.Id);
         merged.Actions.Answer(new(false, [], [], CanEdit: true));
-        Check(await Settled(switching) is null && merged.Log.SequenceEqual(["edit shortcut none reason=changed"]), "merged route");
+        Check(await Within(switching) is null && merged.Log.SequenceEqual(["edit shortcut none reason=changed"]), "merged route");
         // A photo staged meanwhile is not one of them: the composer edit's own guard is the view's.
         await using var photo = await Fixture.OpenAsync(Messenger);
         var staged = photo.Up.BeginAsync(photo.Up.Choose()!);
         await photo.Actions.Asked(1);
         photo.PhotoWaiting = true;
         photo.Actions.Answer(new(false, [], [], CanEdit: true));
-        Check(await Settled(staged) is not null && photo.Log.Count == 0);
+        Check(await Within(staged) is not null && photo.Log.Count == 0);
         Console.WriteLine("PASS Up to edit: another route, the window leaving the front, words typed, a reply chosen, an edit begun or a dialog opened during the read each give reason=changed");
     }
 
@@ -168,7 +168,7 @@ internal static class UpToEditChecks
         await using var f = await Fixture.OpenAsync(Messenger);
         f.Actions.Throwing = true;
         Exception? thrown = null;
-        try { await Settled(f.Up.BeginAsync(f.Up.Choose()!)); }
+        try { await Within(f.Up.BeginAsync(f.Up.Choose()!)); }
         catch (InvalidOperationException failure) { thrown = failure; }
         f.Actions.Throwing = false;
         Check(thrown is not null && f.Up.Choose()?.Id == "mine");
@@ -270,7 +270,7 @@ internal static class UpToEditChecks
         }
         public async Task Asked(int reads)
         {
-            await asked.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            await Within(asked.Task);
             Check(MenuReads == reads);
         }
         public void Answer(MessageActionOptions options) => pending!.SetResult(options);
@@ -314,8 +314,6 @@ internal static class UpToEditChecks
 
     // Every awaited read has a deadline: one the code under check never finishes fails here rather than holding the
     // run.
-    private static Task<T> Settled<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(2));
-
     private sealed class Tokens : IAccessTokenStore
     {
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");

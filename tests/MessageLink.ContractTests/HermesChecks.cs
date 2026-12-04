@@ -14,7 +14,6 @@ using MessageLink.Core.Services;
 // a wrong key, 404 for an unknown profile. Nothing here reaches a network.
 internal static class HermesChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
 
     /// <summary>The Hermes and repeat methods: the other protocol suites leave them to these.</summary>
     public static bool Owns(string method) => method is MessageLink.Protocol.ProtocolMethods.AccountsHermesConfigure or MessageLink.Protocol.ProtocolMethods.AccountsHermesNewConversation
@@ -65,16 +64,6 @@ internal static class HermesChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at HermesChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
     }
 
     // ---- The fake Hermes ----
@@ -423,16 +412,6 @@ internal static class HermesChecks
         Check(summary.Network == "Hermes" && summary.Title == "Mltest" && summary.Type == "single" && !summary.IsReadOnly, "the thread's row");
     }
 
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
     private static async Task StreamingAsync()
     {
         await using var rig = await Rig.StartAsync();
@@ -560,6 +539,7 @@ internal static class HermesChecks
             // the save is refused.
             Check((await rig.Backend.GetMessagesAsync("hermes:mltest")).Items.All(m => m.Text != HermesBackend.NewConversationNote), "a refused new conversation changed the thread");
             await Until(() => rig.Backend.AnyConnected, "the profile checked");
+            // Fixed: a greeting that should not be sent has no event to wait for, only time for it to go out.
             await Task.Delay(100);
             Check(!rig.Log.Any(l => l.StartsWith("hermes greeted", StringComparison.Ordinal)) && rig.Hermes.Turns == 0,
                 "a held thread was greeted or sent to");
@@ -784,12 +764,14 @@ internal static class HermesChecks
         var save = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         rig.Sealer.Hold = save;
         var saving = rig.Backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-two"), new("other", null)]);
-        await rig.Sealer.Holding.Task.WaitAsync(Patience);
+        await Within(rig.Sealer.Holding.Task);
         rig.Hermes.HoldChecks.SetResult();
+        // Fixed: the held check's answer is applied only after the check has had time to return, and nothing signals that.
         await Task.Delay(100);
         save.SetResult();
         await saving;
         await Until(() => rig.Backend.State.Agents.Single(a => a.Name == "mltest").Status == "key_rejected", "the new key refused");
+        // Fixed: a line from the old key that should not be written has no event to wait for, only time for it to land.
         await Task.Delay(50);
         Check((await rig.Backend.GetMessagesAsync("hermes:mltest")).Items.Count == 0, "no line from the old key's answer");
         Check(!rig.Log.Any(l => l.StartsWith("hermes greeted", StringComparison.Ordinal)), "nobody greeted");
@@ -805,12 +787,14 @@ internal static class HermesChecks
         Check(!rig.Events.Any(e => e.IsNewMessage == true), "no notification for it");
         Check(rig.Hermes.Turns == 0, "no Hermes turn spent");
         await Until(() => rig.Backend.State.Agents.Single(a => a.Name == "other").Status == "no_profile", "the refused profile checked");
+        // Fixed: a line that should not be written has no event to wait for, only time for it to land.
         await Task.Delay(50);
         Check((await rig.Backend.GetMessagesAsync("hermes:other")).Items.Count == 0, "no line for a profile Hermes refused");
 
         // Once: a restart's first check finds the line.
         await rig.RestartAsync();
         await Until(() => rig.Log.Count(l => l.StartsWith("hermes profile state=connected", StringComparison.Ordinal)) >= 2, "the restart's first check");
+        // Fixed: a second greeting that should not be written has no event to wait for, only time for it to land.
         await Task.Delay(50);
         Check((await rig.Backend.GetMessagesAsync("hermes:mltest")).Items.Select(m => m.Id).SequenceEqual([line.Id]), "still the one line after a restart");
         Check(rig.Log.Count(l => l.StartsWith("hermes greeted", StringComparison.Ordinal)) == 1, "greeted once");
@@ -856,6 +840,7 @@ internal static class HermesChecks
         Check(rig.Backend.State.Agents.Single().Status == "unreachable", "the profile's state");
         // Asked again on Hermes's slow steps, never in a fast loop.
         var models = rig.Hermes.Requests.Count(r => r.Path.EndsWith("/models"));
+        // Fixed: a retry that should not happen has no event to wait for, only time for it to arrive.
         await Task.Delay(300);
         Check(rig.Hermes.Requests.Count(r => r.Path.EndsWith("/models")) == models, "no fast retry");
     }
@@ -869,6 +854,7 @@ internal static class HermesChecks
         Check(!permission.Allowed && permission.Reason.Contains("rejected", StringComparison.Ordinal), "the composer says the key was refused");
         Check(rig.Hermes.Turns == 0, "nothing is sent with a refused key");
         var checks = rig.Hermes.Requests.Count;
+        // Fixed: a request that should not be made has no event to wait for, only time for it to arrive.
         await Task.Delay(200);
         Check(rig.Hermes.Requests.Count == checks, "a refused key is not asked again until it changes");
         await rig.Backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one")]);
@@ -1095,6 +1081,7 @@ internal static class HermesChecks
         Check(sent.Id == receipt.PendingMessageId && sent.Delivery.SendState is null, "kept, neither Sent nor Failed");
         Check(messages.Last().Text == "Hermes stopped answering. Your message may not have reached it.", "said as uncertain");
         Check(!rig.Events.Any(e => e.Kind == RealtimeKind.MessageDeleted), "never taken back as refused");
+        // Fixed: a third turn that should not start has no event to wait for, only time for it to begin.
         await Task.Delay(200);
         Check(rig.Hermes.Turns == 2 && rig.Hermes.Starts.Select(s => s.Key).Distinct().Count() == 1 && rig.Hermes.Starts[0].Key is { Length: 32 },
             "asked once more with the same key, never a third time");
@@ -1105,6 +1092,7 @@ internal static class HermesChecks
         rig.Hermes.Runs.DurableKeys = false;
         await rig.Backend.SendTextAsync("hermes:mltest", "and the other");
         await Until(async () => (await rig.MessagesAsync()).Count(m => m.Type == "system") == 2, "the second note");
+        // Fixed: a request that should not be made has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(rig.Hermes.Turns == 3, "not asked again without durable keys");
 
@@ -1130,6 +1118,7 @@ internal static class HermesChecks
         await rig.Backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one")]);
         await Until(() => rig.Backend.State.Agents.Single().Status == "connected", "the new key checked");
         rig.Hermes.HoldWrongKeyCheck.SetResult();
+        // Fixed: the ignored late answer leaves nothing to wait on, only time for it to be wrongly applied.
         await Task.Delay(300);
         Check(rig.Backend.State.Agents.Single().Status == "connected", "the old key's late 401 is ignored");
     }

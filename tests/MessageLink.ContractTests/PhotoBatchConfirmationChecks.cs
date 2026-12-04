@@ -60,7 +60,7 @@ internal static class PhotoBatchConfirmationChecks
         var outcome = await sending;
         Check(outcome is { Handled: 3, Failed: null } && asked.SequenceEqual([0, 1, 2]));
         ready.SetResult(true);
-        for (var wait = 0; wait < 100 && backend.Texts.Count == 0; wait++) await Task.Delay(10);
+        await Until(() => backend.Texts.Count != 0, "the words being sent");
         Check(backend.Texts.SequenceEqual(["Synthetic words"]));
         backend.Rows = [.. copies, Message(backend.Chat.Id, "server-words", 4) with { Text = "Synthetic words", Attachments = [], PendingId = "pending:txn-text" }];
         await history.ApplyEventsAsync(backend, [], true, default);
@@ -109,7 +109,7 @@ internal static class PhotoBatchConfirmationChecks
         var id = outbox.SendWhenReady(backend.Chat.Id, "Synthetic words", ready.Task);
         Check(outbox.Find(id) is { State: OutgoingState.Sending });
         ready.SetResult(false);
-        for (var wait = 0; wait < 100 && outbox.Find(id) is not null; wait++) await Task.Delay(10);
+        await Until(() => outbox.Find(id) is null, "the words being withdrawn");
         Check(outbox.Find(id) is null && backend.Texts.Count == 0 && outbox.TakeRejected(backend.Chat.Id) is null);
         Console.WriteLine("PASS Words held for photos that were not all sent are withdrawn unsent, for the composer to take back");
     }

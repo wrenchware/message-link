@@ -34,22 +34,15 @@ internal static class ServerLimitsChecks
         var heard = new System.Collections.Concurrent.ConcurrentQueue<MessageLink.Core.Services.RealtimeEvent>();
         using var lifetime = new CancellationTokenSource();
         var pump = feed.RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, lifetime.Token);
+        // Fixed: a feed that should not run yet has no event to wait for, only time for it to start.
         await Task.Delay(50);
         Check(google.Runs == 0 && messenger.Runs == 0, "a feed ran before the gate opened");
         feed.OpenPassive();
         messenger.Emit(new(MessageLink.Core.Services.RealtimeKind.ChatChanged, "messenger:one"));
-        for (var waited = 0; !heard.Any(change => change.ChatId == "messenger:one"); waited += 10)
-        {
-            Check(waited < 2000, "the passive feed was not heard");
-            await Task.Delay(10);
-        }
+        await Until(() => heard.Any(change => change.ChatId == "messenger:one"), "the passive feed being heard");
         Check(google.Runs == 0, "Google's feed ran before the restore let it go");
         feed.Open();
-        for (var waited = 0; google.Runs == 0; waited += 10)
-        {
-            Check(waited < 2000, "Google's feed never ran after the restore");
-            await Task.Delay(10);
-        }
+        await Until(() => google.Runs != 0, "Google's feed running after the restore");
         lifetime.Cancel();
         try { await pump; } catch (OperationCanceledException) { }
         // Both servers let the others go on each way the restore is skipped and while it is held: the ledger
@@ -72,14 +65,11 @@ internal static class ServerLimitsChecks
         {
             var latePump = lateFeed.RunAsync((_, _) => Task.CompletedTask, lateLifetime.Token);
             lateFeed.OpenPassive();
+            // Fixed: a feed that should not run yet has no event to wait for, only time for it to start.
             await Task.Delay(50);
             paired = true;
             lateFeed.Open();
-            for (var waited = 0; unpaired.Runs == 0; waited += 10)
-            {
-                Check(waited < 2000, "Google paired during a hold never ran after the restore");
-                await Task.Delay(10);
-            }
+            await Until(() => unpaired.Runs != 0, "Google, paired during a hold, running after the restore");
             lateLifetime.Cancel();
             try { await latePump; } catch (OperationCanceledException) { }
         }
@@ -95,14 +85,11 @@ internal static class ServerLimitsChecks
         {
             var firstPump = firstFeed.RunAsync((_, _) => Task.CompletedTask, firstLifetime.Token);
             firstFeed.Open();
+            // Fixed: a feed that should not run with nothing paired has no event to wait for, only time for it to start.
             await Task.Delay(50);
             Check(first.Runs == 0, "Google's feed ran with nothing paired");
             firstPaired = true;
-            for (var waited = 0; first.Runs == 0; waited += 10)
-            {
-                Check(waited < 2000, "Google paired after the restore never ran");
-                await Task.Delay(10);
-            }
+            await Until(() => first.Runs != 0, "Google, paired after the restore, running");
             firstLifetime.Cancel();
             try { await firstPump; } catch (OperationCanceledException) { }
         }
@@ -347,7 +334,7 @@ internal static class ServerLimitsChecks
         await Within(client.ConnectAsync());
 
         var held = Enumerable.Range(0, 3).Select(i => Catch(() => chats.GetChatAsync("chat-" + i))).ToArray();
-        while (Volatile.Read(ref entered) < 3) await Task.Delay(2);
+        await Until(() => Volatile.Read(ref entered) >= 3, "the three requests being in flight");
         // Over the ceiling: refused before anything runs, as a transient unavailable. A mutation refused this way did
         // not happen, and is not in the journal.
         var refused = await Catch(() => chats.GetChatAsync("chat-over"));

@@ -410,7 +410,7 @@ internal static class StateImportChecks
 
     private static async Task<Exception?> Catch(Func<Task> action)
     {
-        try { await action().WaitAsync(TimeSpan.FromSeconds(10)); return null; }
+        try { await Within(action()); return null; }
         catch (Exception ex) { return ex; }
     }
 

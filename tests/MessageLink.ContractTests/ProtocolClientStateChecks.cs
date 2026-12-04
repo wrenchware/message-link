@@ -36,8 +36,6 @@ internal static class ProtocolClientStateChecks
         Guards();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private static readonly string[] Methods = [ProtocolMethods.ClientStateSet];
 
     /// <summary>Whether a catalogue method is one of these: the other protocol suites leave it to this one.</summary>
@@ -548,6 +546,7 @@ internal static class ProtocolClientStateChecks
         await Until(() => rig.State.Clients == 0 && !rig.State.Present, "the host to lose the connection");
         current = S(true, true, [], false);
         reporter.Changed();
+        // Fixed: a change that should not reach a host that is down has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(!rig.State.Busy, "a change reached a host that was down");
         rig.Down = false;
@@ -559,6 +558,7 @@ internal static class ProtocolClientStateChecks
         using var slowClient = slow.NewClient();
         using var slowReporter = new ClientStateReporter(slowClient, () => current) { RetryDelay = TimeSpan.FromSeconds(30), MaxRetryDelay = TimeSpan.FromSeconds(30) };
         slowReporter.Start();
+        // Fixed: the reporter has to be backing off before the connection returns, and nothing signals that it is.
         await Task.Delay(150);
         Check(!slow.State.Present && slow.Connections == 0);
         var clock = Stopwatch.StartNew();

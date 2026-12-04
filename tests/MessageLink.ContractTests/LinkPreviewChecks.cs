@@ -55,7 +55,7 @@ internal static class LinkPreviewChecks
         Check(!source.LastToken.IsCancellationRequested);
         selected.Deselect();
         Check(source.LastToken.IsCancellationRequested);
-        await source.CancellationObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(source.CancellationObserved.Task);
 
         var many = new Reader { Rows = Enumerable.Range(0, 250).Select(index => Reader.Message($"m{index}", index, "https://example.test/item")).ToArray() };
         using var bounded = new ConversationViewModel(many, new());
@@ -70,7 +70,7 @@ internal static class LinkPreviewChecks
         using var restored = new ConversationViewModel(savedSource, new ConversationCache(), copies: savedCopies);
         var opening = restored.OpenAsync(savedSource.Chat);
         // The held thread copy is recalled off the interface thread: its drawing follows a moment after the opening begins.
-        for (var waits = 0; waits < 500 && !(restored.IsShowingSavedHistory && restored.Messages.Count == savedSource.Rows.Count(row => !row.IsHidden)); waits++) await Task.Delay(10);
+        await Until(() => restored.IsShowingSavedHistory && restored.Messages.Count == savedSource.Rows.Count(row => !row.IsHidden), "the saved history being shown");
         Check(restored.IsShowingSavedHistory && restored.Messages.Count > 0 && savedSource.Requests.Count == 0 && !opening.IsCompleted);
         savedSource.HistoryPending.SetResult(new(savedSource.Rows, true, "older", null));
         await opening;

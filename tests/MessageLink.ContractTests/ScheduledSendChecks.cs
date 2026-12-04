@@ -413,6 +413,7 @@ internal static class ScheduledSendChecks
         Check(history.Messages[0].ShowReceipt && history.Messages[1].IsScheduled && history.Messages[2].IsScheduled);
         var row = history.Messages[1];
         await rig.MoveAsync(TimeSpan.FromMinutes(10));
+        // Fixed: a second send that should not happen has no event to wait for, only time for it to go out.
         await Task.Delay(200);
         // The same row carries on as the send: same id, no longer scheduled.
         Check(rig.Sender.Sends == 1 && history.Messages.Count(item => item.Message.Id == sooner.Id) == 1);

@@ -364,10 +364,10 @@ internal static partial class ServerBackupChecks
         var now = DateTimeOffset.UtcNow.AddHours(25);
         var scheduled = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", _ => { }, new BackupClock(now))
         { FileServer = new SmbFileServer(14459), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
-        using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+        using (var stop = new CancellationTokenSource())
         {
             var loop = scheduled.RunScheduleAsync(stop.Token);
-            while (scheduled.Settings.LastSuccess != now && !stop.IsCancellationRequested) await Task.Delay(20);
+            await Until(() => scheduled.Settings.LastSuccess == now, "the scheduled backup succeeding");
             stop.Cancel(); await loop;
         }
         Check(scheduled.Settings.LastSuccess == now && scheduled.Settings.NextDue(now, true) == now.AddHours(24));
@@ -376,10 +376,11 @@ internal static partial class ServerBackupChecks
         now = now.AddHours(25);
         var unavailable = new ServerBackupService(made.Paths, made.Protector, null, new Messenger(), "9.9.9", failures.Add, new BackupClock(now))
         { FileServer = new SmbFileServer(1), FirstCheck = TimeSpan.Zero, Poll = TimeSpan.FromMilliseconds(20) };
-        using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10)))
+        using (var stop = new CancellationTokenSource())
         {
             var loop = unavailable.RunScheduleAsync(stop.Token);
-            while (unavailable.Settings.LastFailureAt != now && !stop.IsCancellationRequested) await Task.Delay(20);
+            await Until(() => unavailable.Settings.LastFailureAt == now, "the unavailable endpoint failing");
+            // Fixed: a second failure that should not be recorded has no event to wait for, only time for it to happen.
             await Task.Delay(120);
             stop.Cancel(); await loop;
         }

@@ -325,7 +325,7 @@ internal static class HelperRestartChecks
             frames.Writer.TryWrite(JsonSerializer.Deserialize<JsonElement>(frame));
             return Task.CompletedTask;
         }, () => { });
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        using var deadline = new CancellationTokenSource(Waits.Patience);
         var send = requests.CallAsync("ui.sendText", null, deadline.Token, priority: true);
         var sendFrame = await frames.Reader.ReadAsync(deadline.Token);
         // Under a send: not closed, and the send is answered as usual.
@@ -402,7 +402,7 @@ internal static class HelperRestartChecks
                     if (replaced == "resume") replacement = await backend.Helper.StartAsync("instagram:", null, default, token);
                     throw new InvalidOperationException("account_check");
                 };
-                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(backend.RestartAsync(force: false));
                 if (replaced == "preflight")
                     Check(code == HelperRestarts.Busy && abandoned == 0 && backend.Helper.IsCurrent(replacement!) && !helpers.Started[0].HasExited
                         && !helpers.Started[1].HasExited && HelperConnection.LiveCount == live + 2 && backend.RestartRefusal() is null);
@@ -445,9 +445,9 @@ internal static class HelperRestartChecks
             backend.Helper.Launcher = helpers;
             running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
             var send = running.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
-            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            await Until(() => backend.Helper.MutationsInFlight != 0);
             for (var attempt = 0; attempt < 4; attempt++)
-                Check(await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4)) == HelperRestarts.Busy);
+                Check(await Within(backend.RestartAsync(force: false)) == HelperRestarts.Busy);
             Check(backend.Helper.IsCurrent(running) && backend.RestartRefusal() is null);
             await running.DisposeAsync();
             try { await send; } catch (Exception) { }
@@ -491,8 +491,8 @@ internal static class HelperRestartChecks
             clock.Advance(TimeSpan.FromMinutes(3));
             var running = backend.Helper.Current!;
             send = running.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
-            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
-            Check(await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4)) == HelperRestarts.Busy);
+            await Until(() => backend.Helper.MutationsInFlight != 0);
+            Check(await Within(backend.RestartAsync(force: false)) == HelperRestarts.Busy);
             Check(backend.Helper.IsCurrent(running) && backend.RecoveryAttemptsUsed == 0);
             await running.DisposeAsync();
         }
@@ -550,12 +550,12 @@ internal static class HelperRestartChecks
                 came.TrySetResult(start);
             };
             var restart = backend.RestartAsync(force: false);
-            var startDone = await came.Task.WaitAsync(TimeSpan.FromSeconds(4));
-            if (raced) for (var i = 0; i < 400 && !backend.Helper.IsRestarting; i++) await Task.Delay(5);
+            var startDone = await Within(came.Task);
+            if (raced) await Until(() => backend.Helper.IsRestarting);
             go.SetResult();
-            await startDone.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(startDone);
             var send = started!.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
-            await restart.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(restart);
             answer.SetResult();
             var sent = false;
             try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
@@ -616,12 +616,12 @@ internal static class HelperRestartChecks
                     // A stop declined for want of budget never pauses; the bound lets the check fail rather than hang.
                     if (await Task.WhenAny(pausing.Task, Task.Delay(TimeSpan.FromSeconds(2))) == pausing.Task) paused.SetResult();
                 };
-                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(backend.RestartAsync(force: false));
                 Check(code == HelperRestarts.Busy);
-                await resumed.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(resumed.Task);
                 var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
                 Check(backend.IsConnected && logins == Math.Max(1, spentBefore) + 1 && backend.RecoveryAttemptsUsed == spentBefore + 1);
-                for (var i = 0; i < 200 && HelperConnection.LiveCount != live + 1; i++) await Task.Delay(5);
+                await Until(() => HelperConnection.LiveCount == live + 1);
                 Check(HelperConnection.LiveCount == live + 1);
             }
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
@@ -679,24 +679,24 @@ internal static class HelperRestartChecks
                 if (Interlocked.CompareExchange(ref stage, 1, 0) == 0)
                 {
                     running.Kill();
-                    for (var i = 0; i < 400 && backend.Recovering.IsCompleted; i++) await Task.Delay(5);
+                    await Until(() => !backend.Recovering.IsCompleted);
                     reconnecting.SetResult(new InstagramAccountLifecycle(backend).ResumeAsync());
                     return;
                 }
                 // The Reconnect reads once recovery has looked and taken its turn back.
-                for (var i = 0; i < 400 && handedBack.GetValue(backend) is not null; i++) await Task.Delay(5);
+                await Until(() => handedBack.GetValue(backend) is null);
                 // A resume of recovery's own once the Reconnect has connected, should it get that far, goes on only
                 // once a send is on its way.
                 if (backend.IsConnected) await Task.WhenAny(sending.Task, Task.Delay(TimeSpan.FromSeconds(2)));
             };
-            Check(await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4)) == HelperRestarts.Busy);
-            var reconnect = await reconnecting.Task.WaitAsync(TimeSpan.FromSeconds(4));
-            Check(await reconnect.WaitAsync(TimeSpan.FromSeconds(4)) == 0);
+            Check(await Within(backend.RestartAsync(force: false)) == HelperRestarts.Busy);
+            var reconnect = await Within(reconnecting.Task);
+            Check(await Within(reconnect) == 0);
             var connected = backend.Helper.Current!;
             var send = connected.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
-            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
+            await Until(() => backend.Helper.MutationsInFlight != 0);
             sending.TrySetResult();
-            await backend.Recovering.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(backend.Recovering);
             answer.SetResult();
             var sent = false;
             try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
@@ -748,25 +748,25 @@ internal static class HelperRestartChecks
                 return Task.CompletedTask;
             };
             helpers.Started[^1].Kill();
-            await first.Task.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(first.Task);
             Check(await new InstagramAccountLifecycle(backend).ResumeAsync() == 0 && backend.IsConnected);
             await backend.Helper.EnterAsync();
             Task standing;
             try
             {
                 go.Set();
-                for (var i = 0; i < 400 && backend.Recovering.IsCompleted; i++) await Task.Delay(5);
+                await Until(() => !backend.Recovering.IsCompleted);
                 standing = backend.Recovering;
                 Check(!standing.IsCompleted);
                 helpers.Started[^1].Kill();
-                await second.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(second.Task);
             }
             finally { backend.Helper.Leave(); }
-            await standing.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(standing);
             Check(Volatile.Read(ref abandoned) == 0 && backend.RestartRefusal() == HelperSlot.Reconnecting);
             var newer = backend.Recovering;
             later.SetResult();
-            await newer.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(newer);
             Check(backend.IsConnected && Volatile.Read(ref abandoned) == 0 && helpers.Started.Count == 3);
         }
         finally
@@ -811,12 +811,12 @@ internal static class HelperRestartChecks
                 helpers.Started[^1].Kill();
                 pausing.Task.Wait(TimeSpan.FromSeconds(4));
             };
-            var restored = await new InstagramAccountLifecycle(backend).RestoreAsync(() => false).WaitAsync(TimeSpan.FromSeconds(8));
+            var restored = await Within(new InstagramAccountLifecycle(backend).RestoreAsync(() => false));
             Check(restored.Conversations == 0 && pausing.Task.IsCompleted);
             Check(Volatile.Read(ref abandoned) == 0 && backend.RestartRefusal() == HelperSlot.Reconnecting);
             var recovery = backend.Recovering;
             later.SetResult();
-            await recovery.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(recovery);
             Check(backend.IsConnected && Volatile.Read(ref abandoned) == 0 && helpers.Started.Count == 2);
         }
         finally
@@ -857,8 +857,8 @@ internal static class HelperRestartChecks
             Check(await new InstagramAccountLifecycle(backend).ResumeAsync() == 0 && backend.IsConnected);
             var connected = backend.Helper.Current!;
             var send = connected.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
-            for (var i = 0; i < 200 && backend.Helper.MutationsInFlight == 0; i++) await Task.Delay(5);
-            Check(await backend.ResumeAsync(automatic: true).WaitAsync(TimeSpan.FromSeconds(4)) == 0);
+            await Until(() => backend.Helper.MutationsInFlight != 0);
+            Check(await Within(backend.ResumeAsync(automatic: true)) == 0);
             answer.SetResult();
             var sent = false;
             try { await send.WaitAsync(TimeSpan.FromSeconds(4)); sent = true; } catch (Exception) { }
@@ -895,7 +895,7 @@ internal static class HelperRestartChecks
             var chatId = identity.Chat("t1");
             Check(await backend.CanMarkReadAsync(chatId));
             chats.SetValue(backend, new[] { inbox with { Folder = "pending" } });
-            using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            using var deadline = new CancellationTokenSource(Waits.Patience);
             try
             {
                 await backend.MarkReadAsync(chatId, identity.Message("m1"), deadline.Token);
@@ -934,12 +934,12 @@ internal static class HelperRestartChecks
             var restart = rig.Accounts.RestartTarget(key).RestartAsync(false);
             if (reading is not null)
             {
-                await reading.WaitAsync(TimeSpan.FromSeconds(4));
-                await rig.Accounts.SignOutAsync(key).WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(reading);
+                await Within(rig.Accounts.SignOutAsync(key));
                 rig.Protector.Release();
             }
-            var code = await restart.WaitAsync(TimeSpan.FromSeconds(4));
-            if (signOut is not null) await signOut.WaitAsync(TimeSpan.FromSeconds(4));
+            var code = await Within(restart);
+            if (signOut is not null) await Within(signOut);
             Check(code == "not_started" && rig.Accounts.Accounts.Count == 0 && !rig.Accounts.KnownAccountKeys.Contains(key));
         }
         Console.WriteLine("PASS A Voice account signed out while its restart runs answers not started, and nothing throws");
@@ -959,7 +959,7 @@ internal static class HelperRestartChecks
         var asked = rig.Browser.Refreshes;
         Interlocked.Exchange(ref refusing, 1);
         var target = rig.Accounts.RestartTarget(key);
-        var code = await target.RestartAsync(false).WaitAsync(TimeSpan.FromSeconds(4));
+        var code = await Within(target.RestartAsync(false));
         Check(code == "auth_required" && rig.Browser.Refreshes == asked);
         Check(HelperRestarts.Describe(new HelperRestartResult("failed", code, 0), MessageLink.Protocol.ProviderScopes.Voice(key)) == "Sign in again in Settings. A restart can't fix this.");
         var account = rig.Accounts.Accounts.Single();
@@ -996,7 +996,7 @@ internal static class HelperRestartChecks
                 backend.Helper.Launcher = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
                 await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
-                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(backend.RestartAsync(force: false));
                 Check(code == refusal && Failed("instagram:", code) == said);
                 // The next Restart on a suspended account is turned away before it starts, and says the same.
                 if (refusal == "account_suspended")
@@ -1023,7 +1023,7 @@ internal static class HelperRestartChecks
                 await using var backend = new InstagramBackend(protector, new Present(), store);
                 backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
                 running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
-                var code = await backend.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(backend.RestartAsync(force: false));
                 Check(code is not null && code.StartsWith("saved_session_", StringComparison.Ordinal) && backend.Helper.IsCurrent(running)
                     && Failed("instagram:", code) == "Message Link can't read its saved Instagram sign-in. Sign in again on your Message Link Server's page.");
             }
@@ -1049,7 +1049,7 @@ internal static class HelperRestartChecks
                 Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
                 // A saved session that is there but can't be read is refused before the helper is touched.
                 await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync(refusal == "saved_session_unreadable" ? "{\"cookies\":"u8.ToArray() : "{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
-                var code = await messenger.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(messenger.RestartAsync(force: false));
                 Check(code == refusal && Failed("messenger:", code) == said);
             }
             finally { try { Directory.Delete(root, true); } catch (IOException) { } }
@@ -1077,7 +1077,7 @@ internal static class HelperRestartChecks
                 if (renewing) google.SignInRefused += (_, _) => { };
                 Directory.CreateDirectory(Path.GetDirectoryName(google.Files.SessionFile)!);
                 await File.WriteAllBytesAsync(google.Files.SessionFile, await protector.ProtectAsync("{}"u8.ToArray()));
-                var code = await google.RestartAsync(force: false).WaitAsync(TimeSpan.FromSeconds(4));
+                var code = await Within(google.RestartAsync(force: false));
                 Check((answered is null ? code is not null && code != "signing_in" && !HelperRestarts.SignInRefused(code) : code == answered) && Failed("google-direct:", code) == said);
             }
             finally

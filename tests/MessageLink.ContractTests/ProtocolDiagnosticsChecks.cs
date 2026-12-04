@@ -132,7 +132,7 @@ internal static class ProtocolDiagnosticsChecks
         Check(remote.Latest().Helpers.Count == 0 && remote.Latest().Holdings.Count == 0 && slow.Reads == 1, "a second call while a read was on its way started another");
         release.SetResult(Sample());
         ServerDiagnostics seen = remote.Latest();
-        for (var attempt = 0; attempt < 200 && seen.Holdings.Count == 0; attempt++) { await Task.Delay(10); seen = remote.Latest(); }
+        await Until(() => (seen = remote.Latest()).Holdings.Count != 0, "the diagnostics read arriving");
         Check(seen.Helpers.Count == 2 && seen.Holdings.Count == 2, "the answer never arrived");
 
         // A read that fails keeps the last answer, whether it throws at once or later, and nothing escapes.
@@ -172,8 +172,7 @@ internal static class ProtocolDiagnosticsChecks
         var talker = new HelperConnection(Shell, "/d /c \"(echo SECRET words)1>&2 & exit 2\"") { Scope = talking };
         try
         {
-            var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(10);
-            while (talker.LastError?.Contains("SECRET", StringComparison.Ordinal) != true && DateTime.UtcNow < deadline) await Task.Delay(50);
+            await Until(() => talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true, "the helper's error text");
             var read = await source.ReadAsync();
             var snapshot = HelperConnection.Snapshot();
             Check(read.Helpers.Select(helper => helper.Scope).SequenceEqual(snapshot.Select(status => status.Scope)), "the helpers are the registry's, in its order");

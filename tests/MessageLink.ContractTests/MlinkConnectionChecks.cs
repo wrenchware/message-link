@@ -33,8 +33,6 @@ internal static class MlinkConnectionChecks
         await ThisPcWordsAsync();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at MlinkConnectionChecks.cs:{line}{(what is null ? "" : " " + what)}");
@@ -92,7 +90,7 @@ internal static class MlinkConnectionChecks
     private static ServerSearch Nowhere(string root) => new()
     {
         Windows = true, DataRoot = root, PipeSuffix = ".mlinkcheck" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4)), ServerRunning = () => false,
-        ConnectWait = Patience, StartWait = Patience, AppProtector = new Xor(), Join = new JoinOptions("Test terminal") { ConnectTimeout = Patience },
+        ConnectWait = Waits.Patience, StartWait = Waits.Patience, AppProtector = new Xor(), Join = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience },
     };
 
     private static async Task<(NetworkServer Host, Clock Clock, List<string> Log)> HostAsync(string folder, bool page = false)
@@ -107,12 +105,7 @@ internal static class MlinkConnectionChecks
     // The server's page, approving the first request that waits, and the finish code it then shows.
     private static async Task<string?> ApproveFirstAsync(NetworkServer host)
     {
-        var clock = Stopwatch.StartNew();
-        while (host.Joins.Waiting().Count == 0)
-        {
-            if (clock.Elapsed > Patience) return null;
-            await Task.Delay(5);
-        }
+        await Until(() => host.Joins.Waiting().Count > 0, "a join request waiting for approval");
         return (await host.Joins.ApproveAsync(host.Joins.Waiting()[0].Id, "page")).FinishCode;
     }
 
@@ -231,7 +224,7 @@ internal static class MlinkConnectionChecks
         await using var _ = host;
         var terminal = new Terminal(scratch.Sub("home"));
         var name = $"127.0.0.1:{host.Port}";
-        var options = new JoinOptions("Test terminal") { ConnectTimeout = Patience };
+        var options = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience };
 
         // A code the server never gave: said plainly, nothing kept.
         Check(await JoinCommand.RunAsync(terminal.Context, JoinLink.Line(name, host.Fingerprint, "22222-22222"), options, CancellationToken.None) == 1
@@ -306,7 +299,7 @@ internal static class MlinkConnectionChecks
     private static async Task JoinRoutesAsync()
     {
         using var scratch = new Scratch();
-        var options = new JoinOptions("Test terminal") { ConnectTimeout = Patience };
+        var options = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience };
 
         // The home address takes the connection and drops it before TLS: the code was never presented, so the Tailscale
         // name is tried, and that server refuses this version after its upgrade: said at once, with what to do.
@@ -468,14 +461,14 @@ internal static class MlinkConnectionChecks
         var (host, hostClock, _) = await HostAsync(scratch.Sub("server"), page: true);
         await using var __ = host;
         var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var terminal = new Terminal(scratch.Sub("home"), question => question.Contains("finish code", StringComparison.Ordinal) ? finish.Task.Wait(Patience) ? finish.Task.Result : null : null);
+        var terminal = new Terminal(scratch.Sub("home"), question => question.Contains("finish code", StringComparison.Ordinal) ? finish.Task.Wait(Waits.Patience) ? finish.Task.Result : null : null);
         // An earlier server, replaced only once this one lets the terminal in.
         var earlier = new JoinedServer(new Uri("wss://old.lan:8787/v1/socket"), RandomNumberGenerator.GetBytes(32));
         await terminal.Store.StoreAsync(earlier, RandomNumberGenerator.GetBytes(32));
         var earlierReplica = Replica(terminal.Folder, earlier.ServerId);
         var name = $"127.0.0.1:{host.Port}";
         var approving = Task.Run(async () => finish.TrySetResult(await ApproveFirstAsync(host)));
-        var joined = await JoinCommand.RunAsync(terminal.Context, name, new JoinOptions("Test terminal") { ConnectTimeout = Patience }, CancellationToken.None);
+        var joined = await JoinCommand.RunAsync(terminal.Context, name, new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience }, CancellationToken.None);
         await approving;
         Check(joined == 0 && terminal.Text.Contains($"Joined {name}, in place of old.lan. Run mlink to open your conversations.", StringComparison.Ordinal), terminal.Text);
         Check(terminal.Text.Contains("On the server's page, approve \"Test terminal\". Check that it shows the code ", StringComparison.Ordinal)
@@ -495,7 +488,7 @@ internal static class MlinkConnectionChecks
         hostClock.Now += JoinRequests.UnansweredSpacing;
         var wrong = new Terminal(terminal.Folder, question => question.Contains("finish code", StringComparison.Ordinal) ? "222-222" : null);
         var approvingAgain = Task.Run(() => ApproveFirstAsync(host));
-        Check(await JoinCommand.RunAsync(wrong.Context, name, new JoinOptions("Test terminal") { ConnectTimeout = Patience }, CancellationToken.None) == 1
+        Check(await JoinCommand.RunAsync(wrong.Context, name, new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience }, CancellationToken.None) == 1
             && wrong.Text.Contains("The finish code didn't match the server's, so this terminal kept nothing.", StringComparison.Ordinal) && wrong.Asked.Count == NetworkEndpoint.FinishTries, wrong.Text);
         await approvingAgain;
         Check(File.ReadAllBytes(terminal.Store.BindingPath).SequenceEqual(before), "a join that did not finish replaced the saved server");
@@ -518,7 +511,7 @@ internal static class MlinkConnectionChecks
             && declined.Text.Contains($"To join it later, run mlink join 127.0.0.1:{host.Port}.", StringComparison.Ordinal) && !declined.Store.Exists, declined.Text);
 
         var finish = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var terminal = new Terminal(scratch.Sub("home"), question => question.Contains("finish code", StringComparison.Ordinal) ? finish.Task.Wait(Patience) ? finish.Task.Result : null : "y");
+        var terminal = new Terminal(scratch.Sub("home"), question => question.Contains("finish code", StringComparison.Ordinal) ? finish.Task.Wait(Waits.Patience) ? finish.Task.Result : null : "y");
         var approving = Task.Run(async () => finish.TrySetResult(await ApproveFirstAsync(host)));
         await using (var link = await ServerConnector.ConnectAsync(terminal.Context, search, CancellationToken.None))
         {

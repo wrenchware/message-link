@@ -72,26 +72,14 @@ internal static class ServerRouteChecks
         Console.WriteLine("PASS Beside an invoker .NET refuses the proxy, the certificate callback, credentials and cookies before connecting, takes the endpoint's other options, and leaves the invoker to its owner");
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ServerRouteChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static async Task<Exception?> Catch(Func<Task> action)
     {
-        try { await action().WaitAsync(Patience); return null; }
+        try { await action().WaitAsync(Waits.Patience); return null; }
         catch (Exception ex) { return ex; }
     }
 
@@ -355,11 +343,11 @@ internal static class ServerRouteChecks
         await using var door = new Door();
         var echoPort = ((IPEndPoint)echo.LocalEndpoint).Port;
         door.Decide = target => target == "server/n1:8787" ? (TailnetAnswer.Open, echoPort) : (TailnetAnswer.NoDevice, 0);
-        await using (var open = await TailnetDial.OpenAsync(door.Port, door.Secret, TailnetDial.Target("server", "n1", 8787), CancellationToken.None).WaitAsync(Patience))
+        await using (var open = await Within(TailnetDial.OpenAsync(door.Port, door.Secret, TailnetDial.Target("server", "n1", 8787), CancellationToken.None)))
         {
             await open.WriteAsync("ping"u8.ToArray());
             var back = new byte[4];
-            await open.ReadExactlyAsync(back).AsTask().WaitAsync(Patience);
+            await Within(open.ReadExactlyAsync(back).AsTask());
             Check(Encoding.ASCII.GetString(back) == "ping" && door.Targets.Last() == "server/n1:8787", "the door did not pass the bytes on");
         }
         echo.Stop();
@@ -411,7 +399,7 @@ internal static class ServerRouteChecks
         var lines = new Lines();
         var dialer = new ServerDialer([Failing("home", Refused), good.Route("tailnet")], lines.Add) { HeadStart = TimeSpan.FromSeconds(3) };
         var clock = Stopwatch.StartNew();
-        var (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        var (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         Check(route == "tailnet" && dialer.Preferred == "tailnet" && dialer.LastRoute == "tailnet" && stream is SslStream { IsAuthenticated: true }, route);
         Check(clock.Elapsed < TimeSpan.FromSeconds(2), "a failed route did not start the next at once");
         Check(lines.Count("^protocol route failed route=home reason=refused$") == 1 && lines.Count("^protocol route outcome=ok route=tailnet ms=\\d+$") == 1, string.Join(" | ", lines.All()));
@@ -420,7 +408,7 @@ internal static class ServerRouteChecks
         // Home answers with another certificate (something else at that address): the tailnet is still tried, and wins.
         lines = new Lines();
         dialer = new ServerDialer([other.Route("home"), good.Route("tailnet")], lines.Add) { HeadStart = TimeSpan.FromSeconds(3) };
-        (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         Check(route == "tailnet" && lines.Count("^protocol route failed route=home reason=certificate$") == 1, string.Join(" | ", lines.All()));
         await stream.DisposeAsync();
 
@@ -430,7 +418,7 @@ internal static class ServerRouteChecks
         // One route behaves as a plain connection: the certificate refused, or the connection made.
         Check(await Catch(() => new ServerDialer([other.Route("home")]).OpenAsync("server.lan", Trust, CancellationToken.None)) is CertificateMismatchException);
         var single = new ServerDialer([good.Route("home")]);
-        (stream, route) = await single.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        (stream, route) = await Within(single.OpenAsync("server.lan", Trust, CancellationToken.None));
         Check(route == "home" && single.LastRoute == "home");
         await stream.DisposeAsync();
         Check(await Catch(() => new ServerDialer([]).OpenAsync("server.lan", Trust, CancellationToken.None)) is ServerUnreachableException { Failures.Count: 0 });
@@ -449,16 +437,16 @@ internal static class ServerRouteChecks
         // Both good: the first in order wins inside its head start, and the other is never started.
         var lines = new Lines();
         var dialer = new ServerDialer([Home(), Tailnet()], lines.Add) { HeadStart = TimeSpan.FromSeconds(3) };
-        var (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        var (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         await stream.DisposeAsync();
         Check(route == "home" && home == 1 && tailnet == 0, $"home {home} tailnet {tailnet}");
         // The route that won last goes first.
         dialer.Preferred = "tailnet";
-        (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         await stream.DisposeAsync();
         Check(route == "tailnet" && home == 1 && tailnet == 1 && dialer.Preferred == "tailnet", $"home {home} tailnet {tailnet}");
         Check(lines.Count("^protocol route outcome=ok route=home ") == 1 && lines.Count("^protocol route outcome=ok route=tailnet ") == 1, "a route was logged other than when it changed");
-        (stream, _) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        (stream, _) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         await stream.DisposeAsync();
         Check(lines.Count("^protocol route outcome=ok") == 2, "the same route again was logged");
 
@@ -466,7 +454,7 @@ internal static class ServerRouteChecks
         home = tailnet = 0;
         dialer = new ServerDialer([Home(ct => Task.Delay(1500, ct)), Tailnet()]) { HeadStart = TimeSpan.FromMilliseconds(100) };
         var clock = Stopwatch.StartNew();
-        (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         await stream.DisposeAsync();
         Check(route == "tailnet" && home == 1 && tailnet == 1 && clock.Elapsed >= TimeSpan.FromMilliseconds(90) && clock.Elapsed < TimeSpan.FromSeconds(1.2),
             $"{route} after {clock.ElapsedMilliseconds} ms");
@@ -523,7 +511,7 @@ internal static class ServerRouteChecks
         // never handed out.
         var opened = new List<Tracked>();
         var dialer = new ServerDialer([good.Route("home", opened, _ => Task.Delay(400), heed: false), good.Route("tailnet", opened)]) { HeadStart = TimeSpan.FromMilliseconds(30) };
-        var (stream, route) = await dialer.OpenAsync("server.lan", Trust, CancellationToken.None).WaitAsync(Patience);
+        var (stream, route) = await Within(dialer.OpenAsync("server.lan", Trust, CancellationToken.None));
         Check(route == "tailnet");
         await Until(() => { lock (opened) return opened.Count == 2; }, "the late connection");
         Tracked late, winner;
@@ -583,7 +571,7 @@ internal static class ServerRouteChecks
         // Pairing through the dialer.
         host.Clock.Now += PairingCodes.LongestWait;
         var code = host.Network.IssuePairingCode();
-        var (_, token) = await NetworkEndpoint.ClaimAsync(socket, host.Pin, code, "Laptop", "0.0.0-test", connectTimeout: TimeSpan.FromSeconds(3), dialer: dialer).WaitAsync(Patience);
+        var (_, token) = await Within(NetworkEndpoint.ClaimAsync(socket, host.Pin, code, "Laptop", "0.0.0-test", connectTimeout: TimeSpan.FromSeconds(3), dialer: dialer));
         Check(token.Length == ClientToken.Length && host.Network.Devices.Count == 1);
         await Until(() => { lock (opened) return opened.Count == 1 && opened[0].Disposed; }, "the pairing connection closing");
 
@@ -591,19 +579,19 @@ internal static class ServerRouteChecks
         // connection.
         var lines = new Lines();
         var connector = NetworkEndpoint.Connector(socket, host.Pin, _ => Task.FromResult<byte[]?>(token), lines.Add, TimeSpan.FromSeconds(3), dialer);
-        var channel = await connector(CancellationToken.None).WaitAsync(Patience);
+        var channel = await Within(connector(CancellationToken.None));
         Check(channel is WebSocketFrameChannel { Route: "tailnet" } && dialer.LastRoute == "tailnet", "the channel does not say its route");
         Tracked dialed;
         lock (opened) dialed = opened[^1];
         using (var client = new ProtocolClient(channel, "0.0.0-test"))
         {
-            await client.ConnectAsync().WaitAsync(Patience);
+            await Within(client.ConnectAsync());
             // The handler that carried the upgrade is gone by now: the connection must not depend on it, or on anything
             // a collection could finalize.
             GC.Collect();
             GC.WaitForPendingFinalizers();
             GC.Collect();
-            Check((await client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience)).Single() is { Current: true, Name: "Laptop" });
+            Check((await Within(client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList))).Single() is { Current: true, Name: "Laptop" });
             Check(!dialed.Disposed && host.Network.Connections == 1);
         }
         await Until(() => dialed.Disposed, "the dialed connection closing with the channel");
@@ -640,19 +628,21 @@ internal static class ServerRouteChecks
         ServerRoute Through(string name, string? id) => new("tailnet", ct => TailnetDial.OpenAsync(door.Port, door.Secret, TailnetDial.Target(name, id, host.Network.Port), ct));
         var refusedBefore = host.Network.Refused;
         var seen = host.Seen;
-        Check(await ServerDialer.ProbeAsync(Through("server", "nSERVER"), "server", host.Pin, CancellationToken.None).WaitAsync(Patience), "the server's own pin did not match");
-        Check(!await ServerDialer.ProbeAsync(Through("server", "nSERVER"), "server", RandomNumberGenerator.GetBytes(32), CancellationToken.None).WaitAsync(Patience), "another pin matched");
-        Check(!await ServerDialer.ProbeAsync(Through("laptop", "nOTHER"), "laptop", host.Pin, CancellationToken.None).WaitAsync(Patience), "no such device matched");
+        Check(await Within(ServerDialer.ProbeAsync(Through("server", "nSERVER"), "server", host.Pin, CancellationToken.None)), "the server's own pin did not match");
+        Check(!await Within(ServerDialer.ProbeAsync(Through("server", "nSERVER"), "server", RandomNumberGenerator.GetBytes(32), CancellationToken.None)), "another pin matched");
+        Check(!await Within(ServerDialer.ProbeAsync(Through("laptop", "nOTHER"), "laptop", host.Pin, CancellationToken.None)), "no such device matched");
         var dialer = new ServerDialer([Failing("home", Refused), Through("server", "nSERVER")]);
-        Check(await dialer.ProbeAsync("server", host.Pin, CancellationToken.None).WaitAsync(Patience) && !await dialer.ProbeAsync("server", RandomNumberGenerator.GetBytes(32), CancellationToken.None).WaitAsync(Patience));
+        Check(await Within(dialer.ProbeAsync("server", host.Pin, CancellationToken.None)) && !await Within(dialer.ProbeAsync("server", RandomNumberGenerator.GetBytes(32), CancellationToken.None)));
         await Until(() => door.Passed == 4, "the probes passing the door");
         // Only the handshake: no request reached the server, so it neither refused nor accepted anything.
+        // Fixed: a request the probe should not have sent has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(host.Network.Refused == refusedBefore && host.Seen == seen && host.Network.Connections == 0, "a probe sent the host a request");
         // And to a plain TLS server: nothing at all written after the handshake.
         await using var tls = new Tls(Right.Value);
-        Check(await ServerDialer.ProbeAsync(tls.Route("tailnet"), "server", Pin(Right.Value), CancellationToken.None).WaitAsync(Patience));
+        Check(await Within(ServerDialer.ProbeAsync(tls.Route("tailnet"), "server", Pin(Right.Value), CancellationToken.None)));
         await Until(() => tls.Handshakes == 1, "the probe's handshake");
+        // Fixed: bytes the probe should not have written have no event to wait for, only time for them to arrive.
         await Task.Delay(50);
         Check(tls.BytesAfter == 0, "a probe wrote after its handshake");
         Console.WriteLine("PASS A probe through the door is a TLS handshake only: true for the server's pin, false for another pin or no such device, and the host sees no request");

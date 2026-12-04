@@ -246,11 +246,11 @@ internal static class UntrustedContentChecks
             var lines = new ConcurrentQueue<string>();
             var inner = new HeldFeed();
             var feed = new NotificationRealtimeFeed(inner, observer) { Log = lines.Enqueue };
-            using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var stop = new CancellationTokenSource(Waits.Patience);
             var running = feed.RunAsync((_, _) => Task.CompletedTask, stop.Token);
             await inner.Started.Task.WaitAsync(stop.Token);
             await inner.Receive!(new(RealtimeKind.MessageChanged, "c", ["m1", "m2"], true), stop.Token);
-            while (lines.IsEmpty) { stop.Token.ThrowIfCancellationRequested(); await Task.Delay(5, stop.Token); }
+            await Until(() => !lines.IsEmpty, "the failed notification being logged");
             stop.Cancel();
             try { await running; } catch (OperationCanceledException) { }
             Check(lines.ToArray() is ["notification show failed type=COMException hresult=0x80070490 retry=no"], "logged " + string.Join(" | ", lines));

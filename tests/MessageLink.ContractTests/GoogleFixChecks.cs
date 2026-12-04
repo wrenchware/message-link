@@ -153,7 +153,7 @@ internal static class GoogleFixChecks
             // An explicit flush writes it; the delayed one still comes, finds nothing and stands down.
             await archive.FlushAsync();
             Check(archive.FlushState == (true, 0));
-            Check(await QuietAsync(archive));
+            await Until(() => archive.FlushState == (false, 0), "the archive's flush going quiet");
             archive.RememberMessages("account", [Message(1)]);
             Check(archive.FlushState == (true, 1));
             // Writers and explicit flushes interleaved with the delayed ones.
@@ -167,22 +167,12 @@ internal static class GoogleFixChecks
                 }
             })).ToArray();
             await Task.WhenAll(writers);
-            Check(await QuietAsync(archive));
+            await Until(() => archive.FlushState == (false, 0), "the archive's flush going quiet");
             var reopened = new GoogleArchive(new MessageArchive(path, new Protector()));
             Check(await reopened.LoadAsync("account") && Enumerable.Range(0, 60).All(n => reopened.Contains("m" + n)));
         }
         finally { try { File.Delete(path); } catch { } }
         Console.WriteLine("PASS Google archive: a write after the last flush queues another, and every write reaches disk in order");
-
-        static async Task<bool> QuietAsync(GoogleArchive archive)
-        {
-            for (var i = 0; i < 100; i++)
-            {
-                if (archive.FlushState == (false, 0)) return true;
-                await Task.Delay(50);
-            }
-            return false;
-        }
     }
 
     // A refusal is put off while a dialog is open, a refresh runs or the spacing lasts, and a refresh that fails or
@@ -269,6 +259,7 @@ internal static class GoogleFixChecks
         });
         var first = Read();
         var second = Read();
+        // Fixed: a second read that should not start has no event to wait for, only time for it to start.
         await Task.Delay(50);
         Check(Volatile.Read(ref started) == 1);
         // A change lands while the read runs: the next caller starts its own read.
@@ -276,6 +267,7 @@ internal static class GoogleFixChecks
         reads.Invalidate("a", ["gvoice:a:1"]);
         Check(!chats.ContainsKey("gvoice:a:1"));
         var third = Read();
+        // Fixed: a read that should not start yet has no event to wait for, only time for it to start.
         await Task.Delay(50);
         Check(Volatile.Read(ref started) == 2);
         release.SetResult();
@@ -321,9 +313,9 @@ internal static class GoogleFixChecks
         Check(run.Start(() => true, Crawl) == GoogleIndexStart.Queued && run.Start(() => true, Crawl) == GoogleIndexStart.AlreadyRunning);
         release.SetResult();
         await stopped;
-        for (var i = 0; i < 100 && tokens.Count < 2; i++) await Task.Delay(20);
+        await Until(() => tokens.Count >= 2, "the queued run starting");
         Check(tokens.Count == 2 && tokens.First().IsCancellationRequested && !tokens.Last().IsCancellationRequested);
-        for (var i = 0; i < 100 && run.IsRunning; i++) await Task.Delay(20);
+        await Until(() => !run.IsRunning, "the queued run ending");
         Check(!run.IsRunning && run.Start(() => true, Crawl) == GoogleIndexStart.Started);
         await run.Cancel();
         Console.WriteLine("PASS Google search indexing: off and on during a stopping run queues a fresh one behind it");

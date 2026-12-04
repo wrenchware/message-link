@@ -116,6 +116,7 @@ internal static class SavedPhotoChecks
         {
             await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-" + id, Photo(id)));
             await photos.WhenIdleAsync();
+            // Fixed: eviction goes by save time on the real clock, so each save has to be stamped later than the last.
             await Task.Delay(5);
         }
         Check(await photos.UsageAsync() is { Photos: 3, Bytes: 3000 });
@@ -127,6 +128,7 @@ internal static class SavedPhotoChecks
         // Saving b2 again (another message showing it) makes it the newest, so b3 goes next.
         await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-b2-again", Photo("b2")));
         await photos.WhenIdleAsync();
+        // Fixed: eviction goes by save time on the real clock, so each save has to be stamped later than the last.
         await Task.Delay(5);
         await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-b5", Photo("b5")));
         await photos.WhenIdleAsync();
@@ -156,7 +158,7 @@ internal static class SavedPhotoChecks
 
         reader.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-slow", Photo("slow")));
-        for (var waited = 0; reader.Reads.Count < 2 && waited < 200; waited++) await Task.Delay(10);
+        await Until(() => reader.Reads.Count >= 2, "the slow photo being read again");
         await bookmarks.RemoveAsync(Scope, chat.Id, "m-slow");
         reader.Gate.TrySetResult();
         await photos.WhenIdleAsync();

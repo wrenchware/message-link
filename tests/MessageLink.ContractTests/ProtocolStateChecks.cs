@@ -42,8 +42,6 @@ internal static class ProtocolStateChecks
         WindowsLibrary();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     private const string VoiceKey = "0123456789abcdef", OtherVoiceKey = "fedcba9876543210";
     private static string VoiceScope => ProviderScopes.Voice(VoiceKey);
 
@@ -948,6 +946,7 @@ internal static class ProtocolStateChecks
         using var second = new CancellationTokenSource();
         running = rig.Feed.RunAsync(receiver.Receive, second.Token);
         await Until(() => m.IsScopeConnected(ProviderScopes.Instagram), "the replayed state");
+        // Fixed: a resync that should not be delivered has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(receiver.Count == before, "a resumed subscription delivered a resync or an event the application did not miss: " + (receiver.Count - before));
         Check(rig.Feed.Position.Epoch == position.Epoch && rig.Feed.Position.Since > position.Since);
@@ -1024,6 +1023,7 @@ internal static class ProtocolStateChecks
         rig.Host.Connect(ProviderScopes.Instagram, true);
         await Until(() => m.IsScopeConnected(ProviderScopes.Instagram), "the timer finding a change nothing announced");
         var appended = rig.Publisher.Appended;
+        // Fixed: a state that should not be appended has no event to wait for, only time for the timer to append it.
         await Task.Delay(200);
         Check(rig.Publisher.Appended == appended, "the timer appended a state that had not changed");
         stop.Cancel();

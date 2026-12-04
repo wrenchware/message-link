@@ -19,8 +19,6 @@ internal static class ScheduledTransitionChecks
     private const string ChatA = "messenger:scheduled-walk-a", ChatB = "messenger:scheduled-walk-b";
     private const string KeyA = "synthetic-walk-token-a", KeyB = "synthetic-walk-token-b";
     private const int Steps = 60;
-    // How long one step's own call may take before the walk fails rather than hangs.
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     // Seeds that found a bug, run every time whatever the seed range. A change to the walk moves every seed's path, so
     // each bug also has a check of its own below. 156: a Google reset whose PC save fails must not drop the messages
     // from view while the store keeps them for the next run to send (ResetUnsavedAsync).
@@ -124,7 +122,7 @@ internal static class ScheduledTransitionChecks
             {
                 Link.PublishesBeforeAnswering = random.Next(2) == 0;
                 await SeedAsync();
-                await rig.Scheduled.StartAsync().WaitAsync(Patience);
+                await Within(rig.Scheduled.StartAsync());
                 await rig.SettleAsync();
                 if (Tracing) await TraceAsync(0, "start");
                 await VerifyAsync("start");
@@ -339,7 +337,7 @@ internal static class ScheduledTransitionChecks
             var task = TolerateAsync(command);
             if (hold is not null)
             {
-                await Task.WhenAny(task, hold.Reached).WaitAsync(Patience);
+                await Within(Task.WhenAny(task, hold.Reached));
                 if (!task.IsCompleted)
                 {
                     pending.Add(new Pending(detail, task, hold, scheduling));
@@ -347,7 +345,7 @@ internal static class ScheduledTransitionChecks
                 }
                 Link.Disarm(held);
             }
-            await task.WaitAsync(Patience);
+            await Within(task);
             return detail;
         }
 
@@ -378,7 +376,7 @@ internal static class ScheduledTransitionChecks
             var held = pending[at];
             pending.RemoveAt(at);
             held.Hold.Release();
-            await held.Task.WaitAsync(Patience);
+            await Within(held.Task);
             return "released " + held.What;
         }
 
@@ -438,7 +436,7 @@ internal static class ScheduledTransitionChecks
         {
             var read = Link.HoldNext(Verb.Read);
             Link.RaiseRowsChanged();
-            await read.Reached.WaitAsync(Patience);
+            await Within(read.Reached);
             if (random.Next(2) == 0)
             {
                 var changed = await ChangeProfileAsync();
@@ -453,7 +451,7 @@ internal static class ScheduledTransitionChecks
                 Scheduled(await rig.Scheduled.ScheduleAsync(Chat(), words, due));
             });
             read.Release();
-            await scheduling.WaitAsync(Patience);
+            await Within(scheduling);
             return "held read, schedule";
         }
 
@@ -465,7 +463,7 @@ internal static class ScheduledTransitionChecks
             rig = rig.Again();
             Watch();
             logged = 0;
-            try { await rig.Scheduled.StartAsync().WaitAsync(Patience); }
+            try { await Within(rig.Scheduled.StartAsync()); }
             catch (IOException) { /* The PC's list could not be read; the module draws the server's rows all the same. */ }
             return "restart";
         }

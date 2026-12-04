@@ -50,6 +50,7 @@ internal static class GooglePlaceholderChecks
         Message(backend, "a1", "group", "INCOMING_COMPLETE", now, update: true);
         var events = Drain(backend);
         Check(events.Count == 1 && events[0] is { Kind: RealtimeKind.MessageChanged, ChatId: "google-direct:group" }, "only the group hears of the moved message");
+        // Fixed: the placeholder's hold limit is real time, and it has to pass before anything may come out.
         await Task.Delay(300);
         Check(Drain(backend).Count == 0, "the discarded placeholder came out at the limit");
         CheckDropped(backend, "stop");
@@ -69,6 +70,7 @@ internal static class GooglePlaceholderChecks
         // One that never settles is let out at the limit; a plain text from someone new is never held.
         Message(backend, "c1", "slow", "INCOMING_AUTO_DOWNLOADING", now);
         Check(Drain(backend).Count == 0);
+        // Fixed: the placeholder's hold limit is real time, and it has to run out.
         await Task.Delay(300);
         Check(Drain(backend).Count == 1, "an unsettled conversation was never let out");
         Message(backend, "d1", "text", "INCOMING_COMPLETE", now);
@@ -76,6 +78,7 @@ internal static class GooglePlaceholderChecks
 
         // A placeholder the clients already saw (the hold had run out) is taken back when its message moves.
         Message(backend, "e1", "late", "INCOMING_AUTO_DOWNLOADING", now);
+        // Fixed: the placeholder's hold limit is real time, and it has to run out.
         await Task.Delay(300);
         Check(Drain(backend).Count == 1);
         Message(backend, "e1", "group", "INCOMING_COMPLETE", now, update: true);
@@ -187,7 +190,7 @@ internal static class GooglePlaceholderChecks
         type.GetField("refreshingList", flags)!.SetValue(backend, 1);
         try
         {
-            var answer = await backend.GetChatsAsync().WaitAsync(TimeSpan.FromSeconds(2));
+            var answer = await Within(backend.GetChatsAsync());
             Check(answer.Items.Any(chat => chat.Id == Other), "the held list did not answer");
         }
         finally { gate.Release(); type.GetField("refreshingList", flags)!.SetValue(backend, 0); }
@@ -217,11 +220,10 @@ internal static class GooglePlaceholderChecks
         {
             backend.HistoryIndexingEnabled = true;
             var running = typeof(GoogleMessagesBackend).GetProperty("IsIndexing", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            var waited = System.Diagnostics.Stopwatch.StartNew();
-            while (!flaky.Refused && waited.Elapsed < TimeSpan.FromSeconds(2)) await Task.Delay(10);
+            await Until(() => flaky.Refused, "the first load being refused");
             Check(flaky.Refused && !archive.IsLoaded, "the first load did not fail");
             flaky.Failing = false;
-            while (!archive.IsLoaded && waited.Elapsed < TimeSpan.FromSeconds(3)) await Task.Delay(10);
+            await Until(() => archive.IsLoaded, "the archive loading again");
             Check(archive.IsLoaded && (bool)running.GetValue(backend)!, "indexing gave up on the archive after one failed load");
         }
         finally { backend.HistoryIndexingEnabled = false; }

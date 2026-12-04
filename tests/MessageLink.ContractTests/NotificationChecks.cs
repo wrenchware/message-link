@@ -304,6 +304,7 @@ internal static class NotificationChecks
             var observer = new NotificationObserver(fixture.Backend, fixture.Backend, fixture.Backend, fixture.Tokens, fixture.Store, fixture.Presenter, new());
             await observer.ObserveAsync(new(RealtimeKind.Connected, Scope: "gvoice:one:"), default);
             fixture.Backend.Message = fixture.Backend.Message with { ChatId = "gvoice:one:c", Timestamp = DateTimeOffset.UtcNow };
+            // Fixed: the next connect must fall after the message's stamp on the real clock, so time has to pass.
             await Task.Delay(10);
             await observer.ObserveAsync(new(RealtimeKind.Connected, Scope: "gvoice:two:"), default);
             await observer.ObserveAsync(new(RealtimeKind.AuthenticationRequired, Scope: "google-direct:"), default);
@@ -585,8 +586,10 @@ internal static class NotificationChecks
             var f = await Fixture.CreateAsync(); f.Store.Record = null;
             var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new());
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
+            // Fixed: the message must be stamped later than the connect on the real clock, so time has to pass.
             await Task.Delay(20);
             f.Backend.Message = f.Backend.Message with { Timestamp = DateTimeOffset.UtcNow };
+            // Fixed: the replay window is real time, so the message has to age in it.
             await Task.Delay(20);
             await observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default);
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"], true), default);
@@ -600,8 +603,10 @@ internal static class NotificationChecks
                 var f = await Fixture.CreateAsync(); f.Store.Record = null;
                 var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new()) { ReplayWindow = TimeSpan.FromMilliseconds(80) };
                 await observer.ObserveAsync(new(RealtimeKind.Connected), default);
+                // Fixed: the message must be stamped later than the connect on the real clock, so time has to pass.
                 await Task.Delay(20);
                 f.Backend.Message = f.Backend.Message with { Timestamp = DateTimeOffset.UtcNow };
+                // Fixed: the replay window is real time, so the message has to age in it.
                 await Task.Delay(20);
                 switch (how)
                 {
@@ -612,6 +617,7 @@ internal static class NotificationChecks
                         break;
                     default:
                         await observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default);
+                        // Fixed: the outage has to outlast the 80 ms replay window, which is real time.
                         await Task.Delay(200);
                         break;
                 }
@@ -632,15 +638,11 @@ internal static class NotificationChecks
                 var observer = new NotificationObserver(chats, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new());
                 var inner = new IdleFeed();
                 var feed = new NotificationRealtimeFeed(inner, observer) { RetryDelays = [TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(40)], RetryWindow = TimeSpan.FromSeconds(30) };
-                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                using var stop = new CancellationTokenSource(Waits.Patience);
                 var running = feed.RunAsync((_, _) => Task.CompletedTask, stop.Token);
                 await inner.Started.Task.WaitAsync(stop.Token);
                 var arrived = new RealtimeEvent(RealtimeKind.MessageChanged, "c", ["m"], true, ReceivedAt: how == "stale" ? DateTimeOffset.UtcNow.AddMinutes(-5) : null);
                 await inner.Receive!(arrived, stop.Token);
-                async Task Until(Func<bool> condition)
-                {
-                    while (!condition()) { stop.Token.ThrowIfCancellationRequested(); await Task.Delay(5, stop.Token); }
-                }
                 await Until(() => chats.Failures >= 1);
                 if (how == "back")
                 {
@@ -648,14 +650,17 @@ internal static class NotificationChecks
                     await Until(() => f.Presenter.Shown == 1);
                     // The same arrival again (a replay of it) is the same notification.
                     await inner.Receive!(arrived, stop.Token);
+                    // Fixed: a replayed notification that should not show has no event to wait for, only time for it to appear.
                     await Task.Delay(150);
                     Check(f.Presenter.Shown == 1);
                 }
                 else
                 {
+                    // Fixed: a notification that should not show while lookups fail has no event to wait for, only time for it to appear.
                     await Task.Delay(400);
                     Check(f.Presenter.Shown == 0 && chats.Failures == (how == "down" ? 4 : 1));
                     chats.Down = false;
+                    // Fixed: a notification that should not show once lookups recover has no event to wait for, only time for it to appear.
                     await Task.Delay(150);
                     Check(f.Presenter.Shown == 0);
                 }

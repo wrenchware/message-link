@@ -816,6 +816,7 @@ internal static class ProtocolSharedStateChecks
         await current.SyncedAsync();
         await current.Book.SaveAsync(Profile, [new QuickReply("", "Hello", "World")]);
         await Until(() => current.SharedFrames >= 1, "the version 2 connection hearing the commit");
+        // Fixed: a frame that should not be sent has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(old.SharedFrames == 0, "a version 1 connection was sent a shared frame");
         Console.WriteLine("PASS A connection that negotiated version 1 is sent no shared frame; one that negotiated 2 is");

@@ -1022,7 +1022,7 @@ internal sealed class TileRig : IDisposable
         return tile;
     }
 
-    // The tile's state through its Changed, with a deadline of real time: what the check waits on when it has answered
+    // The tile's state through its Changed, with the harness's patience: what the check waits on when it has answered
     // something.
     public async Task Until(MediaTile<Pic> tile, Func<MediaTileState, bool> wanted, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
@@ -1032,8 +1032,11 @@ internal sealed class TileRig : IDisposable
         tile.Changed += Look;
         try
         {
-            if (await Task.WhenAny(reached.Task, Task.Delay(TimeSpan.FromSeconds(1))) != reached.Task)
-                throw new InvalidOperationException($"Media tile state not reached (line {line}): {tile.State}");
+            await Within(reached.Task);
+        }
+        catch (TimeoutException)
+        {
+            throw new InvalidOperationException($"Media tile state not reached (line {line}): {tile.State}");
         }
         finally { tile.Changed -= Look; }
     }
@@ -1094,9 +1097,8 @@ internal sealed class ScriptedPictures : IPictureSource<Pic>
     public async Task<ScriptedPictureLoad> StartAsync(int number, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         var signal = Signal(number);
-        if (await Task.WhenAny(signal.Task, Task.Delay(TimeSpan.FromSeconds(1))) != signal.Task)
-            throw new InvalidOperationException($"Media tile load {number} did not start (line {line}); {Starts} started");
-        return signal.Task.Result;
+        try { return await Within(signal.Task); }
+        catch (TimeoutException) { throw new InvalidOperationException($"Media tile load {number} did not start (line {line}); {Starts} started"); }
     }
 
     private TaskCompletionSource<ScriptedPictureLoad> Signal(int number)

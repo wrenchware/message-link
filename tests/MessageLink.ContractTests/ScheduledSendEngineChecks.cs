@@ -75,7 +75,7 @@ internal static class ScheduledSendEngineChecks
             rig.Store.Retires = list => list.FirstOrDefault(item => item.Text == "retired words") is { } gone ? [gone.Id] : null;
             var hold = rig.Store.HoldNext();
             var first = rig.Engine.ScheduleAsync(Chat, "retired words", Start.AddHours(1), id: "host:scheduled:retired");
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1);
             // Both calls reach their pending write before returning: the first is drawn while it is in flight.
             var second = rig.Engine.ScheduleAsync(Chat, "other words", Start.AddHours(2), id: "host:scheduled:other");
             Check(rig.Engine.Find("host:scheduled:retired") is not null);
@@ -105,7 +105,7 @@ internal static class ScheduledSendEngineChecks
             Check(rig.Engine.Find(piece.Id) is { State: ScheduledSendState.Sending, TextSent: false });
             var hold = rig.Store.HoldNext();
             var slow = rig.Engine.ScheduleAsync(Chat, "slow words", Start.AddHours(1));
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1);
             rig.Store.FailWhen = changes => changes.Any(change => change.Id == piece.Id);
             var progress = rig.Engine.SaveProgressAsync(piece with { TextSent = true });
             var after = rig.Engine.ScheduleAsync(Chat, "after words", Start.AddHours(2));
@@ -130,7 +130,7 @@ internal static class ScheduledSendEngineChecks
             await rig.Engine.StartAsync();
             var hold = rig.Store.HoldNext();
             var making = rig.Engine.ScheduleAsync(Chat, "first profile words", Start.AddHours(1));
-            await Settle(() => rig.Store.Held == 1);
+            await Until(() => rig.Store.Held == 1, "the save to be held");
             var reset = rig.Engine.ForgetAsync(chat => chat == Chat);
             var other = new ScheduledSend("local:scheduled:elsewhere", Chat, "other profile words", Start.AddHours(2), Start);
             rig.Store.Elsewhere = [other];
@@ -155,7 +155,7 @@ internal static class ScheduledSendEngineChecks
         var item = await ui.Run(() => rig.Engine.ScheduleAsync(Chat, "window words", Start.AddMinutes(1)));
         var write = rig.Store.HoldNext();
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
-        await Settle(() => rig.Store.Held == 1);
+        await Until(() => rig.Store.Held == 1);
         rig.Clock.Skip(TimeSpan.FromMinutes(11));
         rig.Store.FailWhen = changes => changes.Any(change => change.Id == item.Id && change.After?.State == ScheduledSendState.NotSent);
         write.SetResult();
@@ -255,9 +255,9 @@ internal static class ScheduledSendEngineChecks
             var asking = new TaskCompletionSource();
             rig.Conditions.Gate = asking.Task;
             rig.Clock.Advance(TimeSpan.FromMinutes(1));
-            await Settle(() => rig.Conditions.Asked > 1);
+            await Until(() => rig.Conditions.Asked > 1);
             var pressed = ui.Run(() => rig.Engine.SendNowAsync(item.Id));
-            await Settle(() => rig.Log.Count(line => line.Contains(" send_now ", StringComparison.Ordinal)) == 1);
+            await Until(() => rig.Log.Count(line => line.Contains(" send_now ", StringComparison.Ordinal)) == 1);
             rig.Conditions.Connected = false; rig.Conditions.Connected = true;
             rig.Clock.Advance(ScheduledSendEngine.RetryInterval);
             asking.SetResult();
@@ -280,12 +280,6 @@ internal static class ScheduledSendEngineChecks
         Check(rig.Store.Saved.Single().State == ScheduledSendState.NotSent);
         Check(await rig.Engine.SendNowAsync(item.Id) && rig.Outlet.Calls.Count == 1);
         Console.WriteLine("PASS Send later engine: a clock that jumps past the window holds the message as late, and Send now sends it once");
-    }
-
-    private static async Task Settle(Func<bool> done)
-    {
-        for (var wait = 0; wait < 400 && !done(); wait++) await Task.Delay(5);
-        Check(done());
     }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

@@ -204,8 +204,6 @@ internal static class ProtocolJournalChecks
 
     private static Task<byte[]> FailsUnsure(CancellationToken _) => throw new SendException(true, "Synthetic") { Done = true };
 
-    private static async Task<bool> Within(Task task, double seconds = 5) => await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(seconds))) == task;
-
     // A warning write that never finishes holds up no answer and no Ended: every completion signals publication, and
     // none may wait on a stuck shared write, the failure being published included (its own answer can wait too).
     private static async Task StuckPublicationHoldsNothingUpAsync()
@@ -215,14 +213,14 @@ internal static class ProtocolJournalChecks
         var entered = 0;
         journal.UnsettledSendRecorder = _ => { Interlocked.Increment(ref entered); return stuck.Task; };
         var first = journal.ExecuteAsync("stuck-send", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat");
-        Check(await Within(Catch(() => first)), "a failure's own answer waited behind its stuck warning write");
+        await Within(Catch(() => first), "a failure's own answer waited behind its stuck warning write");
         await Until(() => Volatile.Read(ref entered) == 1, "the stuck warning write to begin");
         var repeat = journal.ExecuteAsync("stuck-send", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat");
-        Check(await Within(Catch(() => repeat)), "a stuck warning write held up Ended: a repeat of the failed send never answered");
+        await Within(Catch(() => repeat), "a stuck warning write held up Ended: a repeat of the failed send never answered");
         var ordinary = journal.ExecuteAsync("ordinary-send", "fp", _ => Task.FromResult(new byte[] { 1 }), CancellationToken.None, "synthetic-chat");
-        Check(await Within(ordinary), "an ordinary answer waited behind a stuck warning write");
+        await Within(ordinary, "an ordinary answer waited behind a stuck warning write");
         var second = journal.ExecuteAsync("second-failure", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat");
-        Check(await Within(Catch(() => second)), "a second failure waited behind a stuck warning write");
+        await Within(Catch(() => second), "a second failure waited behind a stuck warning write");
         stuck.SetResult();
         Console.WriteLine("PASS A warning write that never finishes holds up no answer and no Ended");
     }
@@ -234,14 +232,14 @@ internal static class ProtocolJournalChecks
         using var after = Open(new MemoryStore(), clock: new Clock());
         var failing = true; var hung = new TaskCompletionSource(); var tries = 0;
         after.UnsettledSendRecorder = _ => { Interlocked.Increment(ref tries); return Volatile.Read(ref failing) ? Task.FromException(new IOException("Synthetic")) : hung.Task; };
-        Check(await Within(Catch(() => after.ExecuteAsync("failed-write", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat"))));
+        await Within(Catch(() => after.ExecuteAsync("failed-write", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat")));
         await Until(() => Volatile.Read(ref tries) == 1, "the first warning write to fail");
         await Until(() => after.RunningCount == 0, "the failed send to finish");
         Volatile.Write(ref failing, false);
         var success = after.ExecuteAsync("later-success", "fp", _ => Task.FromResult(new byte[] { 1 }), CancellationToken.None, "synthetic-chat");
-        Check(await Within(success), "a successful answer waited on republishing an earlier failure into a stuck store");
+        await Within(success, "a successful answer waited on republishing an earlier failure into a stuck store");
         var successRepeat = after.ExecuteAsync("later-success", "fp", _ => Task.FromResult(new byte[] { 2 }), CancellationToken.None, "synthetic-chat");
-        Check(await Within(successRepeat) && successRepeat.Result[0] == 1, "a stuck warning write held up the successful send's Ended");
+        Check((await Within(successRepeat, "a stuck warning write held up the successful send's Ended"))[0] == 1, "a stuck warning write held up the successful send's Ended");
         await Until(() => Volatile.Read(ref tries) == 2, "the earlier failure's warning to be tried again");
         hung.SetResult();
         Console.WriteLine("PASS A successful send after a failed warning write answers and ends while the retried write is stuck");
@@ -261,24 +259,15 @@ internal static class ProtocolJournalChecks
             lock (published) published.Add(operation.OperationId);
         };
         var a = journal.ExecuteAsync("failure-a", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat");
-        Check(await Within(entered.Task), "the first warning write to begin");
+        await Within(entered.Task, "the first warning write to begin");
         Check(await Fails(() => journal.ExecuteAsync("failure-b", "fp", FailsUnsure, CancellationToken.None, "synthetic-chat")) is ProtocolException);
         release.SetResult();
         Check(await Fails(() => a) is ProtocolException);
         await Until(() => { lock (published) return published.Count >= 2; }, "both warnings to be published");
+        // Fixed: a third publication that should not happen has no event to wait for, only time for it to happen.
         await Task.Delay(50);
         lock (published) Check(published.Order(StringComparer.Ordinal).SequenceEqual(["failure-a", "failure-b"]), "each warning published exactly once: " + published.Count);
         Console.WriteLine("PASS Two failures whose warnings overlap are both published, each once");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(3);
-        }
     }
 
     // ---- Finished operations ----
@@ -537,7 +526,7 @@ internal static class ProtocolJournalChecks
         Check(live.FlushDelay == TimeSpan.FromMilliseconds(200));
         live.FlushDelay = TimeSpan.FromMilliseconds(100);
         await Task.WhenAll(Enumerable.Range(0, 20).Select(i => live.ExecuteAsync("burst-" + i, "fp", Returns(Receipt), CancellationToken.None)));
-        await WaitFor(() => Open(timed).Lookup("burst-19").State == OpState.Done);
+        await Until(() => Open(timed).Lookup("burst-19").State == OpState.Done);
         Check(timed.Writes <= 20 + 3, "the finishes of a burst share a few writes: " + timed.Writes);
 
         // Disposing writes what is left.
@@ -572,16 +561,6 @@ internal static class ProtocolJournalChecks
         var each = clock.Elapsed.TotalMilliseconds / starts;
         Check(each < 250, $"a start on a journal of 1,000 took {each:0.0} ms");
         Console.WriteLine($"PASS A start is on disk before the call and costs a send {each:0.0} ms with 1,000 entries; finishes are written once per {live.FlushDelay.TotalMilliseconds:0} ms, a failed write is logged and harmless, Dispose writes the rest");
-    }
-
-    private static async Task WaitFor(Func<bool> condition)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("a condition the test waits for never held");
-            await Task.Delay(5);
-        }
     }
 
     // ---- No request on disk ----

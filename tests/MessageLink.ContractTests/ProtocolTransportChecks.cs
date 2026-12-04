@@ -16,8 +16,6 @@ using Frames = MessageLink.Protocol.Frames;
 // must agree on results, errors and cancellation. Nothing here touches a provider or a real store.
 internal static class ProtocolTransportChecks
 {
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     public static async Task RunAsync()
     {
         await ConformanceAsync();
@@ -700,6 +698,7 @@ internal static class ProtocolTransportChecks
         await Within(hostSawCancel.Task);
         var ex = await Catch(async () => await call);
         Check(ex is OperationCanceledException, "a cancelled call ends in OperationCanceledException");
+        // Fixed: a second cancel that should not be sent has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(relay.Count(relay.ToHost, "cancel") == 1);
         Check(relay.Count(relay.ToClient, "res") == 1, "exactly one res for the cancelled request");
@@ -713,8 +712,8 @@ internal static class ProtocolTransportChecks
         var stubborn = client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new("chat-2"), second.Token);
         await Within(started.Task);
         second.Cancel();
-        var deadline = Stopwatch.StartNew();
-        while (relay.Count(relay.ToHost, "cancel") < 2 && deadline.Elapsed < Patience) await Task.Delay(5);
+        await Until(() => relay.Count(relay.ToHost, "cancel") >= 2, "the second cancel reaching the host");
+        // Fixed: the call has to stay cancelled-but-running for a moment before it is released; nothing signals that moment.
         await Task.Delay(50);
         release.SetResult();
         var result = await Within(stubborn);
@@ -740,6 +739,7 @@ internal static class ProtocolTransportChecks
         using var source = new CancellationTokenSource();
         var result = await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new("chat-1"), source.Token));
         source.Cancel();
+        // Fixed: a cancel that should not be sent has no event to wait for, only time for it to arrive.
         await Task.Delay(100);
         Check(result.Id == "chat-1" && relay.Count(relay.ToHost, "cancel") == 0 && relay.Count(relay.ToClient, "res") == 1);
 
@@ -767,7 +767,7 @@ internal static class ProtocolTransportChecks
         wired.Fake.Enter = async (_, _) =>
         {
             if (Interlocked.Increment(ref arrived) == 2) both.SetResult();
-            await both.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(both.Task);
         };
         var clock = Stopwatch.StartNew();
         var results = await Within(Task.WhenAll(wired.Messaging.GetChatAsync("a"), wired.Messaging.GetChatAsync("b")));
@@ -824,16 +824,6 @@ internal static class ProtocolTransportChecks
 
     // ---- Capabilities ----
 
-    private static async Task SettleAsync(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static async Task CapabilitiesAsync()
     {
         using var wired = new Wired();
@@ -853,8 +843,9 @@ internal static class ProtocolTransportChecks
         Check(windows.CanReadWindow("messenger:1") && !windows.CanReadWindow("instagram:1"));
         // Google's is the server's answer for that conversation: no until it has been asked, then its.
         _ = windows.CanReadWindow("a");
-        await SettleAsync(() => windows.CanReadWindow("a"), "the host's answer for a readable conversation");
+        await Until(() => windows.CanReadWindow("a"), "the host's answer for a readable conversation");
         Check(!windows.CanReadWindow("no-window"));
+        // Fixed: a lookup that should not change has no event to wait for, only time for a wrong answer to arrive.
         await Task.Delay(200);
         Check(!windows.CanReadWindow("no-window") && windows.CanReadWindow("a"));
 
@@ -879,12 +870,13 @@ internal static class ProtocolTransportChecks
 
         ISearchBackend search = wired.Proxied.Search!;
         Check(search is ISearchScopeInfo);
-        await SettleAsync(() => ((ISearchScopeInfo)search).SearchScopeDescription == "fake scope", "the host's words for the search scope");
+        await Until(() => ((ISearchScopeInfo)search).SearchScopeDescription == "fake scope", "the host's words for the search scope");
 
         // A server whose search does not describe itself reads as MergedSearchBackend expects of one that does not.
         using var plain = LoopbackProtocol.Start(new ProtocolServices(Search: new Plain()), "0.0.0-test");
         var described = new SearchProxy(plain.Client, TimeSpan.FromMilliseconds(20));
         _ = described.SearchScopeDescription;
+        // Fixed: the proxy asks on its own 20 ms timer, and a description that stays unchanged has no event to wait for.
         await Task.Delay(150);
         Check(described.SearchScopeDescription == "Searches each service's messages.", "a source that does not describe itself reads as MergedSearchBackend expects");
 

@@ -80,6 +80,7 @@ internal static class FirstRunChecks
             var pump = composite.RunAsync((change, _) => { received.Enqueue(change); return Task.CompletedTask; }, lifetime.Token);
             messenger.Emit(new(RealtimeKind.ChatChanged, "messenger:one"));
             await Until(() => received.Any(change => change.ChatId == "messenger:one"));
+            // Fixed: a Google feed that should not run has no event to wait for, only time for it to start.
             await Task.Delay(200);
             Check(google.Runs == 0 && received.All(change => change.Scope != "google-direct:"));
             lifetime.Cancel();
@@ -214,12 +215,6 @@ internal static class FirstRunChecks
             pane.Contains("Services.AppLog.Write($\"new chat refused reason=no_account", StringComparison.Ordinal) &&
             !pane.Contains("MessagingAccounts().Count == 0 || startingChat) return;", StringComparison.Ordinal));
         Console.WriteLine("PASS First run: Settings reports no connection for a Google Messages never paired; New chat with no account points to Settings");
-    }
-
-    private static async Task Until(Func<bool> ready)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        while (!ready()) await Task.Delay(10, timeout.Token);
     }
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
     private static string RepositoryRoot()

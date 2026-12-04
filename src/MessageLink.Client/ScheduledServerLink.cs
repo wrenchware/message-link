@@ -45,17 +45,14 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         replica.ServerVersionChanged += OnServerChanged;
     }
 
-    public event EventHandler? ServerChanged;
     public event EventHandler? RowsChanged;
     public event EventHandler? UnsettledChanged;
     /// <summary>Once for a change of the server's rows that touches the scheduled sends, the unsettled ones or both:
     /// what a reader of the two together (mlink's /queue) reads again on.</summary>
     public event EventHandler? QueueChanged;
 
-    public async ValueTask<bool?> ServerFiresAsync(CancellationToken cancellationToken = default) =>
-        ProtocolVersion.ServerFiresScheduledAt(await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false));
-
-    private void OnServerChanged(object? sender, EventArgs e) => Raise(ServerChanged);
+    // The server changed under the replica (another server, or this device joined again): its rows are read again, for the profile there is now.
+    private void OnServerChanged(object? sender, EventArgs e) => Raise(RowsChanged);
 
     private void OnRemoteChanged(object? sender, SharedRowsChange change)
     {

@@ -21,9 +21,6 @@ public sealed class ScheduledStoreException(string message) : IOException(messag
 /// Quitting while a message is only waiting sends nothing; it waits for the next run.</para>
 /// <para>Signing out of a service keeps its scheduled messages, unsent: while the service is away its messages cannot go,
 /// and once their window has passed they are held as not sent like any other, until the user decides.</para>
-/// <para>While the custody port says the schedule is not this engine's, a pass sends, holds and saves nothing (and
-/// stops at once if custody goes during it), a load only reads, and Send now is refused. The answer to a send already
-/// handed over is still recorded.</para>
 /// <para>The log gets one line per step with a one-way tag of the message and its conversation: never the text, a name
 /// or a number.</para>
 /// </remarks>
@@ -39,7 +36,6 @@ public sealed class ScheduledSendEngine : IDisposable
     private readonly IScheduledSendStore? store;
     private readonly IScheduledSendOutlet outlet;
     private readonly IScheduledSendConditions conditions;
-    private readonly IScheduledSendCustody custody;
     private readonly TimeProvider clock;
     private readonly Action<string>? log;
     private readonly LocalAlarm alarm;
@@ -66,9 +62,7 @@ public sealed class ScheduledSendEngine : IDisposable
     // Messages whose cancel or edit failed, and when each may go after all. Cleared by the next thing done with it.
     private readonly Dictionary<string, DateTimeOffset> heldAfterFailure = new(StringComparer.Ordinal);
     private string? profile;
-    // judged: what was loaded has been looked at with custody (interrupted and overdue messages settled). A load without
-    // custody only reads, so it is judged at the first pass that has custody again.
-    private bool loaded, judged, stopped;
+    private bool loaded, stopped;
     public event EventHandler<string>? Changed;
     /// <summary>A message has just stopped waiting to go, held as not sent, so the person may want to know: once for each, as a hold happens once.</summary>
     public event Action<ScheduledSend>? Held;
@@ -88,11 +82,11 @@ public sealed class ScheduledSendEngine : IDisposable
     /// <param name="store">Null keeps nothing: every message lives only in this run (the layout probe).</param>
     /// <param name="dispatcher">Where passes run, when the outlet belongs to one thread (the in-process Outbox).</param>
     public ScheduledSendEngine(IScheduledSendStore? store, IScheduledSendOutlet outlet, IScheduledSendConditions conditions,
-        IScheduledSendCustody custody, TimeProvider? clock = null, IUiDispatcher? dispatcher = null, Action<string>? log = null)
+        TimeProvider? clock = null, IUiDispatcher? dispatcher = null, Action<string>? log = null)
     {
-        this.store = store; this.outlet = outlet; this.conditions = conditions; this.custody = custody;
+        this.store = store; this.outlet = outlet; this.conditions = conditions;
         this.clock = clock ?? TimeProvider.System; this.log = log;
-        alarm = new LocalAlarm(this.clock, PassAsync, dispatcher);
+        alarm = new LocalAlarm(this.clock, RunDueAsync, dispatcher);
         outlet.Changed += OutletChanged;
     }
 
@@ -145,7 +139,7 @@ public sealed class ScheduledSendEngine : IDisposable
     private async Task LoadCoreAsync()
     {
         var current = store is null ? "" : await store.ProfileAsync();
-        if (loaded && judged && current == profile) return;
+        if (loaded && current == profile) return;
         List<ScheduledSend> heldAtStart;
         // Read and settled under the writer: no change is kept between the read and the load's own, and one made from the rows before is not kept after (generation).
         await writing.WaitAsync();
@@ -154,25 +148,15 @@ public sealed class ScheduledSendEngine : IDisposable
             var saved = store is null || current is null ? null : await store.ReadAsync(current);
             profile = current; loaded = true; generation++; waited.Clear(); heldAfterFailure.Clear(); owed.Clear();
             stored = [.. saved ?? []];
-            // Not this engine's schedule: read to be shown, nothing more. A message found sending is not called
-            // interrupted, an overdue one is not held and nothing is saved: whoever holds the schedule settles those, and this
-            // copy is the one a rollback returns to. The in-process app's custody is always local, so this never stops it.
-            judged = await custody.IsLocalAsync();
-            heldAtStart = judged ? await SettleLoadedAsync() : [];
+            heldAtStart = await SettleLoadedAsync();
         }
         finally { writing.Release(); }
-        if (!judged)
-        {
-            Changed?.Invoke(this, "");
-            alarm.WakeAt(null);
-            return;
-        }
         foreach (var item in heldAtStart) Held?.Invoke(item);
         Changed?.Invoke(this, "");
         alarm.WakeAt(clock.GetUtcNow());
     }
 
-    // Under the writer, with custody: each message found sending is carried as interrupted and leaves the list, each long overdue is held, in one commit. Returns those held.
+    // Under the writer: each message found sending is carried as interrupted and leaves the list, each long overdue is held, in one commit. Returns those held.
     // Anything that fails fails the load (loaded is false again): the store still holds the messages as they were, so the next load reads them and settles them again, and no
     // change is kept meanwhile (ApplyAsync keeps nothing before a load has finished).
     private async Task<List<ScheduledSend>> SettleLoadedAsync()
@@ -239,12 +223,8 @@ public sealed class ScheduledSendEngine : IDisposable
     /// caller has to know it before it is kept (a server makes it from the client's operation id, so a lost answer can be looked for); a message with that
     /// id already here is returned as it is, kept once.
     /// </summary>
-    public Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null,
-        IReadOnlyList<ScheduledFile>? files = null) =>
-        ScheduleAsync(chatId, text, due, replyToId, replyPreview, id, null, files);
-
-    // under: the profile epoch a client's command started under (ScheduledSends); the server's own schedule passes none.
-    internal async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId, string? replyPreview, string? id, ProfileEpoch? under, IReadOnlyList<ScheduledFile>? files = null)
+    public async Task<ScheduledSend> ScheduleAsync(string chatId, string text, DateTimeOffset due, string? replyToId = null, string? replyPreview = null, string? id = null,
+        IReadOnlyList<ScheduledFile>? files = null)
     {
         await LoadAsync();
         if (id is not null)
@@ -270,9 +250,6 @@ public sealed class ScheduledSendEngine : IDisposable
         var scope = conditions.TracksAccounts ? await conditions.AccountOfAsync(chatId) : null;
         if (scope is null && conditions.TracksAccounts && conditions.ExpectsAccount(chatId))
             throw new InvalidOperationException("Message Link can't tell which account this conversation belongs to yet. Try again in a moment.");
-        // A client's device joined its server again while this was being asked: the list here is another profile's now, or the epoch it was asked under has ended.
-        // Refused before it is added, so the new profile's list never keeps the earlier one's message, and the box keeps the words.
-        if (under is not null && !under.Holds(profile)) throw new InvalidOperationException(ScheduledSends.NotConnectedSentence);
         var item = new ScheduledSend(id ?? "local:scheduled:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId,
             replyToId is null ? null : replyPreview, Scope: scope, Files: files);
         // Scheduled only once it is kept: the composer says it was not, so it must not stay queued for the alarm to send,
@@ -336,14 +313,6 @@ public sealed class ScheduledSendEngine : IDisposable
     public async Task<bool> SendNowAsync(string id)
     {
         if (await SettledAsync(id, NotSending) is not { } item) return false;
-        // Not this engine's schedule: refused, with nothing changed. Accepted, it would wait here and go by itself
-        // once custody came back, long after the person asked and without asking them again. Asked once no change of it is on its way, as nothing waits
-        // between the answer and the change.
-        if (!await custody.IsLocalAsync())
-        {
-            Log("send_now_refused", item, "reason=custody");
-            return false;
-        }
         // Not kept, it is as it was (a failed cancel's grace too), and nothing goes by itself: the store's failure is thrown as it came; another profile loaded
         // meanwhile is false.
         if (!await ApplyAsync([ScheduledRowChange.Put(item with { Due = clock.GetUtcNow(), State = ScheduledSendState.Waiting, Reason = ScheduledSendReason.None })])) return false;
@@ -359,17 +328,12 @@ public sealed class ScheduledSendEngine : IDisposable
     /// Removes every scheduled message this predicate names that is not already sending (a Google reset). When the removal is not kept, none is removed: they are
     /// all back as they were, the store's failure is thrown as it came, and nothing kept at all (the profile changed meanwhile) returns 0.
     /// </summary>
-    public Task<int> ForgetAsync(Func<string, bool> chat) => ForgetAsync(chat, (ProfileEpoch?)null);
-
-    /// <summary>As <see cref="ForgetAsync(Func{string, bool})"/>, keeping the messages made at or after createdBefore when it is given.</summary>
-    public Task<int> ForgetAsync(Func<string, bool> chat, DateTimeOffset? createdBefore) => ForgetAsync(chat, null, createdBefore);
-
-    // under: the profile epoch a reset started under. One loaded meanwhile (the device joined again) is not this reset's to empty.
-    internal async Task<int> ForgetAsync(Func<string, bool> chat, ProfileEpoch? under, DateTimeOffset? createdBefore = null)
+    /// <param name="createdBefore">Keeps the messages made at or after it, when it is given.</param>
+    public async Task<int> ForgetAsync(Func<string, bool> chat, DateTimeOffset? createdBefore = null)
     {
         await LoadAsync();
         var at = profile;
-        bool Mine() => under?.Holds(profile) ?? profile == at;
+        bool Mine() => profile == at;
         if (!Mine()) return 0;
         // Removed as the store holds them: a change of one of these conversations' messages that is on its way is waited for first.
         while (inFlight.Values.FirstOrDefault(change => chat(change.ChatId)) is { } busy) await busy.Done.Task;
@@ -412,116 +376,10 @@ public sealed class ScheduledSendEngine : IDisposable
     public Task StartAsync() => LoadAsync();
 
     /// <summary>No scheduled message starts sending after this: quitting leaves waiting ones for the next run.</summary>
-    public void Stop() { stopped = true; alarm.Stop(); EndBetween(); }
+    public void Stop() { stopped = true; alarm.Stop(); }
 
-    /// <summary>
-    /// Asks for a pass now, through the alarm: on its dispatcher, as the alarm's own passes are, and never alongside one already running, which runs once more
-    /// instead. With <see cref="BetweenPassesAsync"/>, the only way a pass starts from outside (ScheduledSends, when custody becomes this engine's); <see cref="Idle"/>
-    /// covers it.
-    /// </summary>
-    public void RequestPass() => _ = alarm.RunAsync();
-
-    // ---- ScheduledSends' own work on this list while a server holds custody: none of it decides when a message goes ----
-
-    private readonly System.Collections.Concurrent.ConcurrentQueue<(Func<Task> Work, TaskCompletionSource Done)> between = new();
-
-    /// <summary>
-    /// Runs <paramref name="work"/> through the alarm, before its next pass: on its dispatcher and never alongside a pass, as the passes are. Completes when it has run;
-    /// once stopped it runs no more and completes at once. <see cref="Idle"/> covers it.
-    /// </summary>
-    internal Task BetweenPassesAsync(Func<Task> work)
-    {
-        if (stopped) return Task.CompletedTask;
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        between.Enqueue((work, done));
-        // Stopped meanwhile: the alarm runs nothing more.
-        if (stopped) EndBetween();
-        else _ = alarm.RunAsync();
-        return done.Task;
-    }
-
-    private void EndBetween() { while (between.TryDequeue(out var job)) job.Done.TrySetResult(); }
-
-    private async Task PassAsync()
-    {
-        while (between.TryDequeue(out var job))
-        {
-            try { await job.Work(); job.Done.TrySetResult(); }
-            catch (Exception failure) { job.Done.TrySetException(failure); }
-        }
-        await RunDueAsync();
-    }
-
-    /// <summary>
-    /// The fence of a moved send: the message saved as not sent (moved), which no pass fires, before a server is asked to make it. Returns it as fenced, or null when
-    /// it is not here, is sending, or could not be saved: then it is as it was.
-    /// </summary>
-    internal async Task<ScheduledSend?> FenceAsync(string id)
-    {
-        if (await SettledAsync(id, NotSending) is not { } item) return null;
-        if (item is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Moved }) return item;
-        var fenced = item with { State = ScheduledSendState.NotSent, Reason = ScheduledSendReason.Moved };
-        bool saved;
-        try { saved = await ApplyAsync([ScheduledRowChange.Put(fenced)]); }
-        catch (Exception) { saved = false; }
-        if (!saved)
-        {
-            Log("move_failed", item, "reason=unsaved");
-            return null;
-        }
-        waited.Remove(id);
-        heldAfterFailure.Remove(id);
-        Log("moved", item);
-        Changed?.Invoke(this, item.ChatId);
-        return fenced;
-    }
-
-    /// <summary>Removes a fenced message, once the server holds it. False when it is not here or not fenced, or the removal could not be saved: then it stays, fenced.</summary>
-    internal async Task<bool> DropMovedAsync(string id)
-    {
-        if (await SettledAsync(id, found => found is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Moved }) is not { } item) return false;
-        bool saved;
-        try { saved = await ApplyAsync([ScheduledRowChange.Remove(id)]); }
-        catch (Exception) { saved = false; }
-        if (!saved)
-        {
-            Log("move_drop_failed", item, "reason=unsaved");
-            return false;
-        }
-        Log("cancelled", item, "by=move");
-        Changed?.Invoke(this, item.ChatId);
-        return true;
-    }
-
-    /// <summary>
-    /// Records each message found sending that the outlet holds nothing for as an interrupted send, then removes it, as a load with custody does: while a server holds
-    /// custody this engine never loads with it, and such a row would sit unseen. The record is kept first; one that could not be kept leaves its row for the next call.
-    /// Asks <paramref name="may"/> before each, and stops when it says no. Runs between passes (<see cref="BetweenPassesAsync"/>).
-    /// </summary>
-    // A message found sending, as the interrupted-send record holds it: worded as a scheduled message that may not have gone, never as one Message Link closed on
-    // : found after the server took custody, nothing need have closed.
+    // A message found sending, as the interrupted-send record holds it: worded as a scheduled message that may not have gone.
     private static InterruptedSend Carried(ScheduledSend item) => new(item.Id, item.ChatId, item.SendingAt ?? item.Due, null, null, Scheduled: true);
-
-    internal async Task CarryStrandedAsync(Func<bool> may)
-    {
-        foreach (var item in Items().Where(item => item.State == ScheduledSendState.Sending).ToArray())
-        {
-            if (stopped || !may()) return;
-            // The outbox's to settle: its answer reaches this list through the outlet's event.
-            if (outlet.StateOf(item.Id) is not null) continue;
-            try { await outlet.CarryInterruptedAsync(item, Carried(item)); }
-            catch (Exception failure) { Log("interrupted_unrecorded", item, "error=" + failure.GetType().Name); continue; }
-            if (await SettledAsync(item.Id, IsSending) is null) continue;
-            bool saved;
-            try { saved = await ApplyAsync([ScheduledRowChange.Remove(item.Id)]); }
-            catch (Exception) { saved = false; }
-            // Recorded, and the store still holds it as sending, as this list does: the next call takes it out again (the record is kept once).
-            if (!saved) continue;
-            Log("interrupted", item, "by=custody");
-            Changed?.Invoke(this, item.ChatId);
-        }
-    }
-
     private static bool IsSending(ScheduledSend item) => item.State == ScheduledSendState.Sending;
     private static bool NotSending(ScheduledSend item) => item.State != ScheduledSendState.Sending;
 
@@ -599,8 +457,7 @@ public sealed class ScheduledSendEngine : IDisposable
     private async Task RunDueAsync()
     {
         if (stopped) return;
-        if (await CustodyLostAsync()) return;
-        if (!loaded || !judged || store is not null && await store.ProfileAsync() != profile) await LoadAsync();
+        if (!loaded || store is not null && await store.ProfileAsync() != profile) await LoadAsync();
         await RepayAsync();
         var now = clock.GetUtcNow();
         var retry = false;
@@ -609,7 +466,6 @@ public sealed class ScheduledSendEngine : IDisposable
             .OrderBy(item => item.Due).Select(item => item.Id).ToArray())
         {
             if (stopped) return;
-            if (await CustodyLostAsync()) return;
             // As it is now: an earlier message's turn can take seconds.
             if (Find(id) is not { State: ScheduledSendState.Waiting } item || Ready(item) > now || inFlight.ContainsKey(id)) continue;
             if (IsLate(item))
@@ -620,9 +476,6 @@ public sealed class ScheduledSendEngine : IDisposable
             }
             var ready = await ReadyAsync(item);
             if (stopped) return;
-            // Asked again after the service was: the check can take half a minute, and the schedule may have been handed
-            // over meanwhile. Nothing waits between here and the write that follows (Sending, or a hold).
-            if (await CustodyLostAsync()) return;
             // The user may have cancelled, edited or sent it while the service was asked, or be doing so now.
             if (Find(id) is not { State: ScheduledSendState.Waiting } still || Ready(still) > now || inFlight.ContainsKey(id)) continue;
             // The check can take up to half a minute, and earlier messages in this pass took theirs: the window is judged
@@ -641,15 +494,6 @@ public sealed class ScheduledSendEngine : IDisposable
         var next = Next(now);
         if (retry) next = next is { } at && at < now + RetryInterval ? at : now + RetryInterval;
         alarm.WakeAt(next);
-    }
-
-    // Not this engine's schedule: the pass stops where it is, before anything more is sent, held or saved, and
-    // custody is looked at again at the alarm's longest wait. Always false in the in-process app, whose custody is local.
-    private async ValueTask<bool> CustodyLostAsync()
-    {
-        if (await custody.IsLocalAsync()) return false;
-        alarm.WakeAt(null);
-        return true;
     }
 
     // The next time still to come. One already due and waiting for its service is looked at again after RetryInterval,
@@ -741,19 +585,6 @@ public sealed class ScheduledSendEngine : IDisposable
             saved = true;
         }
         catch (Exception) { saved = false; }
-        // Custody lost while Sending was being written: the outlet is not called and nothing more is written. Saved as
-        // sending, it stays sending, as a crash at this point would leave it. A load with custody (this engine's, or the
-        // export to the new custodian) then records it as an interrupted send, never sent. Putting it back to waiting
-        // instead would need a write this engine may no longer make, and a copy taken as waiting could then be fired by the
-        // new custodian as well as by this engine once custody came back. Not judged, so a pass with custody again loads
-        // and settles it. Not saved, it is still waiting, as the store holds it.
-        if (await CustodyLostAsync())
-        {
-            if (saved) judged = false;
-            Log("not_handed_over", item, "reason=custody");
-            Changed?.Invoke(this, item.ChatId);
-            return;
-        }
         // Unsaved as sending, it is still waiting, as the store holds it: a send now could be sent again by a run that found it waiting after a crash.
         if (!saved)
         {

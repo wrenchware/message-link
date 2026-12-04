@@ -61,7 +61,7 @@ internal static partial class ServerScheduledChecks
         await DiscardSurvivesARestartAsync();
         await EditAsync();
         await OfflineRefusedAsync();
-        await OldHostAsync();
+        await NoServerHeardAsync();
         await HostWithoutSchedulerAsync();
         await CreateIsJournaledAsync();
         await WholeHistoryAsksNoServiceAwayAsync();
@@ -71,10 +71,8 @@ internal static partial class ServerScheduledChecks
         await WindowAndRetryAsync();
         await InProcessUnchangedAsync();
         await ReviewUnknownIsSharedAsync();
-        await ReviewLeftoverAtUpgradeAsync();
         await NumberedRowsNamedAsync();
         await ManyNumberedRowsNamedAsync();
-        await DowngradeLeavesCachedRowsAsync();
         await ReviewScheduledRowsPinTheSpaceAsync();
         await ReviewLostEditKeepsWordsAsync();
         await ReviewUnknownCreateIsAPlaceholderAsync();
@@ -483,15 +481,13 @@ internal static partial class ServerScheduledChecks
             Sends.Changed += (_, chatId) => { lock (Changes) Changes.Add(chatId); };
         }
 
-        /// <summary>Connected, the replica synced, and the server known to fire: the state a window draws send later
+        /// <summary>Connected and the replica synced: the state a window draws send later
         /// from.</summary>
         public async Task ReadyAsync(bool hosted = true)
         {
             await Until(() => Lines.Count("^shared sync reset=") >= 1, "the first sync");
-            await UntilAsync(async () => await Link.ServerFiresAsync() is not null, "the host's version");
             await Sends.StartAsync();
             await Interrupted.LoadAsync();
-            if (hosted) await UntilAsync(async () => await Link.ServerFiresAsync() == true, "the server to be known to fire");
             await Sends.Idle;
         }
 
@@ -787,8 +783,7 @@ internal static partial class ServerScheduledChecks
         // A command on a row names the rev it drew; without it the request is refused at the door, so a flag that
         // silently became 0 can never ask for something else.
         Check(!ParamsShape.HasRequiredValues(typeof(ScheduledCommandParams), JsonSerializer.SerializeToElement(new { clientOpId = "x", id = "y" })));
-        Check(ProtocolVersion.ServerScheduled == 9 && ProtocolVersion.ServerFiresScheduledAt(9) == true && ProtocolVersion.ServerFiresScheduledAt(8) == false
-            && ProtocolVersion.ServerFiresScheduledAt(1) == false && ProtocolVersion.ServerFiresScheduledAt(0) is null, "who fires is the host's version, and unknown is neither");
+        Check(ProtocolVersion.ServerScheduled == 9);
         // The wire: every record round trips as the protocol writes it.
         foreach (var sample in new object[] { new ScheduledCreateParams("op", "chat", "words", Start, "m1", "preview"), new ScheduledCommandParams("op", "id", 7),
                      new ScheduledAnswer(ScheduledStatuses.Done, "id", 8, null, new ScheduledText("chat", "words", Start, "m1", "preview")), new ScheduledAnswer(ScheduledStatuses.Conflict) })
@@ -1190,42 +1185,19 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: with no connection every command is refused at once with the connection's own words, none is queued, and nothing refused happens when the server returns");
     }
 
-    // ---- A server below 9 leaves the schedule on the client ----
+    // ---- No server heard yet ----
 
-    private static async Task OldHostAsync()
+    // A client that has heard no server schedules nothing and fires nothing: the server keeps every schedule, and none is
+    // there to keep it.
+    private static async Task NoServerHeardAsync()
     {
-        using var host = new Host { Highest = 8 };
-        await host.Scheduled!.StartAsync();
-        using var device = new Device(host);
-        await device.ReadyAsync(hosted: false);
-        await UntilAsync(async () => await device.Link.ServerFiresAsync() == false, "the host's version");
-        Check(device.Client.Version == 8);
-        var item = await device.Sends.ScheduleAsync(Chat, Words, Start.AddMinutes(5));
-        // Kept on this PC, in the client's own state, and nothing of it reached the server or its replica rows.
-        Check(item.Id.StartsWith("local:scheduled:", StringComparison.Ordinal) && device.Sends.All.Single().Id == item.Id);
-        Check((await host.RowsAsync()).Length == 0 && host.Journal.Count == 0);
-        Check(await device.Replica.PendingCountAsync() == 0, "the in-process schedule's own row was queued to be sent to the host");
-        // It is this client's engine that fires it, once; the server sends nothing.
-        host.Clock.Advance(TimeSpan.FromMinutes(5));
-        await device.Sends.Idle;
-        await Until(() => device.Sender.Sends == 1, "the client's own schedule to fire");
-        await device.Sends.Idle;
-        host.Clock.Advance(TimeSpan.FromHours(1));
-        await device.Sends.Idle;
-        Check(device.Sender.Sends == 1 && host.Provider.Sends == 0);
-        // Not heard from any server yet: the client fires nothing and schedules nothing, since a server that may fire
-        // the same message is the one risk.
-        var silent = new Host { Down = true };
-        using (silent)
-        using (var lonely = new Device(silent))
-        {
-            await lonely.Sends.StartAsync();
-            Check(await lonely.Link.ServerFiresAsync() is null);
-            var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => lonely.Sends.ScheduleAsync(Chat, Words, Start.AddHours(1)));
-            Check(refused.Message.Contains("isn't connected to its server yet", StringComparison.Ordinal));
-            Check(lonely.Sends.All.Count == 0 && lonely.Sender.Sends == 0);
-        }
-        Console.WriteLine("PASS Scheduled sends: a host of version 8 leaves the schedule on the client as before (local rows, its own alarm, nothing to the host), and a client that has heard no host schedules and fires nothing");
+        using var silent = new Host { Down = true };
+        using var lonely = new Device(silent);
+        await lonely.Sends.StartAsync();
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => lonely.Sends.ScheduleAsync(Chat, Words, Start.AddHours(1)));
+        Check(refused.Message == ScheduledServerLink.OfflineSentence, refused.Message);
+        Check(lonely.Sends.All.Count == 0 && lonely.Sender.Sends == 0);
+        Console.WriteLine("PASS Scheduled sends: a client that has heard no server schedules nothing and fires nothing");
     }
 
     private static async Task HostWithoutSchedulerAsync()
@@ -1443,68 +1415,6 @@ internal static partial class ServerScheduledChecks
         await host.CrashAsync();
         Check((await Stored()).All(row => named[row.Key].Rev == row.Value.Rev), "rows of names were written again");
         Console.WriteLine("PASS Scheduled sends: rows kept with numbers before protocol 38 are written again with names once, at the schedule's first load, and a client draws them");
-    }
-
-    private static async Task ReviewLeftoverAtUpgradeAsync()
-    {
-        using var host = new Host { Highest = 8 };
-        await host.Scheduled!.StartAsync();
-        using var device = new Device(host);
-        await device.ReadyAsync(hosted: false);
-        await UntilAsync(async () => await device.Link.ServerFiresAsync() == false, "the old host");
-        var local = await device.Sends.ScheduleAsync(Chat, Words, Start.AddHours(1));
-        Check(local.Id.StartsWith("local:scheduled:", StringComparison.Ordinal));
-        // The server is upgraded to 9: what this client kept for the old server must not go dark.
-        host.Highest = 9;
-        host.Sever();
-        await UntilAsync(async () => await device.Link.ServerFiresAsync() == true, "the upgraded host");
-        await Until(() => device.Sends.Find(local.Id) is { State: ScheduledSendState.NotSent } found && found.Reason.ToString() == "Moved", "the leftover to be shown as not sent (moved)");
-        Check(device.Sends.ForChat(Chat).Single().Id == local.Id && device.Sends.All.Count == 1);
-        // Never fired by anyone by itself.
-        await host.MoveAsync(TimeSpan.FromHours(3));
-        await host.MoveAsync(TimeSpan.FromHours(3));
-        Check(device.Sender.Sends == 0 && host.Provider.Sends == 0 && (await host.RowsAsync()).Length == 0, "a leftover was sent by itself");
-        // Send now makes it on the server as a new operation, once.
-        Check(await device.Sends.SendNowAsync(local.Id));
-        await Until(() => host.Provider.Sends == 1, "the server to send it");
-        Check(host.Provider.Frames[0].Text == Words && device.Sender.Sends == 0);
-        await Until(() => device.Sends.Find(local.Id) is null && device.Sends.All.Count == 0, "the leftover and its row to go");
-        Check(!await device.Sends.SendNowAsync(local.Id));
-        await host.MoveAsync(TimeSpan.FromHours(3));
-        Check(host.Provider.Sends == 1);
-        Console.WriteLine("PASS Scheduled sends: what a client kept for a host below 9 is shown as not sent when the host reaches 9, never fired by itself, and Send now makes it on the server once");
-    }
-
-    // The server goes back below 9 on a new store, and the device reconnects: the snapshot of a connection that does
-    // not know the scheduled rows keeps them, at rev 0. They are still drawn (one may still send if a server of 9 comes
-    // back), and never commanded: rev 0 is the server's word for "discard this id".
-    private static async Task DowngradeLeavesCachedRowsAsync()
-    {
-        using var host = new Host();
-        await host.Scheduled!.StartAsync();
-        using var device = new Device(host);
-        await device.ReadyAsync();
-        var item = await device.Sends.ScheduleAsync(Chat, Words, Start.AddHours(1));
-        await UntilAsync(async () => (await device.Link.ReadRowsAsync(await device.State.ProfileAsync())).Any(row => row.Item.Id == item.Id && row.Rev > 0), "the replica to hold the row");
-        int mark;
-        lock (device.Changes) mark = device.Changes.Count;
-        host.Highest = 8;
-        await host.CrashAsync(freshStore: true);
-        await UntilAsync(async () => await device.Link.ServerFiresAsync() == false, "the older host");
-        await Until(() => device.Lines.Count("^shared sync reset=true") >= 2, "the older host's snapshot");
-        // The replica says the version changed only after the snapshot is in; the module has heard it once custody
-        // moved (Changed for all).
-        await Until(() => { lock (device.Changes) return device.Changes.Skip(mark).Contains(""); }, "the module to settle custody");
-        await device.Sends.Idle;
-        Check((await device.Link.ReadRowsAsync(await device.State.ProfileAsync())).Single().Rev == 0, "the cached row kept a rev");
-        Check(device.Sends.Find(item.Id) is { State: ScheduledSendState.Waiting, Text: Words } && device.Sends.ForChat(Chat).Single().Id == item.Id);
-        var journaled = host.Journal.Count;
-        Check(!await device.Sends.CancelAsync(item.Id));
-        Check(await device.Sends.TakeForEditAsync(item.Id) is null);
-        Check(!await device.Sends.SendNowAsync(item.Id));
-        await device.Sends.Idle;
-        Check(host.Journal.Count == journaled && device.Sends.Find(item.Id) is not null && device.Sender.Sends == 0 && host.Provider.Sends == 0);
-        Console.WriteLine("PASS Scheduled sends: after a downgrade and reconnect the replica's cached server rows are drawn and, at rev 0, not commanded");
     }
 
     private static async Task ReviewScheduledRowsPinTheSpaceAsync()
@@ -2304,7 +2214,6 @@ internal static partial class ServerScheduledChecks
         clock.Advance(TimeSpan.FromMinutes(5));
         await scheduled.Idle;
         Check(sender.Sends == 1 && !state.Texts.Any(text => text.Contains("Attempt", StringComparison.Ordinal)));
-        Check(await ScheduledSendCustody.Local.IsLocalAsync());
         // The row of a message is the bytes of its record, with no field a PC before protocol 9 did not write.
         var plain = new ScheduledSend("local:scheduled:x", Chat, Words, Start, Start);
         Check(JsonSerializer.Serialize(plain) == JsonSerializer.Serialize(plain with { Attempt = 0 }) && !JsonSerializer.Serialize(plain).Contains("Attempt", StringComparison.Ordinal)
@@ -2358,12 +2267,10 @@ internal static partial class ServerScheduledChecks
         // The server keeps nothing of its own outside the shared state: on the Windows server the server's private
         // state is the root's state.db, whose rows are the in-process app's.
         Check(!Clean("src/MessageLink.Server/ServerScheduledSends.cs").Contains("PrivateState", StringComparison.Ordinal), "the host's schedule reads or writes a private state");
-        // The engine's custody in a client of a server is the module's settled value, never a second reading of the
-        // link.
+        // A client of a server has no engine of its own to fire anything: the module makes one only with no link.
         var module = Clean("src/MessageLink.Presentation/Services/ScheduledSends.cs");
-        Check(module.Contains("hostLink is null ? ScheduledSendCustody.Local : new SettledCustody(this)", StringComparison.Ordinal)
-            && module.Split("ServerFiresAsync(").Length == 2 && module.Contains("hostLink.ServerChanged += ServerChanged;", StringComparison.Ordinal));
-        Console.WriteLine("PASS Scheduled sends: only the two servers are given a schedule, a host states it fires, and only a client of a server registers the link that makes the window's engine yield to it");
+        Check(module.Contains("if (hostLink is null)", StringComparison.Ordinal) && module.Split("new ScheduledSendEngine(").Length == 2, "a client of a server makes an engine of its own");
+        Console.WriteLine("PASS Scheduled sends: only the two servers are given a schedule, a host states it fires, and only a client of a server registers the link, with no engine of its own");
     }
 
     // Exceptions asserted without a test framework.

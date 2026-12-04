@@ -51,7 +51,7 @@ internal static class ComposerWindowChecks
     // start of the release the words are the drafts', so they and the warning reach the main window.
     private static async Task EditReturningWhileTheWindowClosesAsync()
     {
-        using var rig = Rig.Linked(Custody.Server);
+        using var rig = Rig.Linked();
         await rig.Scheduled.StartAsync();
         await rig.SettleAsync();
         var link = rig.Link!;
@@ -86,7 +86,7 @@ internal static class ComposerWindowChecks
     // bring the words back a second time. The read is inside the Edit: a second Edit asks nothing.
     private static async Task EditWithFilesReadsThemInsideTheEditAsync()
     {
-        using var rig = Rig.Linked(Custody.Server);
+        using var rig = Rig.Linked();
         await rig.Scheduled.StartAsync();
         await rig.SettleAsync();
         var link = rig.Link!;
@@ -116,7 +116,7 @@ internal static class ComposerWindowChecks
     // would replace it at once. It is said once the check ends.
     private static async Task WarningOutlastsTheSendCheckAsync()
     {
-        using var rig = Rig.Linked(Custody.Server);
+        using var rig = Rig.Linked();
         await rig.Scheduled.StartAsync();
         await rig.SettleAsync();
         var link = rig.Link!;
@@ -154,7 +154,7 @@ internal static class ComposerWindowChecks
     // twice (into the one box holding the conversation). One Edit of a row at a time, whichever window asks.
     private static async Task OneEditOfARowAsync()
     {
-        using var rig = Rig.Linked(Custody.Server);
+        using var rig = Rig.Linked();
         await rig.Scheduled.StartAsync();
         await rig.SettleAsync();
         var link = rig.Link!;
@@ -213,7 +213,7 @@ internal static class ComposerWindowChecks
     {
         foreach (var openedFirst in new[] { true, false })
         {
-            using var rig = Rig.Linked(Custody.Server);
+            using var rig = Rig.Linked();
             await rig.Scheduled.StartAsync();
             await rig.SettleAsync();
             var link = rig.Link!;

@@ -60,14 +60,13 @@ internal sealed class ScheduledRig : IDisposable
     public static Task<ScheduledRig> CreateAsync(MemoryStore? store = null, ManualClock? clock = null, FakeSender? sender = null) =>
         Task.FromResult(new ScheduledRig(store ?? new MemoryStore(), clock ?? new ManualClock(Start), sender ?? new FakeSender(), new Credential(), null));
 
-    /// <summary>A PC that is a client of a server, with custody as given. Not started: a check calls <see
+    /// <summary>A PC that is a client of a server, which keeps and fires its schedule. Not started: a check calls <see
     /// cref="ScheduledSends.StartAsync"/>, as the app does.</summary>
-    public static ScheduledRig Linked(Custody custody = Custody.Server, bool autoPublish = true)
+    public static ScheduledRig Linked(bool autoPublish = true)
     {
         var clock = new ManualClock(Start);
         var tokens = new Credential();
         var link = new FakeLink(clock, () => NotificationIdentity.ProfileOf(tokens.Key)) { AutoPublish = autoPublish };
-        link.SetQuietly(custody);
         return new ScheduledRig(new MemoryStore(), clock, new FakeSender(), tokens, link);
     }
 
@@ -120,9 +119,6 @@ internal sealed class ScheduledRig : IDisposable
 
     // ---- The server ----
 
-    /// <summary>Which schedule may fire: none known yet, the PC's own engine (a server below protocol 9), or the
-    /// server's.</summary>
-    public enum Custody { Unknown, Pc, Server }
     public enum Verb { Create, Edit, Cancel, SendNow, Discard, Read }
     /// <summary> How the server answers a command. <see cref="Lost"/>: carried out and the answer lost, with nothing in
     /// the journal to settle it; <see cref="LostUnreached"/>: lost before it reached the server. <see
@@ -148,7 +144,7 @@ internal sealed class ScheduledRig : IDisposable
     /// <summary>
     /// A server as a client sees it through its link: the rows it holds, each at a rev of its own; the replica's copy of them (<see cref="Publish"/>; at once after each change
     /// while <see cref="AutoPublish"/>, at the next settle); the five commands, each of which can be held, lost, refused, conflicting or unsupported; the journal's first answer to a repeated
-    /// operation id; ids retired once their message is gone; its own firing, recorded, the row deleted after it fires; custody, settable mid-run, with its answer able to be held;
+    /// operation id; ids retired once their message is gone; its own firing, recorded, the row deleted after it fires;
     /// and the stand-ins the device keeps. Rows and stand-ins are read and kept under the profile the module names, as the App's link reads them.
     /// </summary>
     public sealed class FakeLink(TimeProvider clock, Func<string?> profile) : IScheduledServer
@@ -171,8 +167,6 @@ internal sealed class ScheduledRig : IDisposable
         private readonly Dictionary<Verb, Hold> holds = [];
         private readonly List<string> calls = [];
         private readonly List<ServerRow> fired = [];
-        private Custody custody;
-        private Hold? custodyHold;
         private int activity;
 
         /// <summary> The replica follows each change of the server, with its event, at the next <see cref="Deliver"/>
@@ -222,25 +216,11 @@ internal sealed class ScheduledRig : IDisposable
         public IReadOnlyList<StandInRecord> StandIns => StandInsOf(profile());
         private IReadOnlyList<StandInRecord> StandInsOf(string? p) { lock (gate) return p is null ? [] : [.. standIns.Where(entry => entry.Key.Profile == p).Select(entry => entry.Value)]; }
 
-        public event EventHandler? ServerChanged;
         public event EventHandler? RowsChanged;
-
-        public Custody Custody
-        {
-            get { lock (gate) return custody; }
-            set { SetQuietly(value); Raise(ServerChanged); }
-        }
-        internal void SetQuietly(Custody value) { lock (gate) custody = value; }
         // A run of the app that ended no longer hears the link: the next run's module is the only one following it, as
         // a restarted app's is.
-        internal void Detach() { ServerChanged = null; RowsChanged = null; }
-        /// <summary>Raises <see cref="ServerChanged"/> with custody as it is, as a reconnect to the same server
-        /// does.</summary>
-        public void RaiseServerChanged() => Raise(ServerChanged);
+        internal void Detach() { RowsChanged = null; }
 
-        /// <summary>Every custody answer asked from now on answers what custody was when it was asked, once released: a
-        /// settle made stale by a later change.</summary>
-        public Hold HoldCustody() { var hold = new Hold(); lock (gate) custodyHold = hold; return hold; }
         /// <summary>The next call of this verb waits at the door until released.</summary>
         public Hold HoldNext(Verb verb) { var hold = new Hold(); lock (gate) holds[verb] = hold; return hold; }
         /// <summary>A hold of this verb no call has reached is taken down, so it cannot stop a later one.</summary>
@@ -311,19 +291,6 @@ internal sealed class ScheduledRig : IDisposable
             if (!rows.Remove(id, out var row)) return;
             fired.Add(row);
             retired.Add(id);
-        }
-
-        public async ValueTask<bool?> ServerFiresAsync(CancellationToken cancellationToken = default)
-        {
-            Interlocked.Increment(ref activity);
-            try
-            {
-                Custody value; Hold? hold;
-                lock (gate) { value = custody; hold = custodyHold; }
-                if (hold is not null) await hold.PassAsync();
-                return value switch { Custody.Unknown => null, Custody.Pc => false, _ => true };
-            }
-            finally { Interlocked.Increment(ref activity); }
         }
 
         public async Task<IReadOnlyList<HostedScheduledRow>> ReadRowsAsync(string? p, CancellationToken cancellationToken = default)
@@ -550,12 +517,9 @@ internal sealed class ScheduledRig : IDisposable
         // Asked as each write or delete gets past the gate, with its key: true fails it. A check can fail the nth save
         // of one kind this way.
         public Func<string, bool>? FailWhen { get; set; }
-        // A read that waits here first, as a slow disk does, for keys with GateOnly's start when it is set.
-        public volatile Task? ReadGate;
-        public async Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default)
+        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default)
         {
-            if (ReadGate is { } gate && (GateOnly is not { } only || key.StartsWith(only, StringComparison.Ordinal))) await gate;
-            lock (values) return values.TryGetValue(key, out var value) ? value.ToArray() : null;
+            lock (values) return Task.FromResult(values.TryGetValue(key, out var value) ? value.ToArray() : null);
         }
         public async Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default)
         {

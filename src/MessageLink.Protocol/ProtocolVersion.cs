@@ -338,14 +338,6 @@ public static class ProtocolVersion
     /// <summary>The first version whose server fires scheduled sends itself
     /// (<see cref="ProtocolMethods.ScheduledCreate"/>), so its clients do not.</summary>
     public const int ServerScheduled = 9;
-
-    /// <summary>
-    /// Whether a client connected at <paramref name="negotiated"/> leaves its scheduled sends to its server: true from
-    /// <see cref="ServerScheduled"/>, false below, and null while no version is known (never connected). Unknown is
-    /// neither: such a client fires nothing itself, because a server that may fire the same message is the one risk
-    /// this has.
-    /// </summary>
-    public static bool? ServerFiresScheduledAt(int negotiated) => negotiated <= 0 ? null : negotiated >= ServerScheduled;
     /// <summary>The first version that shares the saved messages and the custom avatars
     /// (<see cref="SharedCategories"/>), and whose server keeps the saved photos' originals.</summary>
     public const int SharedSaved = 8;

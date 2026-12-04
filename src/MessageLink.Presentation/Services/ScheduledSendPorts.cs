@@ -125,19 +125,3 @@ public interface IScheduledSendConditions
     bool IsConnected(string chatId);
     Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken);
 }
-
-/// <summary>
-/// Whether this engine holds the schedule. Only one firer may ever act on a message, so an engine whose schedule has
-/// been handed to a server, or is being moved there, fires nothing.
-/// </summary>
-public interface IScheduledSendCustody
-{
-    ValueTask<bool> IsLocalAsync();
-}
-
-public static class ScheduledSendCustody
-{
-    /// <summary>Always this engine's: the in-process app, whose schedule never moves to a server.</summary>
-    public static readonly IScheduledSendCustody Local = new Always();
-    private sealed class Always : IScheduledSendCustody { public ValueTask<bool> IsLocalAsync() => ValueTask.FromResult(true); }
-}

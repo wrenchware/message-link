@@ -153,7 +153,8 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Profil
     }
 
     // Registered before the handler returns, so an Idle awaited after the event includes the read.
-    private void RowsChanged(object? sender, EventArgs e) => track(RefreshAsync);
+    // Through the load, so kept stand-ins whose first read failed are read again at the next change of the rows.
+    private void RowsChanged(object? sender, EventArgs e) => track(LoadAsync);
 
     // A deadline of what is drawn for one epoch: one whose epoch has ended redraws nothing.
     private void RedrawAt(Shown shown, string chatId, DateTimeOffset at)
@@ -561,61 +562,6 @@ internal sealed class HostedScheduledSends(IScheduledSendServerLink link, Profil
         await RefreshQuietAsync().ConfigureAwait(false);
         return Held();
     }
-
-    /// <summary>
-    /// Makes a message this PC kept for an older server on the server, and sends it now: a new operation, named for the message so asking again makes it once. It is made for a time
-    /// long after anything, so that if the Send now that follows does not land it waits there for the person rather than going by itself. <paramref name="local"/> is fenced already (ScheduledSends).
-    /// <paramref name="at"/> is the epoch the press was made under, read before the fence: once the profile has changed, nothing more is asked of the server.
-    /// <paramref name="removeLocal"/> takes the PC's own copy away once the server has the message, and never throws: a copy it could not remove goes at the next
-    /// settle, and the Send now goes on.
-    /// </summary>
-    public async Task<bool> SendMovedAsync(ScheduledSend local, ProfileEpoch at, Func<Task> removeLocal)
-    {
-        var operationId = "moved:" + local.Id;
-        if (!Loaded) await RefreshAsync().ConfigureAwait(false);
-        // Read after the replica is: a change of profile during the fence or that read asks nothing of the server under the new one.
-        if (!await at.StillAsync().ConfigureAwait(false)) return false;
-        HostedScheduledRow? row = null;
-        // Looked up in what is drawn for the epoch it was checked for: a change of profile on another thread since draws another, and a miss must not become a create
-        // under the new one. What is left is the instant between this and the link's own reading of the credential for the command (accepted residual risks).
-        lock (gate) { if (For(at) is not { } shown) return false; if (shown.Replica.FirstOrDefault(found => found.Item.Id == MovedId(local)) is { } held) row = held; }
-        if (row is null)
-        {
-            var created = await link.CreateAsync(local.ChatId, local.Text, local.CreatedAt.AddYears(10), local.ReplyToId, local.ReplyPreview, operationId).ConfigureAwait(false);
-            // The profile changed meanwhile: the PC's copy is the earlier profile's, not this one's to remove, and nothing more is asked for it.
-            if (!await at.StillAsync()) return false;
-            // The server has already finished with this message (it was sent, cancelled or taken back from another device): the PC's copy has nothing left to be, and goes.
-            if (created.Status == ScheduledCommandStatus.Retired) { await removeLocal().ConfigureAwait(false); Raise(local.ChatId); return false; }
-            if (created is not { Status: ScheduledCommandStatus.Done, Item: { } made }) return false;
-            row = made;
-            Shown? shown;
-            lock (gate) { shown = For(at); shown?.Kept[made.Item.Id] = (made, clock.GetUtcNow() + Bridge); }
-            if (shown is not null) RedrawAt(shown, local.ChatId, clock.GetUtcNow() + Bridge);
-        }
-        if (!at.IsCurrent) return false;
-        await removeLocal().ConfigureAwait(false);
-        Raise(local.ChatId);
-        // The removal can wait on the disk: under a profile changed meanwhile nothing more is asked, and the message waits on the server for the profile it was made for.
-        if (!await at.StillAsync().ConfigureAwait(false)) return false;
-        try
-        {
-            if (await SendNowMadeAsync(row, local.ChatId, at).ConfigureAwait(false) is { } sent) return sent;
-            // Not asked: the profile changed, or no current rev is known. Made and kept by the server all the same, as below.
-            if (!at.IsCurrent) return false;
-        }
-        // Made and kept by the server, not yet sent: it is a scheduled message there, and the person can send it from its row.
-        catch (Exception failure) when (failure is IOException or InvalidOperationException) { }
-        log?.Invoke($"scheduled-send hosted moved outcome=made_not_sent id={ScheduledSendEngine.Tag(local.Id)} chat={ScheduledSendEngine.Tag(local.ChatId)}");
-        return true;
-    }
-
-    /// <summary>The id the server gives the message <see cref="SendMovedAsync"/> makes for <paramref name="local"/>.</summary>
-    public static string MovedId(ScheduledSend local) => MovedPrefix + local.Id;
-
-    /// <summary>The PC's id of the message whose moved id this is; null when it is not one.</summary>
-    public static string? LocalIdOfMoved(string id) => id.StartsWith(MovedPrefix, StringComparison.Ordinal) ? id[MovedPrefix.Length..] : null;
-
-    private const string MovedPrefix = ScheduledIdPrefix + "moved:";
 
     /// <summary>The start of every id a server makes for a message (<c>ScheduledIds.Prefix</c> of the protocol, which this library cannot see).</summary>
     public const string ScheduledIdPrefix = "host:scheduled:";

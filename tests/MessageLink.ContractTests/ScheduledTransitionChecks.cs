@@ -7,11 +7,11 @@ using static ScheduledRig;
 using Rig = ScheduledRig;
 
 // The randomized transition check: ScheduledSends driven through the interface the window uses, over the shared rig,
-// by seeded random steps (custody among all three values, stale settles, the five commands with held, lost,
-// refused, conflicting or unsupported answers, another device's changes, the server firing, the clock past due times
-// and the send window, a failed PC save, a change of profile, a restart). After each step the module settles and what
-// it draws is judged against what the fake server and the PC's store hold, counted by message: every message has words
-// of its own, so a PC row and the server row its move made are one message. Seeds default to 3;
+// by seeded random steps (the five commands with held, lost, refused, conflicting or unsupported answers, another
+// device's changes, the server firing, the clock past due times and the send window, a failed save, a change of profile,
+// a restart). After each step the module settles and what it draws is judged against what the fake server holds,
+// counted by message: every message has words of its own. The PC's own list an earlier build kept for an older server is
+// seeded too: it is never drawn or sent, and is gone once the module has read its profile. Seeds default to 3;
 // MESSAGELINK_SCHEDULED_SEEDS and MESSAGELINK_SCHEDULED_FIRST run many, and MESSAGELINK_SCHEDULED_TRACE=1 prints each
 // step to follow a failing seed. Nothing here reaches a service or an account.
 internal static class ScheduledTransitionChecks
@@ -55,7 +55,7 @@ internal static class ScheduledTransitionChecks
     // run to send. The failure reaches the reset as it came.
     private static async Task ResetUnsavedAsync()
     {
-        using var rig = Rig.Linked(Custody.Pc);
+        using var rig = await Rig.CreateAsync();
         await rig.Scheduled.StartAsync();
         await rig.SettleAsync();
         var now = rig.Clock.GetUtcNow();
@@ -100,9 +100,6 @@ internal static class ScheduledTransitionChecks
         {
             public string? Key { get; } = key;
             public DateTimeOffset Due { get; set; } = due;
-            // The accepted residual risk: a moved send whose server copy has already gone, pressed again once custody
-            // is back on the PC, which then sends it too.
-            public bool Residual { get; set; }
             // Saved as sending by an earlier run: it may have gone, so it must never go again.
             public bool NeverSent { get; } = neverSent;
         }
@@ -121,7 +118,7 @@ internal static class ScheduledTransitionChecks
 
         public async Task RunAsync()
         {
-            rig = Rig.Linked(Pick(Custody.Unknown, Custody.Pc, Custody.Server, Custody.Server));
+            rig = Rig.Linked();
             Watch();
             try
             {
@@ -199,7 +196,7 @@ internal static class ScheduledTransitionChecks
         private ScheduledSend Local(string key, DateTimeOffset now)
         {
             var due = now.AddMinutes(1 + random.Next(180));
-            return new ScheduledSend("local:scheduled:walk-" + Guid.NewGuid().ToString("N")[..10], Chat(), Words(key, due), due, now.AddHours(-1));
+            return new ScheduledSend("local:scheduled:walk-" + Guid.NewGuid().ToString("N")[..10], Chat(), Words(key, due, neverSent: true), due, now.AddHours(-1));
         }
 
         // Another device's message on the server, under the profile of this credential.
@@ -226,13 +223,10 @@ internal static class ScheduledTransitionChecks
             (int Weight, Func<Task<string>> Step)[] steps =
             [
                 (14, ScheduleAsync),
-                // Moved sends are the likeliest to hide a bug: pressed more often while there are some.
-                (rig.Scheduled.All.Any(item => item.Reason == ScheduledSendReason.Moved) ? 30 : 18, SendNowAsync),
+                (18, () => CommandOnAsync("send now", id => SendNowOf(id)(), Verb.SendNow, Verb.Create)),
                 (7, () => CommandOnAsync("cancel", id => rig.Scheduled.CancelAsync(id), Verb.Cancel, Verb.Discard)),
                 (7, () => CommandOnAsync("edit", id => rig.Scheduled.TakeForEditAsync(id), Verb.Edit, Verb.Discard)),
                 (2, () => CommandAsync("forget", () => rig.Scheduled.ForgetAsync(chat => chat == ChatA), null, Verb.Cancel, Verb.Discard)),
-                (9, () => Task.FromResult(FlipCustody())),
-                (3, StaleSettleAsync),
                 (5, () => Task.FromResult(AnotherDevice())),
                 (4, () => Task.FromResult($"server fired {Link.FireDue()}")),
                 (10, () => Task.FromResult(MoveClock())),
@@ -271,27 +265,11 @@ internal static class ScheduledTransitionChecks
             if (item.Reason == ScheduledSendReason.Scheduling) standIns[item.Id] = rig.Clock.GetUtcNow();
         }
 
-        // A moved send is the likeliest to hide a bug, so one is chosen when there is one, with its second save (the PC
-        // copy's removal, after the fence) failing often.
-        private async Task<string> SendNowAsync()
-        {
-            var moved = rig.Scheduled.All.Where(item => item.Reason == ScheduledSendReason.Moved).ToArray();
-            if (moved.Length > 0 && random.Next(4) != 0)
-            {
-                var item = moved[random.Next(moved.Length)];
-                if (random.Next(3) != 0) FailSave("scheduled:", skip: 1);
-                return await CommandAsync("send now (moved)", SendNowOf(item.Id), null, Verb.Create, Verb.SendNow);
-            }
-            return await CommandOnAsync("send now", id => SendNowOf(id)(), Verb.SendNow, Verb.Create);
-        }
-
-        // A Send now, as the window presses it. Taken, the message's time is now, for the send window. One taken on a
-        // moved send under the PC's custody whose server copy has gone already is the accepted residual risk,
-        // which the PC's engine sends a second time. Refused, it changes nothing; failed, it may have been taken.
+        // A Send now, as the window presses it. Taken, the message's time is now, for the send window. Refused, it changes
+        // nothing; failed, it may have been taken.
         private Func<Task> SendNowOf(string id)
         {
             var item = rig.Scheduled.Find(id);
-            var residual = item is { Reason: ScheduledSendReason.Moved } && Link.Custody == Custody.Pc && Link.Fired.Any(fired => fired.Text == item.Text);
             return async () =>
             {
                 var taken = false;
@@ -307,7 +285,6 @@ internal static class ScheduledTransitionChecks
                     {
                         var now = rig.Clock.GetUtcNow();
                         message.Due = (taken || now > message.Due) ? now : message.Due;
-                        if (residual) message.Residual = true;
                     }
                 }
             };
@@ -412,31 +389,6 @@ internal static class ScheduledTransitionChecks
             return $"(save {skip + 1} of {kind} fails)";
         }
 
-        private string FlipCustody()
-        {
-            // Unknown is the shortest-lived in the app (an answer on its way), so it is the least often chosen.
-            var to = Pick(Custody.Unknown, Custody.Pc, Custody.Pc, Custody.Server, Custody.Server);
-            Link.Custody = to;
-            return "custody " + to;
-        }
-
-        // A custody answer held while a newer change is asked for behind it, with time passing and a command pressed
-        // meanwhile; then both answer.
-        private async Task<string> StaleSettleAsync()
-        {
-            var hold = Link.HoldCustody();
-            var first = Pick(Custody.Unknown, Custody.Pc, Custody.Server);
-            Link.Custody = first;
-            await hold.Reached.WaitAsync(Patience);
-            var then = Pick(Custody.Unknown, Custody.Pc, Custody.Server);
-            Link.Custody = then;
-            var detail = $"stale settle {first} then {then}";
-            if (random.Next(2) == 0) { rig.Clock.Advance(TimeSpan.FromMinutes(1 + random.Next(12))); detail += ", time passed"; }
-            if (random.Next(2) == 0) detail += ", " + await ScheduleAsync();
-            hold.Release();
-            return detail;
-        }
-
         // Another device, or the server itself: a new message, a change of one (a new time), or one cancelled from
         // there.
         private string AnotherDevice()
@@ -468,16 +420,15 @@ internal static class ScheduledTransitionChecks
             return $"clock +{by}, server fired {fired}";
         }
 
-        // The device joins its server again (a new credential), or its credential goes: the reconnect that follows, or
-        // only the replica's next event, tells the module.
+        // The device joins its server again (a new credential), or its credential goes: the replica's next event tells the
+        // module.
         private Task<string> ChangeProfileAsync()
         {
             var to = Pick<string?>(KeyA, KeyB, null);
             if (to == rig.Tokens.Key) to = to == KeyA ? KeyB : KeyA;
             rig.Tokens.Key = to;
-            var announced = random.Next(3) != 0;
-            if (announced) Link.RaiseServerChanged(); else Link.RaiseRowsChanged();
-            return Task.FromResult($"profile {(to is null ? "none" : to == KeyA ? "A" : "B")} ({(announced ? "reconnect" : "rows event")})");
+            Link.RaiseRowsChanged();
+            return Task.FromResult($"profile {(to is null ? "none" : to == KeyA ? "A" : "B")}");
         }
 
         // A read of the replica held while the profile changes or a message is scheduled, then let through. The
@@ -548,8 +499,10 @@ internal static class ScheduledTransitionChecks
             if (profile is not null)
                 foreach (var row in Link.Rows.Where(row => row.Profile == profile))
                     if (drawn.All(item => item.Text != row.Item.Text)) Fail($"{Name(row.Item.Text)}, which the server holds ({row.Item.State}), is not drawn");
-            foreach (var item in await rig.SavedAsync())
-                if (item.State != ScheduledSendState.Sending && drawn.All(found => found.Text != item.Text)) Fail($"{Name(item.Text)}, which the PC's store holds ({item.State}/{item.Reason}), is not drawn");
+            // The PC's old list is never drawn, and is gone from the store once the module has read the profile.
+            if ((await rig.SavedAsync()).Length is > 0 and var kept) Fail($"{kept} rows of the PC's old list are still kept under {Who(key)}");
+            foreach (var item in drawn)
+                if (item.Id.StartsWith("local:scheduled:walk-", StringComparison.Ordinal)) Fail($"{Name(item.Text)} of the PC's old list is drawn");
             foreach (var stand in Link.StandIns)
                 if (drawn.All(item => item.Id != stand.Item.Id)) Fail($"the stand-in {Name(stand.Item.Text)} is not drawn");
             // Handed to a send path at most once, the server's firing and this PC's outboxes together; never one an
@@ -563,10 +516,8 @@ internal static class ScheduledTransitionChecks
                 // Filed as the fake files it: "" for none.
                 if (messages.TryGetValue(row.Item.Text, out var made) && (Profile(made.Key) ?? "") != row.Profile)
                     Fail($"{Name(row.Item.Text)} of {Who(made.Key)} was made and fired on the server under another profile");
-            // The residual risk allows its one second send: once by the server, once by this PC, never twice by either.
             foreach (var twice in local.Concat(fired).GroupBy(words => words, StringComparer.Ordinal).Where(group => group.Count() > 1))
-                if (!messages[twice.Key].Residual || local.Count(words => words == twice.Key) > 1 || fired.Count(words => words == twice.Key) > 1)
-                    Fail($"{Name(twice.Key)} was sent {twice.Count()} times");
+                Fail($"{Name(twice.Key)} was sent {twice.Count()} times");
             foreach (var words in local.Where(judged.Add))
             {
                 var message = messages[words];
@@ -597,7 +548,7 @@ internal static class ScheduledTransitionChecks
         private async Task TraceAsync(int step, string what)
         {
             static string Row(ScheduledSend item) => $"{item.Text[(item.Text.LastIndexOf(' ') + 1)..]}[{item.Id[..Math.Min(item.Id.Length, 22)]}..{ScheduledSends.Tag(item.Id)} {item.State}/{item.Reason}]";
-            Console.WriteLine($"  {seed}.{step} {what} | custody={Link.Custody} key={Who(rig.Tokens.Key)} now=+{rig.Clock.GetUtcNow() - Rig.Start}");
+            Console.WriteLine($"  {seed}.{step} {what} | key={Who(rig.Tokens.Key)} now=+{rig.Clock.GetUtcNow() - Rig.Start}");
             Console.WriteLine("    drawn:  " + string.Join(" ", rig.Scheduled.All.Select(Row)));
             Console.WriteLine("    server: " + string.Join(" ", Link.Rows.Select(row => Row(row.Item) + (row.Profile == Profile(KeyA) ? "A" : row.Profile == Profile(KeyB) ? "B" : "-"))));
             Console.WriteLine("    store:  " + string.Join(" ", (await rig.SavedAsync()).Select(Row)));

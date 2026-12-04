@@ -30,11 +30,6 @@ order.
 - **Conversation preferences** are the changes to a conversation that stay in Message Link: pin, mute, marked unread,
   and remind me later. Nothing is sent to the service. `ConversationPreferences` in Presentation holds their rules for
   both the Windows app and the console.
-- **Custody** says which schedule may fire a scheduled send. It is the server's when the server runs protocol 9 or
-  later, and the PC's own engine's when the server is older. Only one schedule has custody at a time. While a PC
-  can't tell yet, because it hasn't reached a server or an answer is still coming, it fires nothing and schedules
-  nothing new. `ScheduledSends` reads custody once per command, and the engine's custody port follows it. Don't call
-  it "mode" or "firer".
 - **Device file** is a Messenger account's `e2ee.db`. It is the encrypted-messaging device that Facebook knows this
   copy of the app as: its keys and its sessions with other people's devices, kept by the whatsmeow library inside
   mautrix-meta. The file is an identity. If it is lost, the account's encrypted chats break, and if it is copied, a
@@ -75,9 +70,6 @@ order.
   at most 32 characters, and two names that differ only in case are the same label) and for a new label's color. The
   window's and mlink's labels (`LabelStore`) and the server's Marketplace label all change it through those rules.
   `LabelBook` also reads and writes its own saved form, which nothing else reads, and whose JSON never changes.
-- **Moved send** is a scheduled send that a PC kept for a server older than protocol 9, after that server takes
-  custody. It shows as not sent (moved), and nothing fires it. Send now creates it on the server; Edit and Cancel act
-  on the PC's copy. Don't call it "leftover".
 - **Network door** is the server's HTTPS listener (`NetworkServer` in Server.Network). Devices, the server page,
   pairing, requests to join and Hermes reports all arrive there, and `DoorAdmission` decides where each request goes.
 - **Not yet and gone** describe a picture its service said was unavailable. The picture is *not yet* when the service

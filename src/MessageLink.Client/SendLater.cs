@@ -36,8 +36,8 @@ internal sealed class SendLater : IDisposable
     }
 
     // Made the first time it is asked for, never with the interrupted sends: the window makes those as it starts, for
-    // the reconcile, while the schedule follows the link from the moment it exists and may fire once custody is this
-    // PC's, which must wait for the window to start it (App.StartScheduling).
+    // the reconcile, while the schedule, once made, may fire this PC's own messages (with no server), which must wait for
+    // the window to start it (App.StartScheduling).
     private readonly Lazy<ScheduledSends> scheduled;
 
     public InterruptedSends Interrupted { get; }

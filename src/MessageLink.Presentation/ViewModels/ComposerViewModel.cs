@@ -90,8 +90,8 @@ public sealed partial class ComposerViewModel : ObservableObject, INoticeSource,
     public string InterruptedSendText => InterruptedSendTextOf(chatId is null || interruptedSends is null ? [] : interruptedSends.ForChat(chatId));
     public static string InterruptedSendTextOf(IReadOnlyList<InterruptedSend> sends)
     {
-        // Sends a server made, or scheduled messages this PC's schedule found sending, that may not have gone: not "before Message Link closed", which a schedule
-        // found sending after the server took custody need not have done. Since a server's ordinary sends are recorded there too (from this PC or the
+        // Sends a server made, or scheduled messages this PC's schedule found sending, that may not have gone: not "before Message Link closed", which a
+        // server's scheduled send need not have done. Since a server's ordinary sends are recorded there too (from this PC or the
         // phone), only scheduled ones say "scheduled". "Closed" is said only when every send is this PC's own ordinary one.
         if (sends.Any(send => send.OnServer || send.Scheduled))
         {

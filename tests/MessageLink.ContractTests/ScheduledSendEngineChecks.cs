@@ -1,10 +1,10 @@
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 
-// ScheduledSendEngine on its own ports: a manual clock, a store, an outlet standing in for the outbox and a custody
-// answer, all fakes. What a server firing for its clients will rely on: Sending is kept before the outlet is called, a
-// message found sending at load is carried as interrupted and never handed over again, one message goes once however
-// the alarm, Send now and a reconnect meet, and an engine without custody fires nothing.
+// ScheduledSendEngine on its own ports: a manual clock, a store and an outlet standing in for the outbox, all fakes.
+// What a server firing for its clients relies on: Sending is kept before the outlet is called, a message found sending
+// at load is carried as interrupted and never handed over again, and one message goes once however the alarm, Send now
+// and a reconnect meet.
 internal static class ScheduledSendEngineChecks
 {
     private const string Chat = "messenger:engine-thread";
@@ -16,15 +16,11 @@ internal static class ScheduledSendEngineChecks
         await InterruptedAtLoadAsync();
         await RacesAsync();
         await ClockJumpAsync();
-        await CustodyAsync();
-        await CustodyLostWhileWritingAsync();
         await RetiredRefusalIsOnlyForTheMessageItNamesAsync();
         await ProgressNotKeptStaysUnkeptAsync();
         await ResetKeepsToItsProfileAsync();
         await HeldAfterSendingStaysActionableAsync();
-        await SendNowAsksCustodyOnceSettledAsync();
         await FailedSendNowKeepsCancelGraceAsync();
-        await PassRequestAsync();
         await CheckedAfterTheAskAsync();
         await ReplayedCreateOverAnOwedRemovalAsync();
     }
@@ -61,40 +57,6 @@ internal static class ScheduledSendEngineChecks
         var refused = await Record(rig.Engine.ScheduleAsync(Chat, "asked words", Start.AddMinutes(1)));
         Check(refused is ArgumentException { Message: "Choose a time that hasn't passed yet." } && rig.Engine.All.Count == 0);
         Console.WriteLine("PASS Send later engine: a time that passes while the service is asked about the words is refused");
-    }
-
-    // A pass asked for from outside (ScheduledSends, when custody becomes the PC's) runs through the alarm: on its
-    // dispatcher, as the alarm's own passes do, and never alongside one already running, which runs once more instead.
-    private static async Task PassRequestAsync()
-    {
-        using var ui = new UiThread();
-        using var rig = new Rig(ui);
-        await ui.InvokeAsync(rig.Engine.StartAsync);
-        var item = await ui.Run(() => rig.Engine.ScheduleAsync(Chat, "requested words", Start.AddMinutes(1)));
-        var later = await ui.Run(() => rig.Engine.ScheduleAsync(Chat, "requested later words", Start.AddMinutes(2)));
-        var asked = rig.Conditions.Asked;
-        // Its time passes with no timer firing: only the request can start the pass.
-        rig.Clock.Skip(TimeSpan.FromMinutes(1));
-        var asking = new TaskCompletionSource();
-        rig.Conditions.Gate = asking.Task;
-        string? thread = null;
-        rig.Conditions.During = () => thread ??= Thread.CurrentThread.Name;
-        rig.Engine.RequestPass();
-        await Settle(() => rig.Conditions.Asked == asked + 1);
-        // Asked again while that pass waits on the service: no second pass alongside it (one would ask about the first
-        // message again).
-        rig.Clock.Skip(TimeSpan.FromMinutes(1));
-        rig.Engine.RequestPass();
-        rig.Engine.RequestPass();
-        Check(rig.Conditions.Asked == asked + 1 && rig.Outlet.Calls.Count == 0);
-        asking.SetResult();
-        await rig.Engine.Idle;
-        await Settle(() => rig.Outlet.Calls.Count == 2);
-        await rig.Engine.Idle;
-        // The first pass sent the first message; the one more it ran sent the second, whose time had come meanwhile. A
-        // pass alongside the held one would have asked about the first message again: two asks in all.
-        Check(thread == "synthetic interface thread" && rig.Outlet.Calls.Select(call => call.Id).SequenceEqual([item.Id, later.Id]) && rig.Conditions.Asked == asked + 2);
-        Console.WriteLine("PASS Send later engine: a pass requested from outside runs through the alarm, on its dispatcher, and one already running runs once more instead of a second alongside");
     }
 
     // A store refuses to make a message whose id it has retired, while another message is being made. The one that
@@ -169,9 +131,7 @@ internal static class ScheduledSendEngineChecks
             var hold = rig.Store.HoldNext();
             var making = rig.Engine.ScheduleAsync(Chat, "first profile words", Start.AddHours(1));
             await Settle(() => rig.Store.Held == 1);
-            // The epoch the reset started under, as ScheduledSends hands it: the first profile's.
-            var under = await new ProfileEpochs(_ => Task.FromResult<string?>(Store.First), (_, _) => { }).FollowAsync();
-            var reset = rig.Engine.ForgetAsync(chat => chat == Chat, under);
+            var reset = rig.Engine.ForgetAsync(chat => chat == Chat);
             var other = new ScheduledSend("local:scheduled:elsewhere", Chat, "other profile words", Start.AddHours(2), Start);
             rig.Store.Elsewhere = [other];
             rig.Store.Profile = "synthetic-other-profile";
@@ -211,30 +171,6 @@ internal static class ScheduledSendEngineChecks
         Console.WriteLine("PASS Send later engine: a hold not kept after Sending was saved is drawn as held and written at the next pass");
     }
 
-    // Send now pressed while a hold of the message is saved, custody handed over meanwhile: refused with nothing
-    // changed, never kept waiting to go by itself later.
-    private static async Task SendNowAsksCustodyOnceSettledAsync()
-    {
-        using var ui = new UiThread();
-        using var rig = new Rig(ui);
-        await ui.InvokeAsync(rig.Engine.StartAsync);
-        var item = await ui.Run(() => rig.Engine.ScheduleAsync(Chat, "custody send now words", Start.AddMinutes(1)));
-        var write = rig.Store.HoldNext();
-        rig.Clock.Advance(TimeSpan.FromMinutes(20));
-        await Settle(() => rig.Store.Held == 1);
-        var pressed = ui.Run(() => rig.Engine.SendNowAsync(item.Id));
-        await ui.Drain();
-        rig.Custody.Local = false;
-        write.SetResult();
-        Check(!await pressed);
-        await rig.Engine.Idle;
-        Check(rig.Engine.Find(item.Id) is { State: ScheduledSendState.NotSent } && rig.Store.Saved.Single().State == ScheduledSendState.NotSent);
-        rig.Custody.Local = true;
-        await rig.MoveAsync(TimeSpan.FromMinutes(5));
-        Check(rig.Outlet.Calls.Count == 0);
-        Console.WriteLine("PASS Send later engine: Send now asks custody once the message's change in flight is kept");
-    }
-
     // A cancel the store refused holds the message a minute past its time; a Send now the store refused after it leaves
     // that hold as it was.
     private static async Task FailedSendNowKeepsCancelGraceAsync()
@@ -257,41 +193,6 @@ internal static class ScheduledSendEngineChecks
     {
         try { await task; return null; }
         catch (Exception failure) { return failure; }
-    }
-
-    // The Sending write is held, custody is handed over meanwhile, then the write lands. The
-    // outlet is never called. The message stays stored as sending, nothing more is written, and once this engine has
-    // custody again its load records it as interrupted, never sent, as the new custodian's export does.
-    private static async Task CustodyLostWhileWritingAsync()
-    {
-        using var rig = new Rig();
-        await rig.Engine.StartAsync();
-        var item = await rig.Engine.ScheduleAsync(Chat, "handed over while writing words", Start.AddMinutes(1));
-        var later = await rig.Engine.ScheduleAsync(Chat, "later words", Start.AddMinutes(1).AddSeconds(1));
-        var asked = rig.Conditions.Asked;
-        var write = rig.Store.HoldNext();
-        rig.Clock.Advance(TimeSpan.FromMinutes(2));
-        await Settle(() => rig.Store.Held == 1);
-        rig.Custody.Local = false;
-        var writes = rig.Store.Writes;
-        write.SetResult();
-        await rig.Engine.Idle;
-        Check(rig.Outlet.Calls.Count == 0 && rig.Conditions.Asked == asked + 1 && rig.Store.Writes == writes + 1);
-        Check(rig.Store.Saved.Select(saved => (saved.Id, saved.State)).SequenceEqual([(item.Id, ScheduledSendState.Sending), (later.Id, ScheduledSendState.Waiting)]));
-        Check(rig.Engine.Find(item.Id)?.State == ScheduledSendState.Sending && !await rig.Engine.CancelAsync(item.Id) && !await rig.Engine.SendNowAsync(item.Id));
-        lock (rig.Log)
-        {
-            Check(rig.Log.Count(line => line.Contains("not_handed_over", StringComparison.Ordinal) && line.Contains("reason=custody", StringComparison.Ordinal)) == 1);
-            Check(rig.Log.All(line => !line.Contains(" due ", StringComparison.Ordinal)));
-        }
-        await rig.MoveAsync(TimeSpan.FromMinutes(5));
-        Check(rig.Outlet.Calls.Count == 0 && rig.Store.Writes == writes + 1);
-        // Custody back with this engine: the stored Sending is an interrupted send, carried and never handed over.
-        rig.Custody.Local = true;
-        await rig.MoveAsync(LocalAlarm.Longest);
-        Check(rig.Outlet.Carried.Single().LocalId == item.Id && rig.Outlet.Calls.All(call => call.Id != item.Id));
-        Check(rig.Store.Saved.All(saved => saved.Id != item.Id));
-        Console.WriteLine("PASS Send later engine: custody lost while Sending is written calls nothing; the message stays sending and is interrupted at the next load");
     }
 
     private static async Task KeptBeforeCallAsync()
@@ -381,87 +282,6 @@ internal static class ScheduledSendEngineChecks
         Console.WriteLine("PASS Send later engine: a clock that jumps past the window holds the message as late, and Send now sends it once");
     }
 
-    // While the schedule is not this engine's, a pass sends, holds and saves nothing, a load only reads, and Send now
-    // is refused with nothing changed. Custody lost during a pass stops it before anything more is written.
-    private static async Task CustodyAsync()
-    {
-        {
-            // A pass without custody, then Send now without it; custody back, the late one is held and nothing goes.
-            using var rig = new Rig();
-            await rig.Engine.StartAsync();
-            var item = await rig.Engine.ScheduleAsync(Chat, "custody words", Start.AddMinutes(2));
-            var late = await rig.Engine.ScheduleAsync(Chat, "custody late words", Start.AddMinutes(1));
-            var writes = rig.Store.Writes;
-            var asked = rig.Conditions.Asked;
-            rig.Custody.Local = false;
-            await rig.MoveAsync(TimeSpan.FromMinutes(2));
-            await rig.MoveAsync(TimeSpan.FromMinutes(20));
-            Check(rig.Outlet.Calls.Count == 0 && rig.Conditions.Asked == asked && rig.Store.Writes == writes);
-            Check(rig.Engine.All.All(scheduled => scheduled.State == ScheduledSendState.Waiting));
-            Check(!await rig.Engine.SendNowAsync(item.Id));
-            Check(rig.Engine.Find(item.Id) is { State: ScheduledSendState.Waiting } unchanged && unchanged.Due == Start.AddMinutes(2));
-            await rig.MoveAsync(TimeSpan.FromMinutes(5));
-            Check(rig.Outlet.Calls.Count == 0 && rig.Conditions.Asked == asked && rig.Store.Writes == writes);
-            lock (rig.Log)
-            {
-                Check(rig.Log.Count(line => line.Contains("send_now_refused", StringComparison.Ordinal) && line.Contains("reason=custody", StringComparison.Ordinal)) == 1);
-                Check(rig.Log.All(line => !line.Contains(" send_now ", StringComparison.Ordinal) && !line.Contains(" due ", StringComparison.Ordinal) &&
-                    !line.Contains("overdue_held", StringComparison.Ordinal)));
-            }
-            // Back with this engine: both are long past their window, so both are held; the refused Send now left
-            // nothing that goes by itself.
-            rig.Custody.Local = true;
-            await rig.MoveAsync(LocalAlarm.Longest);
-            Check(rig.Outlet.Calls.Count == 0);
-            Check(rig.Engine.Find(item.Id) is { State: ScheduledSendState.NotSent } && rig.Engine.Find(late.Id) is { State: ScheduledSendState.NotSent });
-        }
-        {
-            // A load without custody reads only: nothing found sending becomes interrupted, nothing overdue is held,
-            // nothing is saved. With custody back, the first pass settles them as a load would have.
-            using var rig = new Rig();
-            var left = new ScheduledSend("local:scheduled:left", Chat, "left words", Start.AddMinutes(-2), Start.AddHours(-1),
-                State: ScheduledSendState.Sending, SendingAt: Start.AddMinutes(-2));
-            var overdue = new ScheduledSend("local:scheduled:overdue", Chat, "overdue words", Start.AddMinutes(-30), Start.AddHours(-1));
-            var coming = new ScheduledSend("local:scheduled:coming", Chat, "coming words", Start.AddMinutes(30), Start.AddHours(-1));
-            rig.Store.Saved = [left, overdue, coming];
-            rig.Custody.Local = false;
-            await rig.Engine.StartAsync();
-            await rig.MoveAsync(TimeSpan.FromMinutes(5));
-            Check(rig.Store.Writes == 0 && rig.Outlet.Carried.Count == 0 && rig.Outlet.Calls.Count == 0 && rig.Log.Count == 0);
-            Check(rig.Engine.All.Select(item => (item.Id, item.State)).SequenceEqual([(overdue.Id, ScheduledSendState.Waiting),
-                (left.Id, ScheduledSendState.Sending), (coming.Id, ScheduledSendState.Waiting)]));
-            Check(!await rig.Engine.SendNowAsync(overdue.Id) && rig.Store.Writes == 0);
-            rig.Custody.Local = true;
-            await rig.MoveAsync(LocalAlarm.Longest);
-            Check(rig.Outlet.Carried.Single().LocalId == left.Id && rig.Outlet.Calls.Count == 0);
-            Check(rig.Store.Saved.Select(item => (item.Id, item.State, item.Reason)).SequenceEqual([(overdue.Id, ScheduledSendState.NotSent, ScheduledSendReason.Closed),
-                (coming.Id, ScheduledSendState.Waiting, ScheduledSendReason.None)]));
-            await rig.MoveAsync(TimeSpan.FromMinutes(25));
-            Check(rig.Outlet.Calls.Single().Id == coming.Id);
-        }
-        {
-            // Handed over while the first message's service is asked, with the clock past the second one's window by
-            // then: neither is marked sending nor held, and the second is not even asked about.
-            using var rig = new Rig();
-            await rig.Engine.StartAsync();
-            var first = await rig.Engine.ScheduleAsync(Chat, "handed over words", Start.AddMinutes(1));
-            var second = await rig.Engine.ScheduleAsync(Chat, "second handed over words", Start.AddMinutes(2));
-            var writes = rig.Store.Writes;
-            var asked = rig.Conditions.Asked;
-            rig.Conditions.During = () => { rig.Custody.Local = false; rig.Clock.Skip(TimeSpan.FromMinutes(20)); };
-            await rig.MoveAsync(TimeSpan.FromMinutes(3));
-            Check(rig.Conditions.Asked == asked + 1 && rig.Outlet.Calls.Count == 0 && rig.Store.Writes == writes);
-            Check(rig.Engine.All.All(scheduled => scheduled.State == ScheduledSendState.Waiting));
-            Check(rig.Store.Saved.All(scheduled => scheduled.State == ScheduledSendState.Waiting));
-            Check(rig.Engine.Find(first.Id) is not null && rig.Engine.Find(second.Id) is not null);
-        }
-        {
-            // The in-process app's custody: always local.
-            Check(await ScheduledSendCustody.Local.IsLocalAsync());
-        }
-        Console.WriteLine("PASS Send later engine: without custody a pass sends, holds and saves nothing, a load only reads and Send now is refused; lost mid-pass it stops");
-    }
-
     private static async Task Settle(Func<bool> done)
     {
         for (var wait = 0; wait < 400 && !done(); wait++) await Task.Delay(5);
@@ -477,13 +297,12 @@ internal static class ScheduledSendEngineChecks
         public readonly Store Store = new();
         public readonly Outlet Outlet;
         public readonly Conditions Conditions = new();
-        public readonly Custody Custody = new();
         public readonly List<string> Log = [];
         public readonly ScheduledSendEngine Engine;
         public Rig(UiThread? ui = null)
         {
             Outlet = new Outlet(Store);
-            Engine = new ScheduledSendEngine(Store, Outlet, Conditions, Custody, Clock, ui, line => { lock (Log) Log.Add(line); });
+            Engine = new ScheduledSendEngine(Store, Outlet, Conditions, Clock, ui, line => { lock (Log) Log.Add(line); });
         }
         public async Task MoveAsync(TimeSpan by) { Clock.Advance(by); await Engine.Idle; }
         public void Dispose() => Engine.Dispose();
@@ -555,13 +374,6 @@ internal static class ScheduledSendEngineChecks
             return new(true, "");
         }
     }
-
-    private sealed class Custody : IScheduledSendCustody
-    {
-        public volatile bool Local = true;
-        public ValueTask<bool> IsLocalAsync() => ValueTask.FromResult(Local);
-    }
-
     // Time moves only when a check advances it; a timer fires when its moment is passed.
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider
     {

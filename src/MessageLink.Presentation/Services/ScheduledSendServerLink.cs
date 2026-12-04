@@ -104,14 +104,6 @@ public interface IScheduledServer : IScheduledSendServerLink, IServerUnsettledLi
 public interface IScheduledSendServerLink
 {
     /// <summary>
-    /// Whether the server fires this client's scheduled sends: true from a server of protocol 9, false from an older one (the client fires its own), and null while
-    /// no server has been heard at all. Unknown is neither: such a client fires nothing, since a server that may fire the same message is the one risk.
-    /// </summary>
-    ValueTask<bool?> ServerFiresAsync(CancellationToken cancellationToken = default);
-    /// <summary>The answer of <see cref="ServerFiresAsync"/> may have changed. Raised on any thread.</summary>
-    event EventHandler? ServerChanged;
-
-    /// <summary>
     /// Every scheduled message in the replica filed under <paramref name="profile"/>, with its rev; none for no profile. The caller names the profile its operation
     /// runs under (<see cref="ProfileEpoch"/>), so a read is never of one that changed meanwhile.
     /// </summary>
@@ -120,7 +112,7 @@ public interface IScheduledSendServerLink
     event EventHandler? RowsChanged;
 
     /// <param name="operationId">
-    /// Names the create when the caller must be able to ask again for the same one (an unconfirmed create, a message moved from the PC): the server makes the message once for one operation id, and answers
+    /// Names the create when the caller must be able to ask again for the same one (an unconfirmed create): the server makes the message once for one operation id, and answers
     /// the first answer to a repeat. Left out, a new one is made. A repeat must carry the same words and time.
     /// </param>
     /// <param name="files">Uploaded first, then named by the create; a server below protocol 37 refuses them in words. Left as uploads when the outcome is unknown (the server may hold them).</param>

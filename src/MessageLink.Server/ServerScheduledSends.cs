@@ -8,13 +8,9 @@ namespace MessageLink.Server;
 
 /// <summary>What a server needs to fire its clients' scheduled sends itself.</summary>
 /// <param name="Clock">The time the schedule runs by (the harness moves it by hand).</param>
-/// <param name="Custody">
-/// Whether this server holds the schedule. Null, as every server gives it: a server's is always its own, the only one
-/// that fires. The engine refuses to fire, hold or write without it.
-/// </param>
 /// <param name="Files">Where the schedule keeps its messages' photos and files (protocol 37): the two servers give
 /// their own, beside their protected data. Null keeps none, and a create that names files is refused.</param>
-internal sealed record ServerScheduled(TimeProvider? Clock = null, Func<ValueTask<bool>>? Custody = null, MessageLink.Storage.ScheduledFileStore? Files = null);
+internal sealed record ServerScheduled(TimeProvider? Clock = null, MessageLink.Storage.ScheduledFileStore? Files = null);
 
 /// <summary>
 /// What a server needs to keep photos and files on its schedule (protocol 37): where they are kept, sealed, until their
@@ -91,7 +87,6 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     private readonly ScheduledFilePorts? files;
     private readonly ServerUnsettledSends unsettled;
     private readonly ScheduledSendEngine engine;
-    private readonly IScheduledSendCustody custody;
     private readonly Outlet outlet;
     private readonly ServerSerialContext serial = new();
     private readonly TimeProvider clock;
@@ -115,8 +110,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         this.unsettled = unsettled;
         outlet = new Outlet(sender, actions, files, journal, unsettled, clock, serial, log);
         var conditions = new Conditions(sender, chats, identity);
-        custody = new Custody(options.Custody);
-        engine = new ScheduledSendEngine(rows, outlet, conditions, custody, clock, serial, log) { NumbersAttempts = true, KeepsRejected = true };
+        engine = new ScheduledSendEngine(rows, outlet, conditions, clock, serial, log) { NumbersAttempts = true, KeepsRejected = true };
         engine.Held += Held;
         outlet.SaveProgress = engine.SaveProgressAsync;
         outlet.SameAccount = async item => !conditions.TracksAccounts || item.Scope is not { } expected || await conditions.AccountOfAsync(item.ChatId).ConfigureAwait(true) == expected;
@@ -459,9 +453,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             {
                 // Closing an id says "no such message here". That is only true of a server that holds the schedule and
                 // can tell whose it is: with no key (signed out) the engine loads nothing and a row that exists under
-                // the profile it had would be reloaded, and sent, when that profile returns; and a schedule that is not
-                // this server's to change is left alone.
-                if (!await custody.IsLocalAsync().ConfigureAwait(true)) return NotNow("custody");
+                // the profile it had would be reloaded, and sent, when that profile returns.
                 await engine.StartAsync().ConfigureAwait(true);
                 if (await rows.ProfileAsync().ConfigureAwait(true) is null) return NotNow("profile");
                 if (engine.Find(request.Id) is { } item)
@@ -658,13 +650,6 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         /// <summary>The rev of the message's row, or 0 when it has none.</summary>
         public async Task<long> RevOfAsync(string id) =>
             await scheduled.FiledAsync().ConfigureAwait(false) is { } filed ? await filed.RevAsync(id).ConfigureAwait(false) : 0;
-    }
-
-    // ---- Custody ----
-
-    private sealed class Custody(Func<ValueTask<bool>>? held) : IScheduledSendCustody
-    {
-        public ValueTask<bool> IsLocalAsync() => held is null ? ValueTask.FromResult(true) : held();
     }
 
     // ---- What a due message is asked before it goes ----

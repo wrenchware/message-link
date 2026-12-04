@@ -21,9 +21,9 @@ using static ProtocolTransportChecks;
 // The callers, composed as the window composes them over one replica (ClientPortRegistrations.AddLocal):
 // - whether a row is kept (Shares), for a row of each category that came at 2, 3 and 7;
 // - the preference rows (ReplicaPreferenceSource: rows or files);
-// - the scheduled-send link's firing gate (ServerFiresAsync) and its discard gate (DiscardUnseenAsync: asked of the server, or refused here);
+// - the scheduled-send link's discard gate (DiscardUnseenAsync: asked of the server, or refused here);
 // - the shared private-reading follower (rows, files or unknown). The events: the replica's knowledge and version
-// events, and what the callers that follow them raise or do (the link's ServerChanged, the snoozes' ChangedElsewhere,
+// events, and what the callers that follow them raise or do (the link's RowsChanged, the snoozes' ChangedElsewhere,
 // the follower's looks), counted from one recorded state to the next.
 //
 // Each scenario is a last run that settled the replica on one version, then a launch that meets a server of another:
@@ -210,7 +210,7 @@ internal static class ServerViewFixtureChecks
         int knowledge = 0, version = 0, link = 0, snoozed = 0;
         replica.ServerKnowledgeChanged += (_, _) => Interlocked.Increment(ref knowledge);
         replica.ServerVersionChanged += (_, _) => Interlocked.Increment(ref version);
-        scheduled.ServerChanged += (_, _) => Interlocked.Increment(ref link);
+        scheduled.RowsChanged += (_, _) => Interlocked.Increment(ref link);
         snoozes.ChangedElsewhere += (_, _) => Interlocked.Increment(ref snoozed);
         var counted = (Knowledge: 0, Version: 0, Link: 0, Snoozes: 0, Looks: 0);
 
@@ -243,7 +243,6 @@ internal static class ServerViewFixtureChecks
         async Task<string> AnswersAsync()
         {
             var rows = await source.RowsAsync() ? "rows" : "files";
-            var fires = await scheduled.ServerFiresAsync() switch { true => "yes", false => "no", null => "unknown" };
             var before = commands.Asked;
             string discard;
             try { await scheduled.DiscardUnseenAsync("view-discard", edit: false, ProtocolClient.NewOperationId()); discard = commands.Asked > before ? "asked" : "neither"; }
@@ -251,7 +250,7 @@ internal static class ServerViewFixtureChecks
             var kept = $"kept@2={Word(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Preferences, "quick-replies"), Profile))}"
                 + $" kept@3={Word(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Preferences, "pinned-order"), Profile))}"
                 + $" kept@7={Word(replica.Shares(SharedCategories.ReadHereKey(Profile), Profile))}";
-            return $"{kept} preferences={rows} fires={fires} discard={discard} reading={shared.SourceWord}";
+            return $"{kept} preferences={rows} discard={discard} reading={shared.SourceWord}";
         }
 
         // A settle sets the follower looking: its look counts as it starts and decides once its reads are done, so it

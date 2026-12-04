@@ -3,7 +3,8 @@
 # (see private-words).
 #
 # The subject is at most 72 characters, since GitHub and git log --oneline show only that line. A body, if any,
-# follows a blank line and stays under 1000 characters. Merges, reverts and fixup/squash/amend commits pass.
+# follows a blank line and stays under 1000 characters. Merges, reverts and fixup/squash/amend commits pass. No line
+# uses an em or en dash (dashes.sh).
 
 msg=$1
 LC_ALL=C.UTF-8 awk '
@@ -35,5 +36,11 @@ LC_ALL=C.UTF-8 awk '
         }
     }
 ' "$msg" || exit 1
+
+at=$(grep -v '^#' "$msg" | sh "$(dirname "$0")/dashes.sh")
+if [ -n "$at" ]; then
+    echo "commit message: line(s) $at use an em or en dash; write a period or a comma instead." >&2
+    exit 1
+fi
 
 exec sh "$(dirname "$0")/private-words" message "$msg"

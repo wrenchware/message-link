@@ -13,7 +13,8 @@ holds over every step here; its "Code design" section is the philosophy each des
 
 - Read the issue and the `docs/PROVIDERS.md` section of any service touched.
 - State the goal in one sentence, and done as something checkable (a suite passes, the dev copy shows X, mlink prints Y).
-- Sort every open decision into the agent's or the maintainer's, by AGENTS.md "Code design". Decide the agent's now.
+- Sort every open decision into code structure, which the agent decides, or what a person sees, does or risks, which
+  the maintainer decides. Where `AGENTS.local.md` is present, it governs. Decide code structure now.
 - Name the module that will own each rule the change adds (AGENTS.md "One owner per rule"). Read the code it joins: if
   the same steps are written out by hand in three or more places, the first unit (or sub-issue) deepens that module,
   and the feature goes on top of it.

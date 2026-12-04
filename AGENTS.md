@@ -30,8 +30,7 @@ specific than this file, it wins.
 The product is **Message Link** wherever a person looks (`MessageLink.exe`, `%LOCALAPPDATA%\Message Link`); earlier
 names are in `docs/GLOSSARY.md`. Code uses `MessageLink.*`, `messagelink.local/*` and `MESSAGELINK_*`. Names nobody
 sees keep "Messages" where saved data or signatures depend on them (the `messages-server` image, the Android package
-`com.wrenchware.messages`, the `Messages server private state v1` seal, `messages-join-v1`, `MESSAGES_*`). Nothing
-names Beeper or the project's earlier code name.
+`com.wrenchware.messages`, the `Messages server private state v1` seal, `messages-join-v1`, `MESSAGES_*`).
 
 ## Read first
 
@@ -71,15 +70,11 @@ dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Instag
 
 - While working, run the suites the change touches (`--only`). A change only under `android/` runs
   `android\Build.ps1` and `android\Test-Protocol.ps1`. A docs-only change runs nothing.
-- The full harness passes before a push to `main` that changes anything besides docs, `android/` and `.claude/`, and
-  before a Windows release. A change to the Windows app's look alone needs only its own suites. Push from a script that
-  checks for the run's `ALL <n> checks passed` line first. A failed run never pushes: rerun it once, then report the
-  failure. `.githooks/pre-push` refuses a push to `main` with no recorded pass, unless the push changes only docs,
-  `android/` or `.claude/`.
-- Harness runs on one PC take turns, and `WAIT` means a run is queued. A check that takes over 5 s fails with `SLOW`:
-  shorten the timer property in the check instead of waiting it out.
-- Native probes (`docs/probes.md`) open windows. Pick them by the area a change touches and run them once per batch,
-  never in a loop. Server, protocol, storage and helper changes run no probes.
+- Run the full harness before merging code changes or cutting a Windows release. A change to the Windows app's look
+  alone needs only its own suites.
+- A check that takes over 5 s fails with `SLOW`: shorten the timer property in the check instead of waiting it out.
+- Native probes (`docs/probes.md`) open windows. Pick them by the area a change touches, and don't run them in a
+  loop. Server, protocol, storage and helper changes run no probes.
 - Keep libraries at upstream's latest version, vendored copies and pseudo-version pins included, and say why when one
   can't be. Every project commits `packages.lock.json`, and publishing uses locked restore. NuGet audit findings fail
   the build.
@@ -90,30 +85,23 @@ dotnet run --project tests/MessageLink.ContractTests --no-build -- --only Instag
 Message Link talks to real accounts with real people on the other end.
 
 - Look at UI on an isolated dev copy (`tools\Run-DevBuild.ps1`, `-Preview` for sample data). Never start a build
-  without `MESSAGELINK_DATA_ROOT`, because a plain build opens the real data. The command guard
-  (`tools/hooks/guard-command.js`) refuses that, and any adb command that names no device, but only where it runs as
-  a hook; elsewhere nothing stops it.
+  without `MESSAGELINK_DATA_ROOT`, because a plain build opens the real data.
 - Opening the app can reopen the last conversation and mark it read, as can a conversation scrolled to the bottom.
-- Never send, reply, react, edit, unsend, delete, type into or mark read a real contact's conversation as a test; test
-  sends go only to conversations set aside for testing. Typing in an Instagram composer shows the other person you are
-  typing. What a test conversation can't exercise is reported as untested.
-- `mlink` sends for real; use the sample server. Never pair, register a device, sign into Tailscale or replace a saved
-  session as a test. Instagram's New chat sends a first message, and a new group appears to every member at once, so
-  neither is ever used as a test or retried.
+- Never send, reply, react, edit, unsend, delete, type into or mark read a real contact's conversation as a test.
+  Typing in an Instagram composer shows the other person you are typing.
+- `mlink` sends for real; use the sample server for testing. Never pair, register a device, sign into Tailscale or
+  replace a saved session as a test. Instagram's New chat sends a first message, and a new group appears to every
+  member at once, so neither is ever used as a test or retried.
 - Rate limits protect the accounts and are not tuning knobs (`RemoteContactSearch.cs`, `InstagramReadBudget`, the
-  helpers' resume schedules). Add no faster retry loop and no new Instagram read without the maintainer's approval.
-  Diagnostics use the Instagram helper's `--read-only` mode.
-- The outcome of an interrupted send is unknown. Report it, and never resend it automatically.
-- Hermes test sends go only to a throwaway profile. Backup restore runs only against a scratch `MESSAGELINK_DATA_ROOT`.
+  helpers' resume schedules). Don't add faster retry loops or new Instagram reads. Diagnostics use the Instagram
+  helper's `--read-only` mode.
+- The outcome of an interrupted send is unknown; never resend it automatically.
+- Run backup restores only against a scratch `MESSAGELINK_DATA_ROOT`.
 
 ## Privacy
 
-- The repository is public. Anyone can read its files, history, issues, pull requests and comments, and forks and
-  caches keep a pushed secret after it is deleted. A maintainer's own names, email, machines, hostnames, addresses,
-  paths, accounts, test-thread names and other people's installs go only in `AGENTS.local.md` or a gitignored folder.
-  A commit that carries any word listed in the gitignored `private/blocked-words.txt` is refused
-  (`.githooks/private-words`), and so are `gh` commands and issue tools run through the command guard
-  (`tools/hooks/guard-command.js`).
+- The repository is public. Never commit secrets, personal paths, hostnames, accounts or local data to files, history,
+  issues or pull requests.
 - Never read, print or log credentials, cookies, session files, message bodies, contact details or phone numbers.
   Diagnostics carry counts, states, one-way tags and allowlisted names.
 - `%LOCALAPPDATA%\Message Link` is never committed. Messenger's device databases and `<data root>\Tailnet` are
@@ -131,12 +119,6 @@ Message Link talks to real accounts with real people on the other end.
 
 ## Code design
 
-Agents decide code structure (modules, seams, names, layout, internal types, tests, dependencies) and give a
-non-obvious reason in the commit or beside the code. The maintainer decides what a person sees or does, what data is
-stored, synced or sent, anything touching a live account or a service's limits, a protocol change an older client
-can't accept, and scope. Ask the maintainer about these in one round of numbered questions, each with a recommended
-answer. When it is unclear which side a decision falls on, it is the maintainer's.
-
 - **Deep modules.** Put a lot of behavior behind a small interface and test it through that interface. Add an
   interface when a second implementation exists, not for a single one.
 - **Subtract first.** Remove dead code, one-caller wrappers and stale guards before building on them.
@@ -151,11 +133,10 @@ answer. When it is unclear which side a decision falls on, it is the maintainer'
 
 ## Working in this repo
 
-- Sessions may share a checkout: stage files by name, check `git branch --show-current` and `git log origin/main..`
-  before committing, and leave others' edits alone. Parallel work goes in its own worktree.
 - A commit message is a subject of at most 72 characters saying what changed for a person, a blank line, then a body
   of a few sentences: why, and the suites that passed. Leave out how the test went red and the internal names a reader
-  doesn't need. `.githooks/commit-msg` refuses a longer subject or a body of 1000 characters or more.
+  doesn't need. `.githooks/commit-msg` refuses a longer subject, a body of 1000 characters or more, or an em or en dash, which
+  `.githooks/pre-commit` also refuses in added Markdown lines.
 - Before deleting a worktree or folder, unlink its reparse points with `[IO.Directory]::Delete(link, $false)`: removing
   a junction's folder can empty its target.
 - Keep each file's line endings. Use UTF-8 for PowerShell text writes.
@@ -163,12 +144,6 @@ answer. When it is unclear which side a decision falls on, it is the maintainer'
 ## Documentation
 
 Write down only what the code can't say: what a service did when observed, measurements, failed approaches, project
-decisions and their reasons, safety rules. A fact keeps the version it was seen on, not the day. Every bug, feature and
-finding is a GitHub issue, built or closed as not planned with its reason. The repository keeps no `docs/adr/`;
+decisions and their reasons, safety rules. A fact keeps the version it was seen on, not the day. Every bug and feature,
+and every finding that meets build-issue's bar, is a GitHub issue, built or closed as not planned with its reason. The repository keeps no `docs/adr/`;
 `docs/agents/domain.md` explains where decisions go instead.
-
-## Agent skills
-
-- A feature or refactor starts with `.claude/skills/ship-feature/SKILL.md` and is built with
-  `.claude/skills/build-issue/SKILL.md`.
-- `docs/agents/issue-tracker.md` describes issues and labels, and `docs/agents/domain.md` the domain docs.

@@ -1,3 +1,20 @@
 #!/bin/sh
-# Refuses staged files holding a word from the private list; see private-words.
+# Refuses staged files holding a word from the private list (see private-words), and a Markdown file whose added lines
+# use an em or en dash (see dashes.sh). Only added lines decide, so a file that already has one can still change.
+
+found=0
+names=$(git -c core.quotePath=false diff --cached --name-only --diff-filter=ACMR -- '*.md') || exit 1
+while IFS= read -r path; do
+    [ -n "$path" ] || continue
+    added=$(git diff --cached -U0 -- "$path" | grep '^+' | grep -v '^+++' | sh "$(dirname "$0")/dashes.sh")
+    if [ -n "$added" ]; then
+        at=$(git show ":$path" | sh "$(dirname "$0")/dashes.sh")
+        echo "pre-commit: $path adds an em or en dash (line(s) $at); write a period or a comma instead." >&2
+        found=1
+    fi
+done <<NAMES
+$names
+NAMES
+[ "$found" = 0 ] || exit 1
+
 exec sh "$(dirname "$0")/private-words" staged

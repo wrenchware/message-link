@@ -37,16 +37,21 @@ the brief has a check or a live step that will show it.
 
 ## 3. Review
 
-One independent review (a different agent or model from the builder), briefed with the goal, the diff range and the
-risks you see, never your conclusions. Every review brief also asks: does this change add another copy of steps or a
-rule that already exists elsewhere? Verify each finding against the code; fix the real ones and note why each other
+One independent review (a different agent or model from the builder), briefed with the goal, the diff range, the
+risks you see and the bar below, never your conclusions. Every review brief also asks: does this change add another
+copy of steps or a rule that already exists elsewhere?
+
+**The bar.** A finding counts when it loses or doubles a message, acts on the wrong conversation or account, breaks a
+safety bound (a rate limit, a live account, privacy), crashes, or loses saved data. A race that needs two rare events
+at once counts only if it does one of those. A finding below the bar is one line in the report: no fix, no issue. Verify each finding against the code; fix the real ones and note why each other
 one doesn't hold. When two findings or fixes land on the same rule, the fix is the module that owns it, not another
 guard: in this change if the rule is this change's, otherwise an `architecture` issue. Two review rounds at most; a
 finding still standing after the second goes to the maintainer with its evidence. A second round is skipped when every
 fix is small and has a check proven to fail without it. The same holds for fixes made after the reviews (a probe's):
 small and proven, they need no review; anything larger gets one round on its own diff.
 
-A real finding older than the change is not fixed in it. It goes in a new issue, linked in a comment on this one, filed
+A finding older than the change that meets the bar is not fixed in it. It goes in a new issue, left for the next
+batch rather than started by this build, linked in a comment on this one, filed
 ready to pick up so it never needs triage: `bug` or `enhancement` and `ready-for-agent`, with an agent brief (current
 and desired behavior, acceptance criteria, out of scope). One that needs a maintainer decision first carries the
 question in its body and is asked in the report (step 5). `deferred` only for one waiting on a named event, which the
@@ -64,9 +69,13 @@ A fix's comment says why, never which review or reviewer found it.
 - Push only after they pass, a full harness's push inside the `if` on its `ALL <n> checks passed` line. A failure:
   rerun once, then stop and report. If `origin/main` moved again before the push: a move only in `android/` or docs
   needs nothing (the push hook accepts it); any other move means rebase, rebuild and the harness again.
+- Builds that finish together land together: one full harness and one push for the batch. When another build is
+  running or waiting to push, commit on the branch and hand it to the landing that AGENTS.local.md describes, when
+  present, instead of running a harness of your own. A build never cuts a release.
 - Close the issue (and any the brief covers) with the commit.
-- Anything the change left out of a concept it touched (another platform's copy, a field left loose) is filed as a
-  `ready-for-agent` issue with its category, or as the maintainer's question (step 3), before the report.
+- Anything the change left out of a concept it touched (another platform's copy, a field left loose) that meets the
+  bar is filed as a `ready-for-agent` issue with its category, or as the maintainer's question (step 3), before the
+  report.
 
 ## 5. Report
 

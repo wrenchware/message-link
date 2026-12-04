@@ -6,7 +6,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/rs/zerolog v1.35.1
 	go.mau.fi/libsignal v0.2.3
-	go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca
+	go.mau.fi/mautrix-meta v0.2611.1-0.20261204141938-920eb0eab147
 	go.mau.fi/whatsmeow v0.0.0-20261127144454-3fe87b230cba
 	golang.org/x/image v0.48.0
 	golang.org/x/net v0.62.0
@@ -59,7 +59,7 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	maunium.net/go/mautrix v0.33.1-0.20261125114131-b1b4ee3b87d9 // indirect
+	maunium.net/go/mautrix v0.33.1-0.20261202125714-450fe6fead9e // indirect
 	modernc.org/libc v1.75.6 // indirect
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect

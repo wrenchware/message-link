@@ -1,8 +1,9 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca` (upstream `main` at 13c9976,
-2026-12-01), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
-are retained, and `go.mod` and `go.sum` are upstream's own. The helpers' `go.mod` files replace that module with this
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261204141938-920eb0eab147` (upstream `main` at 920eb0e,
+2026-12-04), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
+GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
 
 ## Local changes
@@ -34,6 +35,26 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
     reloads the page. Here the typing stream only backs off.
 
 ## Syncing
+
+2026-12-04, from 13c9976 to 920eb0e: 21 upstream commits touch `pkg/messagix`, `pkg/instameow` or `go.mod`, all
+taken. The same three-way merge; the one conflict was in `SyncTransactions`, where upstream now logs the previous
+cursor and this copy keeps its owned copy of the new one. `maunium.net/go/mautrix` moved to upstream's pin in both
+helpers. Most of the commits are sign-in paths neither helper runs (instameow's web, mobile and AuthPlatform login,
+Bloks password forms, login error kinds), encrypted history backups (`securehistory`, which neither helper calls) and
+log lines. What reaches the helpers:
+- `5efdbf5`: an inbox page without the signed-in viewer is now `ErrInboxMissingViewer`, and `ReloadIndex` backs off
+  for 1 to 15 minutes after one. Login used to answer that page with an empty viewer, which the Instagram helper
+  reported as `identity_mismatch`; it still does, so the app does not retry it. The retry loop upstream added with it
+  is in the bridge's connector, which the helper does not run. A please-reload retry that meets such a page now keeps
+  the previous configs instead of the logged-out ones.
+- `890541b` types `CannotReplyReason` as text (`broadcast_chat_read_only` for a channel only its admins post in). The
+  Messenger helper reads a conversation as read-only when it is not empty. A non-text value is now dropped by the
+  decoder with a warning instead of counting as a reason.
+- `0896a57`: `RegisterE2EE` no longer fetches or signs the ICDC device list before registering. Only the Messenger
+  helper's first registration of this computer runs it.
+- `2a7abfa` hands each dgw socket to its own `OnConnect`, which refuses to start a stream on a socket that was
+  replaced meanwhile; the sync manager checks the same before its first stream.
+- `e6947bc`, `c001082`, `920eb0e` change only log levels and fields.
 
 2026-12-01, from 16724d6 to 13c9976: upstream's whole diff applied without conflict (none of it touches a local
 change), `go.mod` unchanged. Four commits touch `pkg/messagix`, none `pkg/instameow`. Three are in `bloks`: two in
@@ -72,4 +93,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/13c9976cfaca13dfbd583ce4aba36568aaf174e4
+Source: https://github.com/mautrix/meta/tree/920eb0eab147e8431e9f6b3eb1d1b21eb8addf0a

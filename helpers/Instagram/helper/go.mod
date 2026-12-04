@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/rs/zerolog v1.35.1
-	go.mau.fi/mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca
+	go.mau.fi/mautrix-meta v0.2611.1-0.20261204141938-920eb0eab147
 	go.mau.fi/util v0.11.2-0.20261124193158-ca7820d78067
 )
 
@@ -42,7 +42,7 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1 // indirect
 	gopkg.in/yaml.v3 v3.0.1 // indirect
-	maunium.net/go/mautrix v0.33.1-0.20261125114131-b1b4ee3b87d9 // indirect
+	maunium.net/go/mautrix v0.33.1-0.20261202125714-450fe6fead9e // indirect
 )
 
 replace github.com/imroc/req/v3 => github.com/beeper/req/v3 v3.0.0-20261112020631-42bebc180e13

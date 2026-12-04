@@ -571,11 +571,11 @@ func (s *store) apply(tbl *table.LSTable) *changes {
 	}
 	for _, row := range tbl.LSDeleteThenInsertThread {
 		record(row.ThreadKey, row.ThreadName, row.Snippet, rowFolder(row.FolderName, row.ParentThreadKey), row.ThreadPictureUrl,
-			row.LastActivityTimestampMs, row.LastReadWatermarkTimestampMs, row.ThreadType, row.CannotReplyReason != nil, true)
+			row.LastActivityTimestampMs, row.LastReadWatermarkTimestampMs, row.ThreadType, row.CannotReplyReason != "", true)
 	}
 	for _, row := range tbl.LSUpdateOrInsertThread {
 		record(row.ThreadKey, row.ThreadName, row.Snippet, rowFolder(row.FolderName, row.ParentThreadKey), row.ThreadPictureUrl,
-			row.LastActivityTimestampMs, row.LastReadWatermarkTimestampMs, row.ThreadType, row.CannotReplyReason != nil, false)
+			row.LastActivityTimestampMs, row.LastReadWatermarkTimestampMs, row.ThreadType, row.CannotReplyReason != "", false)
 	}
 	applyThreadSettings(s, tbl, touch)
 	for _, row := range tbl.LSAddParticipantIdToGroupThread {

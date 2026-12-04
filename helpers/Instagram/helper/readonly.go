@@ -144,6 +144,10 @@ func failureCode(err error) string {
 		return "session_expired"
 	case errors.Is(err, httpclient.ErrAccountSuspended):
 		return "account_suspended"
+	case errors.Is(err, instameow.ErrInboxMissingViewer):
+		// The page did not name the account the cookies belong to, which login always answered as a mismatch. A
+		// transient code here would have the app reload the inbox on its reconnect schedule.
+		return "identity_mismatch"
 	default:
 		return "connection_failed"
 	}
@@ -212,7 +216,7 @@ func (a *readOnlyAdapter) call(ctx context.Context, r request) (result any, code
 	}
 	switch r.Method {
 	case "hello":
-		return map[string]any{"protocol": 2, "library": "mautrix-meta v0.2611.1-0.20261201135213-13c9976cfaca", "platform": "instagram", "readOnly": !a.canMutate}, ""
+		return map[string]any{"protocol": 2, "library": "mautrix-meta v0.2611.1-0.20261204141938-920eb0eab147", "platform": "instagram", "readOnly": !a.canMutate}, ""
 	case "login":
 		return a.login(ctx, r.Params)
 	case "connect":

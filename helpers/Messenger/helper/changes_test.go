@@ -194,13 +194,13 @@ func TestConversationsArriveAsEitherThreadRow(t *testing.T) {
 	if after[0].At.UnixMilli() != 80 {
 		t.Fatalf("unexpected activity: %+v", after[0].At)
 	}
-	// Both rows carry "cannot reply" as a value that is absent when there is no reason (upstream 8f2831e moved this
-	// row's column to where Facebook sends it, and gave it the other row's type).
+	// Both rows carry "cannot reply" as a text reason, empty when there is none (upstream 890541b typed it as the
+	// "broadcast_chat_read_only" Facebook sends for a channel only its admins post in).
 	if after[0].ReadOnly {
 		t.Fatal("a conversation with no reason given can be replied to")
 	}
 	s.apply(&table.LSTable{
-		LSUpdateOrInsertThread: []*table.LSUpdateOrInsertThread{{ThreadKey: 5, LastActivityTimestampMs: 90, CannotReplyReason: int64(3)}},
+		LSUpdateOrInsertThread: []*table.LSUpdateOrInsertThread{{ThreadKey: 5, LastActivityTimestampMs: 90, CannotReplyReason: "broadcast_chat_read_only"}},
 	})
 	if !s.chats(0)[0].ReadOnly {
 		t.Fatal("a reason given on an update row makes the conversation read-only")

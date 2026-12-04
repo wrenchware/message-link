@@ -127,7 +127,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// Puts a started helper in place as the current one. Its events reach the backend only while it is current, and
     /// its end always does: whether that end is the current helper's is the backend's to ask
     /// (<see cref="Release(HelperConnection)"/>, or <see cref="IsCurrent"/> for a service that holds a stopped helper
-    /// until it is replaced).
+    /// until it is replaced). A helper that has ended and that the slot no longer holds once its backend has heard the
+    /// end is closed, as one its backend closes is, so it leaves the live helpers (HelperConnection.LiveCount); one the
+    /// backend holds is closed by whatever replaces it.
     /// </summary>
     public void Adopt(HelperConnection started, HelperEvents events)
     {
@@ -136,7 +138,14 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         // Messages and Messenger from Received with their other events. Either way it comes with the helper that sent
         // it.
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(started, data); };
-        if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
+        started.Disconnected += () =>
+        {
+            events.Stopped?.Invoke(started);
+            // A helper its owner already closed, or is closing, is closed once: a close is shared. Run off this thread,
+            // which is the helper's own pump (the close waits for it to finish) or a close of the same helper that
+            // raised the end inline before its close was recorded as under way.
+            if (!IsCurrent(started)) _ = Task.Run(async () => { try { await started.DisposeAsync(); } catch (Exception) { } });
+        };
         HelperConnection? replaced;
         lock (sync) { replaced = current; current = started; moves++; }
         Changed?.Invoke(replaced);

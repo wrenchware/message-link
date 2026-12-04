@@ -523,15 +523,15 @@ internal static class HelperRestartChecks
     // once, on the attempt it took itself: the budget ends where recovery alone would leave it. From an unspent budget,
     // and from one with a single attempt left, where an attempt the restart held while it prepared would have had the
     // stop's recovery declined. Recovery's pause is replaced so that it is looking at the start lock while the restart
-    // holds it. The helpers are stand-ins that sign in, connect and list nothing.
+    // holds it. The stopped helper is closed once its stop has let it go, so the recovered one is the only one left
+    // running. The helpers are stand-ins that sign in, connect and list nothing.
     private static async Task InstagramStopDuringRestartAsync()
     {
         const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
         foreach (var spentBefore in new[] { 0, 2 })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-instagram-stop-" + Guid.NewGuid().ToString("N"));
-            // The helper killed below: its backend lets it go but never closes it, so the check does.
-            HelperConnection? killed = null;
+            var live = HelperConnection.LiveCount;
             try
             {
                 var protector = new Reading();
@@ -556,7 +556,6 @@ internal static class HelperRestartChecks
                 backend.RecoveryPause = _ => { pausing.TrySetResult(); return paused.Task; };
                 var resumed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 backend.ChatsChanged += (_, _) => resumed.TrySetResult();
-                killed = backend.Helper.Current;
                 var running = helpers.Started[^1];
                 protector.Reads = async () =>
                 {
@@ -569,14 +568,12 @@ internal static class HelperRestartChecks
                 await resumed.Task.WaitAsync(TimeSpan.FromSeconds(4));
                 var logins = helpers.Started.Sum(started => started.Asked.Count(method => method == "login"));
                 Check(backend.IsConnected && logins == Math.Max(1, spentBefore) + 1 && backend.RecoveryAttemptsUsed == spentBefore + 1);
+                for (var i = 0; i < 200 && HelperConnection.LiveCount != live + 1; i++) await Task.Delay(5);
+                Check(HelperConnection.LiveCount == live + 1);
             }
-            finally
-            {
-                if (killed is not null) await killed.DisposeAsync();
-                try { Directory.Delete(root, true); } catch (IOException) { }
-            }
+            finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         }
-        Console.WriteLine("PASS A helper that stops by itself while Instagram's restart prepares is resumed once by its recovery, spending what recovery alone would");
+        Console.WriteLine("PASS A helper that stops by itself while Instagram's restart prepares is closed, and resumed once by its recovery, spending what recovery alone would");
     }
 
     // A conversation that became a message request between the view's CanMarkReadAsync and its MarkReadAsync: the read

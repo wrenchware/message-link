@@ -1,0 +1,29 @@
+{
+  "about": "What a thread copy at a revision does with one change of the server's whole history, and whether it is already past a sync's answer. A revision is <epoch>.<number>. Held by the PC's ThreadRevision (ThreadRevisionChecks) and the phone's WholeHistory (WholeHistoryTest), so the two never disagree. take is follows (take it, then be at after), holds (already has it) or behind (ask what was missed at the next read).",
+  "changes": [
+    { "name": "at the change's start", "copy": "e1.4", "change": { "from": "e1.4", "to": "e1.7" }, "take": "follows", "after": "e1.7" },
+    { "name": "inside the change", "copy": "e1.5", "change": { "from": "e1.4", "to": "e1.7" }, "take": "follows", "after": "e1.7" },
+    { "name": "at the change's end", "copy": "e1.7", "change": { "from": "e1.4", "to": "e1.7" }, "take": "holds" },
+    { "name": "past the change's end", "copy": "e1.9", "change": { "from": "e1.4", "to": "e1.7" }, "take": "holds" },
+    { "name": "a gap before the change", "copy": "e1.3", "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "another run of the store", "copy": "e0.5", "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "past the end in another run", "copy": "e0.9", "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "no revision", "copy": null, "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "an empty revision", "copy": "", "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "a reset", "copy": "e1.5", "change": { "from": "e1.4", "to": "e1.7", "reset": true }, "take": "behind" },
+    { "name": "a reset the copy is past", "copy": "e1.8", "change": { "from": "e1.4", "to": "e1.7", "reset": true }, "take": "holds" },
+    { "name": "a change too large to carry", "copy": "e1.5", "change": { "from": "e1.4", "to": "e1.7", "truncated": true }, "take": "behind" },
+    { "name": "a change ending in another run", "copy": "e1.5", "change": { "from": "e1.4", "to": "e2.7" }, "take": "behind" },
+    { "name": "no number", "copy": "e1", "change": { "from": "e1.4", "to": "e1.7" }, "take": "behind" },
+    { "name": "a signed number", "copy": "e1.-5", "change": { "from": "e1.-9", "to": "e1.7" }, "take": "behind" },
+    { "name": "a change with no start", "copy": "e1.5", "change": { "from": "", "to": "e1.7" }, "take": "behind" },
+    { "name": "an epoch with dots", "copy": "a.b.5", "change": { "from": "a.b.4", "to": "a.b.7" }, "take": "follows", "after": "a.b.7" }
+  ],
+  "answers": [
+    { "name": "a sync answer older than the copy", "copy": "e1.9", "answer": "e1.7", "ahead": true },
+    { "name": "the same revision", "copy": "e1.7", "answer": "e1.7", "ahead": false },
+    { "name": "a newer answer", "copy": "e1.5", "answer": "e1.7", "ahead": false },
+    { "name": "another run", "copy": "e0.9", "answer": "e1.7", "ahead": false },
+    { "name": "no revision", "copy": null, "answer": "e1.7", "ahead": false }
+  ]
+}

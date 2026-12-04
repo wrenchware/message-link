@@ -45,7 +45,7 @@ internal object WholeHistory {
         val at = position(revision) ?: return false
         val from = position(change.from) ?: return false
         val to = position(change.to) ?: return false
-        return at.first == from.first && at.second >= from.second && at.second < to.second
+        return at.first == from.first && at.first == to.first && at.second >= from.second && at.second < to.second
     }
 
     /** Whether a copy at [revision] already holds everything [change] says: in the same run, at or past its end. */
@@ -69,10 +69,12 @@ internal object WholeHistory {
         return if (at != null && at.first == to.first && at.second > to.second) revision else change.to
     }
 
-    // "<epoch>.<number>"
+    // "<epoch>.<number>", the number digits alone, as the PC reads it (ThreadRevision).
     private fun position(revision: String): Pair<String, Long>? {
         val dot = revision.lastIndexOf('.')
         if (dot <= 0) return null
-        return revision.substring(0, dot) to (revision.substring(dot + 1).toLongOrNull() ?: return null)
+        val number = revision.substring(dot + 1)
+        if (number.isEmpty() || !number.all { it in '0'..'9' }) return null
+        return revision.substring(0, dot) to (number.toLongOrNull() ?: return null)
     }
 }

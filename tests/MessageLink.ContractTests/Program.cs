@@ -1537,6 +1537,7 @@ await Suite.Run(ProtocolReconnectChecks.RunAsync);
 await Suite.Run(ConversationSyncChecks.RunAsync);
 await Suite.Run(HistoryRevisionChecks.RunAsync);
 await Suite.Run(WholeHistoryChecks.RunAsync);
+await Suite.Run(ThreadRevisionChecks.Run);
 await Suite.Run(WholeHistoryChecks.IndexAsync);
 await Suite.Run(WholeHistoryChecks.TimestampsAsync);
 await Suite.Run(WholeHistoryChecks.ClientAsync);

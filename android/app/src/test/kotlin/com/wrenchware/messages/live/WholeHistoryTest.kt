@@ -10,10 +10,43 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 
 // How a copy follows the server's whole history (protocol 24): changes put in by id, removals taken out, nothing older than the copy's oldest taken in,
 // and a reset replacing the copy.
 class WholeHistoryTest {
+    // The one rule for whether a copy takes a change, held to the PC's table of cases (tests/MessageLink.ContractTests/Fixtures/thread-copy-cases.json, which the
+    // harness's ThreadRevisionChecks holds ThreadRevision to), so the phone and the PC never disagree.
+    @Test
+    fun followsTheSharedTableOfCases() {
+        val table = Json.parseToJsonElement(File("../../tests/MessageLink.ContractTests/Fixtures/thread-copy-cases.json").readText()).jsonObject
+        val changes = table.getValue("changes").jsonArray.map { it.jsonObject }
+        assertTrue("the table is there", changes.size >= 15)
+        for (case in changes) {
+            val name = case.getValue("name").jsonPrimitive.content
+            val copy = case.getValue("copy").let { if (it is JsonNull) null else it.jsonPrimitive.content }
+            val c = case.getValue("change").jsonObject
+            val change = HistoryChange(chatId = "c", from = c.getValue("from").jsonPrimitive.content, to = c.getValue("to").jsonPrimitive.content,
+                reset = c["reset"]?.jsonPrimitive?.booleanOrNull ?: false, truncated = c["truncated"]?.jsonPrimitive?.booleanOrNull ?: false)
+            val take = when { WholeHistory.follows(copy, change) -> "follows"; WholeHistory.holds(copy, change) -> "holds"; else -> "behind" }
+            assertEquals(name, case.getValue("take").jsonPrimitive.content, take)
+            if (take == "follows") assertEquals(name, case.getValue("after").jsonPrimitive.content, WholeHistory.after(copy, change))
+        }
+        for (case in table.getValue("answers").jsonArray.map { it.jsonObject }) {
+            val copy = case.getValue("copy").let { if (it is JsonNull) null else it.jsonPrimitive.contentOrNull }
+            assertEquals(case.getValue("name").jsonPrimitive.content, case.getValue("ahead").jsonPrimitive.boolean,
+                WholeHistory.ahead(copy, case.getValue("answer").jsonPrimitive.content))
+        }
+    }
+
     private val order = WholeHistory.order
     private fun m(id: String, minute: Long, text: String = id) = ChatMessage(id = id, chatId = "c", timestamp = Instant.ofEpochSecond(minute * 60), text = text)
 

@@ -42,13 +42,14 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 - **Tailscale built in.** Your PC and phone reach the server away from home, with no Tailscale app to install.
 - **Encrypted daily backups** to a folder, a network share or OneDrive. The server reads each one back to check it.
 
-**On every device**
+**Messaging**
 
 - **One inbox** for Google Messages, Messenger, Google Voice, Instagram and Hermes Agent.
 - **Merged conversations.** Combine one person's chats from several services into one timeline. A reply goes out on the
   service they last wrote from.
-- **Google Voice calls and voicemail** in the conversation, with Google's transcript and the recording to play. A merged
-  conversation includes them too.
+- **Voicemail in the conversation.** Google Voice calls and voicemail sit among your texts, with Google's transcript
+  and the recording to play. If Google Voice answers your phone's voicemail, merge a person's Voice and RCS chats to
+  see their texts, calls and voicemail in one timeline.
 - **Search across every service**, filtered by person, service, date or photos, links and files.
 - **Send later, undo send and Remind me later.**
 - **Private reading.** Read a conversation without sending a read receipt, service by service.

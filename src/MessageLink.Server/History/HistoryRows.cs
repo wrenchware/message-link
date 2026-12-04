@@ -46,6 +46,12 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     // (LeaveAsync). One per conversation at most.
     private readonly ConcurrentDictionary<string, long> builtAt = new(StringComparer.Ordinal);
     private int deepReading;
+    // Each deletion's turn (Drop), and the turn each deleted conversation went at: a row read before its conversation's
+    // deletion (a client's read, an event's, a list read's) is neither kept nor stored after it, however late its read
+    // lands. A row read after it is the conversation begun again. In memory: a restart reads every row afresh.
+    private long turn;
+    private readonly ConcurrentDictionary<string, long> droppedAt = new(StringComparer.Ordinal);
+    private readonly Lock dropping = new();
 
     /// <summary>The log the row changes go into.</summary>
     public EventLog? Events { get; set; }
@@ -88,36 +94,62 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
         signal.Release();
     }
 
-    /// <summary>A row the router read for a client: kept, and built again for the feed too, since a client was just
-    /// told it.</summary>
-    public Task<ChatSummary> ReadForClientAsync(string chatId, ChatSummary row, CancellationToken cancellationToken)
+    /// <summary>A conversation's row read from the router for a client: kept, and built again for the feed too, since a
+    /// client was just told it.</summary>
+    public async Task<ChatSummary> ReadForClientAsync(string chatId, CancellationToken cancellationToken)
     {
-        listed[chatId] = row;
-        Soon(chatId, read: false);
-        return BuildAsync(row, cancellationToken);
+        var since = Turn;
+        var row = await chats.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false);
+        if (!copy.IsReady) return row;
+        if (Keep(row, since)) Soon(chatId, read: false);
+        return await BuildAsync(row, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>A page of the list the router read for a client: each row kept and built.</summary>
-    public async Task<IReadOnlyList<ChatSummary>> PageForClientAsync(IReadOnlyList<ChatSummary> page, CancellationToken cancellationToken)
+    /// <summary>A page of the list read from the router for a client: each row kept and built.</summary>
+    public async Task<Page<ChatSummary>> PageForClientAsync(string? olderThan, CancellationToken cancellationToken)
     {
-        var built = new ChatSummary[page.Count];
+        var since = Turn;
+        var page = await chats.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
+        if (!copy.IsReady) return page;
+        var built = new ChatSummary[page.Items.Count];
         for (var i = 0; i < built.Length; i++)
         {
-            listed[page[i].Id] = page[i];
-            built[i] = await BuildAsync(page[i], cancellationToken).ConfigureAwait(false);
+            Keep(page.Items[i], since);
+            built[i] = await BuildAsync(page.Items[i], cancellationToken).ConfigureAwait(false);
         }
-        return built;
+        return page with { Items = built };
     }
 
-    /// <summary>Conversations deleted: no row of theirs is built again from now.</summary>
+    /// <summary>Conversations deleted: no row of theirs is built again from now, nor one read before now.</summary>
     public void Drop(IReadOnlyList<string> named)
     {
-        foreach (var id in named) { listed.TryRemove(id, out _); rowsDue.TryRemove(id, out _); }
+        lock (dropping)
+        {
+            var at = ++turn;
+            foreach (var id in named) { droppedAt[id] = at; listed.TryRemove(id, out _); rowsDue.TryRemove(id, out _); }
+        }
+    }
+
+    private long Turn { get { lock (dropping) return turn; } }
+
+    private bool DroppedSince(string chatId, long since) => droppedAt.TryGetValue(chatId, out var at) && at > since;
+
+    // A row read from the service since the turn given, kept as the list's unless its conversation was deleted after the
+    // read began.
+    private bool Keep(ChatSummary row, long since)
+    {
+        lock (dropping)
+        {
+            if (DroppedSince(row.Id, since)) return false;
+            listed[row.Id] = row;
+            return true;
+        }
     }
 
     /// <summary>Deleted conversations' rows leave the list and the feed (after <see cref="Drop"/>, and after the copy
-    /// lets them go).</summary>
-    public async Task ForgetAsync(IReadOnlyList<string> named)
+    /// lets them go), and each that left is announced as a row event with no row: those this takes out, and those of
+    /// <paramref name="copied"/>, the conversations the copy held, whose rows its forget took out with them.</summary>
+    public async Task ForgetAsync(IReadOnlyList<string> named, IReadOnlyCollection<string> copied)
     {
         // Behind a whole read of the list under way: it can have listed these before they went, and would write them
         // back over the mark until two more reads left them out.
@@ -125,7 +157,9 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
         try
         {
             foreach (var id in named) listed.TryRemove(id, out _);
-            await db.WriteRowsAsync([.. named.Select(id => new HistoryListRow(id, null))], stop).ConfigureAwait(false);
+            var gone = await db.WriteRowsAsync([.. named.Select(id => new HistoryListRow(id, null))], stop).ConfigureAwait(false);
+            if (Events is { } sequence)
+                foreach (var id in gone.Select(row => row.ChatId).Union(copied, StringComparer.Ordinal)) sequence.AppendRow(new(id, null));
         }
         finally { gate.Release(); }
     }
@@ -162,6 +196,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                 await gate.WaitAsync(stop).ConfigureAwait(false);
                 try
                 {
+                    var since = Turn;
                     var due = new List<(string Id, bool Read)>();
                     foreach (var id in rowsDue.Keys) if (rowsDue.TryRemove(id, out var read)) due.Add((id, read));
                     var rows = new List<ChatSummary>(due.Count);
@@ -175,14 +210,15 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                         // the copy.
                         if ((read || !listed.ContainsKey(id)) && !facts.FactsOf(id).ReadsCostBudget)
                         {
-                            try { row = listed[id] = await chats.GetChatAsync(id, stop).ConfigureAwait(false); }
+                            try { row = await chats.GetChatAsync(id, stop).ConfigureAwait(false); }
                             catch (Exception failure) when (failure is not OperationCanceledException) { }
                         }
-                        if ((row ?? listed.GetValueOrDefault(id)) is { } known) rows.Add(known);
+                        if (row is not null) { if (Keep(row, since)) rows.Add(row); }
+                        else if (listed.GetValueOrDefault(id) is { } known) rows.Add(known);
                     }
                     var at = Environment.TickCount64;
                     foreach (var row in rows) builtAt[row.Id] = at;
-                    await StoreAsync(rows, stop, announce: true).ConfigureAwait(false);
+                    await StoreAsync(rows, since, stop, announce: true).ConfigureAwait(false);
                 }
                 finally { gate.Release(); }
             }
@@ -252,6 +288,7 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                 try
                 {
                     var stretch = new List<ChatSummary>();
+                    var since = Turn;
                     for (var inStretch = 0; inStretch < Math.Max(1, timings.ListPages) && !done; inStretch++)
                     {
                         if (pages > 0 && timings.ListPagePace > TimeSpan.Zero) await Task.Delay(timings.ListPagePace, cancellationToken).ConfigureAwait(false);
@@ -267,8 +304,8 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
                         cursor = page.OldestCursor;
                         if (pages >= most) done = true;
                     }
-                    foreach (var row in stretch) listed[row.Id] = row;
-                    changed += await StoreAsync(stretch, cancellationToken, announceIf: rowsDue.ContainsKey).ConfigureAwait(false);
+                    stretch.RemoveAll(row => !Keep(row, since));
+                    changed += await StoreAsync(stretch, since, cancellationToken, announceIf: rowsDue.ContainsKey).ConfigureAwait(false);
                     // Under the gate with the last stretch: a row an event writes meanwhile is either in the store
                     // before this compares or waits behind it.
                     if (done) (gone, waiting) = await LeaveAsync(rows, unavailable, began, cancellationToken).ConfigureAwait(false);
@@ -354,11 +391,14 @@ internal sealed partial class HistoryRows(HistoryCopy copy, HistoryDatabase db, 
     // build ([announceIf]): the read wrote what the event changed, so the event's own pass found nothing changed and no
     // row event went out (a Hermes reply during the server's first list read; the apps also read the row again on the
     // realtime event, so their lists still moved).
-    private async Task<int> StoreAsync(IReadOnlyList<ChatSummary> rows, CancellationToken cancellationToken, bool announce = false, Func<string, bool>? announceIf = null)
+    private async Task<int> StoreAsync(IReadOnlyList<ChatSummary> rows, long since, CancellationToken cancellationToken, bool announce = false, Func<string, bool>? announceIf = null)
     {
         if (rows.Count == 0) return 0;
         var built = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var row in rows) built[row.Id] = await BuildAsync(row, cancellationToken).ConfigureAwait(false);
+        // A conversation deleted while its row waited for others read in the same pass, or was built: left out here, under
+        // the gate its forget waits behind, so the forget is the last word either way.
+        foreach (var id in built.Keys.Where(id => DroppedSince(id, since)).ToArray()) built.Remove(id);
         var changed = await db.WriteRowsAsync([.. built.Values.Select(row => new HistoryListRow(row.Id, JsonSerializer.SerializeToUtf8Bytes(row, ProtocolJson.Options)))],
             cancellationToken).ConfigureAwait(false);
         if ((announce || announceIf is not null) && Events is { } sequence)

@@ -173,8 +173,9 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
         {
             try
             {
-                await copy.ForgetAsync([.. named.Where(copy.Holds)], due).ConfigureAwait(false);
-                if (due?.Invoke() != false) await rows.ForgetAsync(named).ConfigureAwait(false);
+                var held = named.Where(copy.Holds).ToArray();
+                await copy.ForgetAsync(held, due).ConfigureAwait(false);
+                if (due?.Invoke() != false) await rows.ForgetAsync(named, held).ConfigureAwait(false);
                 return true;
             }
             catch (Exception failure)
@@ -385,20 +386,11 @@ internal sealed class ConversationHistory : IWholeHistory, IChatReader, ILinkPre
     // ---- IChatReader: the list as the services give it, each row's last message from the copy; a conversation's pages
     // from the copy ----
 
-    public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
-    {
-        var page = await chats.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
-        if (!copy.IsReady) return page;
-        return page with { Items = await rows.PageForClientAsync(page.Items, cancellationToken).ConfigureAwait(false) };
-    }
+    public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
+        rows.PageForClientAsync(olderThan, cancellationToken);
 
-    public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
-    {
-        var row = await chats.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false);
-        if (!copy.IsReady) return row;
-        // What a client was just told, the feed says too.
-        return await rows.ReadForClientAsync(chatId, row, cancellationToken).ConfigureAwait(false);
-    }
+    // What a client was just told, the feed says too.
+    public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => rows.ReadForClientAsync(chatId, cancellationToken);
 
     public async Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
     {

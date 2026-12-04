@@ -910,6 +910,186 @@ internal static partial class WholeHistoryChecks
         Console.WriteLine("PASS A conversation its service keeps saying it doesn't have is forgotten as a deleted one is: row, copy and the deletion event");
     }
 
+    /// <summary>
+    /// A deleted conversation's row read before the deletion and landing after it stays out of the server's store and
+    /// is never announced, and the forget itself is announced: a row a client's read takes from the service while the
+    /// deletion goes through, and one the row pass is reading for an event when the deletion comes.
+    /// </summary>
+    public static async Task RowReadBeforeDeletionAsync()
+    {
+        foreach (var path in new[] { "client", "pass" })
+        {
+            const string Chat = "svc:x";
+            var folder = Path.Combine(Path.GetTempPath(), "messages-history-deleted-row-" + Guid.NewGuid().ToString("N"));
+            var service = new Service();
+            service.Thread(Chat, 4);
+            var reader = new HeldRowReader(service);
+            var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector());
+            var history = new ConversationHistory(db, reader, service, null, null, service, service, _ => { }, new Facts(_ => true))
+            {
+                WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero,
+            };
+            try
+            {
+                history.Start();
+                await history.Opened;
+                using var events = new EventLog(history.Over(service));
+                history.Attach(events);
+                events.Start();
+                var start = (await history.FeedAsync(new())).Revision;
+                await history.SyncAsync(new(Chat));
+                await Until(async () => (await history.FeedAsync(new(start))).Rows.Any(row => row.Id == Chat), $"{path}: the row in the feed");
+                using var feed = events.Subscribe();
+
+                reader.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+                Task? asked = null;
+                if (path == "client") asked = history.GetChatAsync(Chat);
+                else
+                {
+                    // A message deleted, so the row the pass reads differs from the one stored; the only row read it
+                    // asks for is the pass's.
+                    service.Remove(Chat, "x4");
+                    service.Emit(new RealtimeEvent(RealtimeKind.MessageDeleted, Chat, ["x4"]));
+                }
+                await Within(reader.Holding.Task, $"{path}: the row read held");
+                service.Emit(new RealtimeEvent(RealtimeKind.ChatDeleted, Chat, [Chat]));
+                // The history drops the conversation as it takes the event, before the event goes on. Every item is kept:
+                // the forget's own row event can come before the deletion event.
+                var seen = new List<EventItem>();
+                while (await Within(feed.ReadAsync(), $"{path}: the deletion event") is { } item)
+                {
+                    seen.Add(item);
+                    if (item.Event?.Kind == RealtimeKind.ChatDeleted) break;
+                }
+                var deletedAt = seen.Count;
+                // The client's read waits on nothing, so its deletion finishes first; the pass holds the rows' gate, so
+                // the deletion's forget waits behind it.
+                if (path == "client") await Until(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Chat), "client: the deleted row leaves");
+                reader.Hold.SetResult();
+                if (asked is not null) await Within(asked);
+                if (path == "pass") await Until(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(Chat), "pass: the deleted row leaves");
+                // Fixed: nothing signals that no row pass will store the row late.
+                await Task.Delay(400);
+                var after = await history.FeedAsync(new(start));
+                Check(!after.Rows.Any(row => row.Id == Chat) && after.RemovedRows.Contains(Chat), $"{path}: the store holds the deleted row: rows={after.Rows.Count}");
+                using (var drained = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
+                {
+                    try { while (await feed.ReadAsync(drained.Token) is { } item) seen.Add(item); }
+                    catch (OperationCanceledException) { }
+                }
+                var rows = seen.Select((item, at) => (item.Row, After: at >= deletedAt)).Where(item => item.Row?.ChatId == Chat).ToArray();
+                Check(rows.Count(item => item.Row!.Row is null) == 1 && !rows.Any(item => item.After && item.Row!.Row is not null),
+                    $"{path}: rows announced around the deletion: {string.Join(",", rows.Select(item => (item.After ? "after:" : "before:") + (item.Row!.Row is null ? "gone" : "row")))}");
+            }
+            finally
+            {
+                reader.Hold?.TrySetResult();
+                history.Dispose();
+                SqliteConnection.ClearAllPools();
+                try { Directory.Delete(folder, true); } catch (IOException) { }
+            }
+        }
+        Console.WriteLine("PASS A deleted conversation's row read before the deletion and landing after it is neither kept nor announced, and the deletion is announced");
+    }
+
+    /// <summary>
+    /// A row the pass has read, waiting while the pass reads another's, is not stored or announced once its
+    /// conversation is deleted meanwhile.
+    /// </summary>
+    public static async Task RowWaitingInPassAsync()
+    {
+        string[] chats = ["svc:a", "svc:b"];
+        var folder = Path.Combine(Path.GetTempPath(), "messages-history-pass-row-" + Guid.NewGuid().ToString("N"));
+        var service = new Service();
+        foreach (var chat in chats) service.Thread(chat, 4);
+        var reader = new HeldRowReader(service);
+        var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector()), reader, service, null, null, service, service, _ => { },
+            new Facts(_ => true))
+        {
+            WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero,
+        };
+        try
+        {
+            history.Start();
+            await history.Opened;
+            using var events = new EventLog(history.Over(service));
+            history.Attach(events);
+            events.Start();
+            var start = (await history.FeedAsync(new())).Revision;
+            foreach (var chat in chats) await history.SyncAsync(new(chat));
+            await Until(async () => (await history.FeedAsync(new(start))).Rows.Count(row => chats.Contains(row.Id)) == 2, "both rows in the feed");
+            using var feed = events.Subscribe();
+            // One pass builds both rows again, each read from the service, each changed; the second read waits.
+            reader.Hold = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            reader.HoldAfter = 1;
+            foreach (var chat in chats)
+            {
+                var last = chat[^1] + "4";
+                service.Remove(chat, last);
+                service.Emit(new RealtimeEvent(RealtimeKind.MessageDeleted, chat, [last]));
+            }
+            await Within(reader.Holding.Task, "the second row read held");
+            var deleted = reader.FirstRead!;
+            service.Emit(new RealtimeEvent(RealtimeKind.ChatDeleted, deleted, [deleted]));
+            var seen = new List<EventItem>();
+            while (await Within(feed.ReadAsync(), "the deletion event") is { } item)
+            {
+                seen.Add(item);
+                if (item.Event?.Kind == RealtimeKind.ChatDeleted) break;
+            }
+            var deletedAt = seen.Count;
+            reader.Hold.SetResult();
+            await Until(async () => (await history.FeedAsync(new(start))).RemovedRows.Contains(deleted), "the deleted row leaves");
+            // Fixed: nothing signals that no row pass will store the row late.
+            await Task.Delay(400);
+            using (var drained = new CancellationTokenSource(TimeSpan.FromMilliseconds(300)))
+            {
+                try { while (await feed.ReadAsync(drained.Token) is { } item) seen.Add(item); }
+                catch (OperationCanceledException) { }
+            }
+            var rows = seen.Select((item, at) => (item.Row, After: at >= deletedAt)).Where(item => item.Row?.ChatId == deleted).ToArray();
+            Check(rows.Count(item => item.Row!.Row is null) == 1 && !rows.Any(item => item.After && item.Row!.Row is not null),
+                $"rows announced around the deletion: {string.Join(",", rows.Select(item => (item.After ? "after:" : "before:") + (item.Row!.Row is null ? "gone" : "row")))}");
+            var after = await history.FeedAsync(new(start));
+            Check(!after.Rows.Any(row => row.Id == deleted) && after.Rows.Any(row => row.Id != deleted && chats.Contains(row.Id)), "the deleted row is held, or the other is not");
+        }
+        finally
+        {
+            reader.Hold?.TrySetResult();
+            history.Dispose();
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(folder, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A row a pass has read, waiting on another's read when its conversation is deleted, is neither kept nor announced");
+    }
+
+    // The service's reader, whose row reads wait at Hold while it is set (Holding says one is waiting), after the first
+    // HoldAfter reads pass (FirstRead names the first).
+    private sealed class HeldRowReader(IChatReader inner) : IChatReader
+    {
+        public TaskCompletionSource? Hold { get; set; }
+        public int HoldAfter { get; set; }
+        public string? FirstRead { get; private set; }
+        public TaskCompletionSource Holding { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => inner.GetChatsAsync(olderThan, cancellationToken);
+        public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
+        {
+            if (Hold is not null && HoldAfter > 0)
+            {
+                HoldAfter--;
+                FirstRead ??= chatId;
+            }
+            else if (Hold is { } hold)
+            {
+                Holding.TrySetResult();
+                await hold.Task;
+            }
+            return await inner.GetChatAsync(chatId, cancellationToken);
+        }
+        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
+            inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
+    }
+
     // Noon UTC on 2026-12-02, plus whole days.
     private sealed class DayClock : TimeProvider
     {

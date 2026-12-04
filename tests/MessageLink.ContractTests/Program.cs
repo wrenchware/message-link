@@ -1553,6 +1553,8 @@ await Suite.Run(WholeHistoryChecks.HermesMissedChangeAsync);
 await Suite.Run(WholeHistoryChecks.HermesOlderDuringWholeReadAsync);
 await Suite.Run(WholeHistoryChecks.OlderWhileForgottenAsync);
 await Suite.Run(WholeHistoryChecks.RefusedForgetAsync);
+await Suite.Run(WholeHistoryChecks.RowReadBeforeDeletionAsync);
+await Suite.Run(WholeHistoryChecks.RowWaitingInPassAsync);
 await Suite.Run(RefusedChatChecks.RunAsync);
 await Suite.Run(WholeHistoryChecks.ExportAsync);
 await Suite.Run(WholeHistoryChecks.HeldSyncAsync);

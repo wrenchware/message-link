@@ -77,7 +77,8 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
 
     private void RowRead(object? sender, HistoryRowChange change) => Enqueue(new Row(change.ChatId, change.Row));
 
-    // A deletion is the event's own: the server announces no row for a conversation it forgets, and the feed's removal reaches only a catch-up.
+    // A deletion is the event's own as well as the row event with no row the server announces when it forgets the conversation, which can come
+    // before or after it.
     private void EventRead(object? sender, RealtimeEvent change)
     {
         if (change.Kind != RealtimeKind.ChatDeleted) return;

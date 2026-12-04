@@ -50,7 +50,7 @@ internal sealed partial class MessengerBackend
     private async Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null)
     {
         if (RestartRefusal() is { } refusal) return refusal;
-        if (!Helper.Installed) return "helper_missing";
+        if (!Helper.Installed) return HelperStartFailure.Missing;
         if (!Helper.TryEnter()) return HelperSlot.Busy;
         Dictionary<string, string>? cookies = null;
         string? code;

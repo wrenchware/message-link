@@ -82,6 +82,7 @@ public static class Program
         Environment.SetEnvironmentVariable(MessengerKeptAccount.PrivateRootVariable, keys.HelperFolder);
         HelperConnection.DataRoot = root;
         HelperConnection.Trace = AppLog.Write;
+        HelperStartFailure.Platform = LinuxHelperStarts.Table;
         // Messenger's and Instagram's. Instagram's helper reads neither variable above: it keeps nothing on disk (the
         // server seals its session).
         HelperConnection.Allowed = UnavailableProviders.Runs;

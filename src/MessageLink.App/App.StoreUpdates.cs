@@ -130,7 +130,7 @@ public partial class App
         // Whatever of this package still runs would be ended by the install. A helper or the server still in a call is
         // exactly what must not be cut off for an update, so this run starts again in the tray instead, not updated. A
         // process whose folder could not be read may be one of them, so it counts too.
-        var left = HelperProcesses.Running(AppContext.BaseDirectory, [.. HelperProcesses.Names, Path.GetFileNameWithoutExtension(LocalServer.FileName)], DateTime.MaxValue, out var unreadable).Count;
+        var left = InstallHelpers.Running(AppContext.BaseDirectory, [.. InstallHelpers.Names, Path.GetFileNameWithoutExtension(LocalServer.FileName)], DateTime.MaxValue, out var unreadable).Count;
         if (left > 0 || unreadable > 0 || storePort is null)
         {
             AppLog.WriteNow($"update install deferred reason=processes_running count={left} unreadable={unreadable} origin={updateOrigin}");

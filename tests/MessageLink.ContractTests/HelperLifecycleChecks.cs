@@ -21,7 +21,6 @@ internal static class HelperLifecycleChecks
         await MutationChecksAsync();
         await ConnectionChecksAsync();
         await StartAsyncChecksAsync();
-        await ProcessChecksAsync();
         LogChecks();
     }
 
@@ -260,27 +259,6 @@ internal static class HelperLifecycleChecks
         var finished = await HelperConnection.WithinAsync([() => Task.CompletedTask, () => Task.FromException(new IOException()), () => never.Task], TimeSpan.FromMilliseconds(200));
         Check(finished == 2 && timer.Elapsed < TimeSpan.FromSeconds(2));
         Console.WriteLine("PASS Helper connections record how each helper ended, kill one that ignores its input after the bound, and start none once shutdown begins");
-    }
-
-    private static async Task ProcessChecksAsync()
-    {
-        using var stranger = StartQuietly(Ping, "-n 30 127.0.0.1");
-        try
-        {
-            var started = stranger.StartTime;
-            var found = HelperProcesses.Running(Environment.SystemDirectory, ["PING"], started.AddSeconds(1), out _).Where(helper => helper.Id == stranger.Id).ToArray();
-            Check(found is [{ Name: 0, Before: true }] && found[0].Started == started);
-            // Started after the cutoff: this launch's own, never a leftover.
-            Check(HelperProcesses.Running(Environment.SystemDirectory, ["PING"], started.AddSeconds(-1), out _).Single(helper => helper.Id == stranger.Id) is { Before: false });
-            // Another folder's helper (the development copy's) is never counted as this one's.
-            Check(!HelperProcesses.Running(Path.GetTempPath(), ["PING"], DateTime.MaxValue, out _).Any(helper => helper.Id == stranger.Id));
-            // An id whose process is no longer the one recorded is left alone.
-            Check(HelperProcesses.WaitThenEnd([(stranger.Id, started.AddSeconds(-5))], TimeSpan.FromMilliseconds(100)) == 0 && !stranger.HasExited);
-            Check(HelperProcesses.WaitThenEnd([(stranger.Id, started)], TimeSpan.FromMilliseconds(100)) == 1);
-            Check(await ExitsWithinAsync(stranger, TimeSpan.FromSeconds(2)));
-        }
-        finally { End(stranger); }
-        Console.WriteLine("PASS Launch counts helpers by install folder and start time, and exit ends only its own by id and start time");
     }
 
     private static void LogChecks()

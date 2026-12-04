@@ -8,4 +8,5 @@ if (!plain.SequenceEqual(restored) || plain.SequenceEqual(encrypted)) throw new 
 Console.WriteLine("PASS Windows user protection round-trip with synthetic data");
 await ClipboardPhotoCheck.RunAsync();
 await NotificationStoreCheck.RunAsync();
+InstallHelpersCheck.Run();
 return 0;

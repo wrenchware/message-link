@@ -73,6 +73,9 @@
     <Compile Include="../../src/MessageLink.App/Services/PhoneContacts.cs" Link="PhoneContacts.cs" />
     <!-- The one Windows API (crypt32) that Messenger's kept history needs, so it is the Windows library's and not the harness's; linked, as a net10.0 project cannot reference a Windows one. -->
     <Compile Include="../../src/MessageLink.Windows/MessengerSealedCells.cs" Link="MessengerSealedCells.cs" />
+    <!-- Each platform's reading of a helper it would not start: plain tables, checked side by side (NewcomerSignInChecks). -->
+    <Compile Include="../../src/MessageLink.Windows/WindowsHelperStarts.cs" Link="WindowsHelperStarts.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/LinuxHelperStarts.cs" Link="Linux/LinuxHelperStarts.cs" />
     <!-- The window's client of the server (MESSAGELINK_PROTOCOL=local) is plain C# on purpose, so that its composition runs here against a host over a real pipe.
          ProtocolSeams.Local.cs, which makes the link from this run's own choice, is the one file of the type left out: the checks make their own links. -->
     <Compile Include="../../src/MessageLink.App/Services/ProtocolMode.cs" Link="ProtocolMode.cs" />

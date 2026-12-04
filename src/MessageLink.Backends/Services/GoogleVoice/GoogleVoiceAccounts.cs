@@ -767,7 +767,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
 
     public async Task<string> StartAsync(Dictionary<string, string> cookies, string? knownKey, CancellationToken cancellationToken)
     {
-        if (!Helper.Installed) throw new InvalidOperationException("helper_missing");
+        if (!Helper.Installed) throw new InvalidOperationException(HelperStartFailure.Missing);
         // A saved account's key is known before login, so a restore or restart that fails at login still shows in
         // Connection health as a helper that stopped. A new sign-in has no key until login names the number.
         var started = await Helper.LaunchAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, "") : null, null, cancellationToken);

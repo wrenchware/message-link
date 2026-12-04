@@ -210,7 +210,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task ConnectHelperLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy)
     {
         if (ValidateAccount is { } validate) await validate(CookieIdentity(cookies), cancellationToken);
-        if (!Helper.Installed) throw new InvalidOperationException("helper_missing");
+        if (!Helper.Installed) throw new InvalidOperationException(HelperStartFailure.Missing);
         try
         {
             await CloseAsync();

@@ -158,8 +158,8 @@ public static class Program
         using (var self = Process.GetCurrentProcess()) started = self.StartTime;
         Leftovers = Task.Run(() =>
         {
-            var found = HelperProcesses.Running(AppContext.BaseDirectory, HelperProcesses.Names, started, out var unreadable);
-            return (Counts: HelperProcesses.Names.Select((_, index) => found.Count(helper => helper.Before && helper.Name == index)).ToArray(), Unreadable: unreadable);
+            var found = InstallHelpers.Running(AppContext.BaseDirectory, InstallHelpers.Names, started, out var unreadable);
+            return (Counts: InstallHelpers.Names.Select((_, index) => found.Count(helper => helper.Before && helper.Name == index)).ToArray(), Unreadable: unreadable);
         });
         // Before anything reads a path, and only here, holding the data lock: the run's data folder is fixed (AppPaths.Settle).
         // App logs which one once its log has the user's diagnostics choice.

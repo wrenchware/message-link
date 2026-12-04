@@ -534,6 +534,15 @@ internal static class ServerPageSignInChecks
             && !site.Lines.All.Any(line => line.Contains("Sign in with the same", StringComparison.Ordinal)), string.Join("|", site.Lines.All));
         var added = await EndsWith(new MessageLink.App.Services.AccountRefusedException(MessageLink.App.Services.AccountRefusal.AlreadyAdded));
         Check(added == "This account is already added. Use its Sign in again option.", added);
+        // A helper the server would not start: its own sentence, which starting again can't change, and the code in the
+        // line.
+        var blocked = await EndsWith(new InvalidOperationException(MessageLink.App.Services.HelperStartFailure.Blocked));
+        Check(blocked == MessageLink.App.Services.HelperStartFailure.Sentence(MessageLink.App.Services.HelperStartFailure.Blocked), blocked);
+        Check(site.Lines.All.Contains("page sign-in service=messenger outcome=helper_blocked"), string.Join("|", site.Lines.All));
+        // Instagram's start failure carries its code as a typed failure, said the same way.
+        var missing = await EndsWith(new MessageLink.App.Services.HelperStartException(MessageLink.App.Services.HelperStartFailure.Missing));
+        Check(missing == MessageLink.App.Services.HelperStartFailure.Sentence(MessageLink.App.Services.HelperStartFailure.Missing), missing);
+        Check(site.Lines.All.Contains("page sign-in service=messenger outcome=helper_missing"), string.Join("|", site.Lines.All));
         // Any other failure, a BackendException's included, keeps the plain line: its words are not the page's to show.
         var other = await EndsWith(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired, "private-sentinel"));
         Check(other == "The sign-in didn't finish. Start it again.", other);

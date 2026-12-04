@@ -1,43 +1,43 @@
 namespace MessageLink.App.Services;
 
-// Why Windows would not start one of the helper processes, said to someone who did not build Message Link. A helper
-// missing from the install, or one that antivirus, Smart App Control or a policy refused to run, otherwise reaches the
-// person as a build instruction, as "check your phone connection", or as a sign-in that could not finish, and the
-// exception's type alone can't tell those apart afterwards. Process.Start's own message names the full path, so only
-// the Win32 number is ever written down (win32=<n>), never the message.
+// Why the system would not start one of the helper processes, said to someone who did not build Message Link. A helper
+// missing from the install, or one the system refused to run, otherwise reaches the person as a build instruction, as
+// "check your phone connection", or as a sign-in that could not finish, and the exception's type alone can't tell those
+// apart afterwards. Process.Start's own message names the full path, so only the system's error number is ever written
+// down (win32=<n>, which on Linux is the errno), never the message.
+//
+// The numbers and the sentences are the platform's (HelperStartTable): Windows' in MessageLink.Windows, Linux's in the
+// Linux server. Each host sets its table before it starts a helper.
 internal static class HelperStartFailure
 {
     public const string Missing = "helper_missing";
     public const string Blocked = "helper_blocked";
     public const string Failed = "helper_start_failed";
 
-    public const string MissingSentence = "Part of Message Link is missing. Reinstall Message Link.";
-    public const string BlockedSentence = "Windows security blocked part of Message Link. Allow it in Windows Security, or reinstall Message Link.";
-    public const string FailedSentence = "Part of Message Link couldn't start. Restart your PC, or reinstall Message Link.";
     // The app and a helper from different versions of Message Link, which only a mixed or damaged install produces.
     public const string OutOfDateSentence = "Part of Message Link is out of date. Reinstall Message Link.";
 
-    // ERROR_ACCESS_DENIED, ERROR_VIRUS_INFECTED (antivirus), ERROR_ACCESS_DISABLED_BY_POLICY (AppLocker or a software
-    // restriction policy) and ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION (Smart App Control, App Control for Business).
-    private static readonly int[] BlockedCodes = [5, 225, 1260, 4551];
-    // ERROR_FILE_NOT_FOUND and ERROR_PATH_NOT_FOUND: gone between the existence check and the start, or never checked.
-    private static readonly int[] MissingCodes = [2, 3];
+    private static HelperStartTable? platform;
 
-    // The Win32 error a refused start carried, or null for anything that is not a refused start.
+    /// <summary>The table of the system this process starts helpers on. Read only once a start was refused, so a
+    /// process that starts none (the app) never sets it.</summary>
+    public static HelperStartTable Platform
+    {
+        get => platform ?? throw new InvalidOperationException("No helper start table: the host sets one before it starts a helper.");
+        set => platform = value;
+    }
+
+    // The system's error number a refused start carried, or null for anything that is not a refused start.
     public static int? Win32Code(Exception failure) =>
         failure is System.ComponentModel.Win32Exception refused ? refused.NativeErrorCode : null;
 
-    // helper_blocked, helper_missing or helper_start_failed for a start Windows refused; null otherwise.
-    public static string? Code(Exception failure) => Win32Code(failure) is { } code
-        ? BlockedCodes.Contains(code) ? Blocked : MissingCodes.Contains(code) ? Missing : Failed
-        : null;
+    // helper_blocked, helper_missing or helper_start_failed for a start the system refused; null otherwise.
+    public static string? Code(Exception failure) => Win32Code(failure) is { } code ? Platform.Code(code) : null;
 
     // What the person is told for one of these codes, or null when the code is not about starting a helper.
     public static string? Sentence(string? code) => code switch
     {
-        Missing => MissingSentence,
-        Blocked => BlockedSentence,
-        Failed => FailedSentence,
+        Missing or Blocked or Failed => Platform.Sentence(code),
         "unsupported_protocol" => OutOfDateSentence,
         _ => null,
     };
@@ -47,4 +47,32 @@ internal static class HelperStartFailure
     // For a log line: the code and the number, both fixed words.
     public static string Fields(Exception failure) =>
         $"reason={Code(failure) ?? "none"} win32={Win32Code(failure)?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "none"}";
+}
+
+/// <summary>
+/// A helper the system would not start, as a backend failure whose message is the platform's sentence for its code. The
+/// sentence is the app's own, never a provider's, so a face that ends a sign-in shows it as it is (the server page).
+/// </summary>
+internal sealed class HelperStartException(string code)
+    : MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.Sentence(code)!)
+{
+    public string Code { get; } = code;
+}
+
+/// <summary>
+/// One system's reading of a refused helper start: which of its error numbers mean the helper is missing and which that
+/// it was not allowed to run (any other is a start that failed), and the sentence a person reads for each.
+/// </summary>
+internal sealed record HelperStartTable(IReadOnlySet<int> MissingNumbers, IReadOnlySet<int> BlockedNumbers,
+    string MissingSentence, string BlockedSentence, string FailedSentence)
+{
+    public string Code(int number) =>
+        BlockedNumbers.Contains(number) ? HelperStartFailure.Blocked : MissingNumbers.Contains(number) ? HelperStartFailure.Missing : HelperStartFailure.Failed;
+
+    public string Sentence(string code) => code switch
+    {
+        HelperStartFailure.Missing => MissingSentence,
+        HelperStartFailure.Blocked => BlockedSentence,
+        _ => FailedSentence,
+    };
 }

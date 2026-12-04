@@ -295,7 +295,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (!Helper.Installed)
         {
             InstagramLog.Write($"instagram connect start_failed reason={HelperStartFailure.Missing} win32=none");
-            throw new BackendException(BackendFailure.Unavailable, HelperStartFailure.MissingSentence);
+            throw new HelperStartException(HelperStartFailure.Missing);
         }
         try
         {
@@ -389,7 +389,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (HelperStartFailure.Code(failure) is { } start)
             {
                 InstagramLog.Write($"instagram connect start_failed {HelperStartFailure.Fields(failure)}");
-                throw new BackendException(BackendFailure.Unavailable, HelperStartFailure.Sentence(start)!);
+                throw new HelperStartException(start);
             }
             throw;
         }

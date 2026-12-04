@@ -102,24 +102,42 @@ internal static class NewcomerSignInChecks
 
     private static void HelperStartFailuresAreSaidPlainly()
     {
+        // The shared code holds the codes, never a platform's error numbers: each host supplies its own table.
+        var shared = Source("src/MessageLink.Backends/Services/HelperStartFailure.cs");
+        Check(!System.Text.RegularExpressions.Regex.IsMatch(shared, @"\[\s*\d") && !shared.Contains("new(", StringComparison.Ordinal) && !shared.Contains("new HashSet", StringComparison.Ordinal));
+        // Windows' table, as the PC's server and this harness use it.
+        var windows = MessageLink.WindowsPlatform.WindowsHelperStarts.Table;
+        Check(HelperStartFailure.Platform == windows);
         foreach (var blocked in new[] { 5, 225, 1260, 4551 })
         {
             var failure = new Win32Exception(blocked, "C:\\Users\\synthetic-person\\private path");
             Check(HelperStartFailure.Code(failure) == HelperStartFailure.Blocked);
-            Check(HelperStartFailure.Sentence(failure) == HelperStartFailure.BlockedSentence);
+            Check(HelperStartFailure.Sentence(failure) == "Windows security blocked part of Message Link. Allow it in Windows Security, or reinstall Message Link.");
             Check(HelperStartFailure.Fields(failure) == $"reason=helper_blocked win32={blocked}");
         }
         Check(HelperStartFailure.Code(new Win32Exception(2)) == HelperStartFailure.Missing);
         Check(HelperStartFailure.Code(new Win32Exception(3)) == HelperStartFailure.Missing);
+        Check(HelperStartFailure.Sentence(new Win32Exception(2)) == "Part of Message Link is missing. Reinstall Message Link.");
         Check(HelperStartFailure.Code(new Win32Exception(193)) == HelperStartFailure.Failed);
+        Check(HelperStartFailure.Sentence(new Win32Exception(193)) == "Part of Message Link couldn't start. Restart your PC, or reinstall Message Link.");
         Check(HelperStartFailure.Code(new IOException("Helper could not start.")) is null);
         Check(HelperStartFailure.Code(new InvalidOperationException("helper_blocked")) is null);
         Check(HelperStartFailure.Fields(new IOException("synthetic")) == "reason=none win32=none");
         Check(HelperStartFailure.Sentence("unsupported_protocol") == HelperStartFailure.OutOfDateSentence);
         Check(HelperStartFailure.Sentence("login_failed") is null);
-        foreach (var sentence in new[] { HelperStartFailure.MissingSentence, HelperStartFailure.BlockedSentence,
-            HelperStartFailure.FailedSentence, HelperStartFailure.OutOfDateSentence })
-            Check(Plain(sentence) && sentence.Contains("Message Link", StringComparison.Ordinal));
+        // Linux's, by errno, worded for the server's image: a missing file, one that may not be run, anything else.
+        var linux = MessageLink.Server.Linux.LinuxHelperStarts.Table;
+        Check(linux.Sentence(linux.Code(2)) == "Part of Message Link is missing. Reinstall the server image.");
+        Check(linux.Sentence(linux.Code(13)) == "Part of Message Link isn't allowed to run. Check the container's file permissions.");
+        foreach (var other in new[] { 3, 5, 8, 12, 193, 225 })
+            Check(linux.Sentence(linux.Code(other)) == "Part of Message Link couldn't start. Restart the server.");
+        Check(linux.Code(2) == HelperStartFailure.Missing && linux.Code(13) == HelperStartFailure.Blocked && linux.Code(5) == HelperStartFailure.Failed);
+        // Each host sets its own before it starts a helper.
+        Check(Source("src/MessageLink.Server.Linux/Program.cs").Contains("HelperStartFailure.Platform = LinuxHelperStarts.Table;", StringComparison.Ordinal)
+            && Source("src/MessageLink.Server.Windows/Program.cs").Contains("HelperStartFailure.Platform = MessageLink.WindowsPlatform.WindowsHelperStarts.Table;", StringComparison.Ordinal));
+        foreach (var table in new[] { windows, linux })
+            foreach (var sentence in new[] { table.MissingSentence, table.BlockedSentence, table.FailedSentence, HelperStartFailure.OutOfDateSentence })
+                Check(Plain(sentence) && sentence.Contains("Message Link", StringComparison.Ordinal));
         // What starting a helper that is not there really throws, through the same constructor every backend uses: the
         // number decides, and the message (which names the path) is never what is logged.
         var missing = Path.Combine(HarnessIsolation.DataRoot, "absent-" + Guid.NewGuid().ToString("N"), "absent-helper.exe");
@@ -130,7 +148,7 @@ internal static class NewcomerSignInChecks
             Check(!HelperStartFailure.Fields(refused).Contains("absent", StringComparison.Ordinal));
             Check(MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Reason(refused) == "win32_2");
         }
-        Console.WriteLine("PASS A helper Windows will not start is said as blocked, missing or failed, logged by its Win32 number only");
+        Console.WriteLine("PASS A helper the system will not start is said as blocked, missing or failed in that platform's words, logged by its error number only");
 
         // Each backend turns a refused start into its own fixed code or the plain sentence, and logs the number.
         var messenger = Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs");
@@ -141,7 +159,7 @@ internal static class NewcomerSignInChecks
             && voice.Contains("helper start failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal));
         var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
         Check(instagram.Contains("instagram connect start_failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal)
-            && instagram.Contains("HelperStartFailure.MissingSentence", StringComparison.Ordinal));
+            && instagram.Contains("throw new HelperStartException(HelperStartFailure.Missing);", StringComparison.Ordinal));
         var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
         Check(google.Contains("HelperStartFailure.Sentence(failure) ?? \"Google Messages couldn't connect.", StringComparison.Ordinal)
             && Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs").Contains("HelperStartFailure.OutOfDateSentence", StringComparison.Ordinal));
@@ -149,7 +167,7 @@ internal static class NewcomerSignInChecks
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
             Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
         Check(InstagramConnectionFailure.Definitive(new MessageLink.Core.Backend.BackendException(
-            MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.BlockedSentence)));
+            MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.Sentence(HelperStartFailure.Blocked)!)));
         // No build instruction is left in any string the app can show.
         foreach (var path in new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }.SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories)))
         {
@@ -170,8 +188,8 @@ internal static class NewcomerSignInChecks
                 Check(Plain(MessengerFailure.ExplainConnect(code, saved)));
         // login_failed is also what no network looks like, so it says nothing about Facebook refusing anything.
         Check(MessengerFailure.ExplainConnect("login_failed", false) == "Couldn't sign in to Facebook. Check your internet connection and try again.");
-        Check(MessengerFailure.ExplainConnect("helper_missing", false) == HelperStartFailure.MissingSentence);
-        Check(MessengerFailure.ExplainConnect("helper_blocked", true) == HelperStartFailure.BlockedSentence);
+        Check(MessengerFailure.ExplainConnect("helper_missing", false) == HelperStartFailure.Sentence(HelperStartFailure.Missing));
+        Check(MessengerFailure.ExplainConnect("helper_blocked", true) == HelperStartFailure.Sentence(HelperStartFailure.Blocked));
         Check(MessengerFailure.ExplainConnect("unsupported_protocol", false) == HelperStartFailure.OutOfDateSentence);
         // With a saved sign-in, a connect only uses it again: the way back is a new sign-in on the server's page.
         Check(MessengerFailure.ExplainConnect("session_expired", true).Contains("Sign in again on your Message Link Server's page", StringComparison.Ordinal));

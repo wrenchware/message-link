@@ -1025,7 +1025,7 @@ internal static class ProtocolLocalChecks
         // the next run.
         var again = program[program.IndexOf("private static void StartAgain", StringComparison.Ordinal)..];
         again = again[..again.IndexOf("[DllImport", StringComparison.Ordinal)];
-        Check(!again.Contains("HelperProcesses.WaitThenEnd(", StringComparison.Ordinal) && !again.Contains("ReleaseLease", StringComparison.Ordinal)
+        Check(!again.Contains("ReleaseLease", StringComparison.Ordinal)
             && again.IndexOf("dataLock.ReleaseMutex();", StringComparison.Ordinal) is var released and > 0 && released < again.IndexOf("Process.Start(", StringComparison.Ordinal),
             "the relaunch ends helpers or starts the next run before the data lock is let go");
         // The server's refusal of the real data folder stays: lifting it is never a step of the client.

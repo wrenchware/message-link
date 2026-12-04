@@ -64,6 +64,7 @@ public static class Program
         var previousExit = RunMarker.Begin(RunMarkerPath);
         HelperConnection.DataRoot = AppPaths.DataRoot;
         HelperConnection.Trace = AppLog.Write;
+        HelperStartFailure.Platform = MessageLink.WindowsPlatform.WindowsHelperStarts.Table;
         AppDomain.CurrentDomain.UnhandledException += (_, error) =>
         {
             // Code locations only, as the app's crash record: an exception's message can carry private content.

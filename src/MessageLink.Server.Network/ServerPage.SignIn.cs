@@ -312,6 +312,8 @@ internal sealed partial class ServerPage
         // Another account into a held slot, one already added: its own sentence says what to do, where the plain line
         // would have the person try the same again.
         catch (MessageLink.App.Services.AccountRefusedException refused) { outcome = "account_refused reason=" + refused.Word; words = refused.Message; }
+        // A helper this server would not start, said as such (Instagram's start failure carries its code this way).
+        catch (MessageLink.App.Services.HelperStartException start) { outcome = start.Code; words = start.Message; }
         catch (Exception failure) { outcome = "failed_" + failure.GetType().Name; words = FailedWords(service, null); }
         log($"page sign-in service={service} outcome={outcome}");
 
@@ -403,6 +405,8 @@ internal sealed partial class ServerPage
         "missing_cookies" => $"{(service == RemoteSignInServices.Instagram ? "Instagram" : "Facebook")} hadn't finished signing you in when you chose Done. Start again, and choose Done once you're signed in.",
         "no_voice_number" => "That Google account has no Google Voice number. Sign in with the account that has one.",
         "google_verification" => "Google wants to verify this account before it can use Google Voice. Set up Google Voice at voice.google.com on your phone or computer, then sign in here again.",
+        // A helper this server would not start, in this platform's words: starting again can't change it.
+        { } other when MessageLink.App.Services.HelperStartFailure.Sentence(other) is { } start => start,
         { } other => $"The sign-in didn't finish ({other}). Start it again.",
         null => "The sign-in didn't finish. Start it again.",
     };

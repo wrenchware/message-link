@@ -38,6 +38,7 @@ internal static class HelperRestartChecks
         await VoiceRestartSignedOutAsync();
         await VoiceRestartRefusedAsync();
         await SignInRefusedWordedAsync();
+        await InstagramStartFailureTypedAsync();
         Check(HelperConnection.LiveCount == live);
         Console.WriteLine("PASS The restart checks leave no helper they started running");
     }
@@ -976,6 +977,26 @@ internal static class HelperRestartChecks
         Check(Failed("connection_failed") == Again && Failed("unreadable") == Again && Failed(null) == Again);
         Check(HelperRestarts.Describe(new HelperRestartResult("refused", "needs_sign_in", 0)) == "Needs signing in again in Settings. A restart can't fix that.");
         Console.WriteLine("PASS A restart that failed because the saved sign-in was refused says to sign in again, for every service, and every other failure says to try again");
+    }
+
+    // An Instagram sign-in whose helper isn't there fails as the typed start failure, which the server page shows in
+    // the platform's words (ServerPageSignInChecks), before anything is asked of Instagram.
+    private static async Task InstagramStartFailureTypedAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-instagram-missing-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var protector = new TestKit.XorProtector();
+            await using var backend = new InstagramBackend(protector, new Present(), new MessageLink.Storage.InstagramSessionStore(root, protector));
+            var helpers = new FakeHelper((_, _, _) => Task.FromResult<object?>(new { })) { IsInstalled = false };
+            backend.Helper.Launcher = helpers;
+            Exception? failure = null;
+            try { await backend.ConnectAsync(new() { ["ds_user_id"] = "1" }).WaitAsync(TimeSpan.FromSeconds(4)); }
+            catch (Exception caught) { failure = caught; }
+            Check(failure is HelperStartException { Code: HelperStartFailure.Missing } && helpers.Started.Count == 0);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS An Instagram sign-in whose helper is missing fails as a helper start failure, asking Instagram nothing");
     }
 
     // The harness's protector, which runs Reads once, at the next unseal, before it answers.

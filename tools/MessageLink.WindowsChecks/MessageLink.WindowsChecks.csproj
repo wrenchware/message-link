@@ -10,6 +10,7 @@
     <Compile Include="../../src/MessageLink.App/Services/ClipboardPhotoEncoder.cs" Link="ClipboardPhotoEncoder.cs" />
     <Compile Include="../../src/MessageLink.App/Services/ProtectedNotificationStore.cs" Link="ProtectedNotificationStore.cs" />
     <Compile Include="../../src/MessageLink.App/Services/NotificationRecordSweep.cs" Link="NotificationRecordSweep.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/InstallHelpers.cs" Link="InstallHelpers.cs" />
     <Compile Include="../../src/MessageLink.Backends/Services/AppPaths.cs" Link="AppPaths.cs" />
     <Compile Include="../../src/MessageLink.Presentation/Services/NotificationIdentity.cs" Link="NotificationIdentity.cs" />
   </ItemGroup>

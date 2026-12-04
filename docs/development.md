@@ -126,9 +126,10 @@ made-up accounts. `tools\Start-SampleServer.ps1` runs it on 127.0.0.1:8790 (the 
 ## Windows checks
 
 `dotnet run --project tools\MessageLink.WindowsChecks` checks the app code that needs Windows' own APIs, which the
-harness can't compile: user-bound state protection, the pasted-photo encoder and the protected notification records.
-Synthetic data only; it never reads the clipboard or the app's data, and leaves its scratch records under
-`.local\notification-store-check` in the folder it is run from. Run it after changing one of those.
+harness can't compile: user-bound state protection, the pasted-photo encoder, the protected notification records and
+the count of helpers left running from the install folder. Synthetic data only; it never reads the clipboard or the
+app's data, and leaves its scratch records under `.local\notification-store-check` in the folder it is run from. Run it
+after changing one of those.
 
 ## mlink
 

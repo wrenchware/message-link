@@ -12,6 +12,8 @@ if (FakeChromium.IsChild(args)) return await FakeChromium.RunChildAsync(args);
 // The backup file's Argon2id at its least, so the many backups the checks write and open don't each spend 64 MiB and
 // three passes (BackupChecks derives once at the real cost).
 MessageLink.App.Services.Backup.BackupFile.Kdf = new(8, 1, 1);
+// The harness starts its helpers on Windows, as the PC's server does (NewcomerSignInChecks reads Linux's table itself).
+MessageLink.App.Services.HelperStartFailure.Platform = MessageLink.WindowsPlatform.WindowsHelperStarts.Table;
 if (args.Contains("--smb-fixture", StringComparer.Ordinal)) return await ServerBackupChecks.RunSmbFixtureAsync();
 // The real Hermes test profile, only on request and only with its address, profile and key file given
 // (HermesLiveChecks); never part of a run.

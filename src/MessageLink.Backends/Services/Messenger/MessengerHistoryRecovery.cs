@@ -59,7 +59,7 @@ internal sealed class MessengerHistoryRecovery(TimeProvider time)
                     // These refusals precede any helper stop or Facebook call. A shutdown racing the last idle
                     // check must not use the next connection's recovery allowance.
                     if (code is not ("superseded" or "closing" or "not_signed_in" or "reconnecting" or
-                        "saved_session_unreadable" or "helper_missing"))
+                        "saved_session_unreadable" or HelperStartFailure.Missing))
                         lock (sync) attempts.Enqueue(time.GetTimestamp());
                     return code ?? "reconnected";
                 }

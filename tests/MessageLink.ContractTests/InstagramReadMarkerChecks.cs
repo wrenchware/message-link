@@ -4,7 +4,7 @@ using MessageLink.Core.Messaging;
 // When the app tells Instagram an account has read a conversation, at which item, and whether Instagram kept it
 // (InstagramReadMarker): driven with list rows as the helper's list answer gives them and pages as its conversation
 // reads return them. No helper runs, since the marker reads nothing of Instagram; a plan to send is what the backend
-// would send. #11 to #14 each have a case here.
+// would send. #11 to #14 and #25 each have a case here.
 internal static class InstagramReadMarkerChecks
 {
     private const string Key = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
@@ -16,7 +16,7 @@ internal static class InstagramReadMarkerChecks
         AtTheMessagesOwnTime();
         ThroughHiddenNotices();
         NewestNamedByInstagramsId();
-        PreviewStandsForTheListsNewest();
+        PreviewStandsForItsOwnMessage();
         JudgedOnlyBySweepsBegunAfter();
         HeldBackAfterAFailure();
         return Task.CompletedTask;
@@ -102,27 +102,41 @@ internal static class InstagramReadMarkerChecks
     }
 
     // #13: a merged read marks a member with nothing on its page by the list row's preview, whose made-up id is no
-    // message of Instagram's.
-    private static void PreviewStandsForTheListsNewest()
+    // message of Instagram's. #25: it names the message the row was drawn with, so a message reaching the list between
+    // the person's read and the read reaching the backend is not read with it.
+    private static void PreviewStandsForItsOwnMessage()
     {
         var row = Row("a", Said("a1", 1000)) with { At = 9000, Preview = "Synthetic" };
         var account = new Account { Listed = [row] };
+        var identity = account.Identity;
         account.Read("a", [Said("a1", 1000)], hasMore: true, hold: false);
-        var preview = account.Identity.Map(row).Preview!.Id;
-        Check(account.Identity.IsPreview(preview) && !account.Identity.IsPreview(account.Message("a1")) && !account.Identity.IsPreview(account.Chat("a")));
-        // Read at the message the list names newest, remembered under the preview it was asked by.
+        var preview = identity.Map(row).Preview!.Id;
+        Check(identity.IsPreview(preview, out var named) && named == account.Message("a1")
+            && !identity.IsPreview(account.Message("a1"), out _) && !identity.IsPreview(account.Chat("a"), out _)
+            && !new InstagramIdentity("f" + Key[1..]).IsPreview(preview, out _));
+        // Read at the message it names, remembered under the preview it was asked by.
         Check(account.Plan("a", preview) == new InstagramReadPlan.Send(preview, "a", "a1", 1000, "message", 0));
+        // A newer message reached the list before the read did: still read at the message the row was drawn with.
         account.Listed = [row with { Last = Said("b9", 8000) }];
-        Check(Sent(account.Plan("a", preview)) == ("b9", 9000, "list", 0));
-        // With no newest message named there is nothing to read at, and the read is refused rather than failing.
-        account.Listed = [row with { Last = null }];
-        Check(account.Plan("a", preview) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        Check(account.Plan("a", preview) == new InstagramReadPlan.Send(preview, "a", "a1", 1000, "message", 0));
+        // The row drawn now names the newer message, under an id of its own. Not remembered, it is read with the list's
+        // activity while the list still names it newest; once the list is past it, that activity is a newer message's.
+        var newer = identity.Map(account.Listed[0]).Preview!.Id;
+        Check(newer != preview && identity.IsPreview(newer, out named) && named == account.Message("b9"));
+        Check(Sent(account.Plan("a", newer)) == ("b9", 9000, "list", 0));
+        account.Listed = [row with { Last = Said("c1", 9500), At = 9500 }];
+        Check(account.Plan("a", newer) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        // A row naming no newest message keeps the bare id, and nothing to read at, refused rather than failing.
+        var bare = identity.Map(row with { Last = null }).Preview!.Id;
+        Check(bare == account.Chat("a") + ":preview" && identity.IsPreview(bare, out named) && named is null);
+        account.Listed = [row];
+        Check(account.Plan("a", bare) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
         account.Listed = [];
-        Check(account.Plan("a", preview) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        Check(account.Plan("a", bare) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
         // Still never a request.
         account.Listed = [row with { Folder = "spam" }];
         Check(account.Plan("a", preview) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.Request });
-        Console.WriteLine("PASS An Instagram read through a list row's preview goes to the message the list names newest, and none is refused");
+        Console.WriteLine("PASS An Instagram read through a list row's preview goes to the message the row was drawn with, never a newer one");
     }
 
     // #14: a read is judged kept or reverted only from a sweep begun after Instagram took it: a list read under way
@@ -163,6 +177,8 @@ internal static class InstagramReadMarkerChecks
         marks.Took(account.Send("a", preview));
         marks.Listed(marks.BeginList(InstagramPollRead.Sweep), [row]);
         Check(marks.Kept(account.Identity, chat, preview) == false && marks.Kept(account.Identity, chat, asked) is null);
+        // A preview drawn with another message is another read, as ReadDrift's once-per-message resend keys it.
+        Check(marks.Kept(account.Identity, chat, account.Identity.Map(row with { Preview = "Synthetic", Last = Said("a2", 2000) }).Preview!.Id) is null);
         // Asked by another account's id, nothing: the thread is this account's.
         Check(marks.Kept(new InstagramIdentity("f" + Key[1..]), chat, preview) is null);
         marks.SignedOut();

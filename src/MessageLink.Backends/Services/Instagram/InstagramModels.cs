@@ -73,10 +73,25 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
 
     public string Chat(string threadId) => prefix + "chat:" + Encode(threadId);
     public string Message(string messageId) => prefix + "msg:" + Encode(messageId);
-    // The list row's newest message, drawn from the list's words for it. A colon never ends an encoded id.
-    private const string PreviewSuffix = ":preview";
-    public string Preview(string threadId) => Chat(threadId) + PreviewSuffix;
-    public bool IsPreview(string id) => Owns(id) && id.EndsWith(PreviewSuffix, StringComparison.Ordinal);
+    // The list row's newest message, drawn from the list's words for it, named after the message it stands for: a read
+    // through it is read there, never at a message that reached the list after the row was drawn. A row naming no newest
+    // message has the bare ":preview". An encoded id holds no colon, so the parts split cleanly.
+    public string Preview(string threadId, string? messageId) =>
+        Chat(threadId) + ":preview" + (string.IsNullOrEmpty(messageId) ? "" : ":" + Encode(messageId));
+
+    /// <summary>Whether <paramref name="id"/> is one of this account's list row previews, and the app's id for the
+    /// message it names (<paramref name="message"/>, null when it names none).</summary>
+    public bool IsPreview(string id, out string? message)
+    {
+        message = null;
+        if (!Owns(id)) return false;
+        switch (id[prefix.Length..].Split(':'))
+        {
+            case ["chat", { Length: > 0 }, "preview"]: return true;
+            case ["chat", { Length: > 0 }, "preview", { Length: > 0 } item]: message = prefix + "msg:" + item; return true;
+            default: return false;
+        }
+    }
     // Participants carry the messaging FBID, because that is the number a message's sender carries. The Instagram id
     // is a different number for the same person, and the two must not be confused.
     public string Person(string messagingId) => string.IsNullOrEmpty(messagingId) ? "" : prefix + "user:" + messagingId;
@@ -135,7 +150,7 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
         // the conversation's messages come.
         var last = chat.Last is { Id.Length: > 0 } newest ? newest : null;
         var preview = string.IsNullOrWhiteSpace(chat.Preview) ? null
-            : new ChatMessage(Preview(chat.Id), Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
+            : new ChatMessage(Preview(chat.Id, last?.Id), Chat(chat.Id), last is null ? "" : Person(last.Sender), last?.Name, at, "", chat.Preview, "text",
                 last?.Outgoing ?? false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
         return new(Chat(chat.Id), Account, chat.Title, Network, chat.Group ? "group" : "single", at,
             chat.Unread ? 1 : 0, chat.Muted, chat.Pinned, false, chat.ReadOnly,

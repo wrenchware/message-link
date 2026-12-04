@@ -10,7 +10,8 @@ namespace MessageLink.App.Services.Instagram;
 /// </summary>
 /// <remarks>
 /// "Newest message" comes in three ids here: a list row names it by Instagram's id, a list row's preview by a made-up
-/// <c>:preview</c> id, and a page the session holds by the app's id. Each is turned into the next only in this class.
+/// <c>:preview</c> id naming the message the row was drawn with, and a page the session holds by the app's id. Each is
+/// turned into the next only in this class.
 /// </remarks>
 internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
 {
@@ -134,19 +135,17 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     /// </summary>
     private static bool Inbox(InstagramChat? row) => row is null || row.Folder == "inbox";
 
-    // The app's id for the message a read is asked at. A list row's preview (a merged read marks a member with nothing on
-    // its page by it) stands for the message the list names newest; with none named there is nothing to read at.
-    private static string? Asked(InstagramIdentity identity, InstagramChat? row, string messageId) =>
-        !identity.IsPreview(messageId) ? messageId
-        : row?.Last is { Id.Length: > 0 } newest ? identity.Message(newest.Id)
-        : null;
-
     /// <summary>
     /// Where a read of <paramref name="messageId"/> is sent: Instagram's id for a message and that message's own time,
     /// as upstream sends them. Where the message is not remembered, its id with the conversation's latest activity. A
     /// zero time is nothing to read at.
     /// </summary>
     /// <remarks>
+    /// A list row's preview (a merged read marks a member with nothing on its page by it) is read at the message it
+    /// names, which was the list's newest when the row was drawn. Not remembered, it takes the conversation's latest
+    /// activity only while the list still names it newest: once a newer message has reached the list, that time is the
+    /// newer one's, which the person never saw. A preview naming no message has nothing to read at.
+    ///
     /// Instagram counts a conversation unread while this account's watermark is short of its newest item, and a
     /// reaction's notice is one: the app hides it, since the reaction shows on its message, so a read at the newest
     /// message shown left the conversation unread (seen on 0.1.513: 456 s short, 34 reads in a day). The read goes on
@@ -156,9 +155,13 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     /// </remarks>
     private (string Item, long At, string Source, long LiftedMs) Point(object connection, InstagramIdentity identity, InstagramChat? row, string messageId)
     {
-        if (Asked(identity, row, messageId) is not { } asked) return ("", 0, "list", 0);
+        var previewed = identity.IsPreview(messageId, out var named);
+        if ((previewed ? named : messageId) is not { } asked) return ("", 0, "list", 0);
         if (knowledge.Find(asked) is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
-            return (identity.NativeMessage(asked), row?.At ?? 0, "list", 0);
+        {
+            var item = identity.NativeMessage(asked);
+            return (item, previewed && row?.Last?.Id != item ? 0 : row?.At ?? 0, "list", 0);
+        }
         var through = message;
         // From a millisecond before the message, so another item at the same time as it counts as after it. The read goes
         // only as far as the item the list names newest: a page that merely reaches that time may not hold it.
@@ -213,8 +216,8 @@ internal enum InstagramReadRefusal
 {
     /// <summary>Not in the inbox: a message request or spam, whose sender is never told it was seen.</summary>
     Request,
-    /// <summary>No item and time to read at: a preview with no newest message named, or a message neither remembered
-    /// nor listed.</summary>
+    /// <summary>No item and time to read at: a preview naming no message, a preview's message not remembered once the
+    /// list names a newer one, or a message neither remembered nor listed.</summary>
     NothingToReadAt,
     /// <summary>The conversation's last read failed less than <see cref="InstagramReadMarker.RetryAfterFailure"/>
     /// ago.</summary>

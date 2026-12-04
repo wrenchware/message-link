@@ -73,10 +73,8 @@ type Client struct {
 	streamControllerStopped   *exsync.Event
 	streamControllerConnected atomic.Bool
 
-	loadIndexLock        sync.Mutex
-	lastReload           time.Time
-	lastViewerlessReload time.Time
-	viewerlessBackoff    time.Duration
+	loadIndexLock sync.Mutex
+	lastReload    time.Time
 
 	noticeCheckLock sync.Mutex
 	lastNoticeCheck time.Time
@@ -170,11 +168,6 @@ func (c *Client) loadIndex(ctx context.Context) error {
 	moduleLoader := httpclient.NewModuleParser(c, c.http, c.configs)
 	moduleLoader.LS = nil
 	err := moduleLoader.Load(ctx, c.GetEndpoint("messages"))
-	if err == nil && c.cookies.IsLoggedIn() && !c.IsAuthenticated() {
-		c.lastViewerlessReload = time.Now()
-		c.viewerlessBackoff = min(max(c.viewerlessBackoff*2, time.Minute), 15*time.Minute)
-		err = ErrInboxMissingViewer
-	}
 	if err != nil {
 		if prevConfigs != nil {
 			c.configs = prevConfigs
@@ -185,7 +178,11 @@ func (c *Client) loadIndex(ctx context.Context) error {
 	authenticated := c.IsAuthenticated()
 	c.configs.Setup(authenticated)
 	c.lastReload = time.Now()
-	c.viewerlessBackoff = 0
+	if !authenticated && c.cookies.IsLoggedIn() {
+		// Native Messages patch: upstream 5efdbf5 fails the load here, which skips the conversation list request that
+		// reports an account check, and lets the next reload come after a minute instead of the 15 below.
+		zerolog.Ctx(ctx).Warn().Msg("Inbox page didn't include the logged-in viewer")
+	}
 
 	state, err := c.DumpState()
 	if err != nil {
@@ -209,8 +206,6 @@ func (c *Client) ReloadIndex(ctx context.Context) (bool, error) {
 			Time("last_reload", c.lastReload).
 			Msg("Not reloading again as last reload was recent")
 		return false, nil
-	} else if time.Since(c.lastViewerlessReload) < c.viewerlessBackoff {
-		return false, ErrInboxMissingViewer
 	}
 	err := c.loadIndex(ctx)
 	if err != nil {

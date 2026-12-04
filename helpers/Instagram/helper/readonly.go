@@ -144,10 +144,6 @@ func failureCode(err error) string {
 		return "session_expired"
 	case errors.Is(err, httpclient.ErrAccountSuspended):
 		return "account_suspended"
-	case errors.Is(err, instameow.ErrInboxMissingViewer):
-		// The page did not name the account the cookies belong to, which login always answered as a mismatch. A
-		// transient code here would have the app reload the inbox on its reconnect schedule.
-		return "identity_mismatch"
 	default:
 		return "connection_failed"
 	}
@@ -352,7 +348,13 @@ func (a *readOnlyAdapter) login(ctx context.Context, raw json.RawMessage) (any, 
 		if err != nil {
 			return nil, failureCode(err)
 		}
-		if viewer == nil || viewer.ID != id {
+		if viewer == nil || viewer.ID == "" {
+			// The page named no account at all, and the conversation list that would have reported an account check did
+			// not. Instagram sends such a page in passing, so it is a failure the app may try again within its limits,
+			// not a sign-out.
+			return nil, "connection_failed"
+		}
+		if viewer.ID != id {
 			return nil, "identity_mismatch"
 		}
 		if mailbox == nil {

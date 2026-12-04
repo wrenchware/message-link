@@ -9,7 +9,8 @@ directory so fresh clones build the same patched source.
 ## Local changes
 
 Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagix/sync_concurrency_test.go`,
-`pkg/messagix/httpclient/http.go`, `pkg/instameow/graphql.go` and `pkg/instameow/streamcontroller.go`:
+`pkg/messagix/httpclient/http.go`, `pkg/instameow/client.go`, `pkg/instameow/graphql.go` and
+`pkg/instameow/streamcontroller.go`:
 
 - `httpclient.SendOnce(ctx)` makes `makeRequest` give up after its first attempt. Upstream otherwise re-posts a request
   up to five times after a lost answer or a 5xx, which for a send or a group creation can act twice. The Instagram
@@ -33,20 +34,21 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
     inbox page to look for an account notice. Here the answer is returned as the error it is.
   - upstream `90e5fa1` (#596): when the typing stream fails and the inbox page carried no logged-in viewer, upstream
     reloads the page. Here the typing stream only backs off.
+- Upstream `5efdbf5` (#692) is left out of `loadIndex` and `ReloadIndex`. It makes an inbox page without the signed-in
+  viewer an error, for the bridge's own reconnect loop, which the helpers do not run. Here it would skip the
+  conversation list request that reports an account check, so a checked account read as signed out, and it would
+  allow the next reload after a minute instead of 15. Such a page loads as before; the Instagram helper answers a
+  sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
 
 2026-12-04, from 13c9976 to 920eb0e: 21 upstream commits touch `pkg/messagix`, `pkg/instameow` or `go.mod`, all
-taken. The same three-way merge; the one conflict was in `SyncTransactions`, where upstream now logs the previous
+taken but part of `5efdbf5`. The same three-way merge; the one conflict was in `SyncTransactions`, where upstream now logs the previous
 cursor and this copy keeps its owned copy of the new one. `maunium.net/go/mautrix` moved to upstream's pin in both
 helpers. Most of the commits are sign-in paths neither helper runs (instameow's web, mobile and AuthPlatform login,
 Bloks password forms, login error kinds), encrypted history backups (`securehistory`, which neither helper calls) and
 log lines. What reaches the helpers:
-- `5efdbf5`: an inbox page without the signed-in viewer is now `ErrInboxMissingViewer`, and `ReloadIndex` backs off
-  for 1 to 15 minutes after one. Login used to answer that page with an empty viewer, which the Instagram helper
-  reported as `identity_mismatch`; it still does, so the app does not retry it. The retry loop upstream added with it
-  is in the bridge's connector, which the helper does not run. A please-reload retry that meets such a page now keeps
-  the previous configs instead of the logged-out ones.
+- `5efdbf5` is taken except in `loadIndex` and `ReloadIndex` (Local changes above); what remains is a log fix.
 - `890541b` types `CannotReplyReason` as text (`broadcast_chat_read_only` for a channel only its admins post in). The
   Messenger helper reads a conversation as read-only when it is not empty. A non-text value is now dropped by the
   decoder with a warning instead of counting as a reason.

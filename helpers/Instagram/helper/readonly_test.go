@@ -138,9 +138,8 @@ func TestReadOnlyIdentityAndFixedFailures(t *testing.T) {
 		code   string
 	}{
 		{"456", nil, "identity_mismatch"},
-		// A page without the signed-in viewer answered with an empty viewer before upstream 5efdbf5 made it an error. It stays
-		// the same settled answer, so the app does not start reloading the inbox on its reconnect schedule.
-		{"123", fmt.Errorf("synthetic-private-data: %w", instameow.ErrInboxMissingViewer), "identity_mismatch"},
+		// A page naming no account is retried within the app's limits; one naming another account is a sign-out.
+		{"", nil, "connection_failed"},
 		{"123", fmt.Errorf("synthetic-private-data: %w", httpclient.ErrChallengeRequired), "challenge_required"},
 		{"123", errors.New("synthetic-private-data"), "connection_failed"},
 	} {

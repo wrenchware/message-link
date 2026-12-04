@@ -20,12 +20,12 @@ internal sealed partial class InstagramBackend : ITypingService
     public bool CanReceive => IsConnected;
     public bool CanSend => IsConnected;
 
-    private void ReceiveTyping(JsonElement data)
+    private void ReceiveTyping(HelperConnection from, JsonElement data)
     {
         if (identity is not { } known || InstagramTypingEvent.Read(data, known) is not { } report) return;
         // The time is read before the channel takes its lock, where Instagram always read it.
         var now = Typing.Clock.GetUtcNow();
-        Typing.Heard(report.ChatId, report.PersonId, report.Active, now + TypingLasts, now);
+        Typing.Heard(from, report.ChatId, report.PersonId, report.Active, now + TypingLasts, now);
     }
 
     private string? TypistName(string chatId, string person)

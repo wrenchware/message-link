@@ -10,15 +10,15 @@ namespace MessageLink.App.Services;
 /// until each report runs out (<see cref="DirectTypingState"/>), told to every watching window over the one shared set
 /// (<see cref="TypingWatch"/>). This account's typing: a start as the person types, and the stop once they have paused
 /// (<see cref="OutgoingTyping{TOwner}"/>), on a timer the composer's edits put off and not tied to the window, so one
-/// closed mid-sentence still says the typing stopped. A stop belongs to the helper its start went to: it is never sent on
-/// another, and a start on another arms a stop of its own.
+/// closed mid-sentence still says the typing stopped. A stop belongs to the helper its start went to: it is never sent
+/// on another, a start on another arms a stop of its own, and only the helper in place sends typing or is heard.
 /// </summary>
 /// <remarks>
 /// The backend supplies what only it knows: reading its helper's reports, whether it hears typing now, the names its
 /// list gives the people typing, its ui.typing call, and where the services kept to different rules before they shared
 /// this (<see cref="TypingHeardEnds"/>, <c>clockPerConversation</c>). Starts are spaced where the keys are pressed
-/// (OutgoingTypingThrottle in the window, its twin on Android), not here: the server hears a client's edits a round trip
-/// late, and spacing them again here would move when a start goes out.
+/// (OutgoingTypingThrottle in the window, its twin on Android), not here: the server hears a client's edits a round
+/// trip late, and spacing them again here would move when a start goes out.
 /// </remarks>
 internal sealed class TypingChannel
 {
@@ -63,36 +63,40 @@ internal sealed class TypingChannel
     internal TimeProvider Clock { get; set; } = TimeProvider.System;
 
     // ---- Others' typing ----
-
-    /// <summary>The helper said a person started or stopped typing; a start lasts <paramref name="lasts"/> from when
+    /// <summary><paramref name="from"/> said a person started or stopped typing; a start lasts <paramref name="lasts"/>
+    /// from when this takes the report in, unless said again.</summary>
     /// this takes the report in, unless said again.</summary>
-    public void Heard(string chatId, string personId, bool typing, TimeSpan lasts)
+    public void Heard(HelperConnection from, string chatId, string personId, bool typing, TimeSpan lasts)
     {
         lock (sync)
         {
             var now = Clock.GetUtcNow();
-            Apply(chatId, personId, typing, now + lasts, now);
+            Apply(from, chatId, personId, typing, now + lasts, now);
         }
     }
 
-    /// <summary>The helper said a person started or stopped typing, with when the start runs out.</summary>
-    public void Heard(string chatId, string personId, bool typing, DateTimeOffset until)
+    /// <summary><paramref name="from"/> said a person started or stopped typing, with when the start runs
+    /// out.</summary>
+    public void Heard(HelperConnection from, string chatId, string personId, bool typing, DateTimeOffset until)
     {
-        lock (sync) Apply(chatId, personId, typing, until, Clock.GetUtcNow());
+        lock (sync) Apply(from, chatId, personId, typing, until, Clock.GetUtcNow());
     }
 
-    /// <summary>As <see cref="Heard(string, string, bool, DateTimeOffset)"/>, with the time the backend read when the
-    /// report came.</summary>
-    public void Heard(string chatId, string personId, bool typing, DateTimeOffset until, DateTimeOffset now)
+    /// <summary>As <see cref="Heard(HelperConnection, string, string, bool, DateTimeOffset)"/>, with the time the
+    /// backend read when the report came.</summary>
+    public void Heard(HelperConnection from, string chatId, string personId, bool typing, DateTimeOffset until, DateTimeOffset now)
     {
-        lock (sync) Apply(chatId, personId, typing, until, now);
+        lock (sync) Apply(from, chatId, personId, typing, until, now);
     }
 
-    private void Apply(string chatId, string personId, bool typing, DateTimeOffset until, DateTimeOffset now)
+    private void Apply(HelperConnection from, string chatId, string personId, bool typing, DateTimeOffset until, DateTimeOffset now)
     {
+        // A report the helper made just before it was let go can reach here after the news of it, which forgot what
+        // that helper had reported: only the helper in place is heard.
+        if (!slot.IsCurrent(from)) return;
         chats.Add(chatId);
         heard.Apply(chatId, personId, typing, until, now);
-        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = slot.Current;
+        if (heardEnds == TypingHeardEnds.WithItsHelper) heardFrom = from;
     }
 
     /// <summary>Their message arrived: whatever they were typing has gone. Nobody named ends everyone there.</summary>
@@ -168,7 +172,7 @@ internal sealed class TypingChannel
     /// A start or a stop on <paramref name="helper"/>, returning once it is sent. A start leaves a stop pending, or puts
     /// off the one already pending; a stop sent now is the pending one. The start returns as soon as it is sent: the
     /// window waits on it and drops every edit meanwhile, so waiting out the pause here too would make the stop go out
-    /// five seconds into every burst however long it lasted.
+    /// five seconds into every burst however long it lasted. A helper no longer in place sends nothing.
     /// </summary>
     public async Task SetAsync(HelperConnection helper, string chatId, string native, bool typing)
     {
@@ -176,7 +180,9 @@ internal sealed class TypingChannel
         var timer = false;
         lock (sync)
         {
-            if (typing) timer = sending.Stops.Started(chatId, helper, Clock.GetUtcNow());
+            var now = typing ? Clock.GetUtcNow() : default;
+            if (!InPlace(sending, helper, chatId)) return;
+            if (typing) timer = sending.Stops.Started(chatId, helper, now);
             else sending.Stops.Take(chatId, helper);
         }
         await sending.How.Send(helper, native, typing);
@@ -196,8 +202,18 @@ internal sealed class TypingChannel
     {
         var sending = Out;
         bool pending;
-        lock (sync) pending = sending.Stops.Take(chatId, helper);
+        lock (sync) pending = InPlace(sending, helper, chatId) && sending.Stops.Take(chatId, helper);
         if (pending) _ = sending.How.Send(helper, native, false);
+    }
+
+    // Only the helper in place sends typing. One that went (a request or a timer that read it before it went) takes the
+    // stop it owes and sends nothing: it can neither put its stop in place of the one the helper in place owes, nor
+    // write to a helper that is being closed.
+    private bool InPlace(Outgoing sending, HelperConnection helper, string chatId)
+    {
+        if (slot.IsCurrent(helper)) return true;
+        sending.Stops.Take(chatId, helper);
+        return false;
     }
 
     // The timer of the stop owed on helper, which only ever sends or drops that one: a stop another helper's start put
@@ -209,12 +225,7 @@ internal sealed class TypingChannel
             TimeSpan? wait;
             lock (sync)
             {
-                // A helper that went can no longer send its stop.
-                if (!slot.IsCurrent(helper))
-                {
-                    sending.Stops.Take(chatId, helper);
-                    return;
-                }
+                if (!InPlace(sending, helper, chatId)) return;
                 var now = Clock.GetUtcNow();
                 if (sending.Stops.TakeDue(chatId, helper, now)) break;
                 wait = sending.Stops.Remaining(chatId, helper, now);

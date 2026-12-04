@@ -285,7 +285,7 @@ internal static class GooglePlaceholderChecks
     private static void Receive(GoogleMessagesBackend backend, string kind, string json)
     {
         using var document = JsonDocument.Parse(json);
-        typeof(GoogleMessagesBackend).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(backend, [kind, document.RootElement]);
+        typeof(GoogleMessagesBackend).GetMethod("Receive", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(backend, [backend.Helper.Current, kind, document.RootElement]);
     }
 
     private static List<RealtimeEvent> Drain(GoogleMessagesBackend backend)

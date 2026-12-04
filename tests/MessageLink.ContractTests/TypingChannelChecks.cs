@@ -125,6 +125,18 @@ internal static class TypingChannelChecks
         // another call when the start comes, and until after the stop is due.
         // A start that read the first helper just before it went notes its stop after that helper has gone; a second
         // helper comes and goes, and a third takes the next start, which gets its own stop.
+        // A start on the first helper, made by a request that read it before it went, arrives after the new helper's
+        // start in the same conversation: the new helper's stop still goes.
+        yield return ("late start on the last helper", s =>
+        {
+            var pc = Pc(s);
+            var phone = Pc(s);
+            return [(0, () => pc.KeyAsync(s.Chat("A"))), (1_000, s.CloseAsync), (1_500, s.ConnectAsync),
+                (2_000, () => phone.KeyAsync(s.Chat("A"))), (2_500, () => s.StartOnFirstHelperAsync(s.Chat("A")))];
+        }, 15_000);
+        // A message sent on the first helper as it is let go, before it is closed: no stop goes to it.
+        yield return ("message sent on a helper let go", s =>
+            [.. Keys(s, Pc(s), "A", 0, 0), (1_000, s.LetGoAsync), (1_000, () => s.EndOnFirstHelperAsync(s.Chat("A")))], 15_000);
         yield return ("stop owed on a helper already gone", s =>
         [
             (1_000, s.CloseAsync), (1_000, () => s.StartOnFirstHelperAsync(s.Chat("A"))),
@@ -196,6 +208,13 @@ internal static class TypingChannelChecks
             (0, Watch(s, "w1", seen, stop)),
             (0, Report(s, "A", s.Known, true)), (2_000, s.CloseAsync), (2_500, s.ConnectAsync), (3_000, Report(s, "A", s.Stranger, true)),
         ], 10_000);
+        // A report the first helper made reaches the backend only after that helper was let go, just before the next one
+        // is in place; someone else then types there on the new one.
+        yield return ("report from a helper let go", (s, seen, stop) =>
+        [
+            (0, Watch(s, "w1", seen, stop)), (1_000, s.LetGoAsync), (1_000, () => { s.ReportOnFirstHelper(s.Chat("A"), s.Known, true); return Task.CompletedTask; }),
+            (1_100, s.ConnectAsync), (2_000, Report(s, "A", s.Stranger, true)),
+        ], 4_000);
         // The helper stops taking calls for a moment and is ready again, still the same one.
         yield return ("helper down", (s, seen, stop) =>
         [
@@ -293,7 +312,9 @@ internal static class TypingChannelChecks
         public abstract string Chat(string name);
         public abstract void Note(string chat);
         public abstract Task SendAsync(string chat);
-        public abstract void Report(string chat, string person, bool typing);
+        public void Report(string chat, string person, bool typing) => Report(Helper.Current!, chat, person, typing);
+        /// <summary>A typing report as the backend hears it from <paramref name="from"/>.</summary>
+        public abstract void Report(HelperConnection from, string chat, string person, bool typing);
         public abstract Task ConnectAsync();
         public abstract Task CloseAsync();
 
@@ -322,6 +343,24 @@ internal static class TypingChannelChecks
         /// <summary>A start straight into the typing channel on the first helper this check put in place, as a request
         /// that read the helper before it went reaches the channel.</summary>
         public Task StartOnFirstHelperAsync(string chat) => Channel.SetAsync(helpers[0], chat, Native(chat), true);
+
+        /// <summary>A message sent on the first helper ending the typing that led to it, as a send that read the helper
+        /// before it went reaches the channel.</summary>
+        public Task EndOnFirstHelperAsync(string chat)
+        {
+            Channel.EndedBySend(helpers[0], chat, Native(chat));
+            return Task.CompletedTask;
+        }
+
+        /// <summary>Lets the current helper go without closing it, as a connect does before it closes the last one.</summary>
+        public Task LetGoAsync()
+        {
+            Helper.Release();
+            return Task.CompletedTask;
+        }
+
+        /// <summary>A typing report the first helper made, reaching the backend whenever it does.</summary>
+        public void ReportOnFirstHelper(string chat, string person, bool typing) => Report(helpers[0], chat, person, typing);
 
         protected virtual TypingChannel Channel => throw new NotSupportedException();
         protected virtual string Native(string chat) => throw new NotSupportedException();
@@ -432,10 +471,10 @@ internal static class TypingChannelChecks
         public override void Note(string chat) => backend.NoteComposerActivity(chat);
         public override Task SendAsync(string chat) => backend.SendTextAsync(chat, "synthetic");
 
-        public override void Report(string chat, string person, bool typing)
+        public override void Report(HelperConnection from, string chat, string person, bool typing)
         {
             using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = identity.NativeChat(chat), sender = person, typing }));
-            typeof(InstagramBackend).GetMethod("ReceiveTyping", Private)!.Invoke(backend, [report.RootElement]);
+            typeof(InstagramBackend).GetMethod("ReceiveTyping", Private)!.Invoke(backend, [from, report.RootElement]);
         }
 
         public override Task ConnectAsync()
@@ -490,10 +529,10 @@ internal static class TypingChannelChecks
         public override void Note(string chat) => backend.NoteComposerActivity(chat);
         public override Task SendAsync(string chat) => backend.SendTextAsync(chat, "synthetic");
 
-        public override void Report(string chat, string person, bool typing)
+        public override void Report(HelperConnection from, string chat, string person, bool typing)
         {
             using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = MessengerModels.Native(chat), sender = person, typing }));
-            backend.OnHelperEvent("typing", report.RootElement);
+            typeof(MessengerBackend).GetMethod("ReceiveTyping", Private)!.Invoke(backend, [from, report.RootElement]);
         }
 
         public override Task ConnectAsync()
@@ -537,12 +576,14 @@ internal static class TypingChannelChecks
         public override Task SendAsync(string chat) => throw new NotSupportedException();
 
         // Google's reports carry their own end, which the phone sets; ten seconds here, under the fifteen it is held to.
-        public override void Report(string chat, string person, bool typing) => Report(chat, person, typing, Clock.GetUtcNow().AddSeconds(10));
+        public override void Report(HelperConnection from, string chat, string person, bool typing) => Report(from, chat, person, typing, Clock.GetUtcNow().AddSeconds(10));
 
-        public void Report(string chat, string person, bool typing, DateTimeOffset until)
+        public void Report(string chat, string person, bool typing, DateTimeOffset until) => Report(Helper.Current!, chat, person, typing, until);
+
+        public void Report(HelperConnection from, string chat, string person, bool typing, DateTimeOffset until)
         {
             using var report = JsonDocument.Parse(JsonSerializer.Serialize(new { chatId = chat["google-direct:".Length..], userId = person, active = typing, expiresAt = until }));
-            typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, ["typing", report.RootElement]);
+            typeof(GoogleMessagesBackend).GetMethod("Receive", Private)!.Invoke(backend, [from, "typing", report.RootElement]);
         }
 
         public override Task ConnectAsync()
@@ -688,6 +729,54 @@ internal static class TypingChannelChecks
             [
                 "4.000 h3 100 start",
                 "9.000 h3 100 stop",
+            ]
+        },
+        // Not recorded either: the channel's own rule that only the helper in place sends typing or is heard, so a late
+        // start, a late send's stop and a late report on a helper that went do nothing.
+        {
+            ("instagram", "out late start on the last helper"),
+            [
+                "0.000 h1 t1 start",
+                "2.000 h2 t1 start",
+                "7.000 h2 t1 stop",
+            ]
+        },
+        {
+            ("messenger", "out late start on the last helper"),
+            [
+                "0.000 h1 100 start",
+                "2.000 h2 100 start",
+                "7.000 h2 100 stop",
+            ]
+        },
+        {
+            ("instagram", "out message sent on a helper let go"),
+            [
+                "0.000 h1 t1 start",
+            ]
+        },
+        {
+            ("messenger", "out message sent on a helper let go"),
+            [
+                "0.000 h1 100 start",
+            ]
+        },
+        {
+            ("instagram", "in report from a helper let go"),
+            [
+                "2.100 w1 instagram:acct:chat:dDE [instagram:acct:user:999:Someone@8.000]",
+            ]
+        },
+        {
+            ("messenger", "in report from a helper let go"),
+            [
+                "2.100 w1 messenger:100 [fb:999:Someone@8.000]",
+            ]
+        },
+        {
+            ("google", "in report from a helper let go"),
+            [
+                "2.100 w1 google-direct:42 [p9:Someone@12.000]",
             ]
         },
         // Recorded from the backends before the channel too, after it had first shipped: odd as some are (a stop with

@@ -133,7 +133,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     {
         if (events.Received is { } received) started.Received += (kind, data) => { if (IsCurrent(started)) received(started, kind, data); };
         // Typing has its own event, so the frequent counts frames are not cloned for it.
-        if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(data); };
+        if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(started, data); };
         if (events.Stopped is { } stopped) started.Disconnected += () => stopped(started);
         HelperConnection? replaced;
         lock (sync) { replaced = current; current = started; moves++; }
@@ -310,7 +310,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
 
 /// <summary>What a backend hears from its current helper: its events, with the helper they came from (only while it is
 /// current), and its end (always, with the helper that ended).</summary>
-internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<JsonElement>? Typing = null,
+internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<HelperConnection, JsonElement>? Typing = null,
     Action<HelperConnection>? Stopped = null);
 
 /// <summary>The helper a restart's caller prepared for (its session saved from it, its successor's session read), or

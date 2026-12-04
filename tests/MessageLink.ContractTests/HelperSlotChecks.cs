@@ -80,7 +80,7 @@ internal static class HelperSlotChecks
         var ended = new List<HelperConnection>();
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         HelperEvents Events() => new(Received: (from, kind, _) => { lock (heard) heard.Add(kind + (slot.IsCurrent(from) ? "" : "-stale")); },
-            Typing: _ => { lock (heard) heard.Add("typed"); },
+            Typing: (_, _) => { lock (heard) heard.Add("typed"); },
             Stopped: helper => { lock (ended) ended.Add(helper); stopped.TrySetResult(); });
         var first = await slot.StartAsync("messenger:", null, Events(), None);
         var second = await slot.StartAsync("messenger:", null, Events(), None);

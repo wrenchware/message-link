@@ -23,14 +23,14 @@ internal sealed partial class MessengerBackend : ITypingService
     public bool CanReceive => IsConnected;
     public bool CanSend => IsConnected;
 
-    // Called from OnHelperEvent for "typing" events.
-    private void ReceiveTyping(JsonElement data)
+    // Called from the helper's "typing" events (Adopt), with the helper that sent them.
+    private void ReceiveTyping(HelperConnection from, JsonElement data)
     {
         var chat = data.TryGetProperty("chatId", out var c) ? c.GetString() : null;
         var sender = data.TryGetProperty("sender", out var s) ? s.GetString() : null;
         if (string.IsNullOrEmpty(chat) || string.IsNullOrEmpty(sender)) return;
         var typing = data.TryGetProperty("typing", out var t) && t.GetBoolean();
-        Typing.Heard(Models.Qualify(chat), MessengerModels.Person(sender), typing, TypingLasts);
+        Typing.Heard(from, Models.Qualify(chat), MessengerModels.Person(sender), typing, TypingLasts);
     }
 
     private string? TypistName(string chatId, string person)

@@ -163,7 +163,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                     if (connected) _=PersistSessionAsync(from,snapshot,"update");
                     return;
                 }
-                Receive(kind, data);
+                Receive(from, kind, data);
             }, Stopped: stopped => { if (!Helper.IsCurrent(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Helper.MarkDown(); Typing.Forget(); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
             GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
@@ -212,14 +212,14 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         catch (Exception failure) { Helper.MarkDown(); GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? "Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
         finally { if (ReferenceEquals(attempt, current)) attempt = null; Helper.Leave(); }
     }
-    private void Receive(string kind, JsonElement value)
+    private void Receive(HelperConnection reporter, string kind, JsonElement value)
     {
         try
         {
             if (kind=="typing")
             {
                 var chat=Models.Qualify(value.GetProperty("chatId").GetString()!);
-                Typing.Heard(chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset());
+                Typing.Heard(reporter,chat,value.GetProperty("userId").GetString()!,value.GetProperty("active").GetBoolean(),value.GetProperty("expiresAt").GetDateTimeOffset());
             }
             else if(kind=="connection")
             {

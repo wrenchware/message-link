@@ -520,6 +520,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         {
             if (kind == "failed") SocketFailed(started);
             else if (kind == "history_stalled") HistoryStalled(started);
+            else if (kind == "typing") { if (data.ValueKind == JsonValueKind.Object) ReceiveTyping(started, data); }
             else OnHelperEvent(kind, data);
         }, Stopped: stopped => HelperStopped(stopped, generation)));
     }
@@ -591,7 +592,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // events Google Messages produces, so one chat list and one conversation view serve both networks.
     internal void OnHelperEvent(string kind, JsonElement data)
     {
-        if (kind == "typing" && data.ValueKind == JsonValueKind.Object) { ReceiveTyping(data); return; }
         if (kind == "encrypted") { NoteEncryptedEvent(data); return; }
         if (kind != "changed" || data.ValueKind != JsonValueKind.Object) return;
         // A new message, late identity, or deletion can arrive inside the list's freshness window.

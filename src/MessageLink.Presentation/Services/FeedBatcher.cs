@@ -96,7 +96,7 @@ public sealed class FeedBatcher : IDisposable
     private readonly Action<string> log;
     private readonly IFeedConversations? conversations;
     private readonly bool resyncAtStart;
-    private readonly Dictionary<string, RealtimeKind> unavailable = new(StringComparer.Ordinal);
+    private readonly HashSet<string> heardDown = new(StringComparer.Ordinal);
     // When each realtime event reached the batcher, as a monotonic stamp, for the window's "sync event_applied" line. Not RealtimeEvent.ReceivedAt: that
     // is wall-clock, set by only some backends. By reference, so a stamp goes with its event and needs no cleaning up.
     private readonly ConditionalWeakTable<RealtimeEvent, StrongBox<long>> arrivals = new();
@@ -175,14 +175,12 @@ public sealed class FeedBatcher : IDisposable
     /// </summary>
     public Task FirstPass => firstPass.Task;
 
-    /// <summary>The services (by connection scope) a pass last heard go, with what they said, until they connect again. On the loop.</summary>
-    public IReadOnlyDictionary<string, RealtimeKind> Unavailable => unavailable;
+    /// <summary>The services (by connection scope) a pass heard go, until they connect again: why each is down is its health
+    /// (IProviderConnectionState.Health), not what the event said. On the loop.</summary>
+    public IReadOnlySet<string> HeardDown => heardDown;
 
-    /// <summary>Forgets each service in <see cref="Unavailable"/> that reads as connected now. On the loop.</summary>
-    public void ForgetConnected()
-    {
-        foreach (var scope in unavailable.Keys.Where(scope => !IsUnavailable(scope)).ToArray()) unavailable.Remove(scope);
-    }
+    /// <summary>Forgets each service in <see cref="HeardDown"/> that reads as connected now. On the loop.</summary>
+    public void ForgetConnected() => heardDown.RemoveWhere(scope => !IsUnavailable(scope));
 
     /// <summary>Set up here and not connected now, or nothing to tell by.</summary>
     public bool IsUnavailable(string scope) => connections is null || connections.IsConfigured(scope) && !connections.IsScopeConnected(scope);
@@ -194,7 +192,7 @@ public sealed class FeedBatcher : IDisposable
     {
         if (IsRunning) return;
         session?.Dispose(); session = new();
-        unavailable.Clear();
+        heardDown.Clear();
         var token = session.Token;
         var delay = ResyncDelay;
         running = Task.Run(() => RunAsync(delay, token));
@@ -307,8 +305,8 @@ public sealed class FeedBatcher : IDisposable
                     foreach (var change in batch)
                     {
                         if (change.Scope is not { } scope) continue;
-                        if (change.Kind == RealtimeKind.Connected && (connections is null || !IsUnavailable(scope))) unavailable.Remove(scope);
-                        else if (change.Kind is RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired) unavailable[scope] = change.Kind;
+                        if (change.Kind == RealtimeKind.Connected && (connections is null || !IsUnavailable(scope))) heardDown.Remove(scope);
+                        else if (change.Kind is RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired) heardDown.Add(scope);
                         signInChanged |= change.Kind is RealtimeKind.Connected or RealtimeKind.AuthenticationRequired;
                     }
                     if (signInChanged) conversations?.SignInChanged();

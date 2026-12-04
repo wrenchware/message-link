@@ -31,10 +31,59 @@ public enum WindowReads
 /// <param name="DrawsPhotosAtOnce">Several still photos can all be drawn the moment Send is pressed (Google
 /// Messages).</param>
 /// <param name="WaitsOnSignIn">The service stopped for authorization and waits on the user to sign in again, until it
-/// connects (<see cref="StatePublisher"/> sets it). Appended: a client that does not know it skips it, and a server
-/// from before it says false.</param>
+/// connects. Appended: a client that does not know it skips it, and a server from before it says false.</param>
+/// <param name="Health">The account's health, an <see cref="AccountHealthWords"/> word; with
+/// <paramref name="Reason"/>, an <see cref="AccountHealthReasons"/> word or none. <paramref name="Connected"/>,
+/// <paramref name="Configured"/>, <paramref name="NeedsSignInOnly"/> and <paramref name="WaitsOnSignIn"/> are said from
+/// it for older clients. A server from before it sends neither, and a client then reads the flags.</param>
 public sealed record ScopeState(string Scope, bool Connected, bool Configured, bool NeedsSignInOnly = false, bool HoldsPartialCopies = false,
-    WindowReads WindowReads = WindowReads.Never, bool CanSave = false, bool DrawsPhotosAtOnce = false, bool WaitsOnSignIn = false);
+    WindowReads WindowReads = WindowReads.Never, bool CanSave = false, bool DrawsPhotosAtOnce = false, bool WaitsOnSignIn = false,
+    string? Health = null, string? Reason = null)
+{
+    /// <summary>The scope's state for one account's health: the words on the wire and the flags older clients read.</summary>
+    public static ScopeState For(string scope, AccountHealth health) => new(scope, health.IsConnected, health.State != AccountHealthState.NotSetUp,
+        NeedsSignInOnly: health is { State: AccountHealthState.WaitsOnSignIn, Reason: AccountHealthReasons.SignInExpired }, WaitsOnSignIn: health.WaitsOnUser,
+        Health: AccountHealthWords.Of(health.State), Reason: health.Reason);
+
+    /// <summary>The account's health as this row says it: its own words, or for a server from before them, its flags. That
+    /// server set NeedsSignInOnly for Google's refused sign-in while a refresh might still renew it, and a stop only once
+    /// it could not; Google's stop without it was the phone removing the pairing.</summary>
+    public AccountHealth AccountHealth => AccountHealthWords.Parse(Health) is { } state ? new(state, Reason)
+        : Connected ? Core.Services.AccountHealth.Connected
+        : !Configured ? Core.Services.AccountHealth.NotSetUp
+        : WaitsOnSignIn ? Core.Services.AccountHealth.WaitsOnSignIn(NeedsSignInOnly ? AccountHealthReasons.SignInExpired
+            : Scope.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) ? AccountHealthReasons.PairingLost : AccountHealthReasons.SignedOut)
+        : NeedsSignInOnly ? new(AccountHealthState.Reconnecting, AccountHealthReasons.Renewing)
+        : Core.Services.AccountHealth.Reconnecting;
+}
+
+/// <summary>The words <see cref="ScopeState.Health"/> takes, one per <see cref="AccountHealthState"/>. A word a client
+/// does not know reads as no word, and the flags answer.</summary>
+public static class AccountHealthWords
+{
+    public const string NotSetUp = "not_set_up", Connected = "connected", Reconnecting = "reconnecting", WaitsOnSignIn = "waits_on_sign_in", GaveUp = "gave_up";
+    public static IReadOnlyList<string> All { get; } = [NotSetUp, Connected, Reconnecting, WaitsOnSignIn, GaveUp];
+
+    public static string Of(AccountHealthState state) => state switch
+    {
+        AccountHealthState.NotSetUp => NotSetUp,
+        AccountHealthState.Connected => Connected,
+        AccountHealthState.Reconnecting => Reconnecting,
+        AccountHealthState.WaitsOnSignIn => WaitsOnSignIn,
+        AccountHealthState.GaveUp => GaveUp,
+        _ => throw new ArgumentOutOfRangeException(nameof(state)),
+    };
+
+    public static AccountHealthState? Parse(string? word) => word switch
+    {
+        NotSetUp => AccountHealthState.NotSetUp,
+        Connected => AccountHealthState.Connected,
+        Reconnecting => AccountHealthState.Reconnecting,
+        WaitsOnSignIn => AccountHealthState.WaitsOnSignIn,
+        GaveUp => AccountHealthState.GaveUp,
+        _ => null,
+    };
+}
 
 /// <summary>The server's fixed limits and capabilities that do not depend on a conversation. Zero and false are the
 /// conservative answers.</summary>

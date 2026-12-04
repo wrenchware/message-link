@@ -5,10 +5,9 @@ using MessageLink.Core.Services;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
-/// The three states every connected service can be in. Connecting is not one of them: that is an action, and it is reported on the card's own status line
-/// rather than replacing the steady state.
+/// How a Settings row stands, for its dot: connected, an account down for any reason (its word says which), or no account.
 /// </summary>
-public enum ServiceState { Connected, SignedIn, NotConnected }
+public enum ServiceState { Connected, Down, NotConnected }
 
 /// <summary>
 /// One row of a Settings → Connections card: who the account is, and how it stands at the row's right, in plain words when all is well and amber with a dot
@@ -28,13 +27,14 @@ public sealed record ConnectionRow(string Identity, ServiceState State, string W
 public sealed record MessengerEncryptedCard(bool PillShown, string Word, bool? Healthy, string Description, bool SectionShown, bool AskAgain);
 
 /// <summary>
-/// Settings → Connections: each service's account rows from the service's own state and the accounts the window has loaded, in one vocabulary, so five cards
-/// cannot drift into five. The window draws what this returns: a brush for the state, the caution brush for a row that needs attention, and the words.
+/// Settings → Connections: each service's account rows from each account's health as the server's state says it (<see cref="IProviderConnectionState.Health"/>),
+/// in the words the server's page uses (<see cref="HealthWords"/>), so five cards cannot drift into five. The window draws what this returns: a brush for the
+/// state, the caution brush for a row that needs attention, and the words.
 /// </summary>
 /// <remarks>
-/// A service's original account (its unslotted one, which Google Messages, Messenger and Instagram each have) comes from the service's state; accounts added
-/// beside it (<see cref="AccountNamespace"/> keys) come from the loaded accounts and follow it, in the order they were loaded. With an added account, the
-/// original row stays only while that account stands (paired, signed in or connected), so a card never says No account above an account it lists.
+/// A service's original account (its unslotted one, which Google Messages, Messenger and Instagram each have) is its first scope's; accounts added beside it
+/// (<see cref="AccountNamespace"/> keys) are the loaded accounts of its network with their own scopes' health, in the order they were loaded. With an added
+/// account, the original row stays only while that account is set up, so a card never says No account above an account it lists.
 /// </remarks>
 public static class ConnectionRows
 {
@@ -45,39 +45,23 @@ public static class ConnectionRows
     /// that did not work. A new sign-in on the server's page is what turns them on.</summary>
     public const string MessengerEncryptedOff = "Encrypted conversations aren't on. Sign in to Messenger again on the server's page.";
 
-    public static ConnectionRow NoAccount { get; } = new(NoAccountWord, ServiceState.NotConnected, Word(ServiceState.NotConnected), IsAccount: false);
-
-    /// <summary>A state's usual word. A service may say more than one word for its state (Google Messages and Hermes name what is wrong), but its dot
-    /// still follows the state.</summary>
-    public static string Word(ServiceState state) => state switch
-    {
-        ServiceState.Connected => "Connected",
-        ServiceState.SignedIn => "Signed in",
-        _ => "Not connected",
-    };
+    public static ConnectionRow NoAccount { get; } = new(NoAccountWord, ServiceState.NotConnected, "Not connected", IsAccount: false);
 
     /// <summary>
     /// Google Messages is paired with a phone, not signed in to an account, so its amber state says why the link to the phone is down, in the words the
-    /// server's page and a conversation's phone link status use (<see cref="GoogleLinkWords"/>). The row's label is also what a screen reader announces, so the
-    /// two stay in step. <paramref name="identity"/> (here and for Messenger) reads the loaded conversations, so it is asked only for a row that names an
-    /// account.
+    /// server's page and a conversation's phone link status use (<see cref="GoogleLinkWords"/>); a pairing the phone removed is no longer a paired phone. The
+    /// row's label is also what a screen reader announces, so the two stay in step. <paramref name="identity"/> (here and for Messenger) reads the loaded
+    /// conversations, so it is asked only for a row that names an account.
     /// </summary>
-    public static IReadOnlyList<ConnectionRow> GoogleMessages(GoogleLink link, bool paired, Func<string?> identity, IEnumerable<ChatAccount> loaded)
-    {
-        var state = link == GoogleLink.Connected ? ServiceState.Connected : paired ? ServiceState.SignedIn : ServiceState.NotConnected;
-        var row = state == ServiceState.NotConnected ? NoAccount : Account(identity() ?? (link == GoogleLink.NotPaired ? "Phone" : "Paired phone"), state, GoogleLinkWords.Word(link));
-        return WithAdded(row, paired, "Google Messages", loaded);
-    }
+    public static IReadOnlyList<ConnectionRow> GoogleMessages(AccountHealth health, Func<string?> identity, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf) =>
+        WithAdded(Row(health, HealthWords.GoogleMessages, () => identity() ?? (health.Google == GoogleLink.NotPaired ? "Phone" : "Paired phone")), HealthWords.GoogleMessages, loaded, healthOf);
 
-    /// <summary>The line at the foot of Google's card (the last connect's word): a connected card says nothing beyond its row, and one never paired has no
-    /// connection to report on.</summary>
-    public static bool GoogleStatusLineShown(GoogleLink link, bool paired) => paired && link != GoogleLink.Connected;
+    /// <summary>The line at the foot of Google's card (the window's last connect's word): a connected card says nothing beyond its row, one never paired has
+    /// no connection to report on, and a connect that succeeded has nothing to add to a row that says why the link is down now.</summary>
+    public static bool GoogleStatusLineShown(AccountHealth health, bool windowConnected) => health.IsDown && !windowConnected;
 
-    public static IReadOnlyList<ConnectionRow> Messenger(MessengerAccountState state, Func<string?> identity, IEnumerable<ChatAccount> loaded)
-    {
-        var row = !state.Connected && !state.Saved ? NoAccount : Account(identity() ?? "Facebook account", state.Connected ? ServiceState.Connected : ServiceState.SignedIn);
-        return WithAdded(row, state.Saved || state.Connected, "Messenger", loaded);
-    }
+    public static IReadOnlyList<ConnectionRow> Messenger(AccountHealth health, Func<string?> identity, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf) =>
+        WithAdded(Row(health, "Messenger", () => identity() ?? "Facebook account"), "Messenger", loaded, healthOf);
 
     /// <summary>
     /// On is not the same as working: the pill and the line under it follow what the helper last said about the encrypted connection, so a dropped one is not
@@ -96,34 +80,32 @@ public static class ConnectionRows
             AskAgain: enabled && state.Connected);
     }
 
-    /// <summary>Each number is a row of its own; the card says nothing of its own about them.</summary>
-    public static IReadOnlyList<ConnectionRow> GoogleVoice(IReadOnlyList<GoogleVoiceAccountState> accounts) => accounts.Count == 0 ? [NoAccount]
-        : [.. accounts.Select(account => Account(account.Number ?? "Google Voice account", account.Connected ? ServiceState.Connected : ServiceState.SignedIn, key: account.Key))];
+    /// <summary>Each number is a row of its own, by its own scope's health; the card says nothing of its own about them.</summary>
+    public static IReadOnlyList<ConnectionRow> GoogleVoice(IReadOnlyList<GoogleVoiceAccountState> accounts, Func<string, AccountHealth> healthOf) => accounts.Count == 0 ? [NoAccount]
+        : [.. accounts.Select(account => Account(account.Number ?? "Google Voice account", healthOf(GoogleVoiceIds.Qualify(account.Key, "")), "Google Voice", account.Key))];
 
     /// <summary>
     /// Instagram is the one service that cannot be read off a conversation: it does not list the viewer among a thread's participants, so the helper reports
     /// the account from its own viewer record instead.
     /// </summary>
-    public static IReadOnlyList<ConnectionRow> Instagram(InstagramAccountState state, IEnumerable<ChatAccount> loaded)
-    {
-        var row = !state.Connected && !state.Saved ? NoAccount
-            : Account(string.IsNullOrWhiteSpace(state.AccountName) ? "Instagram account" : state.AccountName, state.Connected ? ServiceState.Connected : ServiceState.SignedIn);
-        return WithAdded(row, state.Saved || state.Connected, "Instagram", loaded);
-    }
+    public static IReadOnlyList<ConnectionRow> Instagram(AccountHealth health, InstagramAccountState state, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf) =>
+        WithAdded(Row(health, "Instagram", () => string.IsNullOrWhiteSpace(state.AccountName) ? "Instagram account" : state.AccountName), "Instagram", loaded, healthOf);
 
     /// <summary>One row a profile, in the words <see cref="HermesThreads.StatusWord"/> gives its state.</summary>
     public static IReadOnlyList<ConnectionRow> Hermes(HermesAccountState state) => state.Agents.Count == 0 ? [NoAccount]
-        : [.. state.Agents.Select(agent => Account(HermesThreads.Title(agent), agent.Status == "connected" ? ServiceState.Connected : ServiceState.SignedIn,
-            HermesThreads.StatusWord(agent.Status), agent.Name))];
+        : [.. state.Agents.Select(agent => new ConnectionRow(HermesThreads.Title(agent), agent.Status == "connected" ? ServiceState.Connected : ServiceState.Down,
+            HermesThreads.StatusWord(agent.Status), IsAccount: true, agent.Name))];
 
-    private static ConnectionRow Account(string identity, ServiceState state, string? word = null, string? key = null) =>
-        new(identity, state, word ?? Word(state), IsAccount: true, key);
+    private static ConnectionRow Row(AccountHealth health, string network, Func<string> identity) =>
+        health.State == AccountHealthState.NotSetUp ? NoAccount : Account(identity(), health, network);
 
-    private static IReadOnlyList<ConnectionRow> WithAdded(ConnectionRow original, bool originalStands, string network, IEnumerable<ChatAccount> loaded)
+    private static ConnectionRow Account(string identity, AccountHealth health, string network, string? key = null) =>
+        new(identity, health.IsConnected ? ServiceState.Connected : ServiceState.Down, HealthWords.Word(health, network) ?? "Not connected", IsAccount: true, key);
+
+    private static IReadOnlyList<ConnectionRow> WithAdded(ConnectionRow original, string network, IEnumerable<ChatAccount> loaded, Func<string, AccountHealth> healthOf)
     {
         var added = loaded.Where(account => account.Network == network && AccountNamespace.KeyOf(account.Id) is not null).ToArray();
         if (added.Length == 0) return [original];
-        return [.. (originalStands && original.IsAccount ? [original] : Array.Empty<ConnectionRow>()),
-            .. added.Select(account => Account(account.DisplayName, account.Status == "Connected" ? ServiceState.Connected : ServiceState.SignedIn, key: account.Id))];
+        return [.. (original.IsAccount ? [original] : Array.Empty<ConnectionRow>()), .. added.Select(account => Account(account.DisplayName, healthOf(account.Id), network, account.Id))];
     }
 }

@@ -360,6 +360,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // A helper that stopped while this finished is not a connection, whatever the calls above answered.
             if (!ReferenceEquals(helper, started)) throw new IOException("Helper disconnected.");
             refused = null;
+            // A session that couldn't be read before this one is no longer the account's word (Health).
+            SavedSessionProblem = null;
             startRefused = null;
             ReleaseHold();
             readySince = new(started, UptimeClock.GetUtcNow());
@@ -1329,6 +1331,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read
             // budget is kept.
             refused = null;
+            SavedSessionProblem = null;
             startRefused = null;
             ReleaseHold();
             directorySearch.ForgetAnswers();

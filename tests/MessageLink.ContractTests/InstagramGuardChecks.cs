@@ -182,10 +182,13 @@ internal static class InstagramGuardChecks
         await flagged.PersistGuardAsync();
         var restarted = Backend(checkpoint);
         Check(restarted.HeldCode == "challenge_required", "the hold did not survive a restart");
+        // And the account says it waits on its check from the first look, though nothing has been refused in this run.
+        Check(restarted.Health == AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck), "the restarted account's health: " + restarted.Health);
         Check(await Catch(() => restarted.ResumeAsync(automatic: true)) is InvalidOperationException { Message: "challenge_required" }, "a restart resumed a held session");
         await restarted.SignOutAsync();
         await restarted.PersistGuardAsync();
         Check(restarted.HeldCode is null && Backend(checkpoint).HeldCode is null, "signing out did not release the hold");
+        Check(restarted.Health == AccountHealth.NotSetUp, "a signed-out account's health: " + restarted.Health);
         // A sign-out is done only once its release is on the disk: returning with the write still to come would let it
         // land after a restart had read the file.
         static SemaphoreSlim WritesOf(InstagramBackend backend) =>
@@ -230,6 +233,14 @@ internal static class InstagramGuardChecks
         Check(unsaved.OwnReadBudget.TryTake(DateTimeOffset.UtcNow));
         await unsaved.PersistGuardAsync();
         Check(!unsaved.OwnReadBudget.TryTake(DateTimeOffset.UtcNow), "reads went on with the budget unsaved");
+
+        // A saved session that can't be opened here waits on a new sign-in, which is what the account says.
+        using var damaged = new Scratch();
+        await Saved(damaged);
+        File.WriteAllBytes(Directory.GetFiles(damaged.Path, "session.protected", SearchOption.AllDirectories).Single(), [1, 2, 3]);
+        var unreadable = Backend(damaged);
+        await Catch(() => unreadable.ResumeAsync(automatic: true));
+        Check(unreadable.Health == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable), "an unreadable session's health: " + unreadable.Health);
         Console.WriteLine("PASS The hourly read budget and the account-check hold survive a restart, signing out releases the hold, a file that cannot be read is the budget spent and the check held, and a budget that cannot be saved stops the reads");
     }
 

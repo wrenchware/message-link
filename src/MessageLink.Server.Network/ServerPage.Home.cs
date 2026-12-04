@@ -261,7 +261,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
     private static string Who(ServerAccount account) => account.Name is { Length: > 0 } name ? name : account.Provider switch
     {
         // A pairing the phone removed is no longer a paired phone.
-        ServerAccountProviders.GoogleMessages => account.Reason == ServerAccountReasons.PairingLost ? "Phone" : "Paired phone",
+        ServerAccountProviders.GoogleMessages => account.AccountHealth.Google == GoogleLink.NotPaired ? "Phone" : "Paired phone",
         ServerAccountProviders.Messenger => "Facebook account",
         ServerAccountProviders.GoogleVoice => "Google Voice account",
         ServerAccountProviders.Instagram => "Instagram account",
@@ -332,7 +332,7 @@ document.addEventListener('keydown',function(e){if(e.key==='Escape')shut(null)})
         return new()
         {
             Joins = waiting,
-            Unconnected = [.. ordered.Where(account => account.State == ServerAccountStates.Saved).Select(account =>
+            Unconnected = [.. ordered.Where(NeedsSomeone).Select(account =>
                 new UnconnectedAccount(account.Provider, Provider(account.Provider), Who(account),
                     signIns.AttentionSignIn(account) is { } offer ? SignInUrl(SignInService.Of(account.Provider).Service, offer.Slot) : null))],
             TailnetEnabled = tailnet is { Enabled: true },

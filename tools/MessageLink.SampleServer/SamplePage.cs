@@ -84,7 +84,7 @@ internal static class SamplePage
 
         public Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ServerAccount>>(
         [
-            ServerAccountReasons.Google(MessageLink.Core.Services.GoogleLink.Connected, false, "+15550100123"),
+            ServerAccount.Of(ServerAccountProviders.GoogleMessages, MessageLink.Core.Services.AccountHealth.Connected, false, name: "+15550100123"),
             new(ServerAccountProviders.Messenger, ServerAccountStates.Connected, true, null, "Sam Sample"),
             new(ServerAccountProviders.GoogleVoice, ServerAccountStates.Connected, true, SampleWorld.VoiceKey, "(555) 010-0100"),
             new(ServerAccountProviders.Instagram, ServerAccountStates.Saved, true, null, "sample.person"),

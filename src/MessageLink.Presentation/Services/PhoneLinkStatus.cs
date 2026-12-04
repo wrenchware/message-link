@@ -21,7 +21,7 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
 
     private readonly ComposerViewModel composer;
     private readonly ConversationViewModel history;
-    private readonly ConnectionViewModel connection;
+    private readonly Func<string, AccountHealth> health;
     private readonly Func<IGoogleMessagesAccount?> google;
     private readonly IGoogleMessagesAccount? subscribed;
     private readonly TimeProvider clock;
@@ -31,15 +31,14 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
     private CancellationTokenSource? admission, settling;
     private bool disposed, raisedAdmitted;
 
-    public PhoneLinkStatus(ComposerViewModel composer, ConversationViewModel history, ConnectionViewModel connection,
+    public PhoneLinkStatus(ComposerViewModel composer, ConversationViewModel history, Func<string, AccountHealth> health,
         Func<IGoogleMessagesAccount?> google, TimeProvider clock, DateTimeOffset launched, Action<string> log)
     {
-        this.composer = composer; this.history = history; this.connection = connection;
+        this.composer = composer; this.history = history; this.health = health;
         this.google = google; this.clock = clock; this.launched = launched; this.log = log;
         composer.PropertyChanged += Composer_PropertyChanged;
-        connection.PropertyChanged += Connection_PropertyChanged;
-        // The words follow the sign-in (renewing, needs renewing, not paired), which changes without any of the composer or
-        // connection properties above.
+        // The words follow the account's health in the server's state (renewing, needs renewing, not paired), which changes
+        // without the composer's properties above; the account's Changed is raised with it.
         subscribed = google();
         if (subscribed is not null) subscribed.Changed += Account_Changed;
     }
@@ -66,11 +65,11 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         var show = IsGoogleSend && !composer.IsLive && Admitted;
         var text = Text;
         // A pairing the phone removed is not the phone being away, and waiting for it will not help; nor is a sign-in
-        // Google stopped accepting, which renewing fixes and the phone has nothing to do with. The composer is not live,
-        // so the link is read as not connected; connected underneath, it is reconnecting.
+        // Google stopped accepting, which renewing fixes and the phone has nothing to do with. The link is the send route's
+        // account's, in the server's state; connected there while this composer is not live yet, it is reconnecting.
         var state = google()?.State;
-        var link = state?.Link(connected: false) ?? GoogleLink.PhoneUnavailable;
-        if (show) text = link == GoogleLink.PhoneUnavailable && connection.IsConnected ? GoogleLinkWords.Reconnecting : GoogleLinkWords.Word(link);
+        var link = (history.SendChat is { } chat ? health(chat.Id).Google : null) ?? GoogleLink.PhoneUnavailable;
+        if (show) text = link == GoogleLink.Connected ? GoogleLinkWords.Reconnecting : GoogleLinkWords.Word(link);
         var wasShown = Visible;
         var wasText = Text;
         Visible = show; Text = text;
@@ -145,11 +144,6 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         if (args.PropertyName == nameof(ComposerViewModel.IsLive)) Refresh();
     }
 
-    private void Connection_PropertyChanged(object? sender, PropertyChangedEventArgs args)
-    {
-        if (args.PropertyName == nameof(ConnectionViewModel.IsConnected)) Refresh();
-    }
-
     private void Account_Changed(object? sender, EventArgs args)
     {
         if (disposed) return;
@@ -164,7 +158,6 @@ public sealed class PhoneLinkStatus : INotifyPropertyChanged, IDisposable
         if (disposed) return;
         disposed = true;
         composer.PropertyChanged -= Composer_PropertyChanged;
-        connection.PropertyChanged -= Connection_PropertyChanged;
         if (subscribed is not null) subscribed.Changed -= Account_Changed;
         Cancel(ref admission);
         Cancel(ref settling);

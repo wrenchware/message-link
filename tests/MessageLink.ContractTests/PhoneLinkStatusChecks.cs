@@ -182,7 +182,6 @@ internal static class PhoneLinkStatusChecks
     private static async Task TextsInOrderAsync()
     {
         await using var f = await Fixture.Shown();
-        f.Connection.IsConnected = true;
         f.Account.State = f.Account.State with { PairingLost = true, SignInSettling = true, SignInExpired = true };
         f.Account.Raise();
         await f.Until(() => f.Status.Text == "Not paired");
@@ -199,12 +198,14 @@ internal static class PhoneLinkStatusChecks
         f.Account.State = f.Account.State with { SignInHeld = false };
         f.Account.Raise();
         await f.Until(() => f.Status.Text == "Google sign-in needs renewing");
+        // Connected in the server's state while this composer is not live yet: reconnecting.
         f.Account.State = f.Account.State with { SignInExpired = false };
+        f.Connected = true;
         f.Account.Raise();
         await f.Until(() => f.Status.Text == "Reconnecting to phone…");
-        // The connection's own change looks again, at once.
-        f.Connection.IsConnected = false;
-        Check(f.Status.Text == "Phone unavailable" && f.Status.Visible);
+        f.Connected = false;
+        f.Account.Raise();
+        await f.Until(() => f.Status.Text == "Phone unavailable" && f.Status.Visible);
         Console.WriteLine("PASS Phone link status: Not paired, then Renewing Google sign-in…, Google sign-in needs renewing, Reconnecting to phone… while connected, and Phone unavailable");
     }
 
@@ -287,7 +288,7 @@ internal static class PhoneLinkStatusChecks
         f.Account.Raise();
         f.Composer.IsLive = true;
         f.Composer.IsLive = false;
-        f.Connection.IsConnected = true;
+        f.Connected = true;
         f.Status.Refresh();
         f.Clock.Advance(TimeSpan.FromSeconds(10));
         await Turn();
@@ -314,7 +315,7 @@ internal static class PhoneLinkStatusChecks
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     private static WeakReference DisposedStatus(Fixture f)
     {
-        var status = new PhoneLinkStatus(f.Composer, f.History, f.Connection, () => f.Account, f.Clock, At, _ => { });
+        var status = new PhoneLinkStatus(f.Composer, f.History, f.Health, () => f.Account, f.Clock, At, _ => { });
         status.PropertyChanged += (_, _) => { };
         status.Refresh();
         Check(f.Clock.Pending == 1 && f.Account.Listeners == 1);
@@ -333,7 +334,9 @@ internal static class PhoneLinkStatusChecks
         public required ChatSummary Chat, Other;
         public required ConversationViewModel History;
         public required ComposerViewModel Composer;
-        public required ConnectionViewModel Connection;
+        // Whether Google Messages is connected in the server's state; the account's Raise says it changed.
+        public bool Connected;
+        public AccountHealth Health(string scopeOrChatId) => AccountHealth.OfGoogle(Account.State.Link(Connected));
         public required Outbox Outbox;
         public required PhoneLinkStatus Status;
         public readonly Account Account = new();
@@ -351,10 +354,9 @@ internal static class PhoneLinkStatusChecks
             var history = new ConversationViewModel(reader, new());
             await history.OpenAsync(chat);
             await composer.SelectAsync(chat.Id);
-            var connection = new ConnectionViewModel(new NoBackend());
             Fixture? made = null;
-            made = new Fixture { Chat = chat, Other = second, History = history, Composer = composer, Connection = connection, Outbox = outbox, Status = null! };
-            made.Status = new PhoneLinkStatus(composer, history, connection, () => made.Account, made.Clock, At - (launchedAgo ?? TimeSpan.FromMinutes(1)),
+            made = new Fixture { Chat = chat, Other = second, History = history, Composer = composer, Outbox = outbox, Status = null! };
+            made.Status = new PhoneLinkStatus(composer, history, id => made.Health(id), () => made.Account, made.Clock, At - (launchedAgo ?? TimeSpan.FromMinutes(1)),
                 made.Log.Add);
             Check(composer.HasConversation && history.SendChat?.Network == network);
             return made;

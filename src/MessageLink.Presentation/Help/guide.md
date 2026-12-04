@@ -28,7 +28,7 @@ In a narrow window (under 800 pixels wide) Message Link shows one pane at a time
 
 ### Connecting your services {#connecting}
 
-Your accounts are connected on your Message Link Server's page, whether the server is this PC's own or one on your network. Open **Settings** (<kbd>Ctrl+,</kbd>). It opens on **Connections**, where each service has a card with a row for each account and its status: **Connected**, **Signed in** (a saved sign-in that isn't connected right now; Google Messages says why instead) or **Not connected**. Choose a service's card to open it on the server's page, then choose **Connect** there. When the server is this PC's own, its page opens in a Message Link window; a server elsewhere opens in your browser.
+Your accounts are connected on your Message Link Server's page, whether the server is this PC's own or one on your network. Open **Settings** (<kbd>Ctrl+,</kbd>). It opens on **Connections**, where each service has a card with a row for each account and its status: **Connected**, or why it isn't (see [Accounts](#settings-accounts)). Choose a service's card to open it on the server's page, then choose **Connect** there. When the server is this PC's own, its page opens in a Message Link window; a server elsewhere opens in your browser.
 
 - **Google Messages**: on your phone, open Google Messages, tap your account picture, then choose **Device pairing**, and follow the server's page. It needs an Android phone; an iPhone can't pair.
 - **Messenger**: sign in to Facebook, then choose **Done**. Encrypted conversations turn on after each new sign-in.
@@ -822,7 +822,7 @@ Open Settings with <kbd>Ctrl+,</kbd>, the tray menu or Commands (which can open 
 
 ### Accounts {#settings-accounts}
 
-Each service's card has a row for each of its accounts, in the same way for every service: the account (the phone's number for Google Messages, the account name for Messenger and Instagram, the number for Google Voice), with a status beside it: **Connected**, **Signed in** (for Google Messages, why it isn't connected) or **Not connected**. A service with no account says **No account**.
+Each service's card has a row for each of its accounts, in the same way for every service: the account (the phone's number for Google Messages, the account name for Messenger and Instagram, the number for Google Voice), with a status beside it: **Connected**, **Reconnecting…** while the server gets it back by itself, **Not connected** once it has stopped trying, or what you need to do: **Signed out**, **Sign in again**, **Account check needed** (the service wants to confirm it's you) or **Suspended**. The server's page uses the same words, and mlink the same in lower case. A service with no account says **No account**.
 
 Accounts are connected, signed in again and removed on your Message Link Server's page, not here: choosing a service's card opens that service there. A service the server doesn't run says **Not available on this server yet.**
 

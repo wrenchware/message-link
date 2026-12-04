@@ -127,14 +127,15 @@ internal static class SyncChecks
             using var composer = new ComposerViewModel(backend, outbox);
             using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
+            backend.Google = AccountHealth.OfGoogle(GoogleLink.NotPaired);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected, Scope: "messenger:"));
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.AuthenticationRequired, Scope: "google-direct:"));
             await UntilAsync(() => sync.Warning == "Google Messages needs pairing again. Sign in again on your Message Link Server's page.");
             // Only the sign-in expired and the phone keeps the pairing: renewing it is what is asked for, not a new
             // pairing.
-            backend.SignInOnly = true;
+            backend.Google = AccountHealth.OfGoogle(GoogleLink.SignInNeedsRenewing);
             if (sync.Warning != "Google Messages needs its sign-in renewed. Sign in again on your Message Link Server's page.") throw new Exception("Sync assertion failed");
-            backend.SignInOnly = false;
+            backend.Google = AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Disconnected, Scope: "google-direct:"));
             await UntilAsync(() => sync.Warning?.StartsWith("Google Messages is unavailable.", StringComparison.Ordinal) == true);
             await sync.StopAsync();
@@ -258,8 +259,9 @@ internal static class SyncChecks
         public bool AnyConnected => true;
         public bool IsConnected(string chatId) => !chatId.StartsWith("google-direct:", StringComparison.Ordinal);
         public bool IsScopeConnected(string scope) => scope != "google-direct:";
-        public bool SignInOnly { get; set; }
-        public bool NeedsSignInOnly(string scope) => SignInOnly && scope == "google-direct:";
+        // Google Messages' health in the server's state, as the check sets it; every other service is connected.
+        public AccountHealth Google { get; set; } = AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable);
+        public AccountHealth Health(string scopeOrChatId) => scopeOrChatId.StartsWith("google-direct:", StringComparison.Ordinal) ? Google : AccountHealth.Connected;
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(LinkedBackend.Chat(chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));

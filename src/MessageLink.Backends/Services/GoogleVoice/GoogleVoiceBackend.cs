@@ -33,6 +33,17 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         account.IsConnected && GoogleVoiceModels.Qualify(account.Key, "") == scope);
     public bool IsConnected(string chatId) => GoogleVoiceModels.Parse(chatId) is { } id && accounts.Accounts.Any(account => account.Key == id.Key && account.IsConnected);
 
+    // The account the scope or id names: its own health while listed. A saved number that didn't come back at the start
+    // is listed by no helper: one Google refused, which its browser could not renew, waits on a sign-in; any other gave up,
+    // since nothing reconnects it by itself.
+    public AccountHealth Health(string scopeOrChatId)
+    {
+        bool Names(string key) => scopeOrChatId.StartsWith(GoogleVoiceModels.Qualify(key, ""), StringComparison.Ordinal);
+        if (accounts.Accounts.FirstOrDefault(account => Names(account.Key)) is { } listed) return listed.Health;
+        if (accounts.RefusedAtRestore.Any(Names)) return AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut);
+        return accounts.KnownAccountKeys.Any(Names) ? AccountHealth.GaveUp : AccountHealth.NotSetUp;
+    }
+
     public GoogleVoiceBackend(GoogleVoiceAccounts accounts, IPhotoReencoder photos)
     {
         this.accounts = accounts;

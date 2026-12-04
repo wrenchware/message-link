@@ -23,5 +23,14 @@ internal sealed class GoogleVoiceAccountsPort(GoogleVoiceAccounts voice) : IGoog
     public Task SignOutAsync(string key) => voice.SignOutAsync(key);
 
     private static GoogleVoiceAccountState Snapshot(GoogleVoiceAccount account) =>
-        new(account.Key, account.Number, account.State, account.ConversationCount, account.IsConnected);
+        new(account.Key, account.Number, OlderWords(account.Health), account.ConversationCount, account.IsConnected);
+
+    // The words a client from before account health shows for the account; a newer one reads the health in the state.
+    private static string OlderWords(AccountHealth health) => health.State switch
+    {
+        AccountHealthState.Connected => "Connected",
+        AccountHealthState.WaitsOnSignIn => "Sign in again",
+        AccountHealthState.GaveUp => "Disconnected",
+        _ => "Reconnecting…",
+    };
 }

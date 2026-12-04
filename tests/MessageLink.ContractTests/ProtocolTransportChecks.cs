@@ -118,7 +118,8 @@ internal static class ProtocolTransportChecks
         public bool IsConnected(string chatId) => S("IsConnected", chatId != "offline");
         public bool IsScopeConnected(string scope) => S("IsScopeConnected", scope == "google-direct:");
         public bool IsConfigured(string scope) => S("IsConfigured", scope != "unconfigured:");
-        public bool NeedsSignInOnly(string scope) => S("NeedsSignInOnly", scope == "google-direct:");
+        public AccountHealth Health(string scope) => S("Health", scope == "instagram:" ? AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck)
+            : scope == "google-direct:" ? AccountHealth.Connected : AccountHealth.Reconnecting);
 
         public async ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken ct = default)
         { await E(ProtocolMethods.MessagesPeek, ct); return Miss ? null : MessageOf(chatId, "peek:" + messageId); }
@@ -193,7 +194,7 @@ internal static class ProtocolTransportChecks
     internal static ServerState FakeState() => new(
         [new ScopeState(ProviderScopes.Google, true, true, true, WindowReads: WindowReads.PerChat, CanSave: true, DrawsPhotosAtOnce: true),
          new ScopeState(ProviderScopes.Messenger, false, true, WindowReads: WindowReads.Always, CanSave: true),
-         new ScopeState(ProviderScopes.Instagram, false, true, HoldsPartialCopies: true)],
+         new ScopeState(ProviderScopes.Instagram, false, true, HoldsPartialCopies: true, Health: AccountHealthWords.WaitsOnSignIn, Reason: AccountHealthReasons.AccountCheck)],
         new MessengerAccountState(false, true, false, MessengerEncryption.Unknown), new InstagramAccountState(false, true, null, null),
         new GoogleMessagesAccountState(false, false, false, false, null, null, false), [], [],
         new ServerLimits(true, 321, 77, 9, 10), new TypingState(true, true), new AccountRevisions());
@@ -846,7 +847,7 @@ internal static class ProtocolTransportChecks
             && sender is IMessageMutations && sender is IReadStateWriter && sender is IAdmittedReadStateWriter && sender is IChatSettingsBackend && sender is IChatDeletion && sender is IChatReader);
         var state = (IProviderConnectionState)sender;
         Check(state.IsScopeConnected("google-direct:") && !state.IsScopeConnected("messenger:") && !state.IsScopeConnected("nothing:"));
-        Check(state.IsConfigured("messenger:") && state.IsConfigured("instagram:") && state.NeedsSignInOnly("google-direct:") && !state.NeedsSignInOnly("messenger:"));
+        Check(state.IsConfigured("messenger:") && state.IsConfigured("instagram:") && state.Health("instagram:").Reason == AccountHealthReasons.AccountCheck && !state.Health("messenger:").WaitsOnUser);
         Check(state.AnyConnected && state.IsConnected("google-direct:x") && !state.IsConnected("messenger:x"));
         var peek = (IMessagePeek)sender;
         Check(peek.HoldsPartialCopies("instagram:1") && !peek.HoldsPartialCopies("messenger:1"));

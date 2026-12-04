@@ -199,7 +199,7 @@ internal static class FirstRunChecks
     private static void SettingsAndNewChat()
     {
         var settings = Source("src/MessageLink.App/MainWindow.Settings.cs");
-        Check(settings.Contains("googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(googleLink, googlePaired) ? Visibility.Visible : Visibility.Collapsed;", StringComparison.Ordinal) &&
+        Check(settings.Contains("googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(google, Connection.IsConnected) ? Visibility.Visible : Visibility.Collapsed;", StringComparison.Ordinal) &&
             settings.Contains("subtitle.Text = firstRun ? \"Connect an account to get started.\" : \"\";", StringComparison.Ordinal) &&
             settings.Contains("AppLog.Write($\"settings header first_run={firstRun}", StringComparison.Ordinal));
         var view = Source("src/MessageLink.App/SettingsView.xaml");
@@ -257,9 +257,10 @@ internal static class FirstRunChecks
         public bool IsConfigured(string scope) => Connections.ContainsKey(scope);
         public bool IsScopeConnected(string scope) => Connections.GetValueOrDefault(scope);
         public bool IsConnected(string chatId) => Connections.Any(pair => pair.Value && chatId.StartsWith(pair.Key, StringComparison.Ordinal));
-        // What the server's state says waits on a sign-in (StatePublisher), set by the check as it tells of the stop.
+        // What the server's state says waits on a sign-in (the account's health), set by the check as it tells of the stop.
         public ConcurrentDictionary<string, bool> Waiting { get; } = new();
-        public bool WaitsOnSignIn(string scopeOrChatId) => Waiting.GetValueOrDefault(scopeOrChatId);
+        public AccountHealth Health(string scopeOrChatId) => Waiting.GetValueOrDefault(scopeOrChatId) ? AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut)
+            : IsScopeConnected(scopeOrChatId) ? AccountHealth.Connected : IsConfigured(scopeOrChatId) ? AccountHealth.Reconnecting : AccountHealth.NotSetUp;
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => throw new Exception("No conversation is opened");
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new Exception("No conversation is opened");

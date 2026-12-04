@@ -317,20 +317,20 @@ internal static class ConversationOwnersChecks
             (typeof(MessageLink.App.Services.GoogleMessages.GoogleMediaBackend), typeof(IMediaService),
                 "CanSendBatch CopyToAsync ReadVideoAsync SendBatchAsync"),
             (typeof(MessageLink.App.Services.Messenger.MessengerBackend), typeof(IConversationService),
-                "GetFrequentContactsAsync NeedsSignInOnly PeekWholeAsync ReadHeldAsync StartDirectWithMessageAsync TryTakeUnaskedRead"),
+                "GetFrequentContactsAsync PeekWholeAsync ReadHeldAsync StartDirectWithMessageAsync TryTakeUnaskedRead"),
             (typeof(MessageLink.App.Services.Messenger.MessengerBackend), typeof(IMediaService), "CopyToAsync DrawsPhotosAtOnce ReadImageAsync ReadVideoAsync"),
             (typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend), typeof(IConversationService),
-                "AddGroupMembersAsync CanReadWindow GetFrequentContactsAsync GetOptionsAsync LoadLinkPreviewsAsync NeedsSignInOnly NoteComposerActivity PeekWholeAsync "
+                "AddGroupMembersAsync CanReadWindow GetFrequentContactsAsync GetOptionsAsync LoadLinkPreviewsAsync NoteComposerActivity PeekWholeAsync "
                 + "ReadHeldAsync ReadWindowAsync RemoveGroupMemberAsync RenameGroupAsync SetTypingAsync StartDirectWithMessageAsync TryTakeUnaskedRead"),
             (typeof(MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend), typeof(IMediaService), "CanSendBatch DrawsPhotosAtOnce ReadImageAsync SendBatchAsync"),
             (typeof(MessageLink.App.Services.Instagram.InstagramBackend), typeof(IConversationService),
-                "AddGroupMembersAsync CanReadWindow DeleteChatAsync GetFrequentContactsAsync GetSettingsAsync LoadLinkPreviewsAsync NeedsSignInOnly ReadWindowAsync "
+                "AddGroupMembersAsync CanReadWindow DeleteChatAsync GetFrequentContactsAsync GetSettingsAsync LoadLinkPreviewsAsync ReadWindowAsync "
                 + "RemoveGroupMemberAsync RenameGroupAsync SetAsync"),
             (typeof(MessageLink.App.Services.Instagram.InstagramBackend), typeof(IMediaService),
                 "CanSendBatch CopyToAsync DrawsPhotosAtOnce ReadImageAsync ReadVideoAsync SendBatchAsync"),
             (typeof(MessageLink.App.Services.Hermes.HermesBackend), typeof(IConversationService),
-                "AddGroupMembersAsync CanReadWindow DeleteAsync DeleteChatAsync EditAsync GetFrequentContactsAsync GetOptionsAsync GetSettingsAsync LoadLinkPreviewsAsync "
-                + "NeedsSignInOnly NoteComposerActivity PeekWholeAsync ReactAsync ReadHeldAsync ReadWindowAsync RemoveGroupMemberAsync RenameGroupAsync ReplyAsync SetAsync "
+                "AddGroupMembersAsync CanReadWindow DeleteAsync DeleteChatAsync EditAsync GetFrequentContactsAsync GetOptionsAsync GetSettingsAsync Health LoadLinkPreviewsAsync "
+                + "NoteComposerActivity PeekWholeAsync ReactAsync ReadHeldAsync ReadWindowAsync RemoveGroupMemberAsync RenameGroupAsync ReplyAsync SetAsync "
                 + "StartDirectWithMessageAsync TryTakeUnaskedRead"),
             (typeof(MessageLink.App.Services.Hermes.HermesBackend), typeof(IMediaService),
                 "CanSendBatch CopyToAsync DrawsPhotosAtOnce ReadImageAsync ReadVideoAsync SendBatchAsync"),

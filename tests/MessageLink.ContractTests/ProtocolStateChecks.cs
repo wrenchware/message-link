@@ -68,6 +68,10 @@ internal static class ProtocolStateChecks
         IFirstMessageStarter, IGroupManagement, ITypingService
     {
         private readonly ConcurrentDictionary<string, bool> connected = new(), configured = new();
+        // A stop for a sign-in, as a backend keeps it beside its helper until it connects again: the reason, by scope.
+        private readonly ConcurrentDictionary<string, string> stopped = new();
+        public void Stop(string scope, string reason) => stopped[scope] = reason;
+        private AccountHealth Cleared(string scope) { stopped.TryRemove(scope, out _); return AccountHealth.Connected; }
         public volatile bool SignInOnly;
         public volatile int MaxFirst = 1000;
 
@@ -79,7 +83,10 @@ internal static class ProtocolStateChecks
         public bool IsConnected(string chatId) => ProviderScopes.OfChat(chatId) is { } scope && Up(scope);
         public bool IsScopeConnected(string scope) => Up(scope);
         public bool IsConfigured(string scope) => configured.GetValueOrDefault(scope);
-        public bool NeedsSignInOnly(string scope) => scope == ProviderScopes.Google && SignInOnly;
+        public AccountHealth Health(string scope) => Up(scope) ? Cleared(scope)
+            : stopped.TryGetValue(scope, out var reason) ? AccountHealth.WaitsOnSignIn(reason)
+            : scope == ProviderScopes.Google && SignInOnly ? AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignInExpired)
+            : IsConfigured(scope) ? AccountHealth.Reconnecting : AccountHealth.NotSetUp;
 
         public ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public bool HoldsPartialCopies(string chatId) => chatId.StartsWith("instagram:", StringComparison.Ordinal);
@@ -218,12 +225,13 @@ internal static class ProtocolStateChecks
         public ServerStateCache Cache { get; } = new();
         public RealtimeFeedProxy Feed { get; }
         public List<string> Lines { get; } = [];
+        public ServerStateBuilder Builder { get; }
 
         public Rig(TimeSpan? interval = null, int subscriberQueue = EventLog.DefaultSubscriberQueue, bool attach = true, IServerIdentity? identity = null)
         {
             StatePublisher? publisher = null;
             Log = new EventLog(Source, subscriberQueue: subscriberQueue, log: line => { lock (Lines) Lines.Add(line); }) { BeforeSourceEvent = change => publisher?.Watch(change) };
-            var builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host, identity), AttachmentBatchRules.ItemLimit);
+            var builder = Builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host, identity), AttachmentBatchRules.ItemLimit);
             Publisher = publisher = new StatePublisher(Log, builder.Build, interval ?? TimeSpan.FromHours(1), line => { lock (Lines) Lines.Add(line); });
             if (attach) Publisher.Attach(Messenger, Instagram, Google, Voice);
             Publisher.Start();
@@ -365,16 +373,30 @@ internal static class ProtocolStateChecks
         var addedMessenger = new AccountNamespace(new string('a', 32)).Qualify(ProviderScopes.Messenger);
         var addedGoogle = new AccountNamespace(new string('b', 32)).Qualify(ProviderScopes.Google);
         owned.Apply(Sample() with { Scopes = [new ScopeState(ProviderScopes.Google, false, false), new ScopeState(ProviderScopes.Hermes, true, true),
-            new ScopeState(addedMessenger, false, true, WaitsOnSignIn: true), new ScopeState(addedGoogle, false, true, NeedsSignInOnly: true),
+            new ScopeState(addedMessenger, false, true, WaitsOnSignIn: true), new ScopeState(addedGoogle, false, true, NeedsSignInOnly: true, WaitsOnSignIn: true),
             new ScopeState(ProviderScopes.Messenger, true, true), new ScopeState(ProviderScopes.Voice(VoiceKey), false, true, WaitsOnSignIn: true)] });
         // A sign-in wait is read by the server's own scope: an added account's conversation by its account, not its
         // service's first, and a Voice number's by its key, a scope or a conversation id alike.
-        Check(owned.WaitsOnSignIn(addedMessenger) && owned.WaitsOnSignIn(addedMessenger + "42") && !owned.WaitsOnSignIn("messenger:42") && !owned.WaitsOnSignIn(ProviderScopes.Messenger)
-            && owned.WaitsOnSignIn(ProviderScopes.Voice(VoiceKey)) && owned.WaitsOnSignIn(VoiceScope + "t.1") && !owned.WaitsOnSignIn(ProviderScopes.Voice(OtherVoiceKey) + "t.1")
-            && !owned.WaitsOnSignIn(addedGoogle + "1") && !new ServerStateCache().WaitsOnSignIn("messenger:1"), "a sign-in wait read by another scope's row");
+        bool Waits(string id) => owned.Health(id).WaitsOnUser;
+        Check(Waits(addedMessenger) && Waits(addedMessenger + "42") && !Waits("messenger:42") && !Waits(ProviderScopes.Messenger)
+            && Waits(ProviderScopes.Voice(VoiceKey)) && Waits(VoiceScope + "t.1") && !Waits(ProviderScopes.Voice(OtherVoiceKey) + "t.1")
+            && owned.Health(addedGoogle + "1").Reason == AccountHealthReasons.SignInExpired && !new ServerStateCache().Health("messenger:1").WaitsOnUser, "a sign-in wait read by another scope's row");
         Check(owned.IsConfigured(ProviderScopes.Hermes) && owned.IsConfigured(addedMessenger) && owned.IsConfigured(addedGoogle) && !owned.IsConfigured("anything-else:")
             && !owned.IsConfigured(new AccountNamespace(new string('c', 32)).Qualify(ProviderScopes.Instagram)), "a scope answered by another's row");
-        Check(owned.NeedsSignInOnly(addedGoogle) && !owned.NeedsSignInOnly(ProviderScopes.Google) && !owned.NeedsSignInOnly(ProviderScopes.Hermes), "an added Google account's sign-in read from Google's row");
+        // A server from before health says it by its flags, which read as the same health.
+        Check(owned.Health(addedGoogle) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignInExpired) && owned.Health(ProviderScopes.Google) == AccountHealth.NotSetUp
+            && owned.Health(ProviderScopes.Hermes) == AccountHealth.Connected && owned.Health(addedMessenger) == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut),
+            "an added Google account's sign-in read from Google's row");
+        // Such a server set NeedsSignInOnly alone while a refresh might still renew Google's sign-in, and a stop without it was the
+        // phone removing the pairing.
+        var older = new ServerStateCache();
+        older.Apply(Sample() with { Scopes = [new ScopeState(ProviderScopes.Google, false, true, WaitsOnSignIn: true), new ScopeState(addedGoogle, false, true, NeedsSignInOnly: true)] });
+        Check(older.Health(ProviderScopes.Google).Google == GoogleLink.NotPaired && older.Health(addedGoogle).Google == GoogleLink.Renewing, "an older server's Google flags misread");
+        // A row with health words says them, reason and all; a word from a later server reads as the flags.
+        owned.Apply(Sample() with { Scopes = [ScopeState.For(ProviderScopes.Messenger, AccountHealth.GaveUp), ScopeState.For(ProviderScopes.Instagram, AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck)),
+            new ScopeState(ProviderScopes.Google, false, true, Health: "a_later_word")] });
+        Check(owned.Health(ProviderScopes.Messenger) == AccountHealth.GaveUp && owned.Health("instagram:5") == AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck)
+            && owned.Health(ProviderScopes.Google) == AccountHealth.Reconnecting && owned.Scopes.Count == 3, "a row's health words were not read");
         Check(m.HoldsPartialCopies("instagram:1") && !m.HoldsPartialCopies("messenger:1") && !m.HoldsPartialCopies("google-direct:1"));
         Check(withCache.d.MaxFirstMessageLength == 1000 && withCache.d.GroupNameMaximum == 100 && withCache.d.AddMaximum == 20 && m.HasLocalActionOptions);
         var media = withCache.a;
@@ -397,8 +419,8 @@ internal static class ProtocolStateChecks
         ["IProviderConnectionState.IsConnected"] = (m, _, _, _) => m.IsConnected("messenger:1"),
         ["IProviderConnectionState.IsScopeConnected"] = (m, _, _, _) => m.IsScopeConnected(ProviderScopes.Messenger),
         ["IProviderConnectionState.IsConfigured"] = (m, _, _, _) => m.IsConfigured(ProviderScopes.Messenger),
-        ["IProviderConnectionState.NeedsSignInOnly"] = (m, _, _, _) => m.NeedsSignInOnly(ProviderScopes.Google),
-        ["IProviderConnectionState.WaitsOnSignIn"] = (m, _, _, _) => m.WaitsOnSignIn("messenger:1"),
+        ["IProviderConnectionState.Health"] = (m, _, _, _) => m.Health("messenger:1"),
+        ["IProviderConnectionState.Scopes"] = (m, _, _, _) => string.Join(",", m.Scopes),
         ["IMessagePeek.HoldsPartialCopies"] = (m, _, _, _) => m.HoldsPartialCopies("instagram:1"),
         ["IMessageActions.HasLocalActionOptions"] = (m, _, _, _) => m.HasLocalActionOptions,
         ["IHistoryWindowReader.CanReadWindow"] = (m, _, _, _) => m.CanReadWindow("google-direct:1"),
@@ -582,7 +604,7 @@ internal static class ProtocolStateChecks
         var d = new DirectoryProxy(client, cache);
         var a = new MediaProxy(client, cache);
         IReadOnlyList<AttachmentFile> files = [File("image/jpeg"), File("image/jpeg")];
-        Check(!m.AnyConnected && !m.IsConnected("google-direct:1") && !m.IsScopeConnected(ProviderScopes.Google) && !m.IsConfigured(ProviderScopes.Messenger) && !m.IsConfigured("x:") && !m.NeedsSignInOnly(ProviderScopes.Google));
+        Check(!m.AnyConnected && !m.IsConnected("google-direct:1") && !m.IsScopeConnected(ProviderScopes.Google) && !m.IsConfigured(ProviderScopes.Messenger) && !m.IsConfigured("x:") && m.Health(ProviderScopes.Google) == AccountHealth.NotSetUp && m.Scopes.Count == 0);
         Check(!m.HoldsPartialCopies("instagram:1") && !m.CanReadWindow("messenger:1") && !m.CanReadWindow("google-direct:1") && !m.HasLocalActionOptions);
         Check(d.MaxFirstMessageLength == 0 && d.GroupNameMaximum == 0 && d.AddMaximum == 0);
         Check(!a.CanSave(Att("google-media:1")) && !a.DrawsPhotosAtOnce("google-direct:1", files));
@@ -770,10 +792,10 @@ internal static class ProtocolStateChecks
         Console.WriteLine("PASS Every resync, the opening one or the one that replaces an overflowed queue, is followed by the newest state; a resumed subscriber is replayed the states it missed; a hook sees a source event before it is recorded");
     }
 
-    // A service that stops for sign-in is said so in the server's state, so a client that restarts or resumes, and is
-    // never told the stop again, still knows: the stop starts the wait, a drop keeps it, being seen connected ends it,
-    // and a drop after that is only a drop. Voice's sign-in that its browser could not renew is such a stop, though its
-    // recovery has already said Disconnected.
+    // A service that stops for sign-in is said so in the server's state, from the account's own health beside its helper,
+    // so a client that restarts or resumes, and is never told the stop again, still knows, and so does a server that
+    // restarts while it waits: nothing remembers the event. A drop keeps the wait, being seen connected ends it, and a drop
+    // after that is only a drop. Voice's recovery still says Disconnected and its failed renewal AuthenticationRequired.
     private static async Task SignInWaitsAsync()
     {
         using var rig = new Rig();
@@ -784,14 +806,26 @@ internal static class ProtocolStateChecks
         using var stop = new CancellationTokenSource();
         var running = rig.Feed.RunAsync(new Receiver().Receive, stop.Token);
         await Until(() => rig.Cache.HasState, "the first state");
+        bool Waits(string id) => m.Health(id).WaitsOnUser;
 
+        rig.Host.Stop(ProviderScopes.Messenger, AccountHealthReasons.AccountCheck);
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.AuthenticationRequired, Scope: ProviderScopes.Messenger));
-        await Until(() => m.WaitsOnSignIn(ProviderScopes.Messenger), "the sign-in stop in the state");
-        Check(m.WaitsOnSignIn("messenger:9") && !m.WaitsOnSignIn(VoiceScope) && !m.WaitsOnSignIn(ProviderScopes.Instagram));
+        await Until(() => Waits(ProviderScopes.Messenger), "the sign-in stop in the state");
+        Check(Waits("messenger:9") && m.Health("messenger:9").Reason == AccountHealthReasons.AccountCheck && !Waits(VoiceScope) && !Waits(ProviderScopes.Instagram));
+        var row = rig.Publisher.Latest!.Value.State.Scopes.Single(s => s.Scope == ProviderScopes.Messenger);
+        Check(row is { Health: AccountHealthWords.WaitsOnSignIn, Reason: AccountHealthReasons.AccountCheck, WaitsOnSignIn: true, Configured: true, Connected: false },
+            "the stop's words, and the flags an older client reads: " + row);
         // A fresh reader of the same server, as a restarted client is, is told it by the state alone.
         var restarted = new ServerStateCache();
         restarted.Apply(rig.Publisher.Latest!.Value.State);
-        Check(restarted.WaitsOnSignIn("messenger:9"), "a client that was not told the stop");
+        Check(restarted.Health("messenger:9").WaitsOnUser, "a client that was not told the stop");
+        // A server restarted while it waits, which hears no stop again, says it from its first look.
+        var log = new EventLog(new Source());
+        var again = new StatePublisher(log, rig.Builder.Build);
+        again.Start();
+        Check(again.Latest!.Value.State.Scopes.Single(s => s.Scope == ProviderScopes.Messenger) is { WaitsOnSignIn: true, Health: AccountHealthWords.WaitsOnSignIn },
+            "a restarted server forgot the wait");
+        again.Dispose();
         // A reader resuming from a cursor it kept across its own restart, past the stop and the state that said it (the
         // phone), is given the state too.
         using (var resumed = rig.Log.Subscribe(rig.Log.Head, rig.Log.Epoch))
@@ -801,46 +835,34 @@ internal static class ProtocolStateChecks
         }
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.Disconnected, Scope: ProviderScopes.Messenger));
         rig.Publisher.Refresh();
-        Check(m.WaitsOnSignIn(ProviderScopes.Messenger) && rig.Publisher.Latest!.Value.State.Scopes.Single(s => s.Scope == ProviderScopes.Messenger).WaitsOnSignIn, "a drop ended the wait");
+        Check(Waits(ProviderScopes.Messenger), "a drop ended the wait");
         // A Connected the ports do not agree with yet ends nothing; seen connected, it ends.
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: ProviderScopes.Messenger));
         Check(rig.Publisher.Latest!.Value.State.Scopes.Single(s => s.Scope == ProviderScopes.Messenger).WaitsOnSignIn, "a Connected the ports deny ended the wait");
         rig.Host.Connect(ProviderScopes.Messenger, true);
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: ProviderScopes.Messenger));
         await Until(() => m.IsScopeConnected(ProviderScopes.Messenger), "the reconnect in the state");
-        Check(!m.WaitsOnSignIn(ProviderScopes.Messenger), "a reconnect left the wait");
+        Check(!Waits(ProviderScopes.Messenger), "a reconnect left the wait");
         rig.Host.Connect(ProviderScopes.Messenger, false);
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.Disconnected, Scope: ProviderScopes.Messenger));
         await Until(() => !m.IsScopeConnected(ProviderScopes.Messenger), "the drop in the state");
-        Check(!m.WaitsOnSignIn(ProviderScopes.Messenger), "a drop after the reconnect read as a sign-in stop");
+        Check(!Waits(ProviderScopes.Messenger) && m.Health(ProviderScopes.Messenger) == AccountHealth.Reconnecting, "a drop after the reconnect read as a sign-in stop");
 
-        // Voice, through the backend's own account bookkeeping: connected, recovering (Disconnected), then the renewal
-        // failed.
+        // Voice's backend still says its changes as events: connected, recovering (Disconnected), then the renewal failed.
         var voice = new Dictionary<string, RealtimeKind>(StringComparer.Ordinal);
-        async Task Voice(bool connected, bool needsSignIn, params RealtimeKind[] expected)
+        void Voice(bool connected, bool needsSignIn, params RealtimeKind[] expected)
         {
-            rig.Host.Connect(VoiceScope, connected);
             var changes = GoogleVoiceBackend.ConnectionChanges(voice, [(VoiceKey, connected, needsSignIn)]);
             Check(changes.Select(change => change.Kind).SequenceEqual(expected) && changes.All(change => change.Scope == VoiceScope), string.Join(",", changes.Select(change => change.Kind)));
-            foreach (var change in changes) await rig.Source.Emit(change);
         }
-        await Voice(true, false, RealtimeKind.Connected);
-        await Voice(false, false, RealtimeKind.Disconnected);
-        Check(!m.WaitsOnSignIn(VoiceScope + "t.1"), "a Voice recovery under way read as a sign-in stop");
-        await Voice(false, true, RealtimeKind.AuthenticationRequired);
-        await Until(() => m.WaitsOnSignIn(VoiceScope + "t.1"), "Voice's failed renewal in the state");
-        await Voice(false, true);
+        Voice(true, false, RealtimeKind.Connected);
+        Voice(false, false, RealtimeKind.Disconnected);
+        Voice(false, true, RealtimeKind.AuthenticationRequired);
+        Voice(false, true);
         Check(GoogleVoiceBackend.ConnectionChanges(voice, []).Single() is { Kind: RealtimeKind.Disconnected } && voice.Count == 0, "a Voice account signed out");
-        // Signed out, its scope leaves the state, and so does its wait: the same number added back starts afresh, not
-        // stopped.
-        rig.Voice.KnownAccountKeys = [];
-        rig.Publisher.Refresh();
-        rig.Voice.KnownAccountKeys = [VoiceKey];
-        rig.Publisher.Refresh();
-        Check(!rig.Publisher.Latest!.Value.State.Scopes.Single(s => s.Scope == VoiceScope).WaitsOnSignIn, "a number signed out and added back kept its wait");
         stop.Cancel();
         await Within(running);
-        Console.WriteLine("PASS A service that stops for sign-in is said so in the server's state until it is seen connected, a drop keeps it and a later drop is only a drop; Voice's failed renewal is such a stop");
+        Console.WriteLine("PASS A service that stops for sign-in is said so in the server's state from its own health, also after the server restarts; a drop keeps it and a later drop is only a drop");
     }
 
     // ---- The flow ----
@@ -873,11 +895,11 @@ internal static class ProtocolStateChecks
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.Disconnected, Scope: ProviderScopes.Messenger));
         await Until(() => atEvent.ContainsKey(RealtimeKind.Disconnected), "the Disconnected event");
         Check(atEvent[RealtimeKind.Disconnected] == false && !m.AnyConnected, "Disconnected was delivered before the state that says so");
-        rig.Host.Connect(ProviderScopes.Google, true);
+        rig.Host.Configure(ProviderScopes.Google, true);
         rig.Host.SignInOnly = true;
         await rig.Source.Emit(new RealtimeEvent(RealtimeKind.AuthenticationRequired, Scope: ProviderScopes.Google, SignInOnly: true));
-        await Until(() => m.NeedsSignInOnly(ProviderScopes.Google), "the sign-in refusal in the state");
-        Check(m.IsScopeConnected(ProviderScopes.Google));
+        await Until(() => m.Health(ProviderScopes.Google).Google == GoogleLink.SignInNeedsRenewing, "the sign-in refusal in the state");
+        Check(!m.IsScopeConnected(ProviderScopes.Google));
 
         // An event that is not about the connection looks at nothing, and an unchanged state appends nothing.
         var quiet = rig.Log.Head;

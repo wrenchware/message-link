@@ -59,20 +59,13 @@ internal sealed partial class TerminalHost : IConsoleHost
         return rows;
     }
 
-    // Sign-in needed when the server says only its sign-in was refused, or that the service waits on one. Google Messages says
-    // why its link to the phone is down, in the words Settings and the server's page use.
-    private (ConsoleServiceState State, string? Word) StateOf(string scope)
+    // Each account's health, in mlink's words (HealthWords); Google Messages says why its link to the phone is down. With
+    // the server out of reach nothing is known of the accounts: each set up is offline, none blamed on its service.
+    private (ConsoleServiceState State, string? Word) StateOf(string scope, string network)
     {
-        var connected = State.IsScopeConnected(scope);
-        if (!connected && !State.IsConfigured(scope)) return (ConsoleServiceState.Unconfigured, null);
-        // With the server out of reach nothing is known of the phone: Google is offline like the rest, not blamed on it.
-        if (scope == ProviderScopes.Google && !State.IsLost)
-        {
-            var link = State.Google.Link(connected);
-            return (GoogleLinkWords.ConsoleState(link), GoogleLinkWords.ConsoleWord(link));
-        }
-        if (connected) return (ConsoleServiceState.Connected, null);
-        return (State.NeedsSignInOnly(scope) || State.WaitsOnSignIn(scope) ? ConsoleServiceState.SignInNeeded : ConsoleServiceState.Offline, null);
+        var health = State.Health(scope);
+        if (State.IsLost && health.State != AccountHealthState.NotSetUp) return (ConsoleServiceState.Offline, null);
+        return (HealthWords.ConsoleState(health, network), HealthWords.ConsoleWord(health, network));
     }
 
     public ConsoleSystemStatus SystemStatus
@@ -86,7 +79,7 @@ internal sealed partial class TerminalHost : IConsoleHost
                 var helper = helpers.FirstOrDefault(h => h.Scope == row.Scope);
                 var exit = int.TryParse(helper?.LastExit?.Code, NumberStyles.Integer, CultureInfo.InvariantCulture, out var code) ? (int?)code : null;
                 var running = helper?.Running == true;
-                var (state, word) = StateOf(row.Scope);
+                var (state, word) = StateOf(row.Scope, row.Network);
                 return new ConsoleProcessStatus(row.Name, state, running, running ? now - helper!.StartedAt : null,
                     Math.Max(0, (helper?.Starts ?? 1) - 1), exit, row.Network, running ? helper!.ProcessId : null, helper?.WorkingSetBytes,
                     helper?.CpuMilliseconds is { } cpu ? TimeSpan.FromMilliseconds(cpu) : null, null, null, helper?.LastExit?.How, helper?.LastExit?.At, word);
@@ -149,7 +142,7 @@ internal sealed partial class TerminalHost : IConsoleHost
         var helpers = parts.Diagnostics.Latest().Helpers;
         foreach (var service in ServiceRows())
         {
-            var (state, word) = StateOf(service.Scope);
+            var (state, word) = StateOf(service.Scope, service.Network);
             checks.Add(new(state switch { ConsoleServiceState.Connected => ConsoleCheckLevel.Ok, ConsoleServiceState.Unconfigured => ConsoleCheckLevel.Info, _ => ConsoleCheckLevel.Fail },
                 service.Name, word ?? state.Word()));
             if (helpers.FirstOrDefault(h => h.Scope == service.Scope) is not { } helper) continue;

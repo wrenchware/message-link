@@ -15,7 +15,7 @@ public sealed partial class MainWindow
         void StateChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => ShowGoogleSignInState(account));
         account.Changed += StateChanged;
         Closed += (_, _) => account.Changed -= StateChanged;
-        // Otherwise a first pairing made on the server's page after the launch's wait has ended (ten minutes) reaches Settings as "Paired" and nothing
+        // Otherwise a first pairing made on the server's page after the launch reaches Settings as paired and nothing
         // more: the card keeps the launch's "isn't set up" line, the welcome never ends, and Back from Settings goes to it (the first Connect on a PC's
         // own server). The server's identity says when it is paired; the window then asks for Google again once the server has it up, as after a renewal.
         if (App.Ports.ServerIdentity is { } identity)
@@ -24,7 +24,7 @@ public sealed partial class MainWindow
             {
                 if (closed || Connection.IsConnected || !identity.GooglePaired) return;
                 UpdateSettingsStatus();
-                _ = ConnectWhenServerGoogleIsUpAsync();
+                ConnectOnceServerGoogleIsUp();
             });
             identity.Changed += IdentityChanged;
             Closed += (_, _) => identity.Changed -= IdentityChanged;
@@ -46,12 +46,11 @@ public sealed partial class MainWindow
     // A Connect still running (the launch's own) writes its answer when it ends; this one is written after it.
     private async Task ReportGoogleStoppedAsync(IGoogleMessagesAccount account)
     {
-        var waited = System.Diagnostics.Stopwatch.StartNew();
-        while (Connection.IsBusy && waited.Elapsed < TimeSpan.FromSeconds(30) && !closed) await Task.Delay(200);
+        await UntilConnectIdleAsync(TimeSpan.FromSeconds(30));
         if (closed || account.State.SignInHeld) return;
         if (account.State.PairingLost) Connection.ReportStopped(GoogleReadFailure.Map("pairing_lost").Message);
         else if (account.State.SignInExpired) Connection.ReportStopped(GoogleReadFailure.Map("authentication_required").Message);
         // A renewal on the server never comes back through this window's Connect: ask again once the server has Google up.
-        if (!Connection.IsConnected) _ = ConnectWhenServerGoogleIsUpAsync();
+        if (!Connection.IsConnected) ConnectOnceServerGoogleIsUp();
     }
 }

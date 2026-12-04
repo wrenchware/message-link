@@ -12,7 +12,9 @@ internal sealed partial class GoogleMessagesBackend : IConversationService
     bool IConversationService.IsConnected(string chatId) => CanReceive;
     bool IConversationService.IsScopeConnected(string scope) => scope == ServiceTags.GoogleMessages.Prefix && CanReceive;
     bool IConversationService.IsConfigured(string scope) => Files.SessionSaved;
-    bool IConversationService.NeedsSignInOnly(string scope) => SignInExpired;
+    // The link to the phone (GoogleLinks), as the account port says it.
+    AccountHealth IConversationService.Health(string scopeOrChatId) => !Files.SessionSaved && !CanReceive ? AccountHealth.NotSetUp
+        : AccountHealth.OfGoogle(new GoogleMessagesAccountState(PairingLost, SignInExpired, SignInHeld, SignInSettling, null, null, false).Link(CanReceive));
 
     // A window around a moment is read from Google's archive, for a conversation it has crawled to the beginning.
     Task<HistoryWindow> IConversationService.ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken)

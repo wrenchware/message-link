@@ -239,8 +239,8 @@ class LiveInbox(
         },
         scope, log,
     )
-    /** Which services wait on the user to sign in again (SignInWaits). */
-    private val signIns = SignInWaits()
+    /** Each account's health as the server's state says it (AccountHealths). */
+    private val signIns = AccountHealths()
     /** Whether each merge's route waits on its look-back. */
     private val routeLooks = RouteLooks()
     /** Why a conversation does not take a message now, in its provider's words (chats.sendPermission), by its id. */
@@ -781,8 +781,13 @@ class LiveInbox(
                 keepsRepeats.value = state.limits?.repeats == true
                 firstMessageLimit = state.limits?.maxFirstMessageLength ?: 0
                 typingNotes.canSend = state.typing?.canSend == true
-                // A merge's pin is passed over while the server says its service waits on sign-in (SignInWaits), and held again once it connects.
-                if (signIns.stated(state.scopes)) publish("sign_in")
+                // A merge's pin is passed over while the server says its service waits on sign-in (AccountHealths), and held again once it connects.
+                if (signIns.stated(state.scopes)) {
+                    // A refusal already shown says why in the account's words as they are now, not as they were when it was asked: one that
+                    // stopped reconnecting says so without another read.
+                    for (member in blocked.keys.toList()) if (blocked[member] != CANNOT_REPLY) signIns.sentence(member)?.let { blocked[member] = it }
+                    publish("sign_in")
+                }
                 if (!pushRegistered) scope.launch { registerPush() }
                 val identity = state.identity ?: return null
                 // A state that names no identity keeps the last one: nothing changed that the phone could see.
@@ -1170,13 +1175,14 @@ class LiveInbox(
     suspend fun revisionOf(chatId: String): String? = withContext(confined) { threadCopy.revisionOf(chatId) }
 
     // Whether each conversation behind what is open takes a message now (chats.sendPermission), as the PC's composer asks: a refusal shows the
-    // provider's words in place of the composer. One that is read only, or a call record, takes none.
+    // provider's words in place of the composer, or, while its account is down, the phone's own words for why (AccountHealths), which point to the
+    // server's page rather than to settings the phone does not have. One that is read only, or a call record, takes none.
     private suspend fun permissions(id: String) {
         for (member in membersOf(id)) {
             val chat = summaries[member]
             if (chat != null && (chat.isReadOnly || MergeEdits.isCall(chat))) { blocked[member] = CANNOT_REPLY; continue }
             val answer = runCatching { session.read(Methods.ChatsSendPermission, paramsOf(ChatIdParams(member)), SendPermission.serializer()) }.getOrNull() ?: continue
-            if (answer.allowed) blocked.remove(member) else blocked[member] = answer.reason.ifBlank { CANNOT_REPLY }
+            if (answer.allowed) blocked.remove(member) else blocked[member] = signIns.sentence(member) ?: answer.reason.ifBlank { CANNOT_REPLY }
         }
     }
 
@@ -3097,7 +3103,7 @@ class LiveInbox(
     // newest known one standing in for a conversation not opened yet, and the sends still on their way after them.
     // A merge's route (MergedRoute) over what its screen shows: the messages read for each of [routes], or for a member not opened yet the list's
     // preview standing in for it (a sent one there is the last sent on a cold open), and this phone's sends not settled. A pin whose
-    // service waits on sign-in is passed over (SignInWaits).
+    // service waits on sign-in is passed over (AccountHealths).
     private fun routeOf(merge: MergeRow, routes: List<ChatSummary>): MergedRoute? = routeAndLoaded(merge, routes).first
 
     // The route and the messages it was judged from.

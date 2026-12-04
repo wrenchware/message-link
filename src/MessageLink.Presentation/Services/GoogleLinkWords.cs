@@ -22,15 +22,6 @@ public static class GoogleLinkWords
         _ => throw new ArgumentOutOfRangeException(nameof(link)),
     };
 
-    /// <summary>The link as mlink's state: a pairing the phone removed is something to do; a sign-in that needs renewing
-    /// is amber, as everywhere else, and so is the rest, which is waiting.</summary>
-    public static ConsoleServiceState ConsoleState(GoogleLink link) => link switch
-    {
-        GoogleLink.Connected => ConsoleServiceState.Connected,
-        GoogleLink.NotPaired => ConsoleServiceState.SignInNeeded,
-        _ => ConsoleServiceState.Offline,
-    };
-
     /// <summary>The same words as mlink writes its states, in lower case but for Google's name.</summary>
     public static string ConsoleWord(GoogleLink link) => link switch
     {

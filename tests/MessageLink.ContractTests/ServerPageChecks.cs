@@ -720,7 +720,7 @@ internal static partial class ServerPageChecks
         foreach (var (link, word) in new[] { (MessageLink.Core.Services.GoogleLink.PhoneUnavailable, "Phone unavailable"), (MessageLink.Core.Services.GoogleLink.Renewing, "Renewing Google sign-in…"),
             (MessageLink.Core.Services.GoogleLink.SignInNeedsRenewing, "Google sign-in needs renewing"), (MessageLink.Core.Services.GoogleLink.NotPaired, "Not paired") })
         {
-            admin.Accounts = [ServerAccountReasons.Google(link, false, null)];
+            admin.Accounts = [ServerAccount.Of(ServerAccountProviders.GoogleMessages, MessageLink.Core.Services.AccountHealth.OfGoogle(link), false)];
             var page = (await site.GetAsync("/", cookie)).Body;
             Check(page.Contains("<span class=\"v warn\"><i class=\"dot wait\"></i>" + WebUtility.HtmlEncode(word) + "</span>", StringComparison.Ordinal),
                 $"Google Messages' row did not say {word}, amber");
@@ -728,7 +728,7 @@ internal static partial class ServerPageChecks
             Check(page.Contains(link == MessageLink.Core.Services.GoogleLink.NotPaired ? "Google Messages<small>Phone</small>" : "Google Messages<small>Paired phone</small>", StringComparison.Ordinal),
                 $"Google Messages' unnamed row was misnamed beside {word}");
         }
-        admin.Accounts = [ServerAccountReasons.Google(MessageLink.Core.Services.GoogleLink.Connected, false, null)];
+        admin.Accounts = [ServerAccount.Of(ServerAccountProviders.GoogleMessages, MessageLink.Core.Services.AccountHealth.Connected, false)];
         Check((await site.GetAsync("/", cookie)).Body.Contains("<span class=\"v\">Connected</span>", StringComparison.Ordinal), "a connected Google Messages was not said plainly");
         admin.Accounts = listed;
 

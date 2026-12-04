@@ -28,7 +28,9 @@ internal interface IConversationService
     /// <summary>A scope without an account key: the prefix itself, or Voice's per-account scope.</summary>
     bool IsScopeConnected(string scope);
     bool IsConfigured(string scope);
-    bool NeedsSignInOnly(string scope) => false;
+    /// <summary>The account's health beside its helper (<see cref="AccountHealth"/>), for its scope or one of its conversations' ids
+    /// (Voice's backend answers for the account the id names).</summary>
+    AccountHealth Health(string scopeOrChatId) => AccountHealth.Of(IsScopeConnected(scopeOrChatId) || IsConnected(scopeOrChatId), IsConfigured(scopeOrChatId));
 
     // ---- reading (MessagingRouter) ----
     /// <summary>Whether a window around any moment can be read here; a service that searches only what this session

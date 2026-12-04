@@ -70,49 +70,30 @@ public static class ServerAccountStates
 }
 
 /// <summary>
-/// The words <see cref="ServerAccount.Reason"/> takes: why Google Messages isn't connected, as its
-/// <see cref="GoogleLink"/> says. Its row is Paired while waiting can bring it back (the phone, a renewal under way)
-/// and Saved while only a new sign-in or pairing can.
-/// </summary>
-public static class ServerAccountReasons
-{
-    public const string PhoneUnavailable = "phone_unavailable", Renewing = "renewing", SignInExpired = "sign_in_expired", PairingLost = "pairing_lost";
-    public static IReadOnlyList<string> All { get; } = [PhoneUnavailable, Renewing, SignInExpired, PairingLost];
-
-    /// <summary>Google Messages' row for its link to the phone.</summary>
-    public static ServerAccount Google(GoogleLink link, bool removable, string? name) => link switch
-    {
-        GoogleLink.Connected => new(ServerAccountProviders.GoogleMessages, ServerAccountStates.Connected, removable, Name: name),
-        GoogleLink.PhoneUnavailable => new(ServerAccountProviders.GoogleMessages, ServerAccountStates.Paired, removable, Name: name, Reason: PhoneUnavailable),
-        GoogleLink.Renewing => new(ServerAccountProviders.GoogleMessages, ServerAccountStates.Paired, removable, Name: name, Reason: Renewing),
-        GoogleLink.SignInNeedsRenewing => new(ServerAccountProviders.GoogleMessages, ServerAccountStates.Saved, removable, Name: name, Reason: SignInExpired),
-        GoogleLink.NotPaired => new(ServerAccountProviders.GoogleMessages, ServerAccountStates.Saved, removable, Name: name, Reason: PairingLost),
-        _ => throw new ArgumentOutOfRangeException(nameof(link)),
-    };
-
-    /// <summary>Google Messages' link as its row says it; null for another service's row. A row with no reason (from
-    /// before reasons) reads as its state did: Paired as the phone away, Saved as the sign-in refused.</summary>
-    public static GoogleLink? GoogleLinkOf(ServerAccount account) => account.Provider != ServerAccountProviders.GoogleMessages ? null
-        : account.State == ServerAccountStates.Connected ? GoogleLink.Connected
-        : account.Reason switch
-        {
-            Renewing => GoogleLink.Renewing,
-            SignInExpired => GoogleLink.SignInNeedsRenewing,
-            PairingLost => GoogleLink.NotPaired,
-            PhoneUnavailable => GoogleLink.PhoneUnavailable,
-            _ => account.State == ServerAccountStates.Saved ? GoogleLink.SignInNeedsRenewing : GoogleLink.PhoneUnavailable,
-        };
-}
-
-/// <summary>
 /// One account a server holds. <paramref name="Key"/> names a Google Voice account among several (the one-way key its
-/// conversations carry); the others have one account each and no key. <paramref name="Name"/> is what the person knows
-/// the account by (an Instagram name, a Voice number), where the server knows it. <paramref name="Removable"/> is
-/// whether <c>host.removeAccount</c> takes it: Google Messages included, on a server that can unpair it
-/// (GoogleMessagesBackend.RemoveAsync). <paramref name="Reason"/> says why it isn't connected, in
-/// <see cref="ServerAccountReasons"/>; only Google Messages gives one.
+/// conversations carry), or an account added beside a service's first; the first has none. <paramref name="Name"/> is
+/// what the person knows the account by (an Instagram name, a Voice number), where the server knows it.
+/// <paramref name="Removable"/> is whether <c>host.removeAccount</c> takes it: Google Messages included, on a server that
+/// can unpair it (GoogleMessagesBackend.RemoveAsync). <paramref name="Health"/> and <paramref name="Reason"/> are the
+/// account's health (<see cref="AccountHealthWords"/>, <see cref="AccountHealthReasons"/>); <paramref name="State"/> says
+/// it as a client from before them reads it.
 /// </summary>
-public sealed record ServerAccount(string Provider, string State, bool Removable, string? Key = null, string? Name = null, string? Reason = null);
+public sealed record ServerAccount(string Provider, string State, bool Removable, string? Key = null, string? Name = null, string? Reason = null, string? Health = null)
+{
+    /// <summary>A row for an account's health. Google Messages is Paired while waiting can bring it back (the phone, a
+    /// renewal under way); any other account not connected is Saved.</summary>
+    public static ServerAccount Of(string provider, AccountHealth health, bool removable, string? key = null, string? name = null) =>
+        new(provider, health.IsConnected ? ServerAccountStates.Connected
+            : provider == ServerAccountProviders.GoogleMessages && health.State == AccountHealthState.Reconnecting ? ServerAccountStates.Paired : ServerAccountStates.Saved,
+            removable, key, name, health.Reason, AccountHealthWords.Of(health.State));
+
+    /// <summary>The account's health as the row says it; a row with no health word reads by its state: connected,
+    /// Google's phone away, or not connected.</summary>
+    public AccountHealth AccountHealth => AccountHealthWords.Parse(Health) is { } state ? new(state, Reason)
+        : State == ServerAccountStates.Connected ? Core.Services.AccountHealth.Connected
+        : State == ServerAccountStates.Paired ? new(AccountHealthState.Reconnecting, AccountHealthReasons.PhoneUnavailable)
+        : Core.Services.AccountHealth.GaveUp;
+}
 
 /// <summary>Which account to remove: a provider from <see cref="ServerAccountProviders"/>, and for Google Voice the
 /// account's <paramref name="Key"/>.</summary>

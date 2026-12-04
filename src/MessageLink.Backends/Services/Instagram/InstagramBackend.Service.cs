@@ -14,6 +14,7 @@ internal sealed partial class InstagramBackend : IConversationService, IMediaSer
     bool IConversationService.IsConnected(string chatId) => IsConnected;
     bool IConversationService.IsScopeConnected(string scope) => scope == ServiceTags.Instagram.Prefix && IsConnected;
     bool IConversationService.IsConfigured(string scope) => HasSavedSession;
+    AccountHealth IConversationService.Health(string scopeOrChatId) => Health;
     // An event put in the feed as the helper's own announcement would be, for checks of what hears this account.
     internal void Announce(RealtimeEvent change) => realtime.Writer.TryWrite(change);
 

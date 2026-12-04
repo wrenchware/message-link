@@ -3,7 +3,8 @@ namespace MessageLink.Core.Services;
 /// <summary>
 /// One Google Voice account as Settings and the account filters read it: a snapshot at the moment it was asked for. Key
 /// is the hash that scopes the account's conversations (gvoice:&lt;key&gt;:&lt;id&gt;); Number is null until login
-/// names it.
+/// names it. State is the account's state in words, for clients from before account health; a newer client reads the
+/// account's health from its scope (IProviderConnectionState.Health).
 /// </summary>
 public sealed record GoogleVoiceAccountState(string Key, string? Number, string State, int? ConversationCount, bool Connected);
 

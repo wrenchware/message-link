@@ -1063,8 +1063,11 @@ internal static class ProtocolLocalChecks
             "the launch restores accounts the server restores");
         // A launch that met the server renewing Google's sign-in asks again once the server has Google up, rather than
         // staying not connected for the session.
-        Check(hosted.IndexOf("_ = ConnectWhenServerGoogleIsUpAsync();", StringComparison.Ordinal) > hosted.IndexOf("await ConnectAndLoadAsync();", StringComparison.Ordinal)
-            && hosted.Contains("if (launchConnectDone && connections.IsScopeConnected(\"google-direct:\") && !Connection.IsBusy && !connectingAndLoading)", StringComparison.Ordinal)
+        // Asked as the server's state changes (FollowAccountHealth), not by a poll.
+        var health = Source("src/MessageLink.App/MainWindow.AccountHealth.cs");
+        Check(hosted.IndexOf("ConnectOnceServerGoogleIsUp();", StringComparison.Ordinal) > hosted.IndexOf("await ConnectAndLoadAsync();", StringComparison.Ordinal)
+            && health.Contains("ConnectOnceServerGoogleIsUp();", StringComparison.Ordinal) && !hosted.Contains("Task.Delay(", StringComparison.Ordinal)
+            && hosted.Contains("if (closed || !launchConnectDone || Connection.IsConnected || Connection.IsBusy || connectingAndLoading || !HealthOf(GoogleScope).IsConnected) return;", StringComparison.Ordinal)
             && hosted.Contains("await Connection.ConnectCommand.ExecuteAsync(null);", StringComparison.Ordinal), "a launch that met Google renewing on the server never asks again");
         // The launch's connect always ends by starting the sync loop: the Google follow-up asks only after it, and a
         // Connect already running is waited out, not taken as the launch's own. Otherwise a follow-up started during
@@ -1077,13 +1080,12 @@ internal static class ProtocolLocalChecks
             && Regex.Matches(window[connectAndLoad..connectAndLoadEnd], @"await WaitForOtherConnectAsync\(\);").Count == 2
             && Regex.IsMatch(hosted, @"try \{ await ConnectAndLoadAsync\(\); \}\s+finally \{ launchConnectDone = true; \}"),
             "the launch's connect can end without starting the sync loop when another Connect is running");
-        // A Google stop while the launch's wait runs starts no second wait beside it, but is not dropped either: a stop
-        // during the wait's own Connect sends it round again. And the wait keeps out of the window's own Connect before
-        // that Connect shows busy.
-        Check(hosted.Contains("if (waitingForServerGoogle) { waitForServerGoogleAgain = true; return; }", StringComparison.Ordinal)
-            && hosted.Contains("if (Connection.IsConnected || !waitForServerGoogleAgain) return;", StringComparison.Ordinal)
-            && hosted.Contains("finally { waitingForServerGoogle = waitForServerGoogleAgain = false; }", StringComparison.Ordinal)
-            && hosted.Contains("&& !Connection.IsBusy && !connectingAndLoading)", StringComparison.Ordinal)
+        // A Google change while the follow-up's Connect runs starts no second one beside it, but is not dropped either: it
+        // sends the follow-up round again. And the follow-up keeps out of the window's own Connect before that Connect
+        // shows busy.
+        Check(hosted.Contains("var again = stateChanges != changes;", StringComparison.Ordinal) && hosted.Contains("if (again) ConnectOnceServerGoogleIsUp();", StringComparison.Ordinal)
+            && health.Contains("stateChanges++;", StringComparison.Ordinal)
+            && hosted.Contains("|| Connection.IsBusy || connectingAndLoading ||", StringComparison.Ordinal)
             && window.Contains("connectingAndLoading = true;", StringComparison.Ordinal)
             && window.Contains("finally { connectingAndLoading = false; }", StringComparison.Ordinal), "a Google stop during the wait for the server's Google is dropped, or the wait races the window's own Connect");
         // The outbox is given the outcomes and the interface thread's dispatcher, in every mode, by the client

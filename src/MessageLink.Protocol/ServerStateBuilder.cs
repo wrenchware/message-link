@@ -55,8 +55,10 @@ public sealed class ServerStateBuilder(ServerStatePorts ports, int batchItemLimi
         // Google's archive has crawled some conversations and not others, which one id cannot say; the others answer
         // for every id.
         var window = scope.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) ? WindowReads.PerChat : ports.History.CanReadWindow(sampleChat) ? WindowReads.Always : WindowReads.Never;
-        return new ScopeState(scope, ports.Connections.IsScopeConnected(scope), ports.Connections.IsConfigured(scope), ports.Connections.NeedsSignInOnly(scope),
-            ports.Peek.HoldsPartialCopies(sampleChat), window, ports.Attachments.CanSave(sampleAttachment),
-            ports.Batches.DrawsPhotosAtOnce(sampleChat, [ProbeFile, ProbeFile]));
+        return ScopeState.For(scope, ports.Connections.Health(scope)) with
+        {
+            HoldsPartialCopies = ports.Peek.HoldsPartialCopies(sampleChat), WindowReads = window, CanSave = ports.Attachments.CanSave(sampleAttachment),
+            DrawsPhotosAtOnce = ports.Batches.DrawsPhotosAtOnce(sampleChat, [ProbeFile, ProbeFile]),
+        };
     }
 }

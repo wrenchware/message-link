@@ -305,7 +305,7 @@ internal sealed class ProtocolServer : IDisposable
         // Made below, once the services exist; a sign-out tells it which account went.
         ServerSavedPhotos? savedPhotos = null;
         // chats.sync lists the rows as the history builds them, their last message from its copy, as chats.list does.
-        var multiAdmin = options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts) : null;
+        var multiAdmin = options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts, messaging.Health) : null;
         if (options.IncomingCards is IncomingCardRequester incomingCards) incomingCards.Accounts = accounts;
         var services = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log), Chats: history is null ? messaging : history,
             ConversationSync: new ConversationSync(history is null ? messaging : history, options.ConversationSyncStore, log), Sender: history is null ? messaging : history,

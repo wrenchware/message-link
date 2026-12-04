@@ -12,6 +12,7 @@ internal sealed partial class MessengerBackend : IConversationService, IMediaSer
     bool IConversationService.IsConnected(string chatId) => IsConnected;
     bool IConversationService.IsScopeConnected(string scope) => scope == ServiceTags.Messenger.Prefix && IsConnected;
     bool IConversationService.IsConfigured(string scope) => SessionSaved;
+    AccountHealth IConversationService.Health(string scopeOrChatId) => Health;
 
     // Its history is kept on this PC by its helper, so a window around any moment can be read. Its opening waits for
     // its read (no held history): that comes from the helper's memory within milliseconds, and the messages it delivers

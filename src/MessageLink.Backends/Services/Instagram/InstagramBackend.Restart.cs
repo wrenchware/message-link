@@ -1,3 +1,4 @@
+using MessageLink.Core.Services;
 using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.Instagram;
@@ -133,6 +134,27 @@ internal sealed partial class InstagramBackend
         if (Helper.Entered) return HelperSlot.Busy;
         if (helper is null && reconnectComing) return HelperSlot.Reconnecting;
         return null;
+    }
+
+    // The account's health beside its helper. A refusal kept across runs (HeldCode) still says why after a server
+    // restart, though nothing is tried again and so nothing is refused again.
+    internal AccountHealth Health
+    {
+        get
+        {
+            if (IsConnected) return AccountHealth.Connected;
+            if (!HasSavedSession) return AccountHealth.NotSetUp;
+            if (RefusedWith() is { } code) return AccountHealth.WaitsOnSignIn(InstagramConnectionFailure.Settled(code) switch
+            {
+                InstagramSettled.AccountCheck => AccountHealthReasons.AccountCheck,
+                InstagramSettled.Suspended => AccountHealthReasons.AccountSuspended,
+                _ when code.StartsWith("saved_session", StringComparison.Ordinal) => AccountHealthReasons.SessionUnreadable,
+                _ => AccountHealthReasons.SignedOut,
+            });
+            // A saved session that can't be opened here: only a new sign-in replaces it.
+            if (SavedSessionProblem is not null) return AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable);
+            return InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, null) ? AccountHealth.Reconnecting : AccountHealth.GaveUp;
+        }
     }
 
     // What stopped the last connection, when only the user can change it: the poll's refusal, the realtime

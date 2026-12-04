@@ -740,7 +740,10 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     private HelperConnection? helper => Helper.Current;
     public string Key { get; private set; } = "";
     public string? Number { get; private set; }
-    public string State { get; private set; } = "Connecting…";
+    // Connected is the helper's to say; the rest is what this account last came to. Starts reconnecting: the helper is
+    // being started from the saved sign-in.
+    public AccountHealth Health { get => IsConnected ? AccountHealth.Connected : health.IsConnected ? AccountHealth.Reconnecting : health; private set => health = value; }
+    private AccountHealth health = AccountHealth.Reconnecting;
     public int? ConversationCount { get; private set; }
     public bool IsConnected => Helper.IsReady;
     public string? ProfileId { get; }
@@ -780,7 +783,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
             HelperStopped = true;
             GoogleVoiceLog.Write($"helper stopped account={GoogleVoiceLog.Tag(Key)}");
             Helper.MarkDown();
-            State = owner.Restart(this, "helper_stopped") ? "Reconnecting…" : "Disconnected";
+            Health = owner.Restart(this, "helper_stopped") ? AccountHealth.Reconnecting : AccountHealth.GaveUp;
             owner.NotifyChanged();
         }));
         await Helper.GreetAsync(started, cancellationToken);
@@ -802,7 +805,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         await started.CallAsync("connect", null, cancellationToken);
         GoogleVoiceLog.Write($"connect ok account={GoogleVoiceLog.Tag(Key)}");
         Helper.MarkReady(started);
-        State = "Connected";
+        Health = AccountHealth.Connected;
         await RefreshCountAsync(cancellationToken);
         return Number;
     }
@@ -866,12 +869,12 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
                 // The helper gave up on realtime after repeated failures. A recovered read or a renewed sign-in can
                 // still bring it back by itself, which the restart checks for before it replaces the helper.
                 var final = data.TryGetProperty("final", out var ended) && ended.ValueKind == JsonValueKind.True;
-                State = !final || owner.Restart(this, "realtime_final") ? "Reconnecting…" : "Disconnected";
+                Health = !final || owner.Restart(this, "realtime_final") ? AccountHealth.Reconnecting : AccountHealth.GaveUp;
                 owner.NotifyChanged();
                 break;
             case "connected":
                 GoogleVoiceLog.Write($"event connected account={GoogleVoiceLog.Tag(Key)}");
-                Helper.MarkReady(from); State = "Connected"; owner.NotifyChanged();
+                Helper.MarkReady(from); Health = AccountHealth.Connected; owner.NotifyChanged();
                 break;
             case "changed":
                 owner.NotifyConversations(this, data);
@@ -886,12 +889,12 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         finally { cookies.Clear(); }
     }
 
-    internal void ShowRecovering() { Helper.MarkDown(); State = "Reconnecting…"; owner.NotifyChanged(); }
+    internal void ShowRecovering() { Helper.MarkDown(); Health = AccountHealth.Reconnecting; owner.NotifyChanged(); }
     // Only while listed: one signed out or replaced meanwhile waits on nothing.
     internal void RequireSignIn()
     {
         if (!owner.Accounts.Contains(this)) return;
-        NeedsSignIn = true; Helper.MarkDown(); State = "Sign in again"; owner.NotifyChanged();
+        NeedsSignIn = true; Helper.MarkDown(); Health = AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut); owner.NotifyChanged();
     }
     // Google refused the session and the browser could not renew it: only signing in again helps.
     internal bool NeedsSignIn { get; private set; }
@@ -907,7 +910,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     {
         if (!Helper.Release(sealedHelper)) return;
         HelperStopped = true;
-        State = "Reconnecting…";
+        Health = AccountHealth.Reconnecting;
         owner.NotifyChanged();
         await sealedHelper.DisposeAsync();
     }

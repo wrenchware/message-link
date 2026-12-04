@@ -18,7 +18,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
 
     internal sealed record Parts(string App, DateTimeOffset Started, IMessengerAccount Messenger, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Action<string> Log, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null,
-        Func<GoogleMessagesAccountState>? GoogleState = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
+        Func<string, AccountHealth>? Health = null, Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, SemaphoreSlim>? LoginGate = null,
         Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     /// <summary>The administration over a composed server's backends. Its removals of Messenger and Instagram take the
@@ -29,7 +29,7 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
         return new(new Parts(version, DateTimeOffset.UtcNow, backends.Services.GetRequiredService<IMessengerAccount>(),
             backends.Services.GetRequiredService<IInstagramAccount>(), backends.Services.GetRequiredService<IGoogleVoiceAccounts>(), () => MessageLink.App.Services.GoogleMessages.GoogleSessionProfile.HasSavedSession,
             backends.GoogleConnected, log, () => google.OwnNumber, () => backends.Messenger.OwnName,
-            () => backends.GoogleAccount.State, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
+            backends.Health, google.RemoveAsync, backends.LoginGate, backends.Voice.SavedNumberAsync));
     }
 
     /// <summary>Told of an account removed here, so what the server kept of it goes too
@@ -39,20 +39,10 @@ internal sealed class WindowsServerAdmin(WindowsServerAdmin.Parts parts) : Messa
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ServerStatus(parts.App, ProtocolVersion.Current, ProtocolVersion.Supported, parts.Started, Channel: Channel));
 
-    public async Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
-    {
-        var accounts = new List<ServerAccount>();
-        if (parts.GooglePaired())
-            accounts.Add(ServerAccountReasons.Google((parts.GoogleState?.Invoke()).Link(parts.GoogleConnected()), parts.GoogleRemove is not null, parts.GoogleNumber?.Invoke()));
-        var messenger = parts.Messenger.State;
-        if (messenger.Saved || messenger.Connected)
-            accounts.Add(new(ServerAccountProviders.Messenger, messenger.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: parts.MessengerName?.Invoke()));
-        var instagram = parts.Instagram.State;
-        if (instagram.Saved || instagram.Connected)
-            accounts.Add(new(ServerAccountProviders.Instagram, instagram.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: instagram.AccountName));
-        accounts.AddRange(await VoiceAccountRows.OfAsync(parts.Voice, parts.VoiceSavedNumber).ConfigureAwait(false));
-        return accounts;
-    }
+    // Every account by its health (ServerAccountList), as the Linux server lists them.
+    public Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default) =>
+        new MessageLink.Server.ServerAccountList(parts.Health ?? throw new InvalidOperationException("no_health"), GoogleRuns: true, GoogleRemovable: parts.GoogleRemove is not null, parts.Voice,
+            parts.GoogleNumber, parts.MessengerName, () => parts.Instagram.State.AccountName, parts.VoiceSavedNumber).RowsAsync();
 
     public async Task<AccountRemoved> RemoveAccountAsync(string provider, string? key, CancellationToken cancellationToken = default)
     {

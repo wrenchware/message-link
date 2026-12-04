@@ -15,8 +15,13 @@ internal static class MessengerRestore
     // stopped: the server is closing, so no further try starts. A failure on the last try is thrown. The saved
     // session's cookies are read under the backend's lock by the connect itself, which tells a session gone from one it
     // can't read; none are kept here.
-    public static Task<Outcome> RunAsync(MessengerBackend messenger, Func<bool> stopped) =>
-        RunAsync(() => Task.FromResult(messenger.SessionSaved), () => messenger.ConnectAsync([], adoptLegacy: true), stopped);
+    // Its last try failing (no network all along) is the account giving up until a Restart or a new sign-in, which its
+    // health says (MessengerBackend.Health).
+    public static async Task<Outcome> RunAsync(MessengerBackend messenger, Func<bool> stopped)
+    {
+        try { return await RunAsync(() => Task.FromResult(messenger.SessionSaved), () => messenger.ConnectAsync([], adoptLegacy: true), stopped); }
+        catch (Exception) when (!stopped()) { messenger.RestoreGaveUp(); throw; }
+    }
 
     // saved: whether a session is saved at all, readable or not.
     internal static async Task<Outcome> RunAsync(Func<Task<bool>> saved, Func<Task<int>> connect, Func<bool> stopped)

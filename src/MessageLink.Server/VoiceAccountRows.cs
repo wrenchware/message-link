@@ -10,15 +10,15 @@ namespace MessageLink.Server;
 /// </summary>
 internal static class VoiceAccountRows
 {
+    /// <param name="health">Each number's health by its scope; a saved number that didn't come back has given up.</param>
     /// <param name="savedNumber">The number a saved session holds, by key, or null when it can't be read; null when the
     /// host can't read saved sessions.</param>
-    public static async Task<IReadOnlyList<ServerAccount>> OfAsync(IGoogleVoiceAccounts voice, Func<string, Task<string?>>? savedNumber)
+    public static async Task<IReadOnlyList<ServerAccount>> OfAsync(IGoogleVoiceAccounts voice, Func<string, AccountHealth> health, Func<string, Task<string?>>? savedNumber)
     {
         var listed = voice.Accounts;
-        var rows = listed.Select(account => new ServerAccount(ServerAccountProviders.GoogleVoice,
-            account.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, account.Key, account.Number)).ToList();
+        var rows = listed.Select(account => ServerAccount.Of(ServerAccountProviders.GoogleVoice, health(ProviderScopes.Voice(account.Key)), true, account.Key, account.Number)).ToList();
         foreach (var key in voice.KnownAccountKeys.Where(key => listed.All(account => account.Key != key)))
-            rows.Add(new(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, Removable: true, key,
+            rows.Add(ServerAccount.Of(ServerAccountProviders.GoogleVoice, health(ProviderScopes.Voice(key)), true, key,
                 savedNumber is null ? null : await savedNumber(key).ConfigureAwait(false)));
         return rows;
     }

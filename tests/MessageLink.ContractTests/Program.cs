@@ -1498,6 +1498,7 @@ await Suite.Run(ConversationPreferencesChecks.RunAsync);
 await Suite.Run(ConversationMenuChecks.RunAsync);
 await Suite.Run(ServerStandingChecks.RunAsync);
 await Suite.Run(ConnectionRowChecks.RunAsync);
+await Suite.Run(AccountHealthConformanceChecks.RunAsync);
 await Suite.Run(ViewModelFixChecks.RunAsync);
 await Suite.Run(ViewFixChecks.RunAsync);
 await Suite.Run(ServerHostChecks.RunAsync);

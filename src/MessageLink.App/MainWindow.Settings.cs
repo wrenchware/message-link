@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         dot.Fill = ThemeResources.Brush(state switch
         {
             ServiceState.Connected => "SystemFillColorSuccessBrush",
-            ServiceState.SignedIn => "SystemFillColorCautionBrush",
+            ServiceState.Down => "SystemFillColorCautionBrush",
             _ => "TextFillColorTertiaryBrush"
         });
     }
@@ -51,12 +51,12 @@ public sealed partial class MainWindow
         SettingsVersionText.Text = version is null ? "Version unavailable" : $"Version {version.Major}.{version.Minor}.{version.Build}";
         StoreUpdateChanged();
         // Connection.Status (the last connect's word) sits at the foot of the card.
-        var googlePaired = App.Ports.GooglePaired;
-        var googleLink = (App.Ports.GoogleAccount?.State).Link(Connection.IsConnected);
-        ShowServiceAccounts(GoogleAccountsPanel, ConnectionRows.GoogleMessages(googleLink, googlePaired,
-            () => ServiceIdentity("Google Messages", preferNumber: true), Connection.Accounts));
+        // Each row by its account's health in the server's state, which a state change redraws (FollowAccountHealth).
+        var google = HealthOf("google-direct:");
+        ShowServiceAccounts(GoogleAccountsPanel, ConnectionRows.GoogleMessages(google,
+            () => ServiceIdentity("Google Messages", preferNumber: true), Connection.Accounts, HealthOf));
         if (settingsView?.FindName("GoogleStatusLine") is TextBlock googleStatus)
-            googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(googleLink, googlePaired) ? Visibility.Visible : Visibility.Collapsed;
+            googleStatus.Visibility = ConnectionRows.GoogleStatusLineShown(google, Connection.IsConnected) ? Visibility.Visible : Visibility.Collapsed;
         UpdateSettingsHeader();
         // Said once, here, while the phone says Google Messages is not its default SMS app; nothing when it is or unknown.
         // And, below it, the one sentence a server says when its Chrome has gone unrenewed too long (protocol 14); nothing from any other host.
@@ -84,7 +84,7 @@ public sealed partial class MainWindow
         MessengerEncryptedDescription.Text = encrypted.Description;
         // Asked again while Settings shows the card, at most every ten seconds; a changed answer redraws it.
         if (encrypted.AskAgain) _ = RefreshMessengerEncryptedAsync();
-        ShowServiceAccounts(MessengerAccountsPanel, ConnectionRows.Messenger(messenger, () => ServiceIdentity("Messenger"), Connection.Accounts));
+        ShowServiceAccounts(MessengerAccountsPanel, ConnectionRows.Messenger(HealthOf("messenger:"), () => ServiceIdentity("Messenger"), Connection.Accounts, HealthOf));
         UpdateGiphyKeyState();
         UpdateBackupRow();
         UpdateServerStorageRow();

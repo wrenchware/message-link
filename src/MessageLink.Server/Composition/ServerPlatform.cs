@@ -91,6 +91,8 @@ internal sealed class ServerBackends(ServiceProvider services, ServerPlatform pl
     public IGoogleVoiceAccounts VoicePort => voicePort ??= new(Voice);
     /// <summary>Whether Google Messages is connected now, as the server's state says.</summary>
     public Func<bool> GoogleConnected => googleConnected;
+    /// <summary>Each account's health by its scope, as the server's state says it (MessagingRouter).</summary>
+    public Func<string, AccountHealth> Health => scope => services.GetRequiredService<MessagingRouter>().Health(scope);
     /// <summary>Each provider's first account's lifecycle lock (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
     public Func<string, SemaphoreSlim> LoginGate => Accounts.FirstLifecycle;
     /// <summary>The ports in place of the providers this host does not run, once made; null where it runs them

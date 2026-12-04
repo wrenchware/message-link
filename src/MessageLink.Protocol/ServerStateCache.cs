@@ -268,6 +268,8 @@ public sealed class ServerStateCache
 
     public bool IsScopeConnected(string scope) => !lost && current is { } snapshot && snapshot.Scopes.TryGetValue(scope, out var found) && found.Connected;
 
+    public IReadOnlyList<string> Scopes => current is { } snapshot ? [.. snapshot.Scopes.Keys] : [];
+
     // A scope the server sent a row for answers for itself (Hermes, an added account). Otherwise the routers' rule: a
     // Voice scope is configured when it names a known account; Messenger's, Instagram's and Hermes's by their own row
     // (an added account's too, so one the server never named is not set up); every other scope string is Google's. Read
@@ -283,15 +285,16 @@ public sealed class ServerStateCache
         return snapshot.Scopes.TryGetValue(key, out var found) && found.Configured;
     }
 
-    // Google's, and an added Google account's, each by its own row.
-    public bool NeedsSignInOnly(string scope) =>
-        scope.StartsWith(ProviderScopes.Google, StringComparison.Ordinal) && current is { } snapshot
-        && snapshot.Scopes.TryGetValue(scope, out var found) && found.NeedsSignInOnly;
-
     // A scope's own row, or a conversation's by the server's scope for it (an added account's own, not its service's
-    // first).
-    public bool WaitsOnSignIn(string scopeOrChatId) =>
-        (current is { } snapshot && snapshot.Scopes.TryGetValue(scopeOrChatId, out var own) ? own : ScopeOf(scopeOrChatId)) is { WaitsOnSignIn: true };
+    // first). While the server is out of reach nothing is connected (as IsScopeConnected), and the rest is the account's
+    // as last said.
+    public AccountHealth Health(string scopeOrChatId)
+    {
+        var row = current is { } snapshot && snapshot.Scopes.TryGetValue(scopeOrChatId, out var own) ? own : ScopeOf(scopeOrChatId);
+        if (row is null) return AccountHealth.NotSetUp;
+        var health = row.AccountHealth;
+        return lost && health.IsConnected ? AccountHealth.Reconnecting : health;
+    }
 
     // ---- What a scope's conversations and attachments can do ----
 

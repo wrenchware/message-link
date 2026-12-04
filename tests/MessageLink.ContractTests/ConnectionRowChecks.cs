@@ -25,89 +25,99 @@ internal static class ConnectionRowChecks
         return Task.CompletedTask;
     }
 
-    // (link, paired, identity, loaded) -> rows. Not paired is No account even when a name is known; paired and not
-    // connected says why, amber, in the words of the server's page and the phone link status. With an added account the original row stays only while the phone is paired, so a
-    // connected copy that isn't paired lists the added ones alone.
+    // (health, identity, loaded, each added account's health) -> rows. No account set up is No account even when a name
+    // is known; down says why, amber, in the words of the server's page and the phone link status. With an added account
+    // the original row stays only while it is set up, so a connected copy that isn't lists the added ones alone.
     private static void GoogleMessages()
     {
-        Rows(ConnectionRows.GoogleMessages(Away, false, Named(null), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.GoogleMessages(Away, false, Named("Ann"), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.GoogleMessages(Away, true, Named(null), []), "Paired phone|Phone unavailable|!|");
-        Rows(ConnectionRows.GoogleMessages(Away, true, Named("+1 555-0100"), []), "+1 555-0100|Phone unavailable|!|");
-        Rows(ConnectionRows.GoogleMessages(Up, true, Named(null), []), "Paired phone|Connected|-|");
-        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), []), "Ann|Connected|-|");
-        Rows(ConnectionRows.GoogleMessages(Up, false, Named("Ann"), []), "Ann|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.NotSetUp, Named(null), [], Healths()), "No account|Not connected|-|");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.NotSetUp, Named("Ann"), [], Healths()), "No account|Not connected|-|");
+        Rows(ConnectionRows.GoogleMessages(Away, Named(null), [], Healths()), "Paired phone|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Away, Named("+1 555-0100"), [], Healths()), "+1 555-0100|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.Connected, Named(null), [], Healths()), "Paired phone|Connected|-|");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.Connected, Named("Ann"), [], Healths()), "Ann|Connected|-|");
         // The original slot's own loaded account, and another service's added one, add nothing.
-        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), [Original("Google Messages", "Ann"), Added("Messenger", KeyA, "Sal", "Connected")]), "Ann|Connected|-|");
-        var work = Added("Google Messages", KeyA, "Work", "Connected");
-        var spare = Added("Google Messages", KeyB, "Spare", "Disconnected");
-        Rows(ConnectionRows.GoogleMessages(Away, false, Named(null), [work]), $"Work|Connected|-|{work.Id}");
-        Rows(ConnectionRows.GoogleMessages(Away, true, Named(null), [work, spare]), "Paired phone|Phone unavailable|!|", $"Work|Connected|-|{work.Id}", $"Spare|Signed in|!|{spare.Id}");
-        Rows(ConnectionRows.GoogleMessages(Up, false, Named("Ann"), [spare, work]), $"Spare|Signed in|!|{spare.Id}", $"Work|Connected|-|{work.Id}");
-        Rows(ConnectionRows.GoogleMessages(Up, true, Named("Ann"), [work]), "Ann|Connected|-|", $"Work|Connected|-|{work.Id}");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.Connected, Named("Ann"), [Original("Google Messages", "Ann"), Added("Messenger", KeyA, "Sal")], Healths()), "Ann|Connected|-|");
+        var work = Added("Google Messages", KeyA, "Work");
+        var spare = Added("Google Messages", KeyB, "Spare");
+        var healths = Healths((work, AccountHealth.Connected), (spare, AccountHealth.OfGoogle(GoogleLink.SignInNeedsRenewing)));
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.NotSetUp, Named(null), [work], healths), $"Work|Connected|-|{work.Id}");
+        Rows(ConnectionRows.GoogleMessages(Away, Named(null), [work, spare], healths), "Paired phone|Phone unavailable|!|", $"Work|Connected|-|{work.Id}",
+            $"Spare|Google sign-in needs renewing|!|{spare.Id}");
+        Rows(ConnectionRows.GoogleMessages(AccountHealth.Connected, Named("Ann"), [work], healths), "Ann|Connected|-|", $"Work|Connected|-|{work.Id}");
         // The name is read off the loaded conversations, so a card with no account never asks for it.
         asked = 0;
-        ConnectionRows.GoogleMessages(Away, false, Named("Ann"), []);
+        ConnectionRows.GoogleMessages(AccountHealth.NotSetUp, Named("Ann"), [], Healths());
         Check(asked == 0);
-        ConnectionRows.GoogleMessages(Away, true, Named("Ann"), []);
+        ConnectionRows.GoogleMessages(Away, Named("Ann"), [], Healths());
         Check(asked == 1);
-        Check(!ConnectionRows.GoogleStatusLineShown(Away, false) && ConnectionRows.GoogleStatusLineShown(Away, true)
-            && !ConnectionRows.GoogleStatusLineShown(Up, true) && !ConnectionRows.GoogleStatusLineShown(Up, false));
+        // The window's last connect speaks at the card's foot only while the link is down and that connect did not succeed.
+        Check(!ConnectionRows.GoogleStatusLineShown(AccountHealth.NotSetUp, false) && ConnectionRows.GoogleStatusLineShown(Away, false)
+            && !ConnectionRows.GoogleStatusLineShown(Away, true) && !ConnectionRows.GoogleStatusLineShown(AccountHealth.Connected, false));
         // Each way the link can be down, from the account's state, in the words the server's page and the phone link
         // status use.
-        Rows(ConnectionRows.GoogleMessages(Link(), true, Named("Ann"), []), "Ann|Phone unavailable|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(settling: true), true, Named("Ann"), []), "Ann|Renewing Google sign-in…|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(expired: true, held: true), true, Named("Ann"), []), "Ann|Renewing Google sign-in…|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(expired: true), true, Named("Ann"), []), "Ann|Google sign-in needs renewing|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(lost: true), true, Named("Ann"), []), "Ann|Not paired|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(), Named("Ann"), [], Healths()), "Ann|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(settling: true), Named("Ann"), [], Healths()), "Ann|Renewing Google sign-in…|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true, held: true), Named("Ann"), [], Healths()), "Ann|Renewing Google sign-in…|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true), Named("Ann"), [], Healths()), "Ann|Google sign-in needs renewing|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true), Named("Ann"), [], Healths()), "Ann|Not paired|!|");
         // A pairing the phone removed is not called a paired phone.
-        Rows(ConnectionRows.GoogleMessages(Link(lost: true), true, Named(null), []), "Phone|Not paired|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(lost: true, connected: true), true, Named("Ann"), []), "Ann|Not paired|!|");
-        Rows(ConnectionRows.GoogleMessages(Link(expired: true, connected: true), true, Named("Ann"), []), "Ann|Connected|-|");
-        Rows(ConnectionRows.GoogleMessages(GoogleLinks.Link(null, connected: false), true, Named("Ann"), []), "Ann|Phone unavailable|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true), Named(null), [], Healths()), "Phone|Not paired|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(lost: true, connected: true), Named("Ann"), [], Healths()), "Ann|Not paired|!|");
+        Rows(ConnectionRows.GoogleMessages(Link(expired: true, connected: true), Named("Ann"), [], Healths()), "Ann|Connected|-|");
     }
 
-    // mlink's Google row says the same, in its own lower case, glyph and ink.
+    // mlink's rows say the same, in its own lower case, glyph and ink.
     private static void GoogleInConsole()
     {
-        string Drawn(GoogleLink link) => TopApp.State(
-            new("Google Messages", GoogleLinkWords.ConsoleState(link), Word: GoogleLinkWords.ConsoleWord(link))) is var span ? span.Text + "|" + span.Tone : "";
-        Check(Drawn(GoogleLink.Connected) == "● connected|Ok" && Drawn(GoogleLink.PhoneUnavailable) == "○ phone unavailable|Warn"
-            && Drawn(GoogleLink.Renewing) == "○ renewing Google sign-in…|Warn" && Drawn(GoogleLink.SignInNeedsRenewing) == "○ Google sign-in needs renewing|Warn"
-            && Drawn(GoogleLink.NotPaired) == "✗ not paired|Error");
+        string Drawn(AccountHealth health, string network) => TopApp.State(
+            new(network, HealthWords.ConsoleState(health, network), Word: HealthWords.ConsoleWord(health, network))) is var span ? span.Text + "|" + span.Tone : "";
+        string Google(GoogleLink link) => Drawn(AccountHealth.OfGoogle(link), HealthWords.GoogleMessages);
+        Check(Google(GoogleLink.Connected) == "● connected|Ok" && Google(GoogleLink.PhoneUnavailable) == "○ phone unavailable|Warn"
+            && Google(GoogleLink.Renewing) == "○ renewing Google sign-in…|Warn" && Google(GoogleLink.SignInNeedsRenewing) == "○ Google sign-in needs renewing|Warn"
+            && Google(GoogleLink.NotPaired) == "✗ not paired|Error");
+        Check(Drawn(AccountHealth.Reconnecting, "Messenger") == "○ reconnecting…|Warn" && Drawn(AccountHealth.GaveUp, "Messenger") == "○ not connected|Warn"
+            && Drawn(AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck), "Instagram") == "✗ account check needed|Error"
+            && Drawn(AccountHealth.NotSetUp, "Instagram") == "· not set up|Dim");
         Check(new ConsoleProcessStatus("Messenger", ConsoleServiceState.SignInNeeded).Says == "sign-in needed"
             && TopApp.State(new("Messenger", ConsoleServiceState.SignInNeeded)).Text == "✗ sign in");
         cases++;
     }
 
-    private const GoogleLink Up = GoogleLink.Connected, Away = GoogleLink.PhoneUnavailable;
+    private static readonly AccountHealth Away = AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable);
 
-    private static GoogleLink Link(bool lost = false, bool expired = false, bool held = false, bool settling = false, bool connected = false) =>
-        new GoogleMessagesAccountState(lost, expired, held, settling, null, null, false).Link(connected);
+    private static AccountHealth Link(bool lost = false, bool expired = false, bool held = false, bool settling = false, bool connected = false) =>
+        AccountHealth.OfGoogle(new GoogleMessagesAccountState(lost, expired, held, settling, null, null, false).Link(connected));
 
-    // (connected, saved, identity, loaded) -> rows. The original row stands while signed in or connected.
+    // (health, identity, loaded) -> rows. The original row stands while set up.
     private static void Messenger()
     {
-        Rows(ConnectionRows.Messenger(Messenger(false, false), Named(null), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.Messenger(Messenger(false, false), Named("Sal"), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.Messenger(Messenger(false, true), Named(null), []), "Facebook account|Signed in|!|");
-        Rows(ConnectionRows.Messenger(Messenger(false, true), Named("Sal"), []), "Sal|Signed in|!|");
-        Rows(ConnectionRows.Messenger(Messenger(true, false), Named("Sal"), []), "Sal|Connected|-|");
-        Rows(ConnectionRows.Messenger(Messenger(true, true), Named(null), []), "Facebook account|Connected|-|");
-        var page = Added("Messenger", KeyA, "Page", "Connected");
-        var other = Added("Messenger", KeyB, "Other", "Signed in");
-        Rows(ConnectionRows.Messenger(Messenger(false, false), Named("Sal"), [page]), $"Page|Connected|-|{page.Id}");
-        Rows(ConnectionRows.Messenger(Messenger(false, true), Named("Sal"), [page, other]), "Sal|Signed in|!|", $"Page|Connected|-|{page.Id}", $"Other|Signed in|!|{other.Id}");
-        Rows(ConnectionRows.Messenger(Messenger(true, true), Named("Sal"), [Added("Instagram", KeyA, "Ig", "Connected"), Original("Messenger", "Sal")]), "Sal|Connected|-|");
-        // Connected without a saved session still stands beside an added account.
-        Rows(ConnectionRows.Messenger(Messenger(true, false), Named("Sal"), [page]), "Sal|Connected|-|", $"Page|Connected|-|{page.Id}");
+        var down = AccountHealth.Reconnecting;
+        Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named(null), [], Healths()), "No account|Not connected|-|");
+        Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named("Sal"), [], Healths()), "No account|Not connected|-|");
+        Rows(ConnectionRows.Messenger(down, Named(null), [], Healths()), "Facebook account|Reconnecting…|!|");
+        Rows(ConnectionRows.Messenger(down, Named("Sal"), [], Healths()), "Sal|Reconnecting…|!|");
+        Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named("Sal"), [], Healths()), "Sal|Connected|-|");
+        Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named(null), [], Healths()), "Facebook account|Connected|-|");
+        // Each reason in its own words.
+        Rows(ConnectionRows.Messenger(AccountHealth.GaveUp, Named("Sal"), [], Healths()), "Sal|Not connected|!|");
+        Rows(ConnectionRows.Messenger(AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), Named("Sal"), [], Healths()), "Sal|Signed out|!|");
+        Rows(ConnectionRows.Messenger(AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable), Named("Sal"), [], Healths()), "Sal|Sign in again|!|");
+        Rows(ConnectionRows.Messenger(AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck), Named("Sal"), [], Healths()), "Sal|Account check needed|!|");
+        Rows(ConnectionRows.Messenger(AccountHealth.WaitsOnSignIn("a_reason_from_later"), Named("Sal"), [], Healths()), "Sal|Sign in again|!|");
+        var page = Added("Messenger", KeyA, "Page");
+        var other = Added("Messenger", KeyB, "Other");
+        var healths = Healths((page, AccountHealth.Connected), (other, down));
+        Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named("Sal"), [page], healths), $"Page|Connected|-|{page.Id}");
+        Rows(ConnectionRows.Messenger(down, Named("Sal"), [page, other], healths), "Sal|Reconnecting…|!|", $"Page|Connected|-|{page.Id}", $"Other|Reconnecting…|!|{other.Id}");
+        Rows(ConnectionRows.Messenger(AccountHealth.Connected, Named("Sal"), [Added("Instagram", KeyA, "Ig"), Original("Messenger", "Sal")], healths), "Sal|Connected|-|");
         // An account that happens to be called No account is still an account: amber while not connected, kept beside
         // an added one.
-        Rows(ConnectionRows.Messenger(Messenger(false, true), Named("No account"), [page]), "No account|Signed in|!|", $"Page|Connected|-|{page.Id}");
-        var unnamed = Added("Messenger", KeyB, "No account", "Disconnected");
-        Rows(ConnectionRows.Messenger(Messenger(false, false), Named(null), [unnamed]), $"No account|Signed in|!|{unnamed.Id}");
+        Rows(ConnectionRows.Messenger(down, Named("No account"), [page], healths), "No account|Reconnecting…|!|", $"Page|Connected|-|{page.Id}");
+        var unnamed = Added("Messenger", KeyB, "No account");
+        Rows(ConnectionRows.Messenger(AccountHealth.NotSetUp, Named(null), [unnamed], Healths((unnamed, down))), $"No account|Reconnecting…|!|{unnamed.Id}");
         asked = 0;
-        ConnectionRows.Messenger(Messenger(false, false), Named("Sal"), [page]);
+        ConnectionRows.Messenger(AccountHealth.NotSetUp, Named("Sal"), [page], healths);
         Check(asked == 0);
     }
 
@@ -134,31 +144,35 @@ internal static class ConnectionRowChecks
         Encrypted(Messenger(false, true, enabled: false, MessengerEncryption.Unknown), false, "On", true, ConnectionRows.MessengerEncryptedOff, true, false);
     }
 
-    // accounts -> one row each, in their order, keyed by the account; no account is No account. Voice has no original
-    // slot, so loaded accounts add nothing.
+    // accounts -> one row each, in their order, keyed by the account and by its own scope's health; no account is No
+    // account. Voice has no original slot, so loaded accounts add nothing.
     private static void GoogleVoice()
     {
-        Rows(ConnectionRows.GoogleVoice([]), "No account|Not connected|-|");
-        Rows(ConnectionRows.GoogleVoice([new(KeyA, "+1 555-0101", "connected", 4, true), new(KeyB, null, "signed_in", null, false)]),
-            $"+1 555-0101|Connected|-|{KeyA}", $"Google Voice account|Signed in|!|{KeyB}");
-        Rows(ConnectionRows.GoogleVoice([new(KeyA, null, "connected", null, true)]), $"Google Voice account|Connected|-|{KeyA}");
+        var healths = new Dictionary<string, AccountHealth> { ["gvoice:" + KeyA + ":"] = AccountHealth.Connected, ["gvoice:" + KeyB + ":"] = AccountHealth.GaveUp };
+        AccountHealth Of(string scope) => healths.GetValueOrDefault(scope, AccountHealth.NotSetUp);
+        Rows(ConnectionRows.GoogleVoice([], Of), "No account|Not connected|-|");
+        Rows(ConnectionRows.GoogleVoice([new(KeyA, "+1 555-0101", "Connected", 4, true), new(KeyB, null, "Disconnected", null, false)], Of),
+            $"+1 555-0101|Connected|-|{KeyA}", $"Google Voice account|Not connected|!|{KeyB}");
+        healths["gvoice:" + KeyB + ":"] = AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut);
+        Rows(ConnectionRows.GoogleVoice([new(KeyB, "+1 555-0102", "Sign in again", null, false)], Of), $"+1 555-0102|Signed out|!|{KeyB}");
     }
 
-    // (connected, saved, account name, loaded) -> rows; a blank name is Instagram account.
+    // (health, account name, loaded) -> rows; a blank name is Instagram account.
     private static void Instagram()
     {
-        Rows(ConnectionRows.Instagram(new(false, false, "1", "ig.name"), []), "No account|Not connected|-|");
-        Rows(ConnectionRows.Instagram(new(false, true, null, "  "), []), "Instagram account|Signed in|!|");
-        Rows(ConnectionRows.Instagram(new(false, true, null, "ig.name"), []), "ig.name|Signed in|!|");
-        Rows(ConnectionRows.Instagram(new(true, false, "1", "ig.name"), []), "ig.name|Connected|-|");
-        Rows(ConnectionRows.Instagram(new(true, true, null, null), []), "Instagram account|Connected|-|");
-        var shop = Added("Instagram", KeyA, "shop", "Connected");
-        var art = Added("Instagram", KeyB, "art", "Signed in");
-        Rows(ConnectionRows.Instagram(new(false, false, null, "ig.name"), [shop]), $"shop|Connected|-|{shop.Id}");
-        Rows(ConnectionRows.Instagram(new(true, true, null, "ig.name"), [shop, art]), "ig.name|Connected|-|", $"shop|Connected|-|{shop.Id}", $"art|Signed in|!|{art.Id}");
-        // Saved but not connected still stands beside an added account, and so does one called No account.
-        Rows(ConnectionRows.Instagram(new(false, true, null, "ig.name"), [shop]), "ig.name|Signed in|!|", $"shop|Connected|-|{shop.Id}");
-        Rows(ConnectionRows.Instagram(new(true, true, null, "No account"), [shop]), "No account|Connected|-|", $"shop|Connected|-|{shop.Id}");
+        InstagramAccountState Named(string? name) => new(false, false, null, name);
+        Rows(ConnectionRows.Instagram(AccountHealth.NotSetUp, Named("ig.name"), [], Healths()), "No account|Not connected|-|");
+        Rows(ConnectionRows.Instagram(AccountHealth.Reconnecting, Named("  "), [], Healths()), "Instagram account|Reconnecting…|!|");
+        Rows(ConnectionRows.Instagram(AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountSuspended), Named("ig.name"), [], Healths()), "ig.name|Suspended|!|");
+        Rows(ConnectionRows.Instagram(AccountHealth.Connected, Named(null), [], Healths()), "Instagram account|Connected|-|");
+        var shop = Added("Instagram", KeyA, "shop");
+        var art = Added("Instagram", KeyB, "art");
+        var healths = Healths((shop, AccountHealth.Connected), (art, AccountHealth.WaitsOnSignIn(AccountHealthReasons.AccountCheck)));
+        Rows(ConnectionRows.Instagram(AccountHealth.NotSetUp, Named("ig.name"), [shop], healths), $"shop|Connected|-|{shop.Id}");
+        Rows(ConnectionRows.Instagram(AccountHealth.Connected, Named("ig.name"), [shop, art], healths), "ig.name|Connected|-|", $"shop|Connected|-|{shop.Id}", $"art|Account check needed|!|{art.Id}");
+        // Not connected still stands beside an added account, and so does one called No account.
+        Rows(ConnectionRows.Instagram(AccountHealth.GaveUp, Named("ig.name"), [shop], healths), "ig.name|Not connected|!|", $"shop|Connected|-|{shop.Id}");
+        Rows(ConnectionRows.Instagram(AccountHealth.Connected, Named("No account"), [shop], healths), "No account|Connected|-|", $"shop|Connected|-|{shop.Id}");
     }
 
     // agents -> one row each, titled as its thread, in HermesThreads' words, keyed by the profile; only a connected one
@@ -177,8 +191,12 @@ internal static class ConnectionRowChecks
     private static int asked;
     private static Func<string?> Named(string? name) => () => { asked++; return name; };
 
-    private static ChatAccount Original(string network, string name) => new("google:self", network, name, "Connected", "", "");
-    private static ChatAccount Added(string network, string key, string name, string status) => new($"x:account:{key}:self", network, name, status, "", "");
+    private static ChatAccount Original(string network, string name) => new("google:self", network, name, "", "", "");
+    private static ChatAccount Added(string network, string key, string name) => new($"x:account:{key}:self", network, name, "", "", "");
+
+    // Each added account's health by its id, as the server's state would answer; any other is not set up.
+    private static Func<string, AccountHealth> Healths(params (ChatAccount Account, AccountHealth Health)[] known) =>
+        id => known.FirstOrDefault(entry => entry.Account.Id == id).Health ?? AccountHealth.NotSetUp;
 
     private static void Rows(IReadOnlyList<ConnectionRow> rows, params string[] expected)
     {
@@ -192,12 +210,8 @@ internal static class ConnectionRowChecks
             // account is called.
             Check(row.NeedsAttention == (row != ConnectionRows.NoAccount && row.State != ServiceState.Connected));
             Check(row.IsAccount ? row.State != ServiceState.NotConnected : row == ConnectionRows.NoAccount);
-            Check(row.Word == ConnectionRows.Word(row.State) || GoogleWords.Contains(row.Word) || HermesWords.Contains(row.Word));
         }
     }
-
-    private static readonly string[] HermesWords = ["Ready", "Can't reach Hermes", "Wrong API key", "Not found in Hermes", "Checking"];
-    private static readonly string[] GoogleWords = [.. Enum.GetValues<GoogleLink>().Select(GoogleLinkWords.Word)];
 
     private static void Encrypted(MessengerAccountState state, bool pill, string word, bool? healthy, string description, bool section, bool askAgain)
     {

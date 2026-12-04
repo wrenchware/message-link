@@ -47,7 +47,7 @@ public sealed partial class MainWindow
     private void UpdateGoogleVoiceSettings()
     {
         if (!SettingsLoaded) return;
-        ShowServiceAccounts(GoogleVoiceAccountsPanel, MessageLink.Presentation.Services.ConnectionRows.GoogleVoice(VoiceService.Accounts));
+        ShowServiceAccounts(GoogleVoiceAccountsPanel, MessageLink.Presentation.Services.ConnectionRows.GoogleVoice(VoiceService.Accounts, HealthOf));
         ShowVoiceServerAbsence();
     }
 }

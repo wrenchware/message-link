@@ -30,6 +30,8 @@ $env:MESSAGES_ROW_FIXTURE = Join-Path $repo 'tests\MessageLink.ContractTests\Fix
 if ($WriteFixture) { $env:MESSAGES_ROW_FIXTURE_WRITE = '1' }
 # Saved messages the PC's own SavedMessages wrote (the harness's AndroidSharedRowsChecks writes it), which the phone must list as the PC does.
 $env:MESSAGES_SAVED_PC_FIXTURE = Join-Path $repo 'tests\MessageLink.ContractTests\Fixtures\android-saved-pc.json'
+# The account health cases the PC's harness holds every place to (AccountHealthConformanceChecks), which the phone must read as the same states.
+$env:MESSAGES_HEALTH_FIXTURE = Join-Path $repo 'tests\MessageLink.ContractTests\Fixtures\account-health.json'
 # A push the server sealed (the harness's PushCryptoChecks), which the phone's own code must open.
 $env:MESSAGES_PUSH_FIXTURE = Join-Path $repo 'tests\MessageLink.ContractTests\Fixtures\android-push.json'
 

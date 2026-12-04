@@ -62,7 +62,7 @@ public sealed partial class ConversationView : UserControl
         History = history; Composer = composer; Transfers = transfers;
         this.connection = connection; this.chats = chats; this.accessTokens = accessTokens;
         // Before the service label is first drawn (InitializeComposeTransport), which reads its Admitted.
-        phoneLink = new PhoneLinkStatus(composer, history, connection, () => GoogleAccount, TimeProvider.System, ProgressIndicator.Launched, AppLog.Write);
+        phoneLink = new PhoneLinkStatus(composer, history, MainWindow.HealthOf, () => GoogleAccount, TimeProvider.System, ProgressIndicator.Launched, AppLog.Write);
         phoneLink.PropertyChanged += PhoneLink_PropertyChanged;
         OnClose(phoneLink.Dispose);
         InitializeVisibleRead();

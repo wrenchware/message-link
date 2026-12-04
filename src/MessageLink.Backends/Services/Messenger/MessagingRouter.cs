@@ -36,7 +36,7 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     public bool IsConnected(string chatId) => Owner(chatId).IsConnected(chatId);
     public bool IsScopeConnected(string scope) => AccountNamespace.KeyOf(scope) is not null ? IsConnected(scope) : Owner(scope).IsScopeConnected(scope);
     public bool IsConfigured(string scope) => Owner(scope).IsConfigured(scope);
-    public bool NeedsSignInOnly(string scope) => Owner(scope).NeedsSignInOnly(scope);
+    public AccountHealth Health(string scopeOrChatId) => Owner(scopeOrChatId).Health(scopeOrChatId);
     private const string RetryGoogleFirst = "retry:first";
 
     private async Task<Page<ChatSummary>> LegacyChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)

@@ -794,14 +794,12 @@ internal sealed partial class ServerPage
 
     // The short word beside an account. Google Messages says why its link to the phone is down, in the words Settings and
     // a conversation's phone link status use; any account not connected is amber (Warns).
-    private static string Word(ServerAccount account) => ServerAccountReasons.GoogleLinkOf(account) is { } google ? GoogleLinkWords.Word(google) : account.State switch
-    {
-        ServerAccountStates.Connected => "Connected",
-        ServerAccountStates.Saved => "Not connected",
-        _ => "",
-    };
+    private static string Word(ServerAccount account) => HealthWords.Word(account.AccountHealth, Provider(account.Provider)) ?? "";
 
-    private static bool Warns(ServerAccount account) => account.State != ServerAccountStates.Connected;
+    private static bool Warns(ServerAccount account) => !account.AccountHealth.IsConnected;
+
+    // Only a person can bring it back: a sign-in, a pairing, or a Restart once its reconnects ran out.
+    private static bool NeedsSomeone(ServerAccount account) => account.AccountHealth.State is AccountHealthState.WaitsOnSignIn or AccountHealthState.GaveUp;
 
     // As Message Link asks for it: the name or address and the port. A browser on the tailnet's own address (443, the
     // door's certificate) names no port, and nothing but the page answers there, so a device or Hermes is given the

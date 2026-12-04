@@ -63,25 +63,17 @@ internal sealed class LinuxServerAdmin(LinuxServerAdmin.Parts parts) : MessageLi
     internal sealed record Parts(string App, DateTimeOffset Started, ServerImage Image, Func<string?> ChromeSandbox,
         IMessengerAccount Messenger, Func<Task<string?>> MessengerKey, IInstagramAccount Instagram, IGoogleVoiceAccounts Voice, bool VoiceRuns, bool GoogleRuns,
         Func<bool> GooglePaired, Func<bool> GoogleConnected, Func<string, SemaphoreSlim> LoginGate, string MessengerKeysRoot, TimeProvider Time,
-        Action<string> Log, string? EncryptedFlag = null, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null, Func<GoogleMessagesAccountState>? GoogleState = null,
+        Action<string> Log, string? EncryptedFlag = null, Func<string?>? GoogleNumber = null, Func<string?>? MessengerName = null, Func<string, AccountHealth>? Health = null,
         Func<CancellationToken, Task<string>>? GoogleRemove = null, Func<string, Task<string?>>? VoiceSavedNumber = null);
 
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) =>
         Task.FromResult(new ServerStatus(parts.App, ProtocolVersion.Current, ProtocolVersion.Supported, parts.Started, parts.ChromeSandbox(), parts.Image.Channel, parts.Image.Revision, parts.Image.Built));
 
-    public async Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default)
-    {
-        var accounts = new List<ServerAccount>();
-        if (parts.GoogleRuns && parts.GooglePaired())
-            accounts.Add(ServerAccountReasons.Google((parts.GoogleState?.Invoke()).Link(parts.GoogleConnected()), parts.GoogleRemove is not null, parts.GoogleNumber?.Invoke()));
-        var messenger = parts.Messenger.State;
-        if (messenger.Saved || messenger.Connected) accounts.Add(new(ServerAccountProviders.Messenger, messenger.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: parts.MessengerName?.Invoke()));
-        var instagram = parts.Instagram.State;
-        if (instagram.Saved || instagram.Connected)
-            accounts.Add(new(ServerAccountProviders.Instagram, instagram.Connected ? ServerAccountStates.Connected : ServerAccountStates.Saved, Removable: true, Name: instagram.AccountName));
-        if (parts.VoiceRuns) accounts.AddRange(await VoiceAccountRows.OfAsync(parts.Voice, parts.VoiceSavedNumber).ConfigureAwait(false));
-        return accounts;
-    }
+    // Every account by its health (ServerAccountList), as the Windows server lists them; Google and Voice only where
+    // this image runs them.
+    public Task<IReadOnlyList<ServerAccount>> AccountsAsync(CancellationToken cancellationToken = default) =>
+        new ServerAccountList(parts.Health ?? throw new InvalidOperationException("no_health"), parts.GoogleRuns, GoogleRemovable: parts.GoogleRemove is not null,
+            parts.VoiceRuns ? parts.Voice : null, parts.GoogleNumber, parts.MessengerName, () => parts.Instagram.State.AccountName, parts.VoiceSavedNumber).RowsAsync();
 
     /// <summary>
     /// Told of an account removed here, as a client's sign-out tells the server (<c>ProtocolServices.AccountEnded</c>:

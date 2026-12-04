@@ -34,10 +34,12 @@ internal static class VoiceSignOutChecks
             string.Join(",", failures));
         await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired, first) && rig.Heard(RealtimeKind.AuthenticationRequired, second), "the refused restores' sign-in stops");
         // The server's page lists both, not connected and removable, by the numbers their saved sessions hold.
-        var rows = await MessageLink.Server.VoiceAccountRows.OfAsync(rig.Port, rig.Accounts.SavedNumberAsync);
+        // Google refused them and nothing renewed them: by the Voice backend's own health, they wait on a sign-in.
+        var voice = new GoogleVoiceBackend(rig.Accounts, null!);
+        var rows = await MessageLink.Server.VoiceAccountRows.OfAsync(rig.Port, voice.Health, rig.Accounts.SavedNumberAsync);
         Check(rows.OrderBy(row => row.Name).SequenceEqual([
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, true, first, "+15550191"),
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, true, second, "+15550192")]), string.Join(" | ", rows));
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), true, first, "+15550191"),
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), true, second, "+15550192")]) && rows.All(row => row.State == ServerAccountStates.Saved), string.Join(" | ", rows));
 
         // A key that is not a number's names no folder, even one whose path would reach a saved number's.
         var reaching = $"x{Path.DirectorySeparatorChar}..{Path.DirectorySeparatorChar}{first}";

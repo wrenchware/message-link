@@ -87,12 +87,11 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     {
         get
         {
-            var unavailable = Batcher.Unavailable;
-            var missing = unavailable.Keys.Where(Batcher.IsUnavailable).ToArray();
+            var missing = Down();
             if (missing.Length > 0)
             {
                 if (sender is IProviderConnectionState connections && !connections.AnyConnected)
-                    return missing.Any(scope => unavailable[scope] == RealtimeKind.AuthenticationRequired)
+                    return missing.Any(scope => connections.Health(scope).WaitsOnUser)
                         ? "A service needs you to sign in again: Settings → Connections." : "Disconnected. Settings → Connections shows which service.";
                 return PartialWarning(missing);
             }
@@ -119,7 +118,16 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     /// (<see cref="IProviderConnectionState.WaitsOnSignIn"/>): it said authorization is needed (a session expired, a checkpoint, a pairing or sign-in
     /// Google no longer accepts, a Voice sign-in that could not be renewed) and has not connected since. A connection that only dropped is not this.
     /// </summary>
-    public bool NeedsSignIn(string scopeOrChatId) => sender is IProviderConnectionState connections && connections.WaitsOnSignIn(scopeOrChatId);
+    public bool NeedsSignIn(string scopeOrChatId) => sender is IProviderConnectionState connections && connections.Health(scopeOrChatId).WaitsOnUser;
+    // The services down now, by their health in the server's state: one waiting on a sign-in or out of reconnects
+    // whether or not this window heard it go (a window opened after the stop is told nothing), and one reconnecting only
+    // once this window heard it go, so the services still connecting at launch are not called unavailable.
+    private string[] Down()
+    {
+        if (sender is not IProviderConnectionState connections) return [.. Batcher.HeardDown];
+        return [.. connections.Scopes.Union(Batcher.HeardDown).Where(scope => connections.Health(scope) is { IsDown: true } health
+            && (health.State != AccountHealthState.Reconnecting || Batcher.HeardDown.Contains(scope)))];
+    }
     // Google Messages that needs pairing again says so: "unavailable" reads as something to wait out, and a pairing the
     // phone has removed never comes back on its own. Other services keep the general notice; Google Voice in particular
     // recovers its own sign-in, so telling someone to sign in again there would be premature. A Google Messages sign-in
@@ -128,9 +136,9 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     private string PartialWarning(IEnumerable<string> scopes)
     {
         var all = scopes.ToArray();
-        var unavailable = Batcher.Unavailable;
-        if (all.FirstOrDefault(scope => IsGoogleMessages(scope) && unavailable.GetValueOrDefault(scope) == RealtimeKind.AuthenticationRequired) is { } google)
-            return sender is IProviderConnectionState connections && connections.NeedsSignInOnly(google)
+        var connections = sender as IProviderConnectionState;
+        if (connections is not null && all.FirstOrDefault(scope => IsGoogleMessages(scope) && connections.Health(scope).WaitsOnUser) is { } google)
+            return connections.Health(google).Google == GoogleLink.SignInNeedsRenewing
                 ? "Google Messages needs its sign-in renewed. Sign in again on your Message Link Server's page."
                 : "Google Messages needs pairing again. Sign in again on your Message Link Server's page.";
         return string.Join(", ", all.Select(scope => ServiceScopes.Name(scope) ?? "A service").Distinct()) + " is unavailable. Your other services are still working; Settings → Connections shows more.";
@@ -139,8 +147,8 @@ public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sen
     private void ReportLive()
     {
         Batcher.ForgetConnected();
-        if (Batcher.Unavailable.Count == 0) Report(SyncState.Live, "Live");
-        else Report(SyncState.PartiallyConnected, PartialWarning(Batcher.Unavailable.Keys));
+        if (Down() is not { Length: > 0 } down) Report(SyncState.Live, "Live");
+        else Report(SyncState.PartiallyConnected, PartialWarning(down));
     }
     [ObservableProperty] private string status = "Not connected";
     public void Attach(ConversationViewModel other, ComposerViewModel otherComposer)

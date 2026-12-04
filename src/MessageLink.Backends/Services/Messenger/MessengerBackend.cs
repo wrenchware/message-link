@@ -191,6 +191,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 case MessengerSavedSession.Usable usable: cookies = usable.Cookies; break;
                 case MessengerSavedSession.Unusable unusable:
                     MessengerLog.Write($"saved session unusable reason={unusable.Reason}");
+                    signInStop = AccountHealthReasons.SessionUnreadable;
                     realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
                     throw new InvalidOperationException(MessengerFailure.SessionUnusable);
                 default: throw new InvalidOperationException(MessengerFailure.SessionGone);
@@ -202,6 +203,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // waiting on a sign-in. Said once per refusal; nothing is tried again for it.
         catch (InvalidOperationException failure) when (adoptLegacy && MessengerFailure.IsLoginRefusal(failure.Message))
         {
+            signInStop = MessengerFailure.SignedOut(failure.Message) ? AccountHealthReasons.SignedOut : AccountHealthReasons.AccountCheck;
             realtime.Writer.TryWrite(new(RealtimeKind.AuthenticationRequired));
             throw;
         }
@@ -277,6 +279,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private void AnnounceConnected()
     {
         if (Helper.IsClosing || !Helper.IsReady) return;
+        signInStop = null;
+        restoreGaveUp = false;
         realtime.Writer.TryWrite(new(RealtimeKind.Connected));
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         // The saved inbox is available before the helper finishes restoring encrypted history and media. A user can
@@ -495,6 +499,19 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // The helper process ending is not something the app can paper over: every call after it fails, and without this
     // the backend would keep handing out a dead pipe until the app restarts.
     private int restarts;
+    // Why Facebook stopped the account until the person signs in again (an AccountHealthReasons word), from that refusal
+    // until the next connection. A server restart reads the saved session again and comes to the same stop.
+    private volatile string? signInStop;
+    // The launch's restore ran out of tries without a refusal (MessengerRestore); until the next connection.
+    private volatile bool restoreGaveUp;
+    internal void RestoreGaveUp() => restoreGaveUp = true;
+
+    // The account's health beside its helper: connected, stopped for a sign-in, out of recoveries, or getting back.
+    internal AccountHealth Health => IsConnected ? AccountHealth.Connected
+        : !SessionSaved ? AccountHealth.NotSetUp
+        : signInStop is { } reason ? AccountHealth.WaitsOnSignIn(reason)
+        : helper is null && (restoreGaveUp || Volatile.Read(ref restarts) > 3) ? AccountHealth.GaveUp
+        : AccountHealth.Reconnecting;
     // When the current helper finished connecting, in UTC ticks; 0 while it has not. A helper that dies before it was
     // ever ready has earned nothing back: measured from the last connect instead, every stop during a connect would
     // reset the budget, and recovery would sign in to Facebook afresh every few seconds without end.
@@ -868,9 +885,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public bool CanSave(MessageAttachment attachment) => MessengerModels.OwnsMedia(attachment) && IsConnected;
 
     // A helper still starting, or a saved session that is about to reconnect, is worth waiting for: its readiness event
-    // repairs what failed. Signed out, closing or after recovery has given up, the user has to act instead.
+    // repairs what failed. Signed out, stopped for a sign-in, closing, or given up (its Health, the one rule for it), the
+    // user has to act instead.
     private MessageLink.Core.Backend.BackendException NotConnected(string message) =>
-        helper is not null || SessionSaved && !Helper.IsClosing && restarts <= 3
+        helper is not null || !Helper.IsClosing && Health.State == AccountHealthState.Reconnecting
             ? new(MessageLink.Core.Backend.BackendFailure.NotReady, "Messenger is reconnecting.")
             : new(MessageLink.Core.Backend.BackendFailure.Unavailable, message);
 

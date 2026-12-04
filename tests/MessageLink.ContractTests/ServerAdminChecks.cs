@@ -322,6 +322,18 @@ internal static partial class ServerAdminChecks
         public SemaphoreSlim InstagramLogin { get; } = new(1, 1);
         public string? Key = MessengerKey;
         public bool GooglePaired = true, GoogleConnected, VoiceRuns = true, GoogleRuns = true;
+        public GoogleMessagesAccountState GoogleAccount = GoogleState();
+
+        // Each account's health as the server's router would answer it from these fakes: Google by its link to the phone, the
+        // others connected or getting back, a saved Voice number nothing reconnects given up.
+        public AccountHealth HealthOf(string scope) => scope switch
+        {
+            ProviderScopes.Google => GooglePaired ? AccountHealth.OfGoogle(GoogleAccount.Link(GoogleConnected)) : AccountHealth.NotSetUp,
+            ProviderScopes.Messenger => Messenger.State.Connected ? AccountHealth.Connected : Messenger.State.Saved ? AccountHealth.Reconnecting : AccountHealth.NotSetUp,
+            ProviderScopes.Instagram => Instagram.State.Connected ? AccountHealth.Connected : Instagram.State.Saved ? AccountHealth.Reconnecting : AccountHealth.NotSetUp,
+            _ => Voice.Accounts.FirstOrDefault(account => ProviderScopes.Voice(account.Key) == scope) is { } listed ? listed.Connected ? AccountHealth.Connected : AccountHealth.Reconnecting
+                : Voice.KnownAccountKeys.Any(key => ProviderScopes.Voice(key) == scope) ? AccountHealth.GaveUp : AccountHealth.NotSetUp,
+        };
         public string? Sandbox = ChromeSandboxWords.Active;
         public ServerImage Image = new("ghcr:google", "0123456789ab", null);
         public LinuxServerAdmin Admin { get; }
@@ -331,12 +343,12 @@ internal static partial class ServerAdminChecks
             Directory.CreateDirectory(Keys);
             Admin = new LinuxServerAdmin(new LinuxServerAdmin.Parts("0.1.405", new DateTimeOffset(2026, 10, 13, 3, 0, 0, TimeSpan.Zero), Image, () => Sandbox, Messenger,
                 () => Task.FromResult<string?>(Key), Instagram, Voice, VoiceRuns, GoogleRuns, () => GooglePaired, () => GoogleConnected,
-                provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add));
+                provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add, Health: HealthOf));
         }
 
         public LinuxServerAdmin With(Func<LinuxServerAdmin.Parts, LinuxServerAdmin.Parts> change) =>
             new(change(new LinuxServerAdmin.Parts("0.1.405", DateTimeOffset.UnixEpoch, Image, () => Sandbox, Messenger, () => Task.FromResult<string?>(Key), Instagram, Voice, VoiceRuns, GoogleRuns,
-                () => GooglePaired, () => GoogleConnected, provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add)));
+                () => GooglePaired, () => GoogleConnected, provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add, Health: HealthOf)));
 
         // A Messenger device as the helper keeps it: e2ee.db and messages.db in accounts/<key>.
         public string Device(string key)
@@ -382,18 +394,21 @@ internal static partial class ServerAdminChecks
         rig.GoogleConnected = true;
         var accounts = await rig.Admin.AccountsAsync();
         Check(accounts.SequenceEqual([
-            new ServerAccount(ServerAccountProviders.GoogleMessages, ServerAccountStates.Connected, false),
-            new ServerAccount(ServerAccountProviders.Messenger, ServerAccountStates.Connected, true),
-            new ServerAccount(ServerAccountProviders.Instagram, ServerAccountStates.Saved, true, Name: "someone"),
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Connected, true, VoiceKey, "+1 555 0100"),
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, true, "0000000000000001")]), string.Join(" | ", accounts));
-        // Saved numbers that didn't come back at the start: not connected and removable, after the listed ones, named
-        // when their session can be read.
+            ServerAccount.Of(ServerAccountProviders.GoogleMessages, AccountHealth.Connected, false),
+            ServerAccount.Of(ServerAccountProviders.Messenger, AccountHealth.Connected, true),
+            ServerAccount.Of(ServerAccountProviders.Instagram, AccountHealth.Reconnecting, true, name: "someone"),
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.Connected, true, VoiceKey, "+1 555 0100"),
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.Reconnecting, true, "0000000000000001")]), string.Join(" | ", accounts));
+        // As a client from before health reads them: connected, or saved.
+        Check(accounts.Select(account => account.State).SequenceEqual([ServerAccountStates.Connected, ServerAccountStates.Connected, ServerAccountStates.Saved,
+            ServerAccountStates.Connected, ServerAccountStates.Saved]), "a row's older words");
+        // Saved numbers that didn't come back at the start: given up and removable, after the listed ones, named when
+        // their session can be read.
         rig.Voice.Saved.AddRange(["0000000000000002", "0000000000000003"]);
         var named = rig.With(parts => parts with { VoiceSavedNumber = key => Task.FromResult(key == "0000000000000002" ? "+1 555 0102" : null) });
         Check((await named.AccountsAsync()).Where(account => account.Provider == ServerAccountProviders.GoogleVoice).Skip(2).SequenceEqual([
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, true, "0000000000000002", "+1 555 0102"),
-            new ServerAccount(ServerAccountProviders.GoogleVoice, ServerAccountStates.Saved, true, "0000000000000003")]), "a saved number that didn't come back was not listed");
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.GaveUp, true, "0000000000000002", "+1 555 0102"),
+            ServerAccount.Of(ServerAccountProviders.GoogleVoice, AccountHealth.GaveUp, true, "0000000000000003")]), "a saved number that didn't come back was not listed");
         Check(!rig.Lines.All.Any(line => line.Contains("0102", StringComparison.Ordinal)), "a saved number reached the log");
         rig.Voice.Saved.Clear();
         rig.Messenger.Saved = rig.Messenger.Connected = rig.Instagram.Saved = false;
@@ -401,20 +416,18 @@ internal static partial class ServerAdminChecks
         Check((await bare.AccountsAsync()).Count == 0);
         // Not connected: Paired, with why, while waiting can bring it back; Saved once only a sign-in or a pairing can.
         rig.GoogleConnected = false;
-        var googleState = GoogleState();
-        var google = rig.With(parts => parts with { GoogleState = () => googleState });
-        async Task<string> Listed() => (await google.AccountsAsync())[0] is var row ? row.State + "/" + row.Reason : "";
-        Check(await Listed() == "paired/phone_unavailable", "a Google pairing nothing doubts was not listed as its phone away");
-        googleState = GoogleState(signInExpired: true, held: true);
-        Check(await Listed() == "paired/renewing", "a refused sign-in a refresh may still bring back was not listed as renewing");
-        googleState = GoogleState(signInExpired: true);
-        Check(await Listed() == "saved/sign_in_expired", "a Google sign-in that needs renewing was not listed as such");
-        googleState = GoogleState(pairingLost: true);
-        Check(await Listed() == "saved/pairing_lost", "a pairing the phone removed was not listed as not paired");
+        async Task<string> Listed() => (await rig.Admin.AccountsAsync())[0] is var row ? row.State + "/" + row.Health + "/" + row.Reason : "";
+        Check(await Listed() == "paired/reconnecting/phone_unavailable", "a Google pairing nothing doubts was not listed as its phone away");
+        rig.GoogleAccount = GoogleState(signInExpired: true, held: true);
+        Check(await Listed() == "paired/reconnecting/renewing", "a refused sign-in a refresh may still bring back was not listed as renewing");
+        rig.GoogleAccount = GoogleState(signInExpired: true);
+        Check(await Listed() == "saved/waits_on_sign_in/sign_in_expired", "a Google sign-in that needs renewing was not listed as such");
+        rig.GoogleAccount = GoogleState(pairingLost: true);
+        Check(await Listed() == "saved/waits_on_sign_in/pairing_lost", "a pairing the phone removed was not listed as not paired");
         rig.GoogleConnected = true;
-        Check(await Listed() == "saved/pairing_lost", "a pairing the phone removed was listed as connected");
-        googleState = GoogleState(signInExpired: true);
-        Check(await Listed() == "connected/", "a connected Google Messages was not listed as connected");
+        Check(await Listed() == "saved/waits_on_sign_in/pairing_lost", "a pairing the phone removed was listed as connected");
+        rig.GoogleAccount = GoogleState(signInExpired: true);
+        Check(await Listed() == "connected/connected/", "a connected Google Messages was not listed as connected");
         rig.GoogleConnected = false;
         rig.GooglePaired = false;
         Check((await rig.Admin.AccountsAsync()).All(account => account.Provider == ServerAccountProviders.GoogleVoice), "an unpaired Google Messages was listed");

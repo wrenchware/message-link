@@ -35,14 +35,14 @@ public interface IProviderConnectionState
     // Exact provider/account prefix from a realtime event, not a conversation id.
     bool IsScopeConnected(string scope);
     bool IsConfigured(string scope) => true;
-    // The service refused only its sign-in and keeps its pairing, so renewing the sign-in brings it back (Google
-    // Messages).
-    bool NeedsSignInOnly(string scope) => false;
-    // The service stopped for authorization (a session expired, a checkpoint, a pairing or sign-in Google stopped
-    // accepts, a Voice sign-in the browser could not renew) and waits on the user, until it connects; a connection that
-    // only dropped is not this. Takes a scope, or a conversation id read by its server's scope (an added account's
-    // own). The server says it in its state (StatePublisher); a client answers from that, so a restart forgets nothing.
-    bool WaitsOnSignIn(string scopeOrChatId) => false;
+    // Every scope the state knows an account for, set up or not; none where it cannot list them.
+    IReadOnlyList<string> Scopes => [];
+    // One account's health (AccountHealth): connected, reconnecting, waiting on the person to sign in or pair again and
+    // why, gave up, or not set up. Takes a scope, or a conversation id read by its server's scope (an added account's
+    // own). The server says it in its state, from each backend's own account state; a client answers from that, so a
+    // restart of either forgets nothing.
+    AccountHealth Health(string scopeOrChatId) =>
+        AccountHealth.Of(IsScopeConnected(scopeOrChatId) || IsConnected(scopeOrChatId), IsConfigured(scopeOrChatId));
 }
 public interface IRealtimeFeed
 {

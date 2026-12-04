@@ -3,7 +3,8 @@ using MessageLink.Protocol;
 
 namespace MessageLink.Server;
 
-internal sealed class MultipleAccountAdmin(IServerAdmin original, ProviderAccounts accounts) : IServerAdmin
+// An added account is listed by its health (its own scope's), as the first accounts are (ServerAccountList).
+internal sealed class MultipleAccountAdmin(IServerAdmin original, ProviderAccounts accounts, Func<string, MessageLink.Core.Services.AccountHealth> health) : IServerAdmin
 {
     internal Action<string, string?>? Ended { get; set; }
     public Task<ServerStatus> StatusAsync(CancellationToken cancellationToken = default) => original.StatusAsync(cancellationToken);
@@ -13,9 +14,7 @@ internal sealed class MultipleAccountAdmin(IServerAdmin original, ProviderAccoun
         foreach (var account in accounts.Added)
         {
             var service = account.Registration.Service;
-            var connected = account.Google?.CanReceive == true || account.Messenger?.IsConnected == true || account.Instagram?.IsConnected == true;
-            result.Add(new(Provider(service), connected ? ServerAccountStates.Connected : ServerAccountStates.Saved,
-                Removable: true, account.Registration.Key, account.Google?.OwnNumber ?? account.Messenger?.OwnName ?? account.Instagram?.AccountName));
+            result.Add(ServerAccount.Of(Provider(service), health(account.Scope.ToString()), true, account.Registration.Key, account.Google?.OwnNumber ?? account.Messenger?.OwnName ?? account.Instagram?.AccountName));
         }
         return result;
     }

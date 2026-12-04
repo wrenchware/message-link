@@ -1,3 +1,4 @@
+using MessageLink.Core.Services;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.Protocol;
 using static TestKit;
@@ -14,6 +15,7 @@ internal static partial class ServerAdminChecks
         var removals = 0;
         var windows = new MessageLink.Server.Windows.WindowsServerAdmin(new MessageLink.Server.Windows.WindowsServerAdmin.Parts("1.2.3", DateTimeOffset.UnixEpoch,
             new Messenger(), new Instagram(), new Voice(), () => paired, () => false, lines.Add,
+            Health: scope => scope == ProviderScopes.Google && paired ? AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable) : AccountHealth.NotSetUp,
             GoogleRemove: _ => { removals++; paired = false; return Task.FromResult(GoogleMessagesBackend.Removal.NotConnected); }))
         { Ended = (account, key) => ended.Add(account + ":" + key) };
         Check((await windows.AccountsAsync()).Single() is { Provider: ServerAccountProviders.GoogleMessages, Removable: true }, "Google Messages is not offered for removal");

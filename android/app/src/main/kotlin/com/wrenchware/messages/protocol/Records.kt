@@ -231,10 +231,14 @@ data class RealtimeEvent(
 @Serializable
 data class EventsSubscribed(val epoch: String = "", val head: Long = 0, val resync: Boolean = false)
 
-/** One connection scope in the host's state (ServerState.cs). [waitsOnSignIn]: the service stopped for sign-in and waits on the user until it connects. */
+/**
+ * One connection scope in the host's state (ServerState.cs). [health] and [reason]: the account's health in the server's words (AccountHealths); a server
+ * from before them says only the flags, [waitsOnSignIn] among them: the service stopped for sign-in and waits on the user until it connects.
+ */
 @Serializable
 data class ScopeState(
     val scope: String = "", val connected: Boolean = false, val configured: Boolean = false, val needsSignInOnly: Boolean = false, val waitsOnSignIn: Boolean = false,
+    val health: String? = null, val reason: String? = null,
 )
 
 @Serializable

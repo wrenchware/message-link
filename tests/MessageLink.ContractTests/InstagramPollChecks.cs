@@ -310,7 +310,7 @@ internal static class InstagramPollChecks
         var theirs = lines.Map(Chat("a", Said("m2", 1000)) with { Preview = "Synthetic" }).Preview;
         var unknown = lines.Map(Chat("a", null) with { Preview = "Synthetic" }).Preview;
         Check(own is { IsOutgoing: true } && own.SenderId == lines.Person("1234") && theirs is { IsOutgoing: false } && theirs.SenderId == lines.Person("456") &&
-            unknown is { IsOutgoing: false, SenderId: "" } && lines.IsPreview(own.Id, out var named) && named == lines.Message("m1"));
+            unknown is { IsOutgoing: false, SenderId: "" } && lines.Previewed(own.Id) == (lines.Chat("a"), lines.Message("m1")));
         Console.WriteLine("PASS An Instagram list line carries the side and the writer of its newest message");
     }
 

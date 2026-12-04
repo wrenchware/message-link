@@ -79,19 +79,16 @@ internal sealed class InstagramIdentity(string accountKey, AccountNamespace? slo
     public string Preview(string threadId, string? messageId) =>
         Chat(threadId) + ":preview" + (string.IsNullOrEmpty(messageId) ? "" : ":" + Encode(messageId));
 
-    /// <summary>Whether <paramref name="id"/> is one of this account's list row previews, and the app's id for the
-    /// message it names (<paramref name="message"/>, null when it names none).</summary>
-    public bool IsPreview(string id, out string? message)
-    {
-        message = null;
-        if (!Owns(id)) return false;
-        switch (id[prefix.Length..].Split(':'))
+    /// <summary>When <paramref name="id"/> is one of this account's list row previews: the app's ids for its
+    /// conversation and for the message it names (null when it names none). Null for any other id.</summary>
+    public (string Chat, string? Message)? Previewed(string id) =>
+        !Owns(id) ? null
+        : id[prefix.Length..].Split(':') switch
         {
-            case ["chat", { Length: > 0 }, "preview"]: return true;
-            case ["chat", { Length: > 0 }, "preview", { Length: > 0 } item]: message = prefix + "msg:" + item; return true;
-            default: return false;
-        }
-    }
+            ["chat", { Length: > 0 } chat, "preview"] => (prefix + "chat:" + chat, null),
+            ["chat", { Length: > 0 } chat, "preview", { Length: > 0 } item] => (prefix + "chat:" + chat, prefix + "msg:" + item),
+            _ => null,
+        };
     // Participants carry the messaging FBID, because that is the number a message's sender carries. The Instagram id
     // is a different number for the same person, and the two must not be confused.
     public string Person(string messagingId) => string.IsNullOrEmpty(messagingId) ? "" : prefix + "user:" + messagingId;

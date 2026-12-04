@@ -17,6 +17,8 @@ internal static class InstagramReadMarkerChecks
         ThroughHiddenNotices();
         NewestNamedByInstagramsId();
         PreviewStandsForItsOwnMessage();
+        PreviewLiftedOnlyThroughHidden();
+        OnlyItsOwnConversation();
         JudgedOnlyBySweepsBegunAfter();
         HeldBackAfterAFailure();
         return Task.CompletedTask;
@@ -111,9 +113,9 @@ internal static class InstagramReadMarkerChecks
         var identity = account.Identity;
         account.Read("a", [Said("a1", 1000)], hasMore: true, hold: false);
         var preview = identity.Map(row).Preview!.Id;
-        Check(identity.IsPreview(preview, out var named) && named == account.Message("a1")
-            && !identity.IsPreview(account.Message("a1"), out _) && !identity.IsPreview(account.Chat("a"), out _)
-            && !new InstagramIdentity("f" + Key[1..]).IsPreview(preview, out _));
+        Check(identity.Previewed(preview) == (account.Chat("a"), account.Message("a1"))
+            && identity.Previewed(account.Message("a1")) is null && identity.Previewed(account.Chat("a")) is null
+            && new InstagramIdentity("f" + Key[1..]).Previewed(preview) is null);
         // Read at the message it names, remembered under the preview it was asked by.
         Check(account.Plan("a", preview) == new InstagramReadPlan.Send(preview, "a", "a1", 1000, "message", 0));
         // A newer message reached the list before the read did: still read at the message the row was drawn with.
@@ -122,13 +124,13 @@ internal static class InstagramReadMarkerChecks
         // The row drawn now names the newer message, under an id of its own. Not remembered, it is read with the list's
         // activity while the list still names it newest; once the list is past it, that activity is a newer message's.
         var newer = identity.Map(account.Listed[0]).Preview!.Id;
-        Check(newer != preview && identity.IsPreview(newer, out named) && named == account.Message("b9"));
+        Check(newer != preview && identity.Previewed(newer) == (account.Chat("a"), account.Message("b9")));
         Check(Sent(account.Plan("a", newer)) == ("b9", 9000, "list", 0));
         account.Listed = [row with { Last = Said("c1", 9500), At = 9500 }];
         Check(account.Plan("a", newer) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
         // A row naming no newest message keeps the bare id, and nothing to read at, refused rather than failing.
         var bare = identity.Map(row with { Last = null }).Preview!.Id;
-        Check(bare == account.Chat("a") + ":preview" && identity.IsPreview(bare, out named) && named is null);
+        Check(bare == account.Chat("a") + ":preview" && identity.Previewed(bare) == (account.Chat("a"), null));
         account.Listed = [row];
         Check(account.Plan("a", bare) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
         account.Listed = [];
@@ -137,6 +139,43 @@ internal static class InstagramReadMarkerChecks
         account.Listed = [row with { Folder = "spam" }];
         Check(account.Plan("a", preview) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.Request });
         Console.WriteLine("PASS An Instagram read through a list row's preview goes to the message the row was drawn with, never a newer one");
+    }
+
+    // #11 and #25 together: a preview's cutoff is the newest message the person could see, so a read through it still
+    // goes on through the hidden notices after that message (a reaction arriving after the row was drawn included),
+    // and never past a visible one.
+    private static void PreviewLiftedOnlyThroughHidden()
+    {
+        var drawn = Row("r", Said("m1", 1000)) with { At = 1000, Preview = "Synthetic" };
+        (string, long, string, long) Read(InstagramMessage[] page, InstagramMessage newest)
+        {
+            var account = new Account { Listed = [Row("r", newest) with { At = newest.At, Preview = "Synthetic" }] };
+            account.Read("r", page);
+            return Sent(account.Plan("r", account.Identity.Map(drawn).Preview!.Id));
+        }
+        Check(Read([Said("m0", 500), Said("m1", 1000), Notice("n1", 457_154)], Notice("n1", 457_154)) == ("n1", 457_154, "message", 456_154));
+        Check(Read([Said("m1", 1000), Said("m2", 2000), Notice("n1", 457_154)], Notice("n1", 457_154)) == ("m1", 1000, "message", 0));
+        Check(Read([Said("m1", 1000), Notice("n0", 1500), Said("m2", 2000)], Said("m2", 2000)) == ("m1", 1000, "message", 0));
+        Console.WriteLine("PASS An Instagram read through a preview goes on through hidden notices after its message, never past a visible one");
+    }
+
+    // A read names its conversation and the message it is read at. Another conversation's message, by its own id or by
+    // that conversation's preview, is nothing to read at in this one: Instagram would be sent one thread with another's
+    // item and time.
+    private static void OnlyItsOwnConversation()
+    {
+        var a = Row("a", Said("a1", 1000)) with { At = 1000, Preview = "Synthetic" };
+        var account = new Account { Listed = [a, Row("b", Said("b1", 5000)) with { At = 5000 }] };
+        account.Read("a", [Said("a1", 1000)], hasMore: true, hold: false);
+        Check(account.Plan("b", account.Identity.Map(a).Preview!.Id) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        Check(account.Plan("b", account.Message("a1")) is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        // Even one whose message isn't remembered, naming an item that happens to be the other conversation's newest.
+        Check(account.Plan("b", account.Identity.Map(a with { Last = Said("b1", 5000) }).Preview!.Id)
+            is InstagramReadPlan.Refusal { Reason: InstagramReadRefusal.NothingToReadAt });
+        // Each conversation's own still reads.
+        Check(Sent(account.Plan("a", account.Identity.Map(a).Preview!.Id)) == ("a1", 1000, "message", 0));
+        Check(Sent(account.Plan("b", account.Message("b1"))) == ("b1", 5000, "list", 0));
+        Console.WriteLine("PASS An Instagram read is never sent at another conversation's message, by its id or its preview");
     }
 
     // #14: a read is judged kept or reverted only from a sweep begun after Instagram took it: a list read under way

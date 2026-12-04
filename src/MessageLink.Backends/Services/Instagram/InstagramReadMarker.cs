@@ -50,7 +50,7 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
         var row = Row(listed, thread);
         // A conversation can become a request after it was offered. The read is still not made, and said so.
         if (!Inbox(row)) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.Request, row!.Folder);
-        var (item, at, source, lifted) = Point(connection, identity, row, messageId);
+        var (item, at, source, lifted) = Point(connection, identity, chatId, row, messageId);
         if (at <= 0) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.NothingToReadAt);
         if (HoldsBack(thread, now)) return new InstagramReadPlan.Refusal(thread, InstagramReadRefusal.HeldBack);
         return new InstagramReadPlan.Send(messageId, thread, item, at, source, lifted);
@@ -144,7 +144,11 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     /// A list row's preview (a merged read marks a member with nothing on its page by it) is read at the message it
     /// names, which was the list's newest when the row was drawn. Not remembered, it takes the conversation's latest
     /// activity only while the list still names it newest: once a newer message has reached the list, that time is the
-    /// newer one's, which the person never saw. A preview naming no message has nothing to read at.
+    /// newer one's, which the person never saw. A preview naming no message has nothing to read at. A preview's cutoff is
+    /// the newest message the person could see, so the lift below still applies to it: it crosses only hidden items.
+    ///
+    /// A message of another conversation, by that conversation's preview or by its remembered copy, has nothing to read
+    /// at: the thread would be sent with another thread's item and time.
     ///
     /// Instagram counts a conversation unread while this account's watermark is short of its newest item, and a
     /// reaction's notice is one: the app hides it, since the reaction shows on its message, so a read at the newest
@@ -153,14 +157,17 @@ internal sealed class InstagramReadMarker(InstagramSessionKnowledge knowledge)
     /// <paramref name="connection"/>'s held page holds all of it, that item included. A message the person could see,
     /// even one at the same millisecond, or one the page doesn't hold, keeps the read where it was asked for.
     /// </remarks>
-    private (string Item, long At, string Source, long LiftedMs) Point(object connection, InstagramIdentity identity, InstagramChat? row, string messageId)
+    private (string Item, long At, string Source, long LiftedMs) Point(object connection, InstagramIdentity identity, string chatId, InstagramChat? row,
+        string messageId)
     {
-        var previewed = identity.IsPreview(messageId, out var named);
-        if ((previewed ? named : messageId) is not { } asked) return ("", 0, "list", 0);
-        if (knowledge.Find(asked) is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
+        var preview = identity.Previewed(messageId);
+        var asked = preview is { } named ? named.Message : messageId;
+        var known = asked is null ? null : knowledge.Find(asked);
+        if (asked is null || (preview is { } of && of.Chat != chatId) || (known is { } copy && copy.ChatId != chatId)) return ("", 0, "list", 0);
+        if (known is not { } message || message.Timestamp.ToUnixTimeMilliseconds() <= 0)
         {
             var item = identity.NativeMessage(asked);
-            return (item, previewed && row?.Last?.Id != item ? 0 : row?.At ?? 0, "list", 0);
+            return (item, preview is not null && row?.Last?.Id != item ? 0 : row?.At ?? 0, "list", 0);
         }
         var through = message;
         // From a millisecond before the message, so another item at the same time as it counts as after it. The read goes
@@ -217,7 +224,7 @@ internal enum InstagramReadRefusal
     /// <summary>Not in the inbox: a message request or spam, whose sender is never told it was seen.</summary>
     Request,
     /// <summary>No item and time to read at: a preview naming no message, a preview's message not remembered once the
-    /// list names a newer one, or a message neither remembered nor listed.</summary>
+    /// list names a newer one, another conversation's message, or a message neither remembered nor listed.</summary>
     NothingToReadAt,
     /// <summary>The conversation's last read failed less than <see cref="InstagramReadMarker.RetryAfterFailure"/>
     /// ago.</summary>

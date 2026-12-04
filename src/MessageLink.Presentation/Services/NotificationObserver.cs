@@ -179,9 +179,11 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
                 throw new InvalidOperationException("The reminder's account is not known yet.");
             if (owner != sourceScope) return false;
         }
-        // Its own identity, so a reminder is never mistaken for the notification already shown for that message,
-        // and a conversation snoozed a second time is reminded a second time.
-        var id = NotificationIdentity.Hash(profile + "\n" + sourceScope + "\n" + chat.Id + "\n" + message.Id + "\nreminder\n" + until.ToUnixTimeSeconds());
+        // Its own identity, so a reminder is never mistaken for the notification already shown for a message, and a
+        // conversation snoozed a second time is reminded a second time. One per snooze, the conversation as the list shows
+        // it and its moment, never by the message or the member it came from: a start after a reminder shown but its snooze
+        // not ended finds it claimed though a newer message, perhaps another member's, is the one it would show now.
+        var id = NotificationIdentity.Hash(profile + "\n" + chat.Id + "\nreminder\n" + until.ToUnixTimeSeconds());
         var attribution = chat.UnreadCount > 1 ? $"Snoozed reminder · {chat.UnreadCount} unread" : "Snoozed reminder";
         return await PublishAsync(chat, message, at, id, attribution, sourceScope, serviceKey, token);
     }
@@ -267,7 +269,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         await NotificationIdentity.ProfileAsync(tokens, token) is { } profile ? MessageReminderId(profile, sourceScope, chatId, messageId, remindAt) : null;
 
     // The identity of the reminder Windows holds for a snoozed conversation (the conversation as the list shows it, merged
-    // or not). The app's own snooze reminder keeps its identity by message (RemindAsync); ReminderSchedule decides between them.
+    // or not). The app's own snooze reminder has an identity of its own (RemindAsync); ReminderSchedule decides between them.
     public static string SnoozeReminderId(string profile, string chatId, DateTimeOffset until) =>
         NotificationIdentity.Hash(profile + "\n" + chatId + "\nsnooze-reminder\n" + until.ToUnixTimeSeconds());
 

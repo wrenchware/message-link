@@ -380,6 +380,24 @@ internal static class NotificationChecks
             Check(fixture.Store.Record!.MessageId == "newer" && fixture.Store.Record.Id != fixture.Id);
             Check(fixture.Presenter.Last?.Attribution == "Snoozed reminder · 3 unread" && observer.DeliverySummary.Contains("reminder banner"));
         });
+        await Test("A snooze reminder already shown is not shown again after a restart because a newer message arrived", async () =>
+        {
+            // The app closed after showing it and before ending the snooze: on the next start the same snooze is due again,
+            // and the newest message (an Instagram row's preview, whose id names its message) is another one by then.
+            var fixture = await Fixture.CreateAsync();
+            var store = new MappedStore();
+            var until = DateTimeOffset.UtcNow.AddMinutes(-1);
+            NotificationObserver Started() => new(fixture.Backend, fixture.Backend, fixture.Backend, fixture.Tokens, store, fixture.Presenter, new(), null, fixture.Scopes);
+            fixture.Backend.Chat = fixture.Backend.Chat with { UnreadCount = 1, Preview = fixture.Backend.Message with { Id = "c:preview:first" } };
+            Check(await Started().RemindAsync(fixture.Backend.Chat, until));
+            fixture.Backend.Chat = fixture.Backend.Chat with { UnreadCount = 2, Preview = fixture.Backend.Message with { Id = "c:preview:second" } };
+            Check(!await Started().RemindAsync(fixture.Backend.Chat, until) && fixture.Presenter.Shown == 1);
+            // Nor when the newest message is another account's (a merged conversation's other member).
+            fixture.Scopes.Scope = "synthetic-other-owner";
+            Check(!await Started().RemindAsync(fixture.Backend.Chat, until) && fixture.Presenter.Shown == 1);
+            // A second snooze of the conversation is reminded a second time.
+            Check(await Started().RemindAsync(fixture.Backend.Chat, until.AddHours(1)) && fixture.Presenter.Shown == 2);
+        });
         await Test("A conversation read before its moment is never reminded", async () =>
         {
             var fixture = await Fixture.CreateAsync(); fixture.Store.Record = null;

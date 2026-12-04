@@ -59,8 +59,12 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
             var port = key is null ? firstMessenger : new MessengerAccount(messenger);
             return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, () => port.State is { Saved: true, Connected: false }, () => port.RestoreAsync(stopped), stop));
         }
-        var instagram = key is null ? firstInstagram : new InstagramAccountLifecycle(account.Instagram!);
-        return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, () => instagram.State is { Saved: true, Connected: false }, () => instagram.RestoreAsync(stopped), stop));
+        var backend = account.Instagram!;
+        var instagram = key is null ? firstInstagram : new InstagramAccountLifecycle(backend);
+        // An added account's own slot says whether it has a saved session: the port's state reads the first slot's
+        // (InstagramBackend.AnySavedSession).
+        Func<bool> restorable = key is null ? () => instagram.State is { Saved: true, Connected: false } : () => backend.HasSavedSession && !backend.IsConnected;
+        return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, restorable, () => instagram.RestoreAsync(stopped), stop));
     }
 
     /// <summary>One step of the restore, logged by <paramref name="provider"/>: nothing is started once the stop has

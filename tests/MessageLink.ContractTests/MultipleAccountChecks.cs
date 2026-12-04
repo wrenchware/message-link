@@ -253,6 +253,23 @@ internal static class MultipleAccountChecks
         finally { heardAccount.Lifecycle.Release(); }
         Check(restoreLog.Count(line => line == lockedLine) == 2, "an added account's second restore did not answer from the first");
         Console.WriteLine("PASS An added account's restore waits for its lifecycle lock and runs once");
+        // An added Instagram account with a saved session in its own slot is restored, whatever the first slot holds.
+        // Its pointer here can't be read, so the restore finds nothing to resume and starts no helper.
+        var instagramPointer = instagramAccount.Slot.PathFor("Instagram", "active.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(instagramPointer)!);
+        await File.WriteAllBytesAsync(instagramPointer, [1, 2, 3]);
+        try
+        {
+            Check(instagramAccount.Instagram!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the added slot's alone");
+            var ownSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]),
+                new MessengerAccount(messenger), new InstagramAccountLifecycle(instagram), restoreLog.Enqueue);
+            restoreLog.Clear();
+            await ownSlot.RestoreAsync(instagramAccount, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+            Check(restoreLog.Count == 1 && restoreLog.Single().StartsWith("server restore provider=instagram account=", StringComparison.Ordinal)
+                && !restoreLog.Single().EndsWith("outcome=not_saved", StringComparison.Ordinal), "an added Instagram account's own saved session was not restored: " + string.Join(" | ", restoreLog));
+        }
+        finally { File.Delete(instagramPointer); }
+        Console.WriteLine("PASS An added Instagram account is restored from its own slot's saved session");
         await BackupAsync(root, protector, pool);
         await NativeAuthenticationChecks.RunAsync();
         await MultipleAccountProtocolChecks.RunAsync();

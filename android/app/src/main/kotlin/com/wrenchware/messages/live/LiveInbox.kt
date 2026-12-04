@@ -2515,7 +2515,8 @@ class LiveInbox(
     private fun shown(routes: List<ChatSummary>): List<ChatMessage> = listedOf(routes).let { listed -> loadedOf(listed) + listed.mapNotNull { it.preview } }
 
     // An arrival lifts Instagram's archive here for good, as it does on the PC (LocalPreferenceChatReader.ArchivedHere): the row goes, so a reply sent afterwards, an outgoing preview newer
-    // than the arrival, can't put the conversation back in Archived. The server leaves this to a client, and with the PC off nobody else would.
+    // than the arrival, can't put the conversation back in Archived. The server lifts it for each arrival it announces (SharedArchivesHere); one that came
+    // while the server was down is never announced, so only this preview lifts it.
     private fun settleArchives(view: SharedView) {
         val me = profile ?: return
         val lifted = summaries.values.filter { chat ->

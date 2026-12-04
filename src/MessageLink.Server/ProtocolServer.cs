@@ -220,6 +220,7 @@ internal sealed class ProtocolServer : IDisposable
                     // attached to it; before that nothing can be told of the merges, and the unarchive then leaves the
                     // conversation (it throws).
                     Merges = new SharedMergeMembership(rows),
+                    ArchivesHere = new SharedArchivesHere(rows),
                 };
             unarchivesChats = true;
             source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, unarchive, log);

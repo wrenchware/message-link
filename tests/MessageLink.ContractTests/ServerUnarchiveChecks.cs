@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
+using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Server;
@@ -24,6 +25,7 @@ internal static class ServerUnarchiveChecks
         await TwoClientsOneToOneAsync();
         await UnnamedArrivalAsync();
         await ArchivedMergeWithNoClientAsync();
+        await ArchivedHereWithNoClientAsync();
         await MergeArrivalsAsync();
         await NotificationAsync();
         await ArrivalNoticeAsync();
@@ -67,8 +69,17 @@ internal static class ServerUnarchiveChecks
 
     // The provider behind the server: what it says of each conversation, and every change asked of it (the frames that
     // reach it).
-    private sealed class Provider : IChatSettingsBackend, IMessageSender, IChatReader
+    private sealed class Provider : IChatSettingsBackend, IMessageSender, IChatReader, IMessagePeek
     {
+        // What memory alone answers, as the router's peek: every message, and each conversation asked about.
+        public readonly ConcurrentQueue<string> Peeked = new();
+        public ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
+        {
+            Peeked.Enqueue(chatId);
+            return ValueTask.FromResult<ChatMessage?>(new ChatMessage(messageId, chatId, "sender", "Person", At, "1", null, "text", false, false, false, null, null, [], [],
+                new(null, null, null, null, new Dictionary<string, bool?>())));
+        }
+
         public readonly ConcurrentDictionary<string, ChatSummary> Chats = new(StringComparer.Ordinal);
         public readonly ConcurrentDictionary<string, int> SettingsReads = new(StringComparer.Ordinal);
         public DateTimeOffset At = DateTimeOffset.UtcNow;
@@ -88,7 +99,8 @@ internal static class ServerUnarchiveChecks
         {
             SettingsReads.AddOrUpdate(chatId, 1, (_, count) => count + 1);
             if (BeforeSettings is { } before) await before(cancellationToken);
-            return new ChatSettings(Chats[chatId], true);
+            // Instagram cannot archive from here: its archive is the one Message Link keeps (chatpref: rows).
+            return new ChatSettings(Chats[chatId], !chatId.StartsWith("instagram:", StringComparison.Ordinal));
         }
 
         public async Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
@@ -184,7 +196,7 @@ internal static class ServerUnarchiveChecks
             // As ProtocolServer.Create composes a server's: the incoming unarchive in the log's source, asking through
             // the server's one journal.
             var options = new ServerUnarchive(new PrivateState(State, new Tokens()),
-                Merges: merges is null ? null : new SharedMergeMembership(merges));
+                Merges: merges is null ? null : new SharedMergeMembership(merges), ArchivesHere: merges is null ? null : new SharedArchivesHere(merges));
             Log = new EventLog(ServerIncomingUnarchive.Over(Feed, provider, provider, Journal, options, Add));
             // The state a client reads before any event, saying what ProtocolServer.Create's would.
             Log.AppendState(new ServerState([], new(false, false, false, MessengerEncryption.Unknown), new(false, false, null, null),
@@ -386,6 +398,14 @@ internal static class ServerUnarchiveChecks
             (await Store.GetAsync(new StateGetParams([SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow)]))).Rows.SingleOrDefault()?.Value is { } value
                 ? System.Text.Json.JsonSerializer.Deserialize<MergedConversation[]>(value.GetRawText())?.SingleOrDefault() : null;
 
+        // A chat preference row as a client's replica writes it (LocalChatPreferenceStore's entry), and whether it is there now.
+        public string PreferenceKey(string chatId, string setting) => SharedRows.ChatPreferenceKey(Profile, chatId, setting);
+        public Task PreferAsync(string chatId, string setting, DateTimeOffset? at = null) => Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
+            [new SharedWrite(PreferenceKey(chatId, setting), System.Text.Json.JsonSerializer.SerializeToElement(
+                new LocalChatPreferenceStore.Entry(1, true, At: at?.ToUnixTimeMilliseconds()), LocalChatPreferenceStore.Writing))]));
+        public async Task<bool> PreferredAsync(string chatId, string setting) =>
+            (await Store.GetAsync(new StateGetParams([PreferenceKey(chatId, setting)]))).Rows.SingleOrDefault() is { Deleted: false, Value: not null };
+
         public void Dispose()
         {
             Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
@@ -416,6 +436,57 @@ internal static class ServerUnarchiveChecks
         await BarrierAsync(host.Feed, host.Provider, 1);
         Check((await shared.MergeNowAsync())!.Archived, "a replayed arrival returned the merge again");
         Console.WriteLine("PASS Host unarchive: a message to an archived merge returns the merge to the inbox with no client connected, once, asking the provider nothing");
+    }
+
+    private static async Task ArchivedHereWithNoClientAsync()
+    {
+        // Instagram cannot archive from here, so Message Link keeps its archive as a shared row. The server lifts it when a
+        // message arrives, with no client running, held to the arrival's time: a reply in Instagram before any client reads
+        // the conversation leaves it in the inbox, and a later archive by the person is never undone.
+        var provider = new Provider();
+        var chat = provider.Add("instagram:account:one", "single", archived: false);
+        using var shared = new SharedMerges();
+        await shared.PreferAsync(chat.Id, "Archived", provider.At.AddMinutes(-5));
+        await shared.PreferAsync(chat.Id, "Pinned");
+        using (var host = new Host(provider, merges: shared.Store))
+        {
+            host.Log.Start();
+            await Within(host.Feed.Started.Task);
+            await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
+            await ArriveAsync(host, chat.Id, readers: 1);
+            await Until(() => !shared.PreferredAsync(chat.Id, "Archived").Result, "the server to lift the archive kept here");
+            Check(provider.Mutations == 0, $"{provider.Mutations} unarchives asked of the service");
+            // Judged from memory: resolving could read the conversation from the service.
+            Check(provider.Peeked.Contains(chat.Id) && !provider.Resolved.Contains(chat.Id), "the arrival was resolved rather than found in memory");
+            Check(await shared.PreferredAsync(chat.Id, "Pinned"), "the pin went with the archive");
+            Check(host.Count("incoming unarchive via=host here=lifted") == 1, "no line for the lift");
+            // The person archives it again: the same arrival again changes nothing.
+            await shared.PreferAsync(chat.Id, "Archived", provider.At.AddMinutes(1));
+            await host.Feed.Emit(Arrival(chat.Id));
+            await BarrierAsync(host.Feed, host.Provider, 1);
+            Check(await shared.PreferredAsync(chat.Id, "Archived"), "a replayed arrival lifted the archive again");
+        }
+        // Nor after a restart that forgot the watermark: the arrival is older than the archive, so the archive stays.
+        using (var host = new Host(provider, merges: shared.Store))
+        {
+            host.Log.Start();
+            await Within(host.Feed.Started.Task);
+            await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
+            await ArriveAsync(host, chat.Id, readers: 1);
+            Check(await shared.PreferredAsync(chat.Id, "Archived"), "a replay after a restart undid a later archive");
+            Check(host.Count("incoming unarchive via=host here=unchanged") == 1, "no line for the archive left alone");
+        }
+        // A conversation not archived here resolves no message, so its service is asked nothing for it.
+        var open = provider.Add("instagram:account:two", "single", archived: false);
+        using (var host = new Host(provider, merges: shared.Store))
+        {
+            host.Log.Start();
+            await Within(host.Feed.Started.Task);
+            await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
+            await ArriveAsync(host, open.Id, readers: 1);
+            Check(!provider.Resolved.Contains(open.Id) && !provider.Peeked.Contains(open.Id), "a message looked up in a conversation not archived here");
+        }
+        Console.WriteLine("PASS Host unarchive: a message to an Instagram conversation archived here lifts that archive with no client connected, once, never over a later archive");
     }
 
     private static async Task MergeArrivalsAsync()

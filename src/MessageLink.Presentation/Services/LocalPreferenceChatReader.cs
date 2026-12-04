@@ -15,7 +15,11 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     ILocalContactNames? names = null, IChatSnoozes? snoozes = null, bool mergedOnly = false, Func<string, bool>? isInstagram = null,
     TimeProvider? clock = null, bool remembersSources = false) : IChatReader, ILinkPreviewLoader
 {
-    private readonly Func<string, bool> instagram = isInstagram ?? (static id => id.StartsWith("instagram:", StringComparison.Ordinal));
+    private readonly Func<string, bool> instagram = isInstagram ?? ArchivesHere;
+
+    /// <summary>Whether a conversation's archive is the one Message Link keeps (its service cannot archive from here): Instagram's, by the id's
+    /// service prefix, the same test as the Instagram backend's own. The server's lift on arrival asks it too.</summary>
+    public static bool ArchivesHere(string chatId) => chatId.StartsWith("instagram:", StringComparison.Ordinal);
     // The last copy the source gave of each conversation, as it gave it, numbered in the order read; null unless
     // remembersSources. Under `remembering`, with the profile they were read under: another profile's copies are let go.
     private readonly Dictionary<string, (ChatSummary Chat, long Version)>? sources = remembersSources ? new(StringComparer.Ordinal) : null;

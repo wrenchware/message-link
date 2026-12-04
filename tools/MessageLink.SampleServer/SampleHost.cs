@@ -94,7 +94,7 @@ internal sealed class SampleHost : IAsyncDisposable
         var watermarks = new PrivateState(new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(options.DataFolder, "Server", "state.db"), protector),
             () => shared.ProfileAsync());
         var source = ServerIncomingUnarchive.Over(history is null ? provider : history.Over(provider), provider, provider, journal,
-            new ServerUnarchive(watermarks, Merges: new SharedMergeMembership(shared)), log);
+            new ServerUnarchive(watermarks, Merges: new SharedMergeMembership(shared), ArchivesHere: new SharedArchivesHere(shared)), log);
         var events = new EventLog(source, history is null ? EventLog.DefaultCapacity : EventLog.DefaultCapacity * 2, log: log);
         history?.Attach(events);
         // As ProtocolServer.Create attaches a server's: rows filed under the pinned space key, and each commit put in the event log for every connection.

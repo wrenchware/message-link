@@ -52,8 +52,8 @@ internal static class SharedRowReads
         }
 
         // Never written: the one write a read makes, lifting an Instagram archive kept here for an arrival
-        // (LocalPreferenceChatReader.ArchivedHere), is each client's own when it reads that arrival. The server only
-        // judges it lifted.
+        // (LocalPreferenceChatReader.ArchivedHere), is each client's own when it reads that arrival, and the server's
+        // own lift on arrival is SharedArchivesHere's. Here it is only judged lifted.
         public Task SetAsync(string profile, string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default) => Task.CompletedTask;
     }
 

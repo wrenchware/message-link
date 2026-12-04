@@ -31,6 +31,18 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
     public Func<ChatSummary, ChatMessage, bool, CancellationToken, Task<bool>>? MergeArrived { get; init; }
 
     /// <summary>
+    /// For a conversation its service cannot archive from here and no merge shows: when Message Link's own archive of it
+    /// was made (<see cref="LocalPreferenceChatReader"/>'s archive here), or null when it has none. Null: no such archives.
+    /// </summary>
+    public Func<ChatSummary, CancellationToken, Task<DateTimeOffset?>>? ArchivedHereAt { get; init; }
+
+    /// <summary>
+    /// A new message arrived in a conversation archived here (<see cref="ArchivedHereAt"/>) and passed the watermark: the archive goes only if
+    /// it is still older than the message, so one the person made after it stays. True when the conversation returned to the inbox.
+    /// </summary>
+    public Func<ChatSummary, ChatMessage, CancellationToken, Task<bool>>? HereArrived { get; init; }
+
+    /// <summary>
     /// How the provider's unarchive is asked for, given the conversation and the arrival's id (<see cref="ArrivalId"/>, the same for every reader of the event
     /// and for a replay of it). Null asks the settings port; the host passes it through its operation journal under that id, and a client of a server sends
     /// it with that id, so its server's journal makes every ask for one arrival, the clients' and its own, one.
@@ -58,7 +70,11 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         if (since == DateTimeOffset.MaxValue) return default;
         var chatSettings = await settings.GetSettingsAsync(chatId, token);
         var group = MergeOf is null ? null : await MergeOf(chatSettings.Chat, token);
-        if (chatSettings.Chat.IsSpam || chatSettings.Chat.MemberChatIds.Count != 0 || group is null && !chatSettings.CanArchive) return default;
+        if (chatSettings.Chat.IsSpam || chatSettings.Chat.MemberChatIds.Count != 0) return default;
+        // A service that cannot archive from here has only Message Link's own archive to lift, which is read before any message is: an arrival in a
+        // conversation it does not hold resolves nothing (Instagram's resolution is budgeted).
+        var here = group is null && !chatSettings.CanArchive && ArchivedHereAt is not null ? await ArchivedHereAt(chatSettings.Chat, token) : null;
+        if (group is null && !chatSettings.CanArchive && here is null) return default;
         // A merge an arrival changes nothing in reads no message: resolving one can be a service read (Instagram's is budgeted).
         if (group is { Archived: false, SendingRoute: null }) return default;
 
@@ -66,7 +82,15 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         foreach (var id in change.Ids.Distinct(StringComparer.Ordinal))
         {
             ChatMessage message;
-            try { message = await messages.ResolveMessageAsync(chatId, id, token); }
+            // An archive kept here is lifted from memory alone: the arrival's time is all it needs, and resolving can read the conversation
+            // (Instagram's, past its budget for whole arrivals, when the conversation was opened before). One memory does not hold is left to
+            // the clients, whose list preview lifts it too.
+            try
+            {
+                message = here is not null && messages is IMessagePeek peek
+                    ? await peek.PeekAsync(chatId, id, token) ?? throw new KeyNotFoundException()
+                    : await messages.ResolveMessageAsync(chatId, id, token);
+            }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
             catch (Exception) { continue; } // A removed/unavailable message must not hide another arrival in the batch.
             if (message.ChatId != chatId || message.Id != id || message.IsOutgoing || message.IsHidden || message.IsDeleted ||
@@ -84,7 +108,7 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         // A newer text ends a merge's manual sending choice, in the inbox or not.
         if (group is { Archived: false }) { await MergeArrived!(chatSettings.Chat, newest, false, token); return default; }
         // Remember arrivals even in the inbox, so a later reaction cannot undo a deliberate archive.
-        if (!(group?.Archived ?? chatSettings.Chat.IsArchived)) return default;
+        if (!(group?.Archived ?? (here is not null || chatSettings.Chat.IsArchived))) return default;
         var at = await state.EpochAsync();
         var profile = at.Profile;
         if (profile is null) return default;
@@ -98,7 +122,7 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         // An ask under an id (a client of a server, or a server) needs the event to name the arrival; one that cannot is not asked for, and its
         // watermark is not written: the server, or the next arrival, returns the conversation.
         string? arrival = null;
-        if (group is null && Submit is not null && (arrival = ArrivalId(chatId, change.Ids)) is null)
+        if (group is null && here is null && Submit is not null && (arrival = ArrivalId(chatId, change.Ids)) is null)
         {
             var count = Interlocked.Increment(ref unnamed);
             try { Log?.Invoke($"incoming unarchive unnamed n={count}"); } catch (Exception) { /* a logger that fails must not fail the feed */ }
@@ -110,6 +134,7 @@ public sealed class IncomingMessageUnarchiver(IChatSettingsBackend settings, IMe
         token.ThrowIfCancellationRequested();
         if (!await at.StillAsync()) return default;
         if (group is not null) return await MergeArrived!(chatSettings.Chat, newest, true, token);
+        if (here is not null) return await HereArrived!(chatSettings.Chat, newest, token);
         var updated = Submit is null ? await settings.SetAsync(chatId, ChatSetting.Archived, false, token)
             : await Submit(chatId, arrival!, token);
         return !updated.IsArchived;

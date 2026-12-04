@@ -13,7 +13,11 @@ namespace MessageLink.Server;
 /// <param name="Merges">The clients' merges, the server's shared state's row: an arrival in a conversation a merge
 /// shows returns the merge, whose archive is that row's. <see cref="ProtocolServer.Create"/> gives them to a server
 /// that keeps a shared state and an identity; one without a shared state has no merges.</param>
-internal sealed record ServerUnarchive(PrivateState State, TimeProvider? Clock = null, SharedMergeMembership? Merges = null);
+/// <param name="ArchivesHere">The archives Message Link keeps for a service that cannot archive from here (Instagram), the
+/// clients' <c>chatpref:</c> rows in the same shared state: an arrival lifts one older than it. Given with
+/// <paramref name="Merges"/>.</param>
+internal sealed record ServerUnarchive(PrivateState State, TimeProvider? Clock = null, SharedMergeMembership? Merges = null,
+    SharedArchivesHere? ArchivesHere = null);
 
 /// <summary>
 /// The incoming unarchive: an archived conversation, or the archived merge that shows it, goes back to the inbox when a
@@ -28,9 +32,9 @@ internal sealed record ServerUnarchive(PrivateState State, TimeProvider? Clock =
 /// that was running when the server died is <c>outcome_unknown</c> after the restart, never made again. A merge's
 /// archive is lifted in the merges row by compare-and-set, so a person's change to the row meanwhile is never written
 /// over. Nothing here retries.</para>
-/// <para><b>What decides.</b> The service's archive is the router's to say (<c>chats.settings</c>). Instagram's "archive on
-/// this PC" (<c>chatpref:</c> rows) is never a service archive and lifts itself when a client reads a newer arrival, so
-/// the server reads no preference row. A conversation a merge shows is the merge's: its member stays as it is at its
+/// <para><b>What decides.</b> The service's archive is the router's to say (<c>chats.settings</c>). Instagram's archive
+/// is never a service archive but Message Link's own (<c>chatpref:</c> rows, <see cref="SharedArchivesHere"/>), lifted
+/// only while it is older than the arrival, so a later archive by the person stays. A conversation a merge shows is the merge's: its member stays as it is at its
 /// service. Merges that cannot be read leave the arrival alone, rather than return a member on its service under an
 /// archived merge.</para>
 /// <para><b>Never holding the feed.</b> Every event goes on to the log at once. The unarchive's own queue drops what
@@ -68,6 +72,21 @@ internal static class ServerIncomingUnarchive
                 var changed = await merges!.ArrivedAsync(chat, newest, lift, cancellationToken).ConfigureAwait(false);
                 Write(log, $"incoming unarchive via=host merge={(changed ? "changed" : "unchanged")} lift={(lift ? "yes" : "no")}");
                 return changed && lift;
+            },
+            ArchivedHereAt = options.ArchivesHere is not { } here ? null : async (chat, cancellationToken) =>
+            {
+                try { return await here.ArchivedAtAsync(chat, cancellationToken).ConfigureAwait(false); }
+                catch (Exception failure) when (failure is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    Write(log, $"incoming unarchive via=host here=unreadable error={failure.GetType().Name}");
+                    throw;
+                }
+            },
+            HereArrived = async (chat, newest, cancellationToken) =>
+            {
+                var lifted = await options.ArchivesHere!.ArrivedAsync(chat, newest, cancellationToken).ConfigureAwait(false);
+                Write(log, $"incoming unarchive via=host here={(lifted ? "lifted" : "unchanged")}");
+                return lifted;
             },
             Submit = (chatId, attempt, cancellationToken) => SubmitAsync(settings, journal, chatId, attempt, log, cancellationToken),
             Log = line => Write(log, line),

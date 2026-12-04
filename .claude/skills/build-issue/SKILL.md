@@ -42,7 +42,7 @@ risks you see and the bar below, never your conclusions. Every review brief also
 copy of steps or a rule that already exists elsewhere?
 
 **The bar.** A finding counts when it loses or doubles a message, acts on the wrong conversation or account, breaks a
-safety bound (a rate limit, a live account, privacy), crashes, or loses saved data. A race that needs two rare events
+safety bound (a rate limit, a live account, privacy), crashes, loses saved data, or shows a person a glitch. A race that needs two rare events
 at once counts only if it does one of those. A finding below the bar is one line in the report: no fix, no issue. Verify each finding against the code; fix the real ones and note why each other
 one doesn't hold. When two findings or fixes land on the same rule, the fix is the module that owns it, not another
 guard: in this change if the rule is this change's, otherwise an `architecture` issue. Two review rounds at most; a
@@ -69,9 +69,8 @@ A fix's comment says why, never which review or reviewer found it.
 - Push only after they pass, a full harness's push inside the `if` on its `ALL <n> checks passed` line. A failure:
   rerun once, then stop and report. If `origin/main` moved again before the push: a move only in `android/` or docs
   needs nothing (the push hook accepts it); any other move means rebase, rebuild and the harness again.
-- Builds that finish together land together: one full harness and one push for the batch. When another build is
-  running or waiting to push, commit on the branch and hand it to the landing that AGENTS.local.md describes, when
-  present, instead of running a harness of your own. A build never cuts a release.
+- Where AGENTS.local.md describes a landing, the build ends at a commit on its branch, after its `--only` suites: the
+  landing runs one full harness and one push for every waiting branch. A build never cuts a release.
 - Close the issue (and any the brief covers) with the commit.
 - Anything the change left out of a concept it touched (another platform's copy, a field left loose) that meets the
   bar is filed as a `ready-for-agent` issue with its category, or as the maintainer's question (step 3), before the

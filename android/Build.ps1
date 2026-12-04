@@ -30,7 +30,9 @@ foreach ($path in $env:JAVA_HOME, $env:ANDROID_HOME, $gradle) {
 if (-not $?) { throw 'The Tailscale node did not build.' }
 
 # Every build is numbered by the commit count, so Settings → About tells one build from another and each installs over the last.
-$count = & git -C $here rev-list --count HEAD
+# This repository started from one commit in place of the earlier history, whose builds reached 0.1.3695, so the count
+# starts above them: Android refuses a lower number over an installed build.
+$count = 3699 + [int](& git -C $here rev-list --count HEAD)
 
 if ($Play -or $Release) {
     # The upload key: made once, kept only in .local (lose it and Play support has to accept a new one), never committed or printed.

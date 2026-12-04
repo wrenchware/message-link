@@ -47,6 +47,9 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 - **One inbox** for Google Messages, Messenger, Google Voice, Instagram and Hermes Agent.
 - **Merged conversations.** Combine one person's chats from several services into one timeline. A reply goes out on the
   service they last wrote from.
+- **Google Voice calls and voicemail** in the conversation, with Google's transcript and the recording to play. A merged
+  conversation includes them too.
+- **Search across every service**, filtered by person, service, date or photos, links and files.
 - **Send later, undo send and Remind me later.**
 - **Private reading.** Read a conversation without sending a read receipt, service by service.
 - **Labels, pins, saved messages and drafts** that every device shares.
@@ -61,16 +64,19 @@ Website: https://wrenchware.github.io/message-link/ · [Downloads](https://wrenc
 - **Keyboard first.** <kbd>Ctrl+K</kbd> finds any command, <kbd>Ctrl+Tab</kbd> switches between recent conversations,
   and a global shortcut brings Message Link up from any app.
 - **Conversations in their own window**, with Keep on top.
+- **Send to Message Link** from File Explorer, and **Export conversation** as a web page or text.
 
 **Android**
 
 - **Material 3**, in your wallpaper's colors.
 - **Android Auto**, replies from notifications, and conversation shortcuts.
+- **Share to Message Link** from any app.
 
 **Terminal**
 
 - **`mlink`**, a chat console. Every service's messages arrive in one live scroll, with tab completion, pipes, `grep`,
-  aliases, a `/top` monitor and a full-screen conversation browser.
+  aliases, a `/top` monitor and a full-screen conversation browser. It has themes like phosphor green and amber, and
+  `/matrix`, `/fortune` and `/cowsay` for fun.
 
 ## Build
 

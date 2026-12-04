@@ -186,12 +186,10 @@ internal static class MultipleAccountChecks
                 heardAccount.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
                 messenger.Announce(new(RealtimeKind.ChatChanged, "messenger:first-synthetic"));
                 instagramAccount.Instagram!.Announce(new(RealtimeKind.ChatChanged, "instagram:synthetic"));
-                for (var waited = 0; !(heard.Any(change => change.ChatId == "messenger:synthetic" && change.Scope == heardAccount.Scope.ToString())
-                    && heard.Any(change => change.ChatId == "messenger:first-synthetic" && change.Scope == "messenger:")); waited += 10)
-                {
-                    if (waited >= 2000) throw new Exception("Multiple-account contract failed. A Messenger account's event, the first's or an added one's, was not heard under its scope.");
-                    await Task.Delay(10);
-                }
+                await Until(() => heard.Any(change => change.ChatId == "messenger:synthetic" && change.Scope == heardAccount.Scope.ToString())
+                    && heard.Any(change => change.ChatId == "messenger:first-synthetic" && change.Scope == "messenger:"),
+                    "a Messenger account's event, the first's or an added one's, being heard under its scope");
+                // Fixed: the feed gives no signal that it has heard everything; a duplicate would arrive after this wait.
                 await Task.Delay(200);
                 Check(heard.Count(change => change.ChatId == "messenger:first-synthetic") == 1, "the first account's event was heard twice");
                 Check(!heard.Any(change => change.ChatId == "instagram:synthetic"), "a held account's feed ran");
@@ -222,12 +220,9 @@ internal static class MultipleAccountChecks
             failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:after"));
             try
             {
-                for (var waited = 0; !(told.Any(change => change.Kind == RealtimeKind.Disconnected && change.Scope == failingScope)
-                    && told.Any(change => change.ChatId == "messenger:after" && change.Scope == failingScope)); waited += 10)
-                {
-                    if (waited >= 4000) throw new Exception("Multiple-account contract failed. An added account's failed feed was not said Disconnected and run again.");
-                    await Task.Delay(10);
-                }
+                await Until(() => told.Any(change => change.Kind == RealtimeKind.Disconnected && change.Scope == failingScope)
+                    && told.Any(change => change.ChatId == "messenger:after" && change.Scope == failingScope),
+                    "an added account's failed feed being said Disconnected and run again");
             }
             finally
             {
@@ -249,7 +244,8 @@ internal static class MultipleAccountChecks
             ServerComposition.Hold(pool, passive, null, google, instagramAccount, new RunFeed(instagramRan))!.RunAsync((_, _) => Task.CompletedTask, heldStop.Token),
             ServerComposition.Hold(pool, passive, null, google, heardAccount, new RunFeed(messengerRan))!.RunAsync((_, _) => Task.CompletedTask, heldStop.Token),
         };
-        await messengerRan.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(messengerRan.Task);
+        // Fixed: the Instagram poll that must not run yet gives no signal; only its absence after a while shows it waited.
         await Task.Delay(200);
         Check(!instagramRan.Task.IsCompleted, "an added Instagram account's poll ran before its restore");
         // An added account's restore takes its lifecycle lock, as the first account's does, and runs once: a second
@@ -263,20 +259,21 @@ internal static class MultipleAccountChecks
         try
         {
             restoring = restores.RestoreAddedAsync(CancellationToken.None);
+            // Fixed: a restore blocked on the lock gives no signal; it only does not finish.
             await Task.Delay(200);
             Check(!restoring.IsCompleted && !restoreLog.Contains(lockedLine), "an added account's restore went past its lifecycle lock");
         }
         finally { heardAccount.Lifecycle.Release(); }
-        await restoring.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(restoring);
         Check(restoreLog.Contains(lockedLine) && pool.Added.All(account => restoreLog.Any(line => line.Contains($"account={ProviderAccounts.Tag(account.Registration.Key)} outcome=not_saved", StringComparison.Ordinal))),
             "an added account's restore was not logged: " + string.Join(" | ", restoreLog));
         await heardAccount.Lifecycle.WaitAsync();
-        try { await restores.RestoreAddedAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2)); }
+        try { await Within(restores.RestoreAddedAsync(CancellationToken.None)); }
         finally { heardAccount.Lifecycle.Release(); }
         Check(restoreLog.Count(line => line == lockedLine) == 2, "an added account's second restore did not answer from the first");
         Check(!restoreLog.Any(line => pool.Added.Any(account => line.Contains(account.Registration.Key[..6], StringComparison.Ordinal))), "a restore line carries an account's slot key");
         Console.WriteLine("PASS An added account's restore waits for its lifecycle lock and runs once");
-        try { await instagramRan.Task.WaitAsync(TimeSpan.FromSeconds(2)); }
+        try { await Within(instagramRan.Task); }
         finally
         {
             heldStop.Cancel();
@@ -294,7 +291,7 @@ internal static class MultipleAccountChecks
             var ownSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]),
                 new MessengerAccount(messenger), new InstagramAccountLifecycle(instagram), restoreLog.Enqueue);
             restoreLog.Clear();
-            await ownSlot.RestoreAsync(instagramAccount, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(ownSlot.RestoreAsync(instagramAccount, CancellationToken.None));
             Check(restoreLog.Count == 1 && restoreLog.Single().StartsWith("server restore provider=instagram account=", StringComparison.Ordinal)
                 && !restoreLog.Single().EndsWith("outcome=not_saved", StringComparison.Ordinal), "an added Instagram account's own saved session was not restored: " + string.Join(" | ", restoreLog));
         }
@@ -308,12 +305,12 @@ internal static class MultipleAccountChecks
         await heardAccount.Lifecycle.WaitAsync();
         try
         {
-            var refused = await restarts.RestartAsync(heardAccount.Scope.ToString(), false, false).WaitAsync(TimeSpan.FromSeconds(2));
+            var refused = await Within(restarts.RestartAsync(heardAccount.Scope.ToString(), false, false));
             Check(refused is { Outcome: "refused", Code: "busy" } && restarter.Calls == 0, "an added account's restart waited for its lifecycle, or went past it");
         }
         finally { heardAccount.Lifecycle.Release(); }
         restarter.Held = heardAccount.Lifecycle;
-        Check((await restarts.RestartAsync(heardAccount.Scope.ToString(), false, false).WaitAsync(TimeSpan.FromSeconds(2))).Outcome == "reconnected"
+        Check((await Within(restarts.RestartAsync(heardAccount.Scope.ToString(), false, false))).Outcome == "reconnected"
             && restarter.Calls == 1 && restarter.HeldWhileCalled && heardAccount.Lifecycle.CurrentCount == 1, "a free added account's restart did not hold its lock");
         var firstLock = pool.FirstLifecycle("messenger");
         await firstLock.WaitAsync();
@@ -321,11 +318,12 @@ internal static class MultipleAccountChecks
         try
         {
             waiting = restarts.RestartAsync("messenger:", false, false);
+            // Fixed: a restart blocked on the lifecycle lock gives no signal; it only does not finish.
             await Task.Delay(100);
             Check(!waiting.IsCompleted, "the first account's restart no longer waits for its lifecycle");
         }
         finally { firstLock.Release(); }
-        await waiting.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(waiting);
         Console.WriteLine("PASS A restart of an added account is answered busy while its lifecycle is held, and holds the lock when it runs");
         await BackupAsync(root, protector, pool);
         await NativeAuthenticationChecks.RunAsync();
@@ -363,7 +361,7 @@ internal static class MultipleAccountChecks
         Check(BackendShutdown.AccountStops(recovered).Select(stop => stop.Name).SequenceEqual(new[] { "google", "messenger", "instagram", $"messenger:{recoverable.Key}" }));
         // With no helper running, each stop finishes at once and leaves nothing open.
         var stopping = System.Diagnostics.Stopwatch.StartNew();
-        await Task.WhenAll(stops.Select(stop => stop.Stop())).WaitAsync(TimeSpan.FromSeconds(3));
+        await Within(Task.WhenAll(stops.Select(stop => stop.Stop())));
         Check(stopping.Elapsed < TimeSpan.FromSeconds(1) && pool.Added.All(account => account.Instagram?.IsConnected != true), "an added account's stop waited with no helper running");
         var shutdown = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "BackendShutdown.cs"));
         Check(shutdown.Contains(".. AccountStops(provider.GetRequiredService<ProviderAccounts>()),", StringComparison.Ordinal)
@@ -549,14 +547,6 @@ internal static class MultipleAccountChecks
         added.Messenger!.Typing.Clock = clock;
         using var stop = new CancellationTokenSource();
         var watching = DrainAsync(new TypingRouter(owners, new ComposerActivity()) { Accounts = pool }.WatchAsync(stop.Token));
-        async Task Until(Func<bool> done, string what)
-        {
-            for (var waited = 0; !done(); waited += 10)
-            {
-                if (waited >= 2000) throw new Exception("Multiple-account contract failed. " + what);
-                await Task.Delay(10);
-            }
-        }
         try
         {
             // Its watch polls on its own timer (one tick reads the time once)...
@@ -565,6 +555,7 @@ internal static class MultipleAccountChecks
             // ...until it is removed, and then not again.
             await Until(() => clock.Timers == 0, "a removed account's typing timer still runs");
             var reads = clock.Reads;
+            // Fixed: a timer that no longer runs gives no signal; only its silence over a few ticks shows it.
             await Task.Delay(400);
             Check(clock.Reads == reads && !watching.IsCompleted, "a removed account's typing is still polled, or the whole watch ended with it");
         }

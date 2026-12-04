@@ -82,6 +82,7 @@ internal static class ViewModelFixChecks
             var waiting = model.Chats.Single(r => r.Chat.Id == "b");
             reader.Pending["b"].SetResult(new([Message("b", "visible")], false, null, null));
             await Until(() => waiting.Preview == "visible b");
+            // Fixed: a trailing redraw that finds nothing wanted says nothing and gives no signal that it ran.
             await Task.Delay(400);
             context.Pump();
             // The fill has ended, so a trailing redraw it may have left finds nothing wanted and says nothing.
@@ -163,6 +164,7 @@ internal static class ViewModelFixChecks
             history.Timed += (_, line) => lines.Add(line);
             var opening = history.OpenAsync(reader.Chats["c"]);
             await Until(() => reader.Pending.ContainsKey("c"));
+            // Fixed: the read is parked on its pending answer and gives no signal that anything else could happen.
             await Task.Delay(50);
             Check(!opening.IsCompleted && Shows(history, "h1", "h2") && history.Messages.Count == 2);
             reader.Pending["c"].SetResult(new([At_("h1", 1), At_("h2", 2)], false, null, null));
@@ -322,11 +324,6 @@ internal static class ViewModelFixChecks
         var model = new ChatListViewModel(reader, state, merges, follower: new NamedRows());
         await model.RefreshCommand.ExecuteAsync(null);
         return (model, merges, reader);
-    }
-    private static async Task Until(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!condition()) await Task.Delay(10, timeout.Token);
     }
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"View model fix assertion failed at line {line}"); }

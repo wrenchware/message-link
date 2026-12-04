@@ -48,7 +48,7 @@ internal static class ScheduledModuleChecks
         // Refused, and the replica read again.
         var read = link.HoldNext(Verb.Read);
         Check(!await rig.Scheduled.CancelAsync(cached.Id));
-        await read.Reached.WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(read.Reached);
         read.Release();
         Check(await rig.Scheduled.TakeForEditAsync(cached.Id) is null);
         Check(!await rig.Scheduled.SendNowAsync(cached.Id));

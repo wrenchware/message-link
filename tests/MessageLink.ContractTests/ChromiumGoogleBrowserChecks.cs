@@ -238,7 +238,7 @@ internal static class ChromiumGoogleBrowserChecks
             await Task.Delay(20);
             done.TrySetResult(queue.OnThread);
         }));
-        Check(await done.Task.WaitAsync(TimeSpan.FromSeconds(5)) && order.SequenceEqual([1, 2]) && !queue.OnThread, "an await left the queue's thread");
+        Check(await Within(done.Task) && order.SequenceEqual([1, 2]) && !queue.OnThread, "an await left the queue's thread");
         Check(lines.SequenceEqual(["server sign-in queue failed type=InvalidOperationException"]), string.Join(" | ", lines));
         queue.Dispose();
         Check(!queue.TryEnqueue(() => { }), "a closed queue took work");
@@ -470,6 +470,7 @@ internal static class ChromiumGoogleBrowserChecks
             // starts nothing.
             var queued = new ChromiumGoogleBrowser(fake, _ => { }) { PageBudget = TimeSpan.FromMilliseconds(900), QueueBudget = TimeSpan.FromMilliseconds(250), CloseBudget = TimeSpan.FromMilliseconds(200) };
             var holding = queued.RefreshAsync(GoogleSignInProfile.VoiceService, first.Id, CancellationToken.None);
+            // Fixed: the first run taking the browser gives no signal that it holds it; the second must be asked while it does.
             await Task.Delay(100);
             var behind = await queued.RefreshAsync(GoogleSignInProfile.VoiceService, second.Id, CancellationToken.None);
             Check(behind.Reason == "gate_timeout" && fake.Launches == 3, behind.Reason);

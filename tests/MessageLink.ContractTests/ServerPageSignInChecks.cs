@@ -37,23 +37,11 @@ internal static class ServerPageSignInChecks
         if (!value) throw new Exception($"Assertion failed at ServerPageSignInChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var limit = DateTime.UtcNow.AddSeconds(4);
-        while (!condition())
-        {
-            if (DateTime.UtcNow > limit) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
     private static async Task<Exception?> Catch(Func<Task> call)
     {
         try { await call(); return null; }
         catch (Exception failure) { return failure; }
     }
-
-    private static Task<T> Within<T>(Task<T> task) => task.WaitAsync(TimeSpan.FromSeconds(4));
 
     // ---- The server's browser, scripted ----
 
@@ -233,7 +221,7 @@ internal static class ServerPageSignInChecks
             var query = path == ServerPage.SignInSocketPath ? $"?service={Uri.EscapeDataString(service)}" + (token is null ? "" : "&form=" + Uri.EscapeDataString(token)) + (grant is null ? "" : "&grant=" + Uri.EscapeDataString(grant)) : "";
             try
             {
-                await socket.ConnectAsync(new Uri($"wss://127.0.0.1:{Host.Port}{path}{query}"), CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(socket.ConnectAsync(new Uri($"wss://127.0.0.1:{Host.Port}{path}{query}"), CancellationToken.None));
                 return (socket, HttpStatusCode.SwitchingProtocols);
             }
             catch (WebSocketException)
@@ -436,7 +424,7 @@ internal static class ServerPageSignInChecks
             if (holdInput)
             {
                 await SendAsync(page, new { events = new object[] { new { kind = "text", text = Typed } } });
-                await site.Port.InputStarted.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(site.Port.InputStarted.Task);
             }
             Check(await site.LogoutAsync(cookie, token) == HttpStatusCode.SeeOther);
             // The server is either receiving or inside a browser input call; both must leave the close reply readable.
@@ -472,7 +460,7 @@ internal static class ServerPageSignInChecks
             // The page's Connect list says so too.
             var (_, home) = await site.GetAsync("/", cookie);
             Check(home.Contains("Another sign-in is open on this page", StringComparison.Ordinal), "the Accounts card does not say a sign-in is open");
-            await first.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(first.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None));
         }
 
         // Closing the socket is Cancel: the browser sees it, nothing is connected, and the page may start again at
@@ -485,7 +473,7 @@ internal static class ServerPageSignInChecks
         {
             var shown = Received.From(again);
             await Until(() => site.Port.Requests.Count == 2 && shown.Pictures.Count > 0, "the next sign-in");
-            await again.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(again.CloseAsync(WebSocketCloseStatus.NormalClosure, null, CancellationToken.None));
         }
         await Until(() => site.Services.SignIns.OpenOn is null, "the second cancel");
 

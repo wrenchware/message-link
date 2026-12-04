@@ -192,7 +192,7 @@ internal static class PrivateReadingChecks
             await chats.RefreshCommand.ExecuteAsync(null);
             Check(chats.UnreadChatCount == 1 && chats.Chats.Single().HasUnread && chats.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
             await ReadAsViewDoesAsync(chats, gate, chat);
-            await marks.Settled.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(marks.Settled);
             // Read here: the row, the badge count and the tray's list; the service was told nothing.
             Check(router.Reads.Count == 0 && reading.WithheldReads == 1);
             Check(!chats.Chats.Single().HasUnread && chats.UnreadChatCount == 0 && chats.UnreadChats.Count == 0);
@@ -224,7 +224,7 @@ internal static class PrivateReadingChecks
             // The service catches up (read on the phone): the mark has nothing left to cover and goes.
             reader.Chats = [newer with { UnreadCount = 0, ReadUpTo = newer.LastActivity }];
             await chats.RefreshCommand.ExecuteAsync(null);
-            await restartedMarks.Settled.WaitAsync(TimeSpan.FromSeconds(4));
+            await Within(restartedMarks.Settled);
             Check(restartedMarks.Through(chat.Id) is null && restartedMarks.Count == 0 && chats.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
         }
         Check((await state.ProfileAsync()) is { } saved && (await state.ReadAsync<Dictionary<string, DateTimeOffset>>(saved, "preferences", "read-here"))?.Count == 0);

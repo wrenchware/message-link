@@ -27,7 +27,6 @@ internal static partial class ServerScheduledChecks
     private const string Chat = "google-direct:thread";
     private const string Words = "synthetic scheduled words for the server";
     private static readonly DateTimeOffset Start = new(2026, 10, 9, 10, 0, 0, TimeSpan.Zero);
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     public static bool Owns(string method) => method.StartsWith("scheduled.", StringComparison.Ordinal) || method == ProtocolMethods.RefusedDismiss;
 
@@ -741,7 +740,7 @@ internal static partial class ServerScheduledChecks
             new(null, null, null, null, new Dictionary<string, bool?>()));
         // A privately reads on A; the real replica carries that mark to B. The provider still reports unread and
         // supplies no read watermark.
-        firstMarks.Mark(Chat, arrival); await firstMarks.Settled.WaitAsync(TimeSpan.FromSeconds(4));
+        firstMarks.Mark(Chat, arrival); await Within(firstMarks.Settled);
         await Until(() => secondMarks.Through(Chat) == arrival, "the other device's shared private read");
         await observer.ObserveAsync(new(RealtimeKind.MessageChanged, Chat, ["arrival"], IsNewMessage: true), default);
         Check(notifications.Shown == 0 && host.Provider.ReadMarks == 0 && host.Provider.Sends == 0, "queued arrival ignored the shared private read");
@@ -751,7 +750,7 @@ internal static partial class ServerScheduledChecks
         var permissionAsks = host.Provider.PermissionAsks;
         var pending = observer.ObserveAsync(new(RealtimeKind.MessageChanged, Chat, ["newer"], IsNewMessage: true), default);
         await Until(() => host.Provider.PermissionAsks > permissionAsks, "the notification's action lookup");
-        firstMarks.Mark(Chat, newer); await firstMarks.Settled.WaitAsync(TimeSpan.FromSeconds(4));
+        firstMarks.Mark(Chat, newer); await Within(firstMarks.Settled);
         await Until(() => secondMarks.Through(Chat) == newer, "the read arriving during notification lookup");
         host.Provider.PermissionGate.SetResult(); await pending;
         Check(notifications.Shown == 0 && host.Provider.ReadMarks == 0 && host.Provider.Sends == 0);
@@ -930,6 +929,7 @@ internal static partial class ServerScheduledChecks
         }
         // Every client is closed: nothing is connected to the server at all.
         host.Sever();
+        // Fixed: Sever gives no signal that the server has seen every connection end.
         await Task.Delay(30);
         await host.MoveAsync(TimeSpan.FromMinutes(20));
         await Until(() => host.Provider.Sends == 1, "the host to send by itself");
@@ -1039,6 +1039,7 @@ internal static partial class ServerScheduledChecks
         host.LiveKey = () => LocalKey;
         using var old = new ProtocolClient(host.Connect, "0.0.0-test", protocol: ProtocolVersion.Hermes - 1);
         var sendNow = old.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledSendNow, new ScheduledCommandParams("sn-old-hermes", created.Id!, created.Rev));
+        // Fixed: the older client's request is parked behind the held save with no signal that it got there.
         await Task.Delay(200);
         save!.SetResult();
         Check((await cancel).Status == ScheduledStatuses.Refused, "the cancel's save did not fail");
@@ -1178,6 +1179,7 @@ internal static partial class ServerScheduledChecks
         // The server returns: nothing the client was refused happens by itself.
         host.Down = false;
         await Until(() => device.Client.IsConnected, "the client to reconnect");
+        // Fixed: a refused command that reached the host would arrive after the reconnect; nothing signals it did not.
         await Task.Delay(100);
         var rows = await host.RowsAsync();
         Check(rows.Length == 1 && rows[0].Id == item.Id && rows[0].State == ScheduledSendState.Waiting && host.Journal.Count == journaled, "a refused command reached the host after all");
@@ -1555,7 +1557,7 @@ internal static partial class ServerScheduledChecks
         await Until(() => host.Lines.Count("^scheduled start failed error=IOException retry_s=5$") == 1, "the first start to fail");
         Check(!starting.IsCompleted);
         host.Clock.Advance(TimeSpan.FromSeconds(5));
-        await starting.WaitAsync(Patience);
+        await Within(starting);
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-retry", Chat, Words, Start.AddMinutes(1)));
         Check(created.Status == ScheduledStatuses.Done);
         await host.MoveAsync(TimeSpan.FromMinutes(1));
@@ -1762,6 +1764,7 @@ internal static partial class ServerScheduledChecks
         var hold = host.HoldKey();
         var starting = host.Scheduled!.StartAsync();
         var replay = host.Scheduled.CreateAsync(request);
+        // Fixed: the replayed create is parked on the held key read with no signal that it got there.
         await Task.Delay(300);
         hold.SetResult();
         await starting;
@@ -1782,8 +1785,10 @@ internal static partial class ServerScheduledChecks
         var made = await host.Scheduled.CreateAsync(request);
         var hold = host.HoldKey();
         var replay = host.Scheduled.CreateAsync(request);
+        // Fixed: the replayed create is parked on the held key read with no signal that it got there.
         await Task.Delay(300);
         var cancel = host.Scheduled.CancelAsync(new(ProtocolClient.NewOperationId(), made.Id!, made.Rev));
+        // Fixed: the cancel is parked behind the same held key read with no signal that it got there.
         await Task.Delay(300);
         hold.SetResult();
         var cancelled = await cancel;

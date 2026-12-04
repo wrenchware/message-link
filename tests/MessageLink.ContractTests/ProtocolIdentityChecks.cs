@@ -228,18 +228,6 @@ internal static class ProtocolIdentityChecks
         finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
     }
 
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException(what + " never held");
-            await Task.Delay(10);
-        }
-    }
-
-    private static Task Until(Func<bool> condition, string what) => Until(() => Task.FromResult(condition()), what);
-
     private static async Task ConservativeAsync()
     {
         // No state and no memory: unknown capability means unavailable. Not paired, no key, no account.

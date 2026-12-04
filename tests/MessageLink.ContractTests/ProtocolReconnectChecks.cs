@@ -32,8 +32,6 @@ internal static class ProtocolReconnectChecks
         await ConnectionStateAsync();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
-
     // The least a send's fake backend does that matters here: it stops where the test says, and finishes whether or not
     // it was cancelled.
     private sealed class Idle : IRealtimeFeed
@@ -298,6 +296,7 @@ internal static class ProtocolReconnectChecks
             Check(outcomes.All.Single().Verdict == OperationVerdict.Unknown);
             var asked = host.Count(ProtocolMethods.OpsStatus);
             Check(asked >= 3, "asked " + asked + " times");
+            // Fixed: asking after the answer would show as more asks after a moment; the client gives no signal that it stopped.
             await Task.Delay(100);
             Check(host.Count(ProtocolMethods.OpsStatus) == asked, "still asking after the answer");
             await Until(() => host.Logged("^ops reconcile asked=1 done=0 failed=0 unknown=1$"));
@@ -791,6 +790,7 @@ internal static class ProtocolReconnectChecks
             await journal.CarryAsync(new InterruptedSend("local:carried", "chat-1", DateTimeOffset.UtcNow, null, null, null, "op-failed"));
             Check(journal.ForChat("chat-1").Count == 1);
             source.Raise(new OperationOutcome("op-failed", OperationVerdict.Failed, null, "Not sent."));
+            // Fixed: a wrongly cleared warning would show after a moment; nothing signals that it did not.
             await Task.Delay(100);
             Check(journal.ForChat("chat-1").Count == 1, "a failed answer cleared the warning of a send that never went");
             Check(source.Listeners == 1, "a listener from a disposed record was left behind");
@@ -853,6 +853,7 @@ internal static class ProtocolReconnectChecks
                 RefusedReconnectDelay = TimeSpan.FromMilliseconds(100), MaxRefusedReconnectDelay = TimeSpan.FromMilliseconds(400),
             };
             await Catch(() => client.ConnectAsync());
+            // Real time passes on purpose: the pace of an ordinary loss is attempts per 600 ms.
             await Task.Delay(600);
             Check(Volatile.Read(ref attempts) >= 10, "an ordinary loss was slowed: " + attempts);
         }
@@ -879,6 +880,7 @@ internal static class ProtocolReconnectChecks
                 RefusedReconnectDelay = TimeSpan.FromMinutes(10), MaxRefusedReconnectDelay = TimeSpan.FromMinutes(10),
             };
             await Catch(() => client.ConnectAsync());
+            // Fixed: a refused client's pause gives no signal; a stray attempt would come after a moment.
             await Task.Delay(150);
             Check(Volatile.Read(ref attempts) == 1 && !client.IsConnected, "a refused client tried again inside its pause: " + attempts);
             Volatile.Write(ref refusing, false);

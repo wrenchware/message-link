@@ -107,7 +107,7 @@ internal static class SharedRowConvergenceChecks
                 var cut = devices.Where(_ => plan.Next(3) == 0).ToList();
                 foreach (var device in cut) device.Peer.Cut();
                 var steps = devices.Select(device => (device, count: 3 + plan.Next(5))).ToList();
-                await Task.WhenAll(steps.Select(step => Task.Run(() => WorkAsync(step.device, step.count, removed, marks)))).WaitAsync(StepLimit);
+                await Within(Task.WhenAll(steps.Select(step => Task.Run(() => WorkAsync(step.device, step.count, removed, marks)))));
                 foreach (var device in cut) device.Peer.Mend();
                 await ConvergedAsync(devices, host, seed, round, removed, marks);
             }
@@ -275,13 +275,11 @@ internal static class SharedRowConvergenceChecks
         return new(sync.Epoch, sync.Rev, shapes, book, merges);
     }
 
-    private static readonly TimeSpan StepLimit = TimeSpan.FromSeconds(4);
-
     // A device's own work is settled when its labels, merges and read-here marks say so (the shared row's settled
     // signal: nothing unconfirmed, nothing being written or waiting out a write delay). Bounded, so work that never
     // ends fails the round rather than holding it.
     private static Task OwnWorkSettledAsync(Device device) =>
-        Task.WhenAll(device.Peer.Labels.Settled, device.Peer.Merges.Settled, device.Reads.Settled).WaitAsync(StepLimit);
+        Within(Task.WhenAll(device.Peer.Labels.Settled, device.Peer.Merges.Settled, device.Reads.Settled), "a device's own work settling");
 
     // Every device has settled its own work and its replica holds the server's latest position, still settled after
     // that was seen, and the server did not move meanwhile. A replica records the position before its stores have

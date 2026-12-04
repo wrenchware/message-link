@@ -13,7 +13,6 @@ using MessageLink.Core.Services;
 internal static partial class HermesTurnReportChecks
 {
     private const string Chat = "hermes:mltest";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
     // Written by number: as literals they would be line breaks in the source.
     private const char LineSeparator = (char)0x2028, ParagraphSeparator = (char)0x2029, Replacement = (char)0xFFFD;
     private static readonly DateTimeOffset Start =new(2026, 11, 16, 12, 0, 0, TimeSpan.Zero);
@@ -55,26 +54,6 @@ internal static partial class HermesTurnReportChecks
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at HermesTurnReportChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
     }
 
     // ---- The rig ----
@@ -294,6 +273,7 @@ internal static partial class HermesTurnReportChecks
         var replies = rig.Replies;
         var receipt = await rig.Backend.SendTextAsync(Chat, "first try");
         Check(receipt.PendingMessageId is { Length: > 0 }, "the send answered");
+        // Real time passes on purpose: past the 100 ms AcceptWait, to show the run is still held.
         await Task.Delay(250);
         Check(rig.Replies == replies, "still held after AcceptWait");
         hold.SetResult();

@@ -514,11 +514,13 @@ internal static class PushChecks
             Check(opened is { Kind: "sync", ChatId: var woke, Title: null, Text: null } && woke == chat, "the wake is a sync of the burst's conversation, with no words");
             Check(lines.Any(line => line.StartsWith("push sent kind=sync") && line.EndsWith(" urgent=yes")), "the wake is logged as urgent");
             await Send();
+            // Fixed: the burst's wake timer gives no signal when it decides to send nothing.
             await Task.Delay(600);
             Check(Urgent() == 1 && transport.Sent.Count == 5, "a second burst within the spacing gets its normal sync and no second wake");
             notifier.BurstSpacing = TimeSpan.Zero;
             front = true;
             await Send();
+            // Fixed: the burst's wake timer gives no signal when it decides to send nothing.
             await Task.Delay(600);
             Check(Urgent() == 1, "a phone in front gets no wake");
             front = false;
@@ -666,7 +668,7 @@ internal static class PushChecks
                 // The log ending (the server stopping) ends the reading, rather than leaving it to spin on an ended
                 // feed.
                 events.Dispose();
-                Check(await Task.WhenAny(notifier.Reading, Task.Delay(TimeSpan.FromSeconds(2))) == notifier.Reading, "the reading ends with the log");
+                await Within(notifier.Reading, "the reading ending with the log");
             }
             // At the next start the row nothing can be sealed to is let go too.
             var again = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
@@ -1017,7 +1019,6 @@ internal static class PushChecks
         await using var server = new NetworkRig.Server(extend: services => services with { Events = events, Admin = new ServerPageChecks.Admin() },
             configure: options => options with { PushFolder = Path.Combine(Path.GetTempPath(), "messages-push-wire-" + Guid.NewGuid().ToString("N")), PushHandler = google });
         await server.StartAsync();
-        var patience = TimeSpan.FromSeconds(4);
         var lines = new StateImportChecks.Lines();
         var roots = new List<string>();
         ProtocolClient ClientAt(string name, int protocol)
@@ -1033,12 +1034,12 @@ internal static class PushChecks
         try
         {
             using var phone = ClientAt("Pixel", ProtocolVersion.PushTest);
-            await phone.ConnectAsync().WaitAsync(patience);
+            await Within(phone.ConnectAsync());
             using var older = ClientAt("Old phone", ProtocolVersion.PushTest - 1);
-            await older.ConnectAsync().WaitAsync(patience);
-            var phoneFeed = await phone.SubscribeEventsAsync(null, null).WaitAsync(patience);
-            var olderFeed = await older.SubscribeEventsAsync(null, null).WaitAsync(patience);
-            Check(!(await phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer).WaitAsync(patience)).Available, "offered while off");
+            await Within(older.ConnectAsync());
+            var phoneFeed = await Within(phone.SubscribeEventsAsync(null, null));
+            var olderFeed = await Within(older.SubscribeEventsAsync(null, null));
+            Check(!(await Within(phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer))).Available, "offered while off");
 
             // Turned on from the page: the phone of 27 is told, and asks again; the one of 26 is not (a marker after it
             // says it was passed over).
@@ -1048,23 +1049,23 @@ internal static class PushChecks
             async Task<List<string>> SignalsUntilMarker(ClientEvents feed)
             {
                 var seen = new List<string>();
-                while (await feed.ReadAsync().WaitAsync(patience) is { } item)
+                while (await Within(feed.ReadAsync()) is { } item)
                     if (item.Signal is { } signal) { if (signal.Name == AccountSignals.Sims) break; seen.Add(signal.Name); }
                 return seen;
             }
             Check((await SignalsUntilMarker(phoneFeed)).SequenceEqual([AccountSignals.Push]), "a phone of 27 was not told pushes turned on");
             Check((await SignalsUntilMarker(olderFeed)).Count == 0, "a phone of 26 was told a word it does not know");
-            Check((await phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer).WaitAsync(patience)) is { Available: true, ProjectId: "test-project" }, "not offered once on");
+            Check((await Within(phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer))) is { Available: true, ProjectId: "test-project" }, "not offered once on");
             using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             var point = WebPushEncryption.Point(key);
-            await phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)).WaitAsync(patience);
+            await Within(phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
+                new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
             // The old phone is a development copy the project lacks: its report is taken at 26 too (phones already send
             // it).
-            await older.CallAsync<PushOffer>(ProtocolMethods.PushOffer).WaitAsync(patience);
-            await older.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
-                new PushRegisterParams("", "com.wrenchware.messages.dev", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)).WaitAsync(patience);
+            await Within(older.CallAsync<PushOffer>(ProtocolMethods.PushOffer));
+            await Within(older.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
+                new PushRegisterParams("", "com.wrenchware.messages.dev", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
 
             // The test, answered by the phone over the wire.
             var pixel = server.Host.Devices.List(null).Single(device => device.Name == "Pixel");
@@ -1076,15 +1077,15 @@ internal static class PushChecks
             Check(opened.Kind == "test" && (string?)message["token"] == "token-pixel", "the test push");
             var unsupported = 0;
             foreach (var call in new Func<Task>[] { () => older.CallAsync<PushTestShownParams, Done>(ProtocolMethods.PushTestShown, new(opened.MessageId!)), () => older.CallAsync<PushStatus>(ProtocolMethods.PushStatusRead) })
-                try { await call().WaitAsync(patience); } catch (NotSupportedException) { unsupported++; }
+                try { await Within(call()); } catch (NotSupportedException) { unsupported++; }
             Check(unsupported == 2 && server.Host.PushHealth.Test!.State == PushTestState.Waiting, "a client of 26 was served protocol 27's push methods");
-            Check(await Throws<Exception>(() => phone.CallAsync<PushTestShownParams, Done>(ProtocolMethods.PushTestShown, new(new string('x', PushLimits.TestId + 1))).WaitAsync(patience)),
+            Check(await Throws<Exception>(() => Within(phone.CallAsync<PushTestShownParams, Done>(ProtocolMethods.PushTestShown, new(new string('x', PushLimits.TestId + 1))))),
                 "an id past the limit");
-            await phone.CallAsync<PushTestShownParams, Done>(ProtocolMethods.PushTestShown, new(opened.MessageId!)).WaitAsync(patience);
+            await Within(phone.CallAsync<PushTestShownParams, Done>(ProtocolMethods.PushTestShown, new(opened.MessageId!)));
             Check(server.Host.PushHealth.Test is { State: PushTestState.Shown, Name: "Pixel" }, "the phone's answer over the wire");
 
             // push.status: the same words the page shows.
-            var status = await phone.CallAsync<PushStatus>(ProtocolMethods.PushStatusRead).WaitAsync(patience);
+            var status = await Within(phone.CallAsync<PushStatus>(ProtocolMethods.PushStatusRead));
             Check(status is { Available: true, LastSent: not null, Phones: [{ Name: "Old phone", State: PushPhoneStates.MissingApp, Package: "com.wrenchware.messages.dev" }, { Name: "Pixel", State: PushPhoneStates.On }] },
                 "the status: " + JsonSerializer.Serialize(status, ProtocolJson.Options));
             Check(server.Lines.All.Concat(lines.All).All(line => !line.Contains("token-pixel", StringComparison.Ordinal) && !line.Contains("test-project", StringComparison.Ordinal)), "a token or a project reached a log");
@@ -1107,16 +1108,6 @@ internal static class PushChecks
         Check(new PushStatus(true, now.AddHours(-30), [new PushPhone("Pixel", PushPhoneStates.Failing, 1, PushFailureReasons.Unreachable)]).Summary(now)
             == "On, last sent yesterday · 1 phone signed up · Pixel: 1 failed (Google couldn't be reached).");
         Console.WriteLine("PASS The pushes' one line says off, or on with when one last went, how many phones signed up and each failing (with its reason), missing its app or never signed up; the dot is green only when every phone is fine");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(4)) throw new Exception("Never held: " + what);
-            await Task.Delay(20);
-        }
     }
 
     private static async Task<bool> Throws<T>(Func<Task> action) where T : Exception

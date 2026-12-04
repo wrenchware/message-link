@@ -97,7 +97,7 @@ internal static class LinuxInstagramChecks
             Check(Volatile.Read(ref spawned) == 0 && HelperConnection.LiveCount == live, "a helper was started");
             Check(host.Journal.RunningCount == 0);
             clientEnd.Close();
-            await serving.WaitAsync(TimeSpan.FromSeconds(5));
+            await Within(serving);
         }
         finally
         {
@@ -210,16 +210,6 @@ internal static class LinuxInstagramChecks
     {
         try { await call(); return null; }
         catch (Exception failure) { return failure; }
-    }
-
-    private static async Task Until(Func<bool> condition)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("the host's first state never came");
-            await Task.Delay(5);
-        }
     }
 
     private static string Temporary()

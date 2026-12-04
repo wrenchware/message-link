@@ -35,6 +35,7 @@ internal static class SendEchoChecks
         history2.AttachOutbox(outbox2);
         await history2.OpenAsync(accepting.Chat);
         _ = outbox2.SendAsync("c", "hello");
+        // Fixed: the send gives no signal that it has begun; the network's copy must arrive while it is under way.
         await Task.Delay(50);
         accepting.Rows = [new("real1", "c", "me", null, DateTimeOffset.UtcNow, "z1", "hello", "text", true, false, false, null, null, [], [],
             new("PENDING", null, null, null, new Dictionary<string, bool?>()))];

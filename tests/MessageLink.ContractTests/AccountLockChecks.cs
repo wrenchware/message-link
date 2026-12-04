@@ -20,10 +20,11 @@ internal static class AccountLockChecks
         var encrypted = served.EnableEncryptedAfterSignInAsync();
         _ = served.State;
         await served.DescribeAsync();
+        // Fixed: a sign-in blocked on the lock gives no signal; it only does not finish.
         await Task.Delay(50);
         Check(inner.Mutations == 0 && !connect.IsCompleted && !restore.IsCompleted && !signOut.IsCompleted && !encrypted.IsCompleted, "a sign-in went past a removal");
         lifecycle.Release();
-        await Task.WhenAll(connect, restore, signOut, encrypted).WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(Task.WhenAll(connect, restore, signOut, encrypted));
         Check(inner.Mutations == 4 && inner.Overlapped == 0 && lifecycle.CurrentCount == 1, "the lock let two account changes run at once, or was kept");
         // A call that throws still lets the lock go.
         inner.Throw = true;
@@ -75,8 +76,8 @@ internal static class AccountLockChecks
         var lifecycle = new SemaphoreSlim(1, 1);
         var inner = new HeldMessenger(lifecycle);
         var services = new ProtocolServices { SignInLock = lifecycle } with { MessengerAccount = inner };
-        var result = await RemoteSignInFinish.ConnectAsync(services, RemoteSignInServices.Messenger, new Dictionary<string, string> { ["c_user"] = "1" },
-            new Progress<string>(), null, default).WaitAsync(TimeSpan.FromSeconds(2));
+        var result = await Within(RemoteSignInFinish.ConnectAsync(services, RemoteSignInServices.Messenger, new Dictionary<string, string> { ["c_user"] = "1" },
+            new Progress<string>(), null, default));
         Check(inner.Connected && inner.Encrypted && inner.HeldThroughout && lifecycle.CurrentCount == 1,
             "an added account's connect and encryption were not one hold of its lock, or the lock was kept");
         Console.WriteLine("PASS A sign-in in the server's own browser holds an added account's lock across its connect and encryption");

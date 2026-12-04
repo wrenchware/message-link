@@ -42,7 +42,6 @@ internal static partial class ServerAdminChecks
         if (!value) throw new Exception($"Assertion failed at ServerAdminChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(20);
     private const string MessengerKey = "0123456789abcdef0123456789abcdef";
     private const string VoiceKey = "a1b2c3d4e5f60718";
 
@@ -109,7 +108,7 @@ internal static partial class ServerAdminChecks
 
     private static async Task<bool> RefusedAsync(Func<Task> call)
     {
-        try { await call().WaitAsync(Patience); }
+        try { await Within(call()); }
         catch (BackendException failure) when (failure.Failure == BackendFailure.Forbidden) { return true; }
         return false;
     }
@@ -122,18 +121,18 @@ internal static partial class ServerAdminChecks
         var lines = new StateImportChecks.Lines();
         using var firstPc = new Pc();
         using var first = NetworkRig.ClientOf(firstPc, server, lines);
-        await first.ConnectAsync().WaitAsync(Patience);
+        await Within(first.ConnectAsync());
         using var secondPc = new Pc();
         using var second = NetworkRig.ClientOf(secondPc, server, lines);
-        await second.ConnectAsync().WaitAsync(Patience);
+        await Within(second.ConnectAsync());
 
         // Both reads go to every paired device, in the order they paired or not; the removal to none, before the port
         // is reached.
         foreach (var client in new[] { first, second })
         {
             var proxy = new ServerAdminProxy(client);
-            Check((await proxy.StatusAsync().WaitAsync(Patience)).App == "9.9.9");
-            Check((await proxy.AccountsAsync().WaitAsync(Patience)).Single().Provider == ServerAccountProviders.Messenger);
+            Check((await Within(proxy.StatusAsync())).App == "9.9.9");
+            Check((await Within(proxy.AccountsAsync())).Single().Provider == ServerAccountProviders.Messenger);
             Check(await ForbiddenAsync(() => proxy.RemoveAccountAsync(ServerAccountProviders.GoogleVoice, VoiceKey)) == AccountRefusal, "a device removed an account");
         }
         Check(admin.Calls.SequenceEqual(["status", "accounts", "status", "accounts"]), string.Join("|", admin.Calls));
@@ -150,29 +149,29 @@ internal static partial class ServerAdminChecks
         var lines = new StateImportChecks.Lines();
         using var firstPc = new Pc();
         using var first = NetworkRig.ClientOf(firstPc, server, lines);
-        await first.ConnectAsync().WaitAsync(Patience);
+        await Within(first.ConnectAsync());
         using var secondPc = new Pc();
         using var second = NetworkRig.ClientOf(secondPc, server, lines);
-        await second.ConnectAsync().WaitAsync(Patience);
+        await Within(second.ConnectAsync());
         using var thirdPc = new Pc();
         using var third = NetworkRig.ClientOf(thirdPc, server, lines);
-        await third.ConnectAsync().WaitAsync(Patience);
+        await Within(third.ConnectAsync());
 
         var firstDevices = new PairedDevicesProxy(first);
         var secondDevices = new PairedDevicesProxy(second);
-        var list = await firstDevices.ListAsync().WaitAsync(Patience);
+        var list = await Within(firstDevices.ListAsync());
         var firstId = list.Single(device => device.Current).Id;
-        var secondId = (await secondDevices.ListAsync().WaitAsync(Patience)).Single(device => device.Current).Id;
-        var thirdId = (await new PairedDevicesProxy(third).ListAsync().WaitAsync(Patience)).Single(device => device.Current).Id;
+        var secondId = (await Within(secondDevices.ListAsync())).Single(device => device.Current).Id;
+        var thirdId = (await Within(new PairedDevicesProxy(third).ListAsync())).Single(device => device.Current).Id;
 
         // A device renames itself; the name is cleaned as a pairing's is (control characters out, trimmed, cut to the
         // longest kept).
-        var renamed = await firstDevices.RenameAsync(firstId, "  Living\u0007 room\u0000 PC  ").WaitAsync(Patience);
+        var renamed = await Within(firstDevices.RenameAsync(firstId, "  Living\u0007 room\u0000 PC  "));
         Check(renamed is { Renamed: true, Name: "Living room PC" }, renamed.Name);
-        var longName = await firstDevices.RenameAsync(firstId, new string('x', 200)).WaitAsync(Patience);
+        var longName = await Within(firstDevices.RenameAsync(firstId, new string('x', 200)));
         Check(longName.Name.Length == NetworkPairing.MaxDeviceName);
-        Check(await firstDevices.RenameAsync(firstId, "Living room PC").WaitAsync(Patience) is { Renamed: true, Name: "Living room PC" });
-        Check(await secondDevices.RenameAsync(secondId, "Study").WaitAsync(Patience) is { Renamed: true, Name: "Study" });
+        Check(await Within(firstDevices.RenameAsync(firstId, "Living room PC")) is { Renamed: true, Name: "Living room PC" });
+        Check(await Within(secondDevices.RenameAsync(secondId, "Study")) is { Renamed: true, Name: "Study" });
         // Another device is the page's to rename, whichever was paired first: the first may not, and neither may a
         // later one.
         Check(await RefusedAsync(() => firstDevices.RenameAsync(secondId, "Taken over")), "the first device renamed another");
@@ -181,8 +180,8 @@ internal static partial class ServerAdminChecks
         Check(server.Lines.Count("^server device rename refused reason=on_page$") == 3);
         // No such device: refused like any other that is not this one, and the page's own rename says so.
         Check(await RefusedAsync(() => firstDevices.RenameAsync("ffffffffffffffff", "Nobody")), "a device was answered about an id that is not its own");
-        Check(await server.Host.Devices.RenameAsync("ffffffffffffffff", "Nobody").WaitAsync(Patience) is null);
-        var after = await firstDevices.ListAsync().WaitAsync(Patience);
+        Check(await Within(server.Host.Devices.RenameAsync("ffffffffffffffff", "Nobody")) is null);
+        var after = await Within(firstDevices.ListAsync());
         Check(after.Single(device => device.Id == firstId).Name == "Living room PC" && after.Single(device => device.Id == secondId).Name == "Study" && after.Single(device => device.Id == thirdId).Name == list.Single(device => device.Id == thirdId).Name);
         Check(!server.Lines.All.Any(line => line.Contains("Study", StringComparison.Ordinal) || line.Contains("Living", StringComparison.Ordinal)), "a name reached the log");
 
@@ -190,7 +189,7 @@ internal static partial class ServerAdminChecks
         await server.StopAsync();
         await server.StartAsync();
         using var again = NetworkRig.ClientOf(firstPc, server, lines);
-        Check((await new PairedDevicesProxy(again).ListAsync().WaitAsync(Patience)).Single(device => device.Id == secondId).Name == "Study", "the name did not survive a restart");
+        Check((await Within(new PairedDevicesProxy(again).ListAsync())).Single(device => device.Id == secondId).Name == "Study", "the name did not survive a restart");
         Console.WriteLine("PASS devices.rename: a device renames itself and no other, whichever paired first (the page renames another), names are cleaned and never logged, an unknown id is refused here and said by the page's own rename, and the name survives a restart");
     }
 
@@ -527,20 +526,21 @@ internal static partial class ServerAdminChecks
         rig.Messenger.Saved = true;
         await rig.MessengerLogin.WaitAsync();
         var removing = rig.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null);
+        // Fixed: a removal blocked on the lock gives no signal; it only does not finish.
         await Task.Delay(150);
         Check(!removing.IsCompleted && rig.Messenger.SignOuts == 0, "the removal did not wait for the login lock");
         rig.MessengerLogin.Release();
-        Check((await removing.WaitAsync(Patience)).Removed && rig.Messenger.SignOuts == 1);
+        Check((await Within(removing)).Removed && rig.Messenger.SignOuts == 1);
         // And it holds the lock while it signs out: a login that comes meanwhile waits for it.
         var signingOut = new TaskCompletionSource();
         var letGo = new TaskCompletionSource();
         rig.Messenger.Saved = true;
         rig.Messenger.OnSignOut = async () => { signingOut.SetResult(); await letGo.Task; };
         var second = rig.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null);
-        await signingOut.Task.WaitAsync(Patience);
+        await Within(signingOut.Task);
         Check(!rig.MessengerLogin.Wait(0), "the login lock was free during the sign-out");
         letGo.SetResult();
-        Check((await second.WaitAsync(Patience)).Removed && rig.MessengerLogin.Wait(0));
+        Check((await Within(second)).Removed && rig.MessengerLogin.Wait(0));
         rig.MessengerLogin.Release();
         Console.WriteLine("PASS A removal takes the same lock as the start's restore, waits for it, and holds it while it signs the account out");
     }
@@ -554,16 +554,16 @@ internal static partial class ServerAdminChecks
         var ended = new List<string>();
         using var protocol = LoopbackProtocol.Start(new ProtocolServices(Admin: rig.Admin, AccountEnded: (account, _) => ended.Add(account)), "0.0.0-test");
         var parameters = new AccountRemoveParams("remove-op-1", ServerAccountProviders.Instagram);
-        var first = await protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters).WaitAsync(Patience);
-        var repeat = await protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters).WaitAsync(Patience);
+        var first = await Within(protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters));
+        var repeat = await Within(protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, parameters));
         Check(first.Removed && repeat.Removed && rig.Instagram.SignOuts == 1, "a repeated operation id removed twice");
         Check(ended.Count == 0, "a removal told the saved photos an account ended");
         // A refusal crosses as its word.
-        var refused = await RefusalAsync(() => new ServerAdminProxy(protocol.Client).RemoveAccountAsync(ServerAccountProviders.GoogleMessages, null).WaitAsync(Patience));
+        var refused = await RefusalAsync(() => Within(new ServerAdminProxy(protocol.Client).RemoveAccountAsync(ServerAccountProviders.GoogleMessages, null)));
         Check(refused == AccountRemoveWords.NotOffered, refused);
         // A removal with no operation id, or no provider, is refused at the door.
         var invalid = false;
-        try { await protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, new AccountRemoveParams("remove-op-2", null!)).WaitAsync(Patience); }
+        try { await Within(protocol.Client.MutateAsync<AccountRemoveParams, AccountRemoved>(ProtocolMethods.ServerAccountRemove, new AccountRemoveParams("remove-op-2", null!))); }
         catch (BackendException) { invalid = true; }
         catch (SendException) { invalid = true; }
         Check(invalid && rig.Instagram.SignOuts == 1);
@@ -612,7 +612,7 @@ internal static partial class ServerAdminChecks
             var removing = composed.Host.Services.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null);
             Check(!removing.IsCompleted, "the composed removal did not take the restore's lifecycle lock");
             lifecycle.Release();
-            Check(!(await removing.WaitAsync(Patience)).Removed);
+            Check(!(await Within(removing)).Removed);
             Console.WriteLine("PASS The Linux host's administration shares the restore's lifecycle lock, and a fresh server says its version and start and lists no account");
             await ComposedRemovalAsync(composed, keys!);
         }

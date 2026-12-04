@@ -171,7 +171,7 @@ internal static class MergedSourceChecks
         await history.OpenAsync(a);
         var pages = reader.Pages;
         history.SetSourceFilter(ConversationViewModel.SourceKey(c));
-        for (var waited = 0; history.IsBusy && waited < 40; waited++) await Task.Delay(5);
+        await Until(() => !history.IsBusy, "the filtered read ending");
         Check(reader.Pages == pages && history.Messages.Count == 0 && history.HasMore && history.ShowFilteredLoadMore);
         Console.WriteLine("PASS Choosing a service reads no history; Load earlier is offered instead");
 
@@ -405,7 +405,7 @@ internal static class MergedSourceChecks
             history.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(history.RouteNotice) && history.RouteNotice is not null) notices++; };
             await history.OpenAsync(a);
             await history.RefreshCommand.ExecuteAsync(null);
-            for (var waited = 0; f.Merges.Find(id)!.PinEnded is not null && waited < 100; waited++) await Task.Delay(5);
+            await Until(() => f.Merges.Find(id)!.PinEnded is null, "the pin ending being noticed");
             Check(notices == 1 && history.RouteNotice == MergedConversations.PinEndedText(new("Instagram", EndedPin.Left)) &&
                 f.Merges.Find(id)!.PinEnded is null && history.SendChatId == b.Id);
         }

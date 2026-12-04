@@ -168,7 +168,7 @@ internal static class NotificationOptionChecks
                 // Unchanged while held: shown as it was shaped, with its photo and sound.
                 var held = source.Hold();
                 var pending = observer.ObserveAsync(new(RealtimeKind.MessageChanged, kept.Id, ["m"]), default);
-                await held.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(held.Entered.Task);
                 Check(f.Presenter.Shown.Count == 0);
                 held.Gate.SetResult();
                 await pending;
@@ -178,7 +178,7 @@ internal static class NotificationOptionChecks
                 // notification.
                 held = source.Hold();
                 pending = observer.ObserveAsync(new(RealtimeKind.MessageChanged, hidden.Id, ["m"]), default);
-                await held.Entered.Task.WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(held.Entered.Task);
                 f.Preferences.Options = f.Preferences.Options.WithSound("Instagram", NotificationSound.Reminder) with { Detail = NotificationDetail.None, SenderPhoto = false };
                 photos.Clear("option_off");
                 held.Gate.SetResult();

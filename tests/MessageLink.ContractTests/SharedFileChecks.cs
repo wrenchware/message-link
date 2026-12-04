@@ -145,6 +145,7 @@ internal static class SharedFileChecks
         var chosen = new FakeComposer("messenger:chosen", composer) { ReadyAfter = 3 };
         Check(await ShareHandOff.StageAsync(chosen, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.Staged);
         Check(chosen.Staged.Count == 1 && chosen.Staged[0].SequenceEqual([photo]) && composer.Text == "A draft\rhttps://example.com/");
+        // Fixed: the hand-off gives no signal that it sent nothing; a stray send would show after a moment.
         await Task.Delay(50);
         Check(sender.Sends == 0 && !outbox.HasUnsettled && outbox.ForChat("messenger:chosen").Count == 0);
 

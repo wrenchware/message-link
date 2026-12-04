@@ -117,6 +117,7 @@ internal static class StorageUsageChecks
         // The 30-day renewal queued before the clear was dropped with it: the same picture cached again for a day keeps
         // its day once the queued marks would have been written.
         await cache.WriteAsync(Profile, "picture:1", "again"u8.ToArray(), TimeSpan.FromDays(1));
+        // Real time passes on purpose: past the touch delay, when a dropped renewal would have been written.
         await Task.Delay(cache.TouchDelay + TimeSpan.FromSeconds(0.5));
         Check(Rows(path) == 1 && Scalar(path, "SELECT expires FROM media") < DateTimeOffset.UtcNow.AddDays(2).ToUnixTimeMilliseconds());
         Check(await cache.DeleteAsync(Profile, ["picture:1"]) == 1 && Rows(path) == 0 && Usage(path) == 0);

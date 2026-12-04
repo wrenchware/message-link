@@ -66,7 +66,7 @@ internal static class LocalStoreChecks
         cache.Renew("profile", "kept", TimeSpan.FromDays(30));
         cache.Renew("profile", "never-written", TimeSpan.FromDays(30));
         var wanted = DateTimeOffset.UtcNow.AddDays(29).ToUnixTimeMilliseconds();
-        for (var wait = 0; wait < 100 && Count(path, "SELECT expires FROM media") < wanted; wait++) await Task.Delay(50);
+        await Until(() => Count(path, "SELECT expires FROM media") >= wanted, "the renewal being written");
         Check(before < wanted && Count(path, "SELECT expires FROM media") >= wanted);
         Check(Count(path, "SELECT COUNT(*) FROM media") == 1);
         Check((await cache.ReadAsync("profile", "kept"))!.SequenceEqual(new byte[] { 1, 2, 3 }));

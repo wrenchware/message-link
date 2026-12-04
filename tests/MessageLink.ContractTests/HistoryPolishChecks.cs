@@ -149,6 +149,7 @@ internal static class HistoryPolishChecks
                 () => QuotePaging.LoadOlderAsync(history), () => false);
             // Only the automatic page is held; an older Instagram read, which must never be made, would answer at once.
             reader.OlderGate = null;
+            // Fixed: an older Instagram read that must never be made gives no signal; it would answer after a moment.
             await Task.Delay(120);
             await history.OpenAsync(instagram);
             Check(history.ActiveChatId == instagram.Id && history.HasMore && !history.IsBusy);
@@ -166,6 +167,7 @@ internal static class HistoryPolishChecks
             var automatic = history.LoadOlderCommand.ExecuteAsync(null);
             bool Found() => QuotePaging.Target(history.Messages, reader.Chat.Id, "-10") is not null;
             var search = QuotePaging.FindAsync(reader.Chat, [], Found, () => QuotePaging.LoadOlderAsync(history, Found), () => false);
+            // Fixed: the search is parked behind the held page with no signal that it got there.
             await Task.Delay(120);
             gate.SetResult();
             await automatic;
@@ -182,6 +184,7 @@ internal static class HistoryPolishChecks
             var scrolled = false;
             var search = QuotePaging.FindAsync(reader.Chat, [], () => QuotePaging.Target(history.Messages, reader.Chat.Id, "never") is not null,
                 () => QuotePaging.LoadOlderAsync(history, stop: () => scrolled), () => scrolled);
+            // Fixed: the search is parked behind the held page with no signal that it got there.
             await Task.Delay(120);
             scrolled = true;
             gate.SetResult();

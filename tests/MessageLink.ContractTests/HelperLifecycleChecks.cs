@@ -147,8 +147,7 @@ internal static class HelperLifecycleChecks
                 Check(HelperConnection.LiveCount == live);
             });
             // The two discarded processes are ended, not left running.
-            var clock = Stopwatch.StartNew();
-            while (Process.GetProcessesByName("findstr").Length > before && clock.Elapsed < TimeSpan.FromSeconds(5)) await Task.Delay(50);
+            await Until(() => Process.GetProcessesByName("findstr").Length <= before, "the discarded processes ending");
             Check(Process.GetProcessesByName("findstr").Length == before);
             Check(lines.Any(line => line.StartsWith("helper start name=findstr job=ok spawn_ms=", StringComparison.Ordinal) && line.EndsWith(" thread=pool", StringComparison.Ordinal)));
             Check(lines.Contains("helper start refused name=findstr reason=shutdown"));

@@ -40,7 +40,6 @@ internal static class ServerLocalFixChecks
         ComposeSteps();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(10);
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
@@ -383,12 +382,12 @@ internal static class ServerLocalFixChecks
         var first = await subscription.ReadAsync();
         Check(first!.IsResync, "the subscription did not start with its own resync");
         host.ResumeSync();
-        var item = await subscription.ReadAsync().WaitAsync(Patience);
+        var item = await Within(subscription.ReadAsync());
         Check(item!.Event is { Kind: RealtimeKind.ResyncRequired, Scope: "google-direct:" }, "a renewal's end did not publish a Google resync");
         // A client reading another service's chat is not told: the event is Google's alone.
         Check(item.Event!.Affects("google-direct:1") && !item.Event.Affects("messenger:1"));
         host.ResumeSync();
-        Check((await subscription.ReadAsync().WaitAsync(Patience))!.Event is { Kind: RealtimeKind.ResyncRequired }, "a second renewal's end was not published");
+        Check((await Within(subscription.ReadAsync()))!.Event is { Kind: RealtimeKind.ResyncRequired }, "a second renewal's end was not published");
         Check(lines.Count == 0);
 
         // A resync that cannot be published never reaches the keeper's finally; only its type is logged.
@@ -628,7 +627,7 @@ internal static class ServerLocalFixChecks
                 await pipe.WriteAsync(System.Text.Encoding.ASCII.GetBytes($"GET /v1/socket HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: AAAAAAAAAAAAAAAAAAAAAA==\r\nSec-WebSocket-Version: 13\r\nAuthorization: {wrong}\r\n\r\n"));
                 var status = new byte[12];
                 var read = 0;
-                while (read < status.Length) { var got = await pipe.ReadAsync(status.AsMemory(read)).AsTask().WaitAsync(Patience); if (got == 0) break; read += got; }
+                while (read < status.Length) { var got = await Within(pipe.ReadAsync(status.AsMemory(read)).AsTask()); if (got == 0) break; read += got; }
                 Check(System.Text.Encoding.ASCII.GetString(status, 0, read).Contains("401", StringComparison.Ordinal));
             }
             await Until(() => host.Refused == 205, "every refusal being counted");
@@ -712,6 +711,7 @@ internal static class ServerLocalFixChecks
     {
         var lines = new List<string>();
         var clock = new StepClock(lines.Add);
+        // Real time passes on purpose: the first step must read as at least 15 ms.
         Thread.Sleep(15);
         clock.Took("first");
         clock.Took("second");

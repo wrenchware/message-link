@@ -227,15 +227,11 @@ internal static class TypingChecks
         for (var removed = 1; removed <= 2; removed++)
         {
             pumps.Follow(sources[removed..]);
-            for (var waited = 0; pumps.Held != 3 - removed; waited += 10)
-            {
-                if (waited >= 2000) throw new Exception("Typing assertion failed: a removed account's finished pump is still held");
-                await Task.Delay(10);
-            }
+            await Until(() => pumps.Held == 3 - removed, "a removed account's finished pump being let go");
             Check(Volatile.Read(ref finished) == removed);
         }
         stop.Cancel();
-        await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(pumps.EndAsync());
         pumps.Follow(sources);
         Check(pumps.Held == 0 && Volatile.Read(ref finished) == 3);
         Console.WriteLine("PASS A removed account's typing pump is stopped and let go once it finishes, and the end waits for every pump");
@@ -257,14 +253,10 @@ internal static class TypingChecks
         }, stop.Token);
         pumps.Follow([removed, failing, quiet]);
         pumps.Follow([failing, quiet]);
-        for (var waited = 0; pumps.Held != 2; waited += 10)
-        {
-            if (waited >= 2000) throw new Exception("Typing assertion failed: a removed account's failed pump is still held");
-            await Task.Delay(10);
-        }
+        await Until(() => pumps.Held == 2, "a removed account's failed pump being let go");
         stop.Cancel();
         string[] failed = [];
-        try { await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2)); }
+        try { await Within(pumps.EndAsync()); }
         catch (AggregateException all) { failed = [.. all.InnerExceptions.Select(failure => failure.Message).Order()]; }
         catch (InvalidOperationException one) { failed = [one.Message]; }
         Check(failed.SequenceEqual(["held", "removed"]));
@@ -300,7 +292,7 @@ internal static class TypingChecks
             if (!Disposed(token)) throw new Exception($"Typing assertion failed: a let-go pump's stop was not yet disposed (round {round})");
         }
         stop.Cancel();
-        await pumps.EndAsync().WaitAsync(TimeSpan.FromSeconds(2));
+        await Within(pumps.EndAsync());
         Console.WriteLine("PASS A removed typing pump is let go only once its stop is disposed");
     }
 

@@ -34,7 +34,7 @@ internal static class TypingChannelChecks
                 Expect(kind, "out " + name, service.Sent);
                 // The pipe broke under the write, so the helper stopped: the slot lets it go, and the service's own
                 // recovery decides what comes next.
-                if (name == "typing write fails") Check(service.LetGo());
+                if (name == "typing write fails") await service.WaitUntilLetGoAsync();
             }
             Console.WriteLine($"PASS {Title(kind)} typing goes out at the moments it did: one key, thirty seconds, pauses, a send, another conversation, a new helper and a close");
             foreach (var (name, build, end) in Incoming(kind))
@@ -184,7 +184,7 @@ internal static class TypingChannelChecks
                 }
                 return Task.CompletedTask;
             }, stop.Token);
-            try { await run.WaitAsync(TimeSpan.FromSeconds(4)); } catch (OperationCanceledException) { }
+            try { await Within(run); } catch (OperationCanceledException) { }
             if (first is not null) lock (opened) opened.Add(first);
             Check(first is not null && second is not null && upAfter, "the loop's failure took down the helper a reconnect put in place");
             Check(await ShownAsync(300) == 1, "the loop's failure hid the typing the new helper reported");
@@ -196,7 +196,7 @@ internal static class TypingChannelChecks
 
             // A read on the second helper is answered pairing_lost after a new pairing put a third in place.
             var read = (Task<JsonElement>)typeof(GoogleMessagesBackend).GetMethod("ReadAsync", Private)!.Invoke(backend, ["check.stale", null, CancellationToken.None])!;
-            try { await read.WaitAsync(TimeSpan.FromSeconds(4)); Check(false, "a stale read answered"); }
+            try { await Within(read); Check(false, "a stale read answered"); }
             catch (MessageLink.Core.Backend.BackendException) { }
             Check(!backend.Helper.IsCurrent(second!) && backend.Helper.IsReady, "an old helper's pairing_lost took down the new pairing");
         }
@@ -510,13 +510,9 @@ internal static class TypingChannelChecks
 
         protected abstract HelperSlot Helper { get; }
 
-        /// <summary>Whether the slot has let its helper go, as a stop the connection's own pump raises does. Waits a
-        /// moment for it, since that pump runs on its own.</summary>
-        public bool LetGo()
-        {
-            for (var waited = 0; waited < 200 && (Helper.IsReady || Helper.Current is not null); waited++) Thread.Sleep(10);
-            return !Helper.IsReady && Helper.Current is null;
-        }
+        /// <summary>Waits until the slot has let its helper go, as a stop the connection's own pump raises does; that
+        /// pump runs on its own.</summary>
+        public Task WaitUntilLetGoAsync() => Until(() => !Helper.IsReady && Helper.Current is null, "the slot letting its helper go");
 
         /// <summary>A start straight into the typing channel on the first helper this check put in place, as a request
         /// that read the helper before it went reaches the channel.</summary>

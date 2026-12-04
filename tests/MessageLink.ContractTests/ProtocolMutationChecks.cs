@@ -80,16 +80,6 @@ internal static class ProtocolMutationChecks
 
     private static string Params(MutationParams value) => JsonSerializer.Serialize(value, value.GetType(), ProtocolJson.Options);
 
-    private static async Task WaitUntil(Func<bool> condition)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException("a condition the test waits for never held");
-            await Task.Delay(5);
-        }
-    }
-
     // ---- Conformance ----
 
     private static async Task ConformanceAsync()
@@ -166,11 +156,11 @@ internal static class ProtocolMutationChecks
             using var client = new ProtocolClient(new StuckChannel(), "test");
             using var give = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
             var clock = Stopwatch.StartNew();
-            var send = await Catch(() => client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new("op-stuck", "chat-1", "Hello"), give.Token)).WaitAsync(TimeSpan.FromSeconds(5));
+            var send = await Within(Catch(() => client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new("op-stuck", "chat-1", "Hello"), give.Token)));
             Check(send is SendException { OutcomeUnknown: true, OperationId: "op-stuck" }, $"a send whose answer was withheld ended as {send?.GetType().Name ?? "nothing"}");
             Check(clock.Elapsed < TimeSpan.FromSeconds(5), "the withheld send took " + clock.Elapsed);
             using var giveRead = new CancellationTokenSource(TimeSpan.FromMilliseconds(100));
-            var read = await Catch(() => client.CallAsync<ChatIdParams, bool>(ProtocolMethods.ChatsCanMarkRead, new("chat-1"), giveRead.Token)).WaitAsync(TimeSpan.FromSeconds(5));
+            var read = await Within(Catch(() => client.CallAsync<ChatIdParams, bool>(ProtocolMethods.ChatsCanMarkRead, new("chat-1"), giveRead.Token)));
             Check(read is OperationCanceledException, $"a read whose answer was withheld ended as {read?.GetType().Name ?? "nothing"}");
             // The grace is longer than the abort may take, so it is the abort's own bound that is held to.
             ProtocolClient.CancelGrace = TimeSpan.FromSeconds(30);
@@ -200,12 +190,12 @@ internal static class ProtocolMutationChecks
             var react = Catch(() => client.MutateAsync(ProtocolMethods.MessagesReact, new ReactParams("op-react", "chat-1", "m-1", "👍", false), give.Token));
             using var giveRead = new CancellationTokenSource();
             var read = Catch(() => client.CallAsync<ChatIdParams, bool>(ProtocolMethods.ChatsCanMarkRead, new("chat-1"), giveRead.Token));
-            var clock = Stopwatch.StartNew();
-            while (client.MutationsInFlight != 1) { if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("the reaction never counted"); await Task.Delay(2); }
+            await Until(() => client.MutationsInFlight == 1, "the reaction being counted");
+            // Fixed: the read is also in flight and nothing signals that it has been counted or not; a wrong count would show after a moment.
             await Task.Delay(50);
             Check(client.MutationsInFlight == 1, "a read counted as a mutation in flight: " + client.MutationsInFlight);
             give.Cancel(); giveRead.Cancel();
-            Check(await react.WaitAsync(TimeSpan.FromSeconds(5)) is SendException { OutcomeUnknown: true } && await read.WaitAsync(TimeSpan.FromSeconds(5)) is OperationCanceledException);
+            Check(await Within(react) is SendException { OutcomeUnknown: true } && await Within(read) is OperationCanceledException);
             Check(client.MutationsInFlight == 0, "an ended mutation still counted");
         }
         finally { ProtocolClient.CancelGrace = grace; }
@@ -562,10 +552,11 @@ internal static class ProtocolMutationChecks
 
         // The server saw its connection end and let the send it had begun run on (ProtocolDispatcher.OutlivingGrace),
         // so the journal ends with what happened.
+        // Fixed: the server's grace gives no signal; a send cut off at once would show after a moment.
         await Task.Delay(100);
         Check(relay.Journal.Lookup(ids[0]).State == OpState.Running, "a send under way outlives its connection");
         finish.SetResult();
-        var status = await WaitStatus(relay.Journal, ids[0], s => s.State != OpState.Running);
+        var status = await Until(() => relay.Journal.Lookup(ids[0]), s => s.State != OpState.Running, "the send ending");
         Check(status.State == OpState.Done, "and the journal keeps that it went, got " + status.State);
         Check(fake.CallsOf(ProtocolMethods.MessagesSend) == 1);
 
@@ -597,7 +588,7 @@ internal static class ProtocolMutationChecks
             await Within(entered3.Task);
             client3.Close();
             await call3;
-            var cut = await WaitStatus(relay3.Journal, relay3.OperationIds().Single(), s => s.State != OpState.Running);
+            var cut = await Until(() => relay3.Journal.Lookup(relay3.OperationIds().Single()), s => s.State != OpState.Running, "the cut send ending");
             Check(cut.State == OpState.Failed && cut.Error is { Code: ProtocolErrorCodes.OutcomeUnknown, OutcomeUnknown: true }, "a send still running at the grace's end is an unknown outcome");
             Check(ProtocolErrors.ToException(cut.Error!) is SendException { OutcomeUnknown: true }, "and a client turns that into an unknown send, never a retry");
             Check(stuck.CallsOf(ProtocolMethods.MessagesSend) == 1);
@@ -656,6 +647,7 @@ internal static class ProtocolMutationChecks
         var call2 = new MessagingProxy(client2, new ServerStateCache()).SendTextAsync("chat-9", "Hello", source2.Token);
         await Within(entered2.Task);
         source2.Cancel();
+        // Fixed: the backend ignores the cancel, so nothing signals that it reached the client or the host; the send must be given a moment to be cut.
         await Task.Delay(50);
         gate.SetResult();
         var receipt = await Within(call2);
@@ -735,13 +727,6 @@ internal static class ProtocolMutationChecks
         Console.WriteLine("PASS A port the host does not have answers not_supported for a mutation, without recording an operation");
     }
 
-    private static async Task<OpStatus> WaitStatus(OperationJournal journal, string id, Func<OpStatus, bool> until)
-    {
-        OpStatus status = journal.Lookup(id);
-        await WaitUntil(() => until(status = journal.Lookup(id)));
-        return status;
-    }
-
     // ---- The journal on its own ----
 
     private sealed class Clock : TimeProvider
@@ -771,7 +756,7 @@ internal static class ProtocolMutationChecks
         var gates = Enumerable.Range(0, 3).Select(_ => new TaskCompletionSource()).ToArray();
         var started = new CountdownEvent(3);
         var running = Enumerable.Range(0, 3).Select(i => small.ExecuteAsync("run-" + i, "fp", async _ => { started.Signal(); await gates[i].Task; return "{}"u8.ToArray(); }, CancellationToken.None)).ToArray();
-        await WaitUntil(() => started.IsSet);
+        await Until(() => started.IsSet);
         Check(small.Count == 3 && Enumerable.Range(0, 3).All(i => small.Lookup("run-" + i).State == OpState.Running), "running operations are kept beyond the bound");
         foreach (var gate in gates) gate.SetResult();
         await Within(Task.WhenAll(running));
@@ -836,6 +821,7 @@ internal static class ProtocolMutationChecks
             var bytes = await journal.ExecuteAsync(id, "fp-" + id, async _ =>
             {
                 counts.AddOrUpdate(id, 1, (_, n) => n + 1);
+                // Slow on purpose, so the concurrent callers of one operation overlap.
                 await Task.Delay(5);
                 return System.Text.Encoding.UTF8.GetBytes("{\"id\":\"" + id + "\"}");
             }, CancellationToken.None);
@@ -876,7 +862,7 @@ internal static class ProtocolMutationChecks
         await raw.SendAsync($"{{\"t\":\"req\",\"id\":\"1\",\"method\":\"{ProtocolMethods.MessagesSend}\",\"params\":{parameters}}}");
         await Within(entered.Task);
         await raw.SendAsync($"{{\"t\":\"req\",\"id\":\"2\",\"method\":\"{ProtocolMethods.MessagesSend}\",\"params\":{parameters}}}");
-        await WaitUntil(() => { lock (lines) return lines.Contains("protocol journal repeat state=running"); });
+        await Until(() => { lock (lines) return lines.Contains("protocol journal repeat state=running"); });
         gate.SetResult();
         await raw.NextAsync();
         await raw.NextAsync();

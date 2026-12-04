@@ -161,7 +161,8 @@ internal static class LaunchWaitingChecks
         {
             checking.Changed += (_, _) => changed = true;
             Check(await checking.ReadAsync("google-direct:kept", "google-media:renamed", default) is [1, 2, 3]);
-            for (var wait = 0; wait < 100 && !media.Requests.Contains("google-media:renamed"); wait++) await Task.Delay(20);
+            await Until(() => media.Requests.Contains("google-media:renamed"), "the renamed picture being asked for");
+            // Fixed: the reader gives no signal that it has finished with the picture; a change it should not report would arrive after a moment.
             await Task.Delay(200);
         }
         using (var after = new ProviderAvatarReader(chats, media, tokens, disk) { RefreshDelay = TimeSpan.FromHours(1) })

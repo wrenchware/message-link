@@ -143,6 +143,7 @@ internal static class HelperConcurrencyChecks
         var settled = requests.WhenMutationsSettledAsync(TimeSpan.FromSeconds(3));
         for (var i = 0; i < sent.Count; i++)
         {
+            // Fixed: the shutdown wait gives no signal that it is still waiting; stopping early would show after a moment.
             await Task.Delay(60, token);
             Check(!settled.IsCompleted, $"shutdown stopped waiting with {sent.Count - i} group changes unanswered");
             Reply(requests, sent[i], "done");

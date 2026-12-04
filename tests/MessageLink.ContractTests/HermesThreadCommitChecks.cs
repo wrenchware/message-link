@@ -33,16 +33,6 @@ internal static class HermesThreadCommitChecks
 
     private const string Chat = "hermes:mltest";
 
-    private static async Task Until(Func<Task<bool>> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(4)) throw new TimeoutException("Waited too long for " + what);
-            await Task.Delay(5);
-        }
-    }
-
     // A save while another process has the thread file open for a moment (an indexer, a backup, a second store reading
     // it) is tried again before it is refused. Refused at once, the request's save would end the turn as uncertain and
     // close the request while Hermes still waits on it.
@@ -178,6 +168,7 @@ internal static class HermesThreadCommitChecks
         bench.Said();
         var saved = bench.Saved();
         var written = File.GetLastWriteTimeUtc(bench.ThreadPath());
+        // Real time passes on purpose: a rewrite would then show in a later write time.
         await Task.Delay(20);
         Check(await bench.Commit.ChangeAsync("mltest", _ => null) is null, "a declined change answered a thread");
         Check(await bench.Commit.ChangeAsync("mltest", thread => thread) is null, "the same thread answered was taken for a change");
@@ -283,6 +274,7 @@ internal static class HermesThreadCommitChecks
         });
         await holding.Task;
         var ending = keepingRacing.DisposeAsync().AsTask();
+        // Fixed: the keeping ends on its own task and signals nothing until it is blocked behind the held commit.
         await Task.Delay(50);
         release.SetResult();
         await commit;
@@ -435,29 +427,20 @@ internal static class HermesThreadCommitChecks
         await using var rig = await Rig.StartAsync();
         await rig.Backend.SendTextAsync(Chat, "hi");
         string? reply = null;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while ((reply = (await rig.MessagesAsync()).FirstOrDefault(m => !m.IsOutgoing && m.Text == "Hello there")?.Id) is null || (await rig.Backend.GetChatAsync(Chat)).UnreadCount != 1)
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the reply");
-            await Task.Delay(5);
-        }
+        await Until(async () => (reply = (await rig.MessagesAsync()).FirstOrDefault(m => !m.IsOutgoing && m.Text == "Hello there")?.Id) is not null && (await rig.Backend.GetChatAsync(Chat)).UnreadCount == 1, "the reply");
+        // Fixed: the feed is drained on its own task and signals nothing once it has caught up with the reply.
         await Task.Delay(50);
         rig.Events.Clear();
         rig.Sealer.Fail = new IOException("disk full");
-        try { await rig.Backend.MarkReadAsync(Chat, reply); throw new Exception("A read mark whose save failed answered"); }
+        try { await rig.Backend.MarkReadAsync(Chat, reply!); throw new Exception("A read mark whose save failed answered"); }
         catch (IOException) { }
         rig.Sealer.Fail = null;
         Check((await rig.Backend.GetChatAsync(Chat)).UnreadCount == 1, "a read mark whose save failed was kept in memory");
         Check(!rig.Events.Any(), "a read mark whose save failed was told");
-        await rig.Backend.MarkReadAsync(Chat, reply);
+        await rig.Backend.MarkReadAsync(Chat, reply!);
         Check((await rig.Backend.GetChatAsync(Chat)).UnreadCount == 0, "the read mark after it was not kept");
         // The feed is drained on its own task: the row comes a moment after the call answers.
-        clock.Restart();
-        while (!rig.Events.Any(e => e.Kind == RealtimeKind.ChatChanged))
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the read mark's row");
-            await Task.Delay(5);
-        }
+        await Until(() => rig.Events.Any(e => e.Kind == RealtimeKind.ChatChanged), "the read mark's row");
     }
 
     // A thread that couldn't be read at the start and reads now, while nothing can be saved: its file reads, so nothing
@@ -485,12 +468,7 @@ internal static class HermesThreadCommitChecks
         try
         {
             await rig.Backend.GetSendPermissionAsync(Chat);
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            while (!rig.Log.Any(l => l.StartsWith("hermes run resumed", StringComparison.Ordinal)))
-            {
-                if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the run followed again");
-                await Task.Delay(5);
-            }
+            await Until(() => rig.Log.Any(l => l.StartsWith("hermes run resumed", StringComparison.Ordinal)), "the run followed again");
         }
         finally { rig.Sealer.Fail = null; }
         Check(rig.Log.Contains("hermes thread_open_failed profile=" + HermesBackend.Tag("mltest") + " error=IOException"), "the settling that couldn't be saved was not logged");
@@ -505,30 +483,15 @@ internal static class HermesThreadCommitChecks
         await using var rig = await Rig.StartAsync();
         rig.Hermes.HoldBeforeEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await rig.Backend.SendTextAsync(Chat, "hi");
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!(await rig.MessagesAsync()).Any(m => !m.IsOutgoing && m.Text == "Hello"))
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the half reply");
-            await Task.Delay(5);
-        }
+        await Until(async () => (await rig.MessagesAsync()).Any(m => !m.IsOutgoing && m.Text == "Hello"), "the half reply");
         await rig.Backend.CloseAsync();
         rig.Log.Clear();
         rig.Sealer.Fail = new IOException("disk full");
         rig.Boot();
         await rig.Backend.LoadAsync();
-        clock.Restart();
-        while (!rig.Log.Any(l => l.StartsWith("hermes run resumed", StringComparison.Ordinal)))
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the run followed again");
-            await Task.Delay(5);
-        }
+        await Until(() => rig.Log.Any(l => l.StartsWith("hermes run resumed", StringComparison.Ordinal)), "the run followed again");
         rig.Sealer.Fail = null;
         rig.Hermes.HoldBeforeEnd.SetResult();
-        clock.Restart();
-        while (!(await rig.MessagesAsync()).Any(m => !m.IsOutgoing && m.Text == "Hello there"))
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(5)) throw new TimeoutException("Waited too long for the whole reply");
-            await Task.Delay(5);
-        }
+        await Until(async () => (await rig.MessagesAsync()).Any(m => !m.IsOutgoing && m.Text == "Hello there"), "the whole reply");
     }
 }

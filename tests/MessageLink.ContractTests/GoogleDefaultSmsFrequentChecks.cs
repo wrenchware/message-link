@@ -148,7 +148,7 @@ internal static class GoogleDefaultSmsFrequentChecks
             clock.Advance(NewChatViewModel.FrequentWait - TimeSpan.FromMilliseconds(1));
             Check(!opening.IsCompleted);
             clock.Advance(TimeSpan.FromMilliseconds(1));
-            await opening.WaitAsync(TimeSpan.FromSeconds(10));
+            await Within(opening);
             Check(model.Rows.Count > 0 && model.Rows.All(row => row.Header != "Frequent"));
             slow.Pending.SetResult([ann]);
             await Task.Yield();

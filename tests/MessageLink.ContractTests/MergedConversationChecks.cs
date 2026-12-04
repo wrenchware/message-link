@@ -453,10 +453,10 @@ internal static class MergedConversationChecks
         await rechecked.OpenAsync(b);
         f.Backend.PageReads.Clear();
         // Two of the five rechecks, leaving three for the return.
-        await Eventually(() => f.Backend.PageReads.Count >= 2);
+        await Until(() => f.Backend.PageReads.Count >= 2);
         Check(rechecked.IsWaitingForInitialRecovery && f.Backend.PageReads.ToArray().All(r => r.Chat == a.Id));
         f.Backend.NotReady.Clear();
-        await Eventually(() => !rechecked.IsWaitingForInitialRecovery);
+        await Until(() => !rechecked.IsWaitingForInitialRecovery);
         Check(f.Backend.PageReads.Count(r => r.Chat == b.Id) == 1 && f.Backend.PageReads.Count(r => r.Chat == c.Id) == 1 &&
             rechecked.DisplayedReadTargets().Count == 3);
         Console.WriteLine("PASS Merged recovery rechecks ask only the service still connecting, and settle with one read of each");
@@ -475,7 +475,7 @@ internal static class MergedConversationChecks
         f.Backend.PageReads.Clear();
         bool Shown() => refreshing.Messages.Any(m => m.Message.Id == "refreshed");
         bool AskedAlone() { lock (asked) return asked.Any(l => l.StartsWith("history merged waiting asked=", StringComparison.Ordinal)); }
-        await Eventually(() => Shown() || AskedAlone());
+        await Until(() => Shown() || AskedAlone());
         Check(Shown() && !AskedAlone() && f.Backend.PageReads.Any(r => r.Chat == c.Id) && refreshing.IsWaitingForInitialRecovery);
         f.Backend.NotReady.Clear(); f.Backend.Refreshing.Clear();
         Console.WriteLine("PASS A merged recheck while one service connects and another still refreshes reads every service again");
@@ -970,7 +970,7 @@ internal static class MergedConversationChecks
             await vm.OpenAsync(a);
             Check(vm.Messages.Count == 2 && vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory);
             Check(vm.DisplayedReadTargets().All(target => target.ChatId != a.Id));
-            await Eventually(() => vm.ShowRecoveryLoading);
+            await Until(() => vm.ShowRecoveryLoading);
             // Repeated partial readiness and an ordinary provider failure share the existing bounded recovery.
             await vm.ApplyEventsAsync(f.Backend, [], true, default);
             f.Backend.NotReady.Clear(); f.Backend.Fail.Add(a.Id);
@@ -992,9 +992,10 @@ internal static class MergedConversationChecks
         {
             await vm.OpenAsync(a);
             Check(vm.ShowRecoveryLoading && vm.StatusIsAdvisory);
-            await Eventually(() => !vm.IsWaitingForInitialRecovery && !vm.StatusIsAdvisory);
+            await Until(() => !vm.IsWaitingForInitialRecovery && !vm.StatusIsAdvisory);
             var terminal = vm.Status;
             var reads = f.Backend.HistoryReadCount;
+            // Fixed: the view model gives no signal that it will read nothing more; a late read would show after a moment.
             await Task.Delay(100);
             Check(!vm.ShowRecoveryLoading && f.Backend.HistoryReadCount == reads && terminal.Contains("linked history is unavailable"));
             // A later partial event must not erase the notice, revive the spinner or start a fresh grace period.
@@ -1014,6 +1015,7 @@ internal static class MergedConversationChecks
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.FromDays(1), CachedRecoveryGrace = TimeSpan.FromSeconds(5) })
         {
             await vm.OpenAsync(a);
+            // Fixed: the grace period gives no signal; a spinner it turned on early would show after a moment.
             await Task.Delay(100);
             Check(vm.IsWaitingForInitialRecovery && !vm.ShowRecoveryLoading && vm.Messages.Count > 0);
         }
@@ -1026,11 +1028,11 @@ internal static class MergedConversationChecks
         {
             var readStart = f.Backend.HistoryReadCount;
             await vm.OpenAsync(a);
-            await Eventually(() => f.Backend.HistoryReadCount >= readStart + 4);
+            await Until(() => f.Backend.HistoryReadCount >= readStart + 4);
             // A successful merged call with only one source answered is not a successful recovery recheck.
             Check(vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory && vm.Messages.Count == 2);
             f.Backend.NotReady.Clear();
-            await Eventually(() => !vm.IsWaitingForInitialRecovery);
+            await Until(() => !vm.IsWaitingForInitialRecovery);
             Check(vm.StatusIsAdvisory && vm.DisplayedReadTargets().Count == 2);
         }
         Console.WriteLine("PASS Automatic merged recovery does not settle on a successful but incomplete provider page");
@@ -1194,7 +1196,7 @@ internal static class MergedConversationChecks
         using (var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges))
         {
             var opening = history.OpenAsync(f.Merges.Summary(id));
-            for (var n = 0; n < 50 && !f.Backend.HistoryReads.SetEquals([a.Id, b.Id]); n++) await Task.Delay(10);
+            await Until(() => f.Backend.HistoryReads.SetEquals([a.Id, b.Id]), "both members' history being read");
             try { Check(!opening.IsCompleted && f.Backend.HistoryReads.SetEquals([a.Id, b.Id])); }
             finally { f.Backend.DetailWait.TrySetResult(); }
             await opening;
@@ -1310,7 +1312,7 @@ internal static class MergedConversationChecks
         var opening = history.OpenAsync(a);
         try
         {
-            for (var n = 0; n < 50 && !history.IsShowingSavedHistory; n++) await Task.Delay(10);
+            await Until(() => history.IsShowingSavedHistory && history.Members.Any(m => m.Id == b.Id), "the saved history showing with its members");
             Check(history.IsShowingSavedHistory && !opening.IsCompleted);
             await history.OpenMemberAsync(history.Members.Single(m => m.Id == b.Id));
         }

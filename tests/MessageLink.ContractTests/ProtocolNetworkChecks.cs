@@ -54,8 +54,6 @@ internal static class ProtocolNetworkChecks
         AspNetCoreStaysOut();
     }
 
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(15);
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolNetworkChecks.cs:{line}{(what is null ? "" : " " + what)}");
@@ -63,7 +61,7 @@ internal static class ProtocolNetworkChecks
 
     private static async Task<Exception?> Catch(Func<Task> action)
     {
-        try { await action().WaitAsync(Patience); return null; }
+        try { await Within(action()); return null; }
         catch (Exception ex) { return ex; }
     }
 
@@ -138,7 +136,7 @@ internal static class ProtocolNetworkChecks
         {
             Pace();
             if (!Host.Pairing.Open) Host.IssuePairingCode();
-            return (await NetworkEndpoint.ClaimAsync(Socket, Pin, Code(), name, "0.0.0-test").WaitAsync(Patience)).Token;
+            return (await Within(NetworkEndpoint.ClaimAsync(Socket, Pin, Code(), name, "0.0.0-test"))).Token;
         }
 
         public Func<CancellationToken, Task<IFrameChannel>> Connector(byte[] token, Lines? log = null, byte[]? pin = null) =>
@@ -484,12 +482,12 @@ internal static class ProtocolNetworkChecks
         Check(await Catch(() => NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, wrong, "Test PC", "0.0.0-test")) is PairingRefusedException);
         // The right one gives a token, which then opens the protocol.
         wire.Pace();
-        var (id, token) = await NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, code.ToLowerInvariant(), "Test PC", "0.0.0-test").WaitAsync(Patience);
+        var (id, token) = await Within(NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, code.ToLowerInvariant(), "Test PC", "0.0.0-test"));
         Check(token.Length == 32 && wire.Host.Devices.Authenticate(token) == id && wire.Log.Has($"^server device paired id={id}$"));
         using (var client = new ProtocolClient(wire.Connector(token), "0.0.0-test"))
         {
-            Check((await client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList).WaitAsync(Patience)).Count >= 0);
-            var devices = await client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience);
+            Check((await Within(client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList))).Count >= 0);
+            var devices = await Within(client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList));
             Check(devices.Single() is { Current: true, Name: "Test PC" } only && only.Id == id && only.LastSeen is not null, "devices.list");
             // What it runs, as its hello said, and where it connected from, for the page.
             Check(wire.Host.Devices.SystemOf(id) is { Client: "windows", App: "0.0.0-test", Address: "127.0.0.1", ViaTailnet: false } system && system.Os == ClientSystem.Current.Os,
@@ -513,7 +511,7 @@ internal static class ProtocolNetworkChecks
         Check(wire.Host.Pairing.Open && !wire.Log.Has("reason=attempts"), "wrong tries burnt the code");
         Check(wire.Log.Has("^protocol connection refused reason=") && !wire.Log.All().Any(line => line.Contains(wrong, StringComparison.Ordinal)));
         wire.Pace();
-        Check((await NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, code, "Second PC", "0.0.0-test").WaitAsync(Patience)).Token.Length == 32 && wire.Host.Devices.Count == 2,
+        Check((await Within(NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, code, "Second PC", "0.0.0-test"))).Token.Length == 32 && wire.Host.Devices.Count == 2,
             "the right code did not pair after wrong ones");
 
         // Expired after ten minutes.
@@ -552,7 +550,7 @@ internal static class ProtocolNetworkChecks
             Check(unpaired.Log.Count("^server pairing code=") == 2 && unpaired.Host.Pairing.Open && unpaired.Code() != first, "an expired code on an unpaired host was not replaced");
             Check(await Catch(() => NetworkEndpoint.ClaimAsync(unpaired.Socket, unpaired.Pin, first, "x", "0.0.0-test")) is PairingRefusedException);
             unpaired.Pace();
-            Check((await NetworkEndpoint.ClaimAsync(unpaired.Socket, unpaired.Pin, unpaired.Code(), "x", "0.0.0-test").WaitAsync(Patience)).Token.Length == 32);
+            Check((await Within(NetworkEndpoint.ClaimAsync(unpaired.Socket, unpaired.Pin, unpaired.Code(), "x", "0.0.0-test"))).Token.Length == 32);
         }
         Console.WriteLine("PASS Pairing: a code printed at a first start trades once for a device token that opens the protocol; wrong tries are paced (429) and never burn it; a reused or expired code is refused at the door; an unpaired host replaces an expired code by itself; nothing presented is logged");
     }
@@ -567,7 +565,7 @@ internal static class ProtocolNetworkChecks
         var channel = new WebSocketFrameChannel(socket!);
         using (var client = new ProtocolClient(channel, "0.0.0-test"))
         {
-            await client.ConnectAsync().WaitAsync(Patience);
+            await Within(client.ConnectAsync());
             Check(await Catch(() => client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList)) is BackendException { Failure: BackendFailure.Forbidden }, "a pairing connection reached a method");
             await Until(() => channel.Incoming.Completion.IsCompleted, "the pairing connection being closed");
         }
@@ -581,7 +579,7 @@ internal static class ProtocolNetworkChecks
         var channel2 = new WebSocketFrameChannel(second!);
         using (var client = new ProtocolClient(channel2, "0.0.0-test"))
         {
-            await client.ConnectAsync().WaitAsync(Patience);
+            await Within(client.ConnectAsync());
             Check(await Catch(() => client.CallAsync<PairClaimParams, PairClaimed>(NetworkPairing.ClaimMethod, new("22222-22222", "x"))) is BackendException { Failure: BackendFailure.Forbidden });
         }
         Check(wire.Host.Devices.Count == 0 && wire.Log.Has("^server pairing refused reason=code$"));
@@ -623,7 +621,7 @@ internal static class ProtocolNetworkChecks
         Check(await Catch(() => NetworkEndpoint.ClaimAsync(impostor.Socket, wire.Pin, wire.Code(), "x", "0.0.0-test")) is CertificateMismatchException && impostor.Host.Refused == 0);
         Check(NetworkEndpoint.IsPinned(null, wire.Pin) == false && NetworkEndpoint.IsPinned(null, []) == false);
         // The right pin is fine.
-        var channel = await wire.Connector(token)(CancellationToken.None).WaitAsync(Patience);
+        var channel = await Within(wire.Connector(token)(CancellationToken.None));
         channel.Close();
         Console.WriteLine("PASS The client trusts only the pinned fingerprint: another host or a wrong pin fails in the TLS handshake, before the token or a code is sent, and says reason=fingerprint");
     }
@@ -635,16 +633,16 @@ internal static class ProtocolNetworkChecks
     private static async Task<(SslStream Stream, TcpClient Tcp, string Status)> RawAsync(int port, string head)
     {
         var tcp = new TcpClient();
-        await tcp.ConnectAsync(IPAddress.Loopback, port).WaitAsync(Patience);
+        await Within(tcp.ConnectAsync(IPAddress.Loopback, port));
         var ssl = new SslStream(tcp.GetStream(), false);
-        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "127.0.0.1", RemoteCertificateValidationCallback = (_, _, _, _) => true }).WaitAsync(Patience);
+        await Within(ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = "127.0.0.1", RemoteCertificateValidationCallback = (_, _, _, _) => true }));
         await ssl.WriteAsync(Encoding.ASCII.GetBytes(head));
         await ssl.FlushAsync();
         var answer = new StringBuilder();
         var one = new byte[1];
         while (!answer.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
         {
-            if (await ssl.ReadAsync(one).AsTask().WaitAsync(Patience) == 0) break;
+            if (await Within(ssl.ReadAsync(one).AsTask()) == 0) break;
             answer.Append((char)one[0]);
         }
         return (ssl, tcp, answer.ToString());
@@ -659,7 +657,7 @@ internal static class ProtocolNetworkChecks
         var (ssl, tcp, head) = await RawAsync(wire.Host.Port, request);
         // The connection is closed after a refusal: one answer per connection.
         bool closed;
-        try { closed = head.StartsWith("HTTP/1.1 101", StringComparison.Ordinal) || await ssl.ReadAsync(new byte[1]).AsTask().WaitAsync(Patience) == 0; }
+        try { closed = head.StartsWith("HTTP/1.1 101", StringComparison.Ordinal) || await Within(ssl.ReadAsync(new byte[1]).AsTask()) == 0; }
         catch (IOException) { closed = true; }
         ssl.Dispose();
         tcp.Dispose();
@@ -721,7 +719,7 @@ internal static class ProtocolNetworkChecks
         await using var wire = await Wire.StartAsync();
         // Plain HTTP on the port gets no HTTP answer: there is no listener that speaks it.
         using var tcp = new TcpClient();
-        await tcp.ConnectAsync(IPAddress.Loopback, wire.Host.Port).WaitAsync(Patience);
+        await Within(tcp.ConnectAsync(IPAddress.Loopback, wire.Host.Port));
         var stream = tcp.GetStream();
         await stream.WriteAsync(Encoding.ASCII.GetBytes(Request(null)));
         var received = new MemoryStream();
@@ -729,7 +727,7 @@ internal static class ProtocolNetworkChecks
         try
         {
             int read;
-            while ((read = await stream.ReadAsync(buffer).AsTask().WaitAsync(Patience)) > 0) received.Write(buffer, 0, read);
+            while ((read = await Within(stream.ReadAsync(buffer).AsTask())) > 0) received.Write(buffer, 0, read);
         }
         catch (IOException) { }
         var answer = Encoding.ASCII.GetString(received.ToArray());
@@ -747,15 +745,15 @@ internal static class ProtocolNetworkChecks
         for (var i = 0; i < 2; i++)
         {
             var tcp = new TcpClient();
-            await tcp.ConnectAsync(IPAddress.Loopback, wire.Host.Port).WaitAsync(Patience);
+            await Within(tcp.ConnectAsync(IPAddress.Loopback, wire.Host.Port));
             idle.Add(tcp);
         }
         await Until(() => wire.Host.Pending == 2, "two in the door");
         using (var third = new TcpClient())
         {
-            await third.ConnectAsync(IPAddress.Loopback, wire.Host.Port).WaitAsync(Patience);
+            await Within(third.ConnectAsync(IPAddress.Loopback, wire.Host.Port));
             int read;
-            try { read = await third.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(Patience); }
+            try { read = await Within(third.GetStream().ReadAsync(new byte[1]).AsTask()); }
             catch (IOException) { read = 0; }
             Check(read == 0, "a third peer was let in");
         }
@@ -768,12 +766,12 @@ internal static class ProtocolNetworkChecks
         for (var i = 0; i < 4; i++)
         {
             var client = new ProtocolClient(wire.Connector(token), "0.0.0-test");
-            await client.ConnectAsync().WaitAsync(Patience);
+            await Within(client.ConnectAsync());
             clients.Add(client);
         }
         // Counted by the server just after the dispatcher starts, so a client can be answered a moment before.
         await Until(() => wire.Host.Connections == 4 && wire.Host.Pending == 0, "four connections open with the door empty");
-        foreach (var client in clients) Check((await client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList).WaitAsync(Patience)) is not null);
+        foreach (var client in clients) Check((await Within(client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList))) is not null);
         foreach (var client in clients) client.Dispose();
         await Until(() => wire.Host.Connections == 0, "the connections closing");
 
@@ -791,17 +789,17 @@ internal static class ProtocolNetworkChecks
         }
         try
         {
-            for (var i = 0; i < 2; i++) await From("127.0.0.2").ConnectAsync(IPAddress.Loopback, shared.Host.Port).WaitAsync(Patience);
+            for (var i = 0; i < 2; i++) await Within(From("127.0.0.2").ConnectAsync(IPAddress.Loopback, shared.Host.Port));
             await Until(() => shared.Host.Pending == 2, "two from one address in the door");
             var third = From("127.0.0.2");
-            await third.ConnectAsync(IPAddress.Loopback, shared.Host.Port).WaitAsync(Patience);
+            await Within(third.ConnectAsync(IPAddress.Loopback, shared.Host.Port));
             int read;
-            try { read = await third.GetStream().ReadAsync(new byte[1]).AsTask().WaitAsync(Patience); }
+            try { read = await Within(third.GetStream().ReadAsync(new byte[1]).AsTask()); }
             catch (IOException) { read = 0; }
             Check(read == 0, "a third connection from one address was let in");
             await Until(() => shared.Host.Dropped == 1, "the per-address drop being counted");
             Check(shared.Log.Count("^protocol connection dropped reason=pending_address count=1$") == 1 && shared.Host.Pending == 2);
-            await From("127.0.0.3").ConnectAsync(IPAddress.Loopback, shared.Host.Port).WaitAsync(Patience);
+            await Within(From("127.0.0.3").ConnectAsync(IPAddress.Loopback, shared.Host.Port));
             await Until(() => shared.Host.Pending == 3, "another address being let in");
             Check(shared.Host.Dropped == 1, "another address was dropped");
         }
@@ -809,7 +807,7 @@ internal static class ProtocolNetworkChecks
         await Until(() => shared.Host.Pending == 0, "the door emptying");
         // Its places come back when its connections go.
         var token2 = await shared.PairAsync();
-        using (var client = new ProtocolClient(shared.Connector(token2), "0.0.0-test")) await client.ConnectAsync().WaitAsync(Patience);
+        using (var client = new ProtocolClient(shared.Connector(token2), "0.0.0-test")) await Within(client.ConnectAsync());
         Console.WriteLine("PASS The door holds at most its size of connections not yet admitted and at most two from one address, drops the next one unread with one log line, and an admitted connection leaves it");
     }
 
@@ -823,26 +821,26 @@ internal static class ProtocolNetworkChecks
         });
         var token = await wire.PairAsync();
         // Exactly the cap is carried both ways; one byte more closes the connection and is never delivered.
-        var client = await wire.Connector(token)(CancellationToken.None).WaitAsync(Patience);
-        var server = await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
+        var client = await Within(wire.Connector(token)(CancellationToken.None));
+        var server = await Within(accepted.Reader.ReadAsync().AsTask());
         var atCap = new string('z', WebSocketFrameChannel.MaxMessageBytes);
         await client.SendAsync(atCap);
-        Check(await server.Incoming.ReadAsync().AsTask().WaitAsync(Patience) == atCap, "4 MiB was not carried");
+        Check(await Within(server.Incoming.ReadAsync().AsTask()) == atCap, "4 MiB was not carried");
         await server.SendAsync(atCap);
-        Check(await client.Incoming.ReadAsync().AsTask().WaitAsync(Patience) == atCap);
+        Check(await Within(client.Incoming.ReadAsync().AsTask()) == atCap);
         var (raw, _) = await UpgradeAsync(wire, "Authorization: " + ClientToken.HeaderValue(token));
-        var rawServer = await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
+        var rawServer = await Within(accepted.Reader.ReadAsync().AsTask());
         var big = new byte[WebSocketFrameChannel.MaxMessageBytes + 1];
         Array.Fill(big, (byte)'q');
         _ = Task.Run(async () => { try { await raw!.SendAsync(big, WebSocketMessageType.Text, true, CancellationToken.None); } catch (Exception) { } });
-        Check(!await rawServer.Incoming.WaitToReadAsync().AsTask().WaitAsync(Patience) && !rawServer.Incoming.TryRead(out _), "an oversize message was delivered");
+        Check(!await Within(rawServer.Incoming.WaitToReadAsync().AsTask()) && !rawServer.Incoming.TryRead(out _), "an oversize message was delivered");
         await Until(() => wire.Log.Has("^protocol connection closed reason=too_big$"), "the oversize close being logged");
         // The server says 1009 and lets go. Over TCP the peer, still sending, may lose that close to the reset of a
         // socket closed under unread data, so it sees either the close or the end of the connection; never anything
         // else.
         try
         {
-            var closing = await raw!.ReceiveAsync(new byte[16], CancellationToken.None).WaitAsync(Patience);
+            var closing = await Within(raw!.ReceiveAsync(new byte[16], CancellationToken.None));
             Check(closing.MessageType == WebSocketMessageType.Close && raw.CloseStatus == WebSocketCloseStatus.MessageTooBig, "the close did not say why");
         }
         catch (WebSocketException) { }
@@ -866,14 +864,15 @@ internal static class ProtocolNetworkChecks
         {
             var token = await wire.PairAsync();
             var (raw, _) = await UpgradeAsync(wire, "Authorization: " + ClientToken.HeaderValue(token));
-            var server = await accepted.Reader.ReadAsync().AsTask().WaitAsync(Patience);
+            var server = await Within(accepted.Reader.ReadAsync().AsTask());
             const int sent = WebSocketFrameChannel.IncomingCapacity * 4;
             for (var i = 0; i < sent; i++) await raw!.SendAsync(Encoding.UTF8.GetBytes("frame-" + i), WebSocketMessageType.Text, true, CancellationToken.None);
             await Until(() => server.Incoming.Count >= WebSocketFrameChannel.IncomingCapacity, "the queue filling");
+            // Fixed: the queue is full and the sender is blocked; the code gives no signal for "it did not grow past the bound".
             await Task.Delay(300);
             Check(server.Incoming.Count <= WebSocketFrameChannel.IncomingCapacity, $"{server.Incoming.Count} messages were queued past the bound");
             for (var i = 0; i < sent; i++)
-                Check(await server.Incoming.ReadAsync().AsTask().WaitAsync(Patience) == "frame-" + i, "a message was lost or out of order at " + i);
+                Check(await Within(server.Incoming.ReadAsync().AsTask()) == "frame-" + i, "a message was lost or out of order at " + i);
             server.Close();
         }
 
@@ -883,14 +882,14 @@ internal static class ProtocolNetworkChecks
         {
             var tokenA = await wire.PairAsync("Device A");
             var tokenB = await wire.PairAsync("Device B");
-            var first = await wire.Connector(tokenA)(CancellationToken.None).WaitAsync(Patience);
-            var other = await wire.Connector(tokenB)(CancellationToken.None).WaitAsync(Patience);
-            var second = await wire.Connector(tokenA)(CancellationToken.None).WaitAsync(Patience);
+            var first = await Within(wire.Connector(tokenA)(CancellationToken.None));
+            var other = await Within(wire.Connector(tokenB)(CancellationToken.None));
+            var second = await Within(wire.Connector(tokenA)(CancellationToken.None));
             // The client is through at the upgrade's answer, a moment before the server counts the connection.
             await Until(() => wire.Host.Connections == 3 || wire.Log.Has("reason=device_limit"), "three connections being counted");
             Check(wire.Host.Connections == 3 && !wire.Log.Has("reason=device_limit"));
-            var third = await wire.Connector(tokenA)(CancellationToken.None).WaitAsync(Patience);
-            Check(!await first.Incoming.WaitToReadAsync().AsTask().WaitAsync(Patience), "the oldest connection of the device stayed open");
+            var third = await Within(wire.Connector(tokenA)(CancellationToken.None));
+            Check(!await Within(first.Incoming.WaitToReadAsync().AsTask()), "the oldest connection of the device stayed open");
             await Until(() => wire.Log.Count("^protocol connection ended reason=device_limit device=[0-9a-f]{16}$") == 1 && wire.Host.Connections == 3, "the surplus connection leaving");
             await second.SendAsync("{}");
             await third.SendAsync("{}");
@@ -903,8 +902,8 @@ internal static class ProtocolNetworkChecks
         await using (var wire = await Wire.StartAsync(serve: admitted => admitted.Channel.Completion, tune: options => options with { MaxUpgradedConnections = 2 }))
         {
             var token = await wire.PairAsync();
-            var one = await wire.Connector(token)(CancellationToken.None).WaitAsync(Patience);
-            var two = await wire.Connector(token)(CancellationToken.None).WaitAsync(Patience);
+            var one = await Within(wire.Connector(token)(CancellationToken.None));
+            var two = await Within(wire.Connector(token)(CancellationToken.None));
             Check(await Catch(() => wire.Connector(token)(CancellationToken.None)) is not null, "a connection past the upgraded limit was admitted");
             Check(wire.Host.Connections == 2, "the refused connection was served");
             one.Close(); two.Close();
@@ -921,13 +920,13 @@ internal static class ProtocolNetworkChecks
         var tokenB = await wire.PairAsync("Device B");
         var idA = wire.Host.Devices.Authenticate(tokenA)!;
         var idB = wire.Host.Devices.Authenticate(tokenB)!;
-        var channelA = await wire.Connector(tokenA)(CancellationToken.None).WaitAsync(Patience);
-        var channelB = await wire.Connector(tokenB)(CancellationToken.None).WaitAsync(Patience);
+        var channelA = await Within(wire.Connector(tokenA)(CancellationToken.None));
+        var channelB = await Within(wire.Connector(tokenB)(CancellationToken.None));
         using var a = new ProtocolClient(channelA, "0.0.0-test");
         using var b = new ProtocolClient(channelB, "0.0.0-test");
-        await a.ConnectAsync().WaitAsync(Patience);
-        await b.ConnectAsync().WaitAsync(Patience);
-        var list = await a.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience);
+        await Within(a.ConnectAsync());
+        await Within(b.ConnectAsync());
+        var list = await Within(a.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList));
         Check(list.Count == 2 && list.All(device => !device.Owner) && list.Single(device => device.Current).Id == idA && list.Single(device => !device.Current) is { Name: "Device B" } other && other.Id == idB, "devices.list marked someone");
         // A token is never an admin's, and the device paired first is no different: neither may revoke or rename the
         // other or open a code for a new device. The page does those.
@@ -949,18 +948,18 @@ internal static class ProtocolNetworkChecks
         var issued = wire.Host.IssuePairingCode();
         Check(issued == wire.Code() && wire.Host.Pairing.Open, "the page's code");
         wire.Pace();
-        var (idC, tokenC) = await NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, issued, "Device C", "0.0.0-test").WaitAsync(Patience);
+        var (idC, tokenC) = await Within(NetworkEndpoint.ClaimAsync(wire.Socket, wire.Pin, issued, "Device C", "0.0.0-test"));
         // Any device may revoke itself.
         using (var c = new ProtocolClient(wire.Connector(tokenC), "0.0.0-test"))
-            Check((await c.CallAsync<DeviceIdParams, DeviceRevoked>(ProtocolMethods.DevicesRevoke, new(idC)).WaitAsync(Patience)).Revoked && !wire.Host.Devices.Has(idC), "a device could not revoke itself");
+            Check((await Within(c.CallAsync<DeviceIdParams, DeviceRevoked>(ProtocolMethods.DevicesRevoke, new(idC)))).Revoked && !wire.Host.Devices.Has(idC), "a device could not revoke itself");
         // The page revokes B: B's connection is closed and B's token no longer opens one.
-        Check(await wire.Host.Devices.RevokeAsync(idB).WaitAsync(Patience));
+        Check(await Within(wire.Host.Devices.RevokeAsync(idB)));
         await Until(() => channelB.Incoming.Completion.IsCompleted, "B's connection being closed");
         Check(await Catch(() => wire.Connector(tokenB)(CancellationToken.None)) is UnauthorizedAccessException, "a revoked token opened a connection");
-        Check(!await wire.Host.Devices.RevokeAsync(idB).WaitAsync(Patience), "a second revoke found something");
-        Check((await a.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience)).Single().Id == idA);
+        Check(!await Within(wire.Host.Devices.RevokeAsync(idB)), "a second revoke found something");
+        Check((await Within(a.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList))).Single().Id == idA);
         // A revokes itself: the answer arrives, then its connection is closed, and its token is refused from then on.
-        Check((await a.CallAsync<DeviceIdParams, DeviceRevoked>(ProtocolMethods.DevicesRevoke, new(idA)).WaitAsync(Patience)).Revoked, "a device could not revoke itself");
+        Check((await Within(a.CallAsync<DeviceIdParams, DeviceRevoked>(ProtocolMethods.DevicesRevoke, new(idA)))).Revoked, "a device could not revoke itself");
         await Until(() => channelA.Incoming.Completion.IsCompleted, "A's own connection being closed");
         Check(await Catch(() => wire.Connector(tokenA)(CancellationToken.None)) is UnauthorizedAccessException && wire.Host.Devices.Count == 0);
         Check(wire.Log.Has($"^server device revoked id={idB}$") && wire.Log.Has($"^server device revoked id={idA}$"));
@@ -1059,9 +1058,9 @@ internal static class ProtocolNetworkChecks
         var secondToken = await wire.PairAsync("Second PC");
         using var first = new ProtocolClient(wire.Connector(firstToken), "0.0.0-test");
         using var second = new ProtocolClient(wire.Connector(secondToken), "0.0.0-test");
-        await first.ConnectAsync().WaitAsync(Patience);
-        await second.ConnectAsync().WaitAsync(Patience);
-        Task<IReadOnlyList<JoinRequest>> Waiting() => second.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests).WaitAsync(Patience);
+        await Within(first.ConnectAsync());
+        await Within(second.ConnectAsync());
+        Task<IReadOnlyList<JoinRequest>> Waiting() => Within(second.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests));
         async Task<JoinRequest> RequestArrivedAsync()
         {
             // Showing the nonce-derived code precedes sending the wait on the other socket. Visibility starts at that
@@ -1070,7 +1069,7 @@ internal static class ProtocolNetworkChecks
             return (await Waiting()).Single();
         }
         // The page's answer: it calls the door's own requests (ServerPage), and no device can.
-        Task<JoinApproved> Approve(string id) => wire.Host.Joins.ApproveAsync(id, "page").WaitAsync(Patience);
+        Task<JoinApproved> Approve(string id) => Within(wire.Host.Joins.ApproveAsync(id, "page"));
         // The finish code is what the test types: whatever is set on the returned source, or (when set) each typed code
         // in turn.
         (Task<JoinedDevice> Asking, Task<string> Shown, TaskCompletionSource<string?> Finish) Ask(string name, CancellationToken cancellationToken = default, Queue<string>? typedFirst = null,
@@ -1087,13 +1086,13 @@ internal static class ProtocolNetworkChecks
         // name and the address it asked from, so that its person can be told.
         var askedAgain = new List<bool>();
         var (asking, shown, finishing) = Ask("Laptop", typedFirst: new(["AAA-AAA"]), asked: askedAgain);
-        var code = await shown.WaitAsync(Patience);
+        var code = await Within(shown);
         var request = await RequestArrivedAsync();
         Check(request is { DeviceName: "Laptop", Source: "127.0.0.1" } && request.Code == code, "a paired device did not see the request as the device showed it");
         // Every device sees requests and none answers them, the first paired included: the page does.
         foreach (var client in new[] { first, second })
         {
-            Check((await client.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests).WaitAsync(Patience)).Single().Id == request.Id, "a paired device was not shown the request");
+            Check((await Within(client.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests))).Single().Id == request.Id, "a paired device was not shown the request");
             Check(await Catch(() => client.CallAsync<JoinIdParams, JoinApproved>(ProtocolMethods.DevicesApproveJoin, new(request.Id))) is BackendException { Failure: BackendFailure.Forbidden }
                 && await Catch(() => client.CallAsync<JoinIdParams, JoinDenied>(ProtocolMethods.DevicesDenyJoin, new(request.Id))) is BackendException { Failure: BackendFailure.Forbidden }, "a device answered a request");
         }
@@ -1106,13 +1105,13 @@ internal static class ProtocolNetworkChecks
         await Until(() => askedAgain.Count == 2, "the device asking again after a wrong finish code");
         Check(askedAgain.SequenceEqual([false, true]) && wire.Host.Devices.Count == 2 && !asking.IsCompleted, "a wrong finish code was taken");
         finishing.SetResult(" " + approved.FinishCode!.ToLowerInvariant().Replace("-", " "));
-        var joined = await asking.WaitAsync(Patience);
+        var joined = await Within(asking);
         Check(joined.Pin.SequenceEqual(wire.Pin) && wire.Host.Devices.Authenticate(joined.Token) == joined.DeviceId, "the finish code did not pair the device");
-        Check((await first.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience)).Single(device => device.Id == joined.DeviceId) is { Name: "Laptop", Owner: false });
+        Check((await Within(first.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList))).Single(device => device.Id == joined.DeviceId) is { Name: "Laptop", Owner: false });
         using (var laptop = new ProtocolClient(wire.Connector(joined.Token, pin: joined.Pin), "0.0.0-test"))
         {
-            await laptop.ConnectAsync().WaitAsync(Patience);
-            Check((await laptop.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests).WaitAsync(Patience)).Count == 0
+            await Within(laptop.ConnectAsync());
+            Check((await Within(laptop.CallAsync<IReadOnlyList<JoinRequest>>(ProtocolMethods.DevicesJoinRequests))).Count == 0
                 && await Catch(() => laptop.CallAsync<JoinIdParams, JoinApproved>(ProtocolMethods.DevicesApproveJoin, new(request.Id))) is BackendException { Failure: BackendFailure.Forbidden }, "a device that joined manages the server");
         }
         Check((await Waiting()).Count == 0 && !(await Approve(request.Id)).Approved, "an answered request was still there");
@@ -1120,7 +1119,7 @@ internal static class ProtocolNetworkChecks
         // Turned away: the device is told so, and nothing is paired. While one waits, its source cannot ask again.
         wire.Clock.Now += JoinRequests.UnansweredSpacing;
         var (declined, declinedShown, _) = Ask("Stranger");
-        await declinedShown.WaitAsync(Patience);
+        await Within(declinedShown);
         Check(await Catch(() => NetworkEndpoint.JoinAsync(wire.Socket, "Again", "0.0.0-test", _ => { })) is PairingPacedException, "one source asked twice at once");
         var stranger = await RequestArrivedAsync();
         Check(wire.Host.Joins.Deny(stranger.Id, "page").Denied);
@@ -1129,7 +1128,7 @@ internal static class ProtocolNetworkChecks
         // Nobody answers: the request runs out at the server's time, and the device is told so.
         wire.Clock.Now += JoinRequests.UnansweredSpacing;
         var (expiring, expiringShown, _) = Ask("Slow Tablet");
-        await expiringShown.WaitAsync(Patience);
+        await Within(expiringShown);
         await RequestArrivedAsync();
         wire.Clock.Now += JoinRequests.Lifetime;
         wire.Host.CheckPairing();
@@ -1139,7 +1138,7 @@ internal static class ProtocolNetworkChecks
         wire.Clock.Now += JoinRequests.UnansweredSpacing;
         using var leave = new CancellationTokenSource();
         var (leaving, leavingShown, _) = Ask("Gone Phone", leave.Token);
-        await leavingShown.WaitAsync(Patience);
+        await Within(leavingShown);
         var left = await RequestArrivedAsync();
         // The server reads nothing while it waits, so the cancelled wait ends only after the protocol client's cancel
         // grace (12 s in the app), and the connection with it.
@@ -1158,7 +1157,7 @@ internal static class ProtocolNetworkChecks
         // never asked for the token, pairs nothing.
         wire.Clock.Now += JoinRequests.UnansweredSpacing;
         var (mistyped, mistypedShown, _) = Ask("Typo Tab", typedFirst: new(["222-222", "333-333", "444-444"]));
-        await mistypedShown.WaitAsync(Patience);
+        await Within(mistypedShown);
         var typo = await RequestArrivedAsync();
         var typoApproved = await Approve(typo.Id);
         Check(await Catch(() => mistyped) is JoinFinishMismatchException && typoApproved.FinishCode is { } typoFinish && !new[] { "222-222", "333-333", "444-444" }.Contains(typoFinish),
@@ -1186,12 +1185,12 @@ internal static class ProtocolNetworkChecks
         }
         async Task<Frame?> NextAsync(WebSocketFrameChannel channel)
         {
-            if (!await channel.Incoming.WaitToReadAsync().AsTask().WaitAsync(Patience)) return null;
+            if (!await Within(channel.Incoming.WaitToReadAsync().AsTask())) return null;
             return channel.Incoming.TryRead(out var text) && Frames.TryParse(text, out var frame, out _) ? frame : null;
         }
         async Task<bool> EndedAsync(WebSocketFrameChannel channel)
         {
-            try { return !await channel.Incoming.WaitToReadAsync().AsTask().WaitAsync(Patience); }
+            try { return !await Within(channel.Incoming.WaitToReadAsync().AsTask()); }
             catch (Exception ex) when (ex is not TimeoutException) { return true; }
         }
         Task SendAsync(WebSocketFrameChannel channel, Frame frame) => channel.SendAsync(Frames.Serialize(frame)).AsTask();
@@ -1264,7 +1263,7 @@ internal static class ProtocolNetworkChecks
         await SendAsync(finisher, RequestFrame.Create("3", NetworkPairing.JoinWaitMethod, new PairJoinWaitParams(finisherStarted.RequestId)));
         await Until(() => wire.Host.Joins.Waiting().Count == 1, "the finish wait reaching the server");
         var before22 = wire.Host.Devices.Count;
-        var finishGiven = await wire.Host.Joins.ApproveAsync(finisherStarted.RequestId, "app").WaitAsync(Patience);
+        var finishGiven = await Within(wire.Host.Joins.ApproveAsync(finisherStarted.RequestId, "app"));
         Check(finishGiven is { Approved: true, DeviceId: null, FinishCode: { } finishCode } && Regex.IsMatch(finishCode, "^[" + JoinMatch.Alphabet + "]{3}-[" + JoinMatch.Alphabet + "]{3}$"),
             "the approver was not given a finish code");
         var proven = (await NextAsync(finisher) as ResponseFrame)!.ResultAs<PairJoinApproved>()!;
@@ -1339,9 +1338,9 @@ internal static class ProtocolNetworkChecks
             var options = new NetworkServerOptions(second.Path, new Xor(), _ => { }) { BindAddress = "127.0.0.1", Port = wire.Host.Port };
             Check(await Catch(() => NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", options)) is IOException, "a second host took a port in use");
         }
-        var channel = await wire.Connector(token)(CancellationToken.None).WaitAsync(Patience);
+        var channel = await Within(wire.Connector(token)(CancellationToken.None));
         using var client = new ProtocolClient(channel, "0.0.0-test");
-        await client.ConnectAsync().WaitAsync(Patience);
+        await Within(client.ConnectAsync());
         // A stop answers what was asked, refuses what comes after, closes the connections and lets the port go.
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var entered = 0;
@@ -1358,8 +1357,8 @@ internal static class ProtocolNetworkChecks
         Check(!stopping.IsCompleted, "the stop did not wait for the request it had accepted");
         Check(await Catch(() => client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList)) is BackendException { Failure: BackendFailure.Unavailable }, "a request after the stop began was served");
         gate.SetResult();
-        Check((await asked.WaitAsync(Patience)).Id == "chat-1", "a request accepted before the stop lost its answer");
-        await stopping.WaitAsync(Patience);
+        Check((await Within(asked)).Id == "chat-1", "a request accepted before the stop lost its answer");
+        await Within(stopping);
         await Until(() => channel.Incoming.Completion.IsCompleted, "the connection closing");
         Check(await Catch(() => wire.Connector(token)(CancellationToken.None)) is not null, "the stopped host still answered");
         await wire.DisposeAsync();
@@ -1391,7 +1390,7 @@ internal static class ProtocolNetworkChecks
             catch (TimeoutException) { throw new TimeoutException("the first token connection never came: " + string.Join(" | ", lines.All()) + " // " + string.Join(" | ", wire.Log.All())); }
             Check(Volatile.Read(ref calls) == 1 && !lines.Has("^protocol reconnect attempt") && lines.Has("^protocol paired outcome=ok ms=\\d+$")
                 && wire.Log.Has("^protocol connection accepted transport=network device=[0-9a-f]{16} ms=\\d+$"), "pairing and the first connection were not one attempt: " + string.Join(" | ", lines.All()));
-            Check((await link.Client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList).WaitAsync(Patience)).Single() is { Current: true, Name: "Test PC", Owner: false });
+            Check((await Within(link.Client.CallAsync<IReadOnlyList<PairedDevice>>(ProtocolMethods.DevicesList))).Single() is { Current: true, Name: "Test PC", Owner: false });
         }
         await Until(() => wire.Host.Connections == 0, "the link closing");
         var kept = await token.ReadAsync();
@@ -1403,7 +1402,7 @@ internal static class ProtocolNetworkChecks
         var claims = 0;
         Task<byte[]> Counted(string code, CancellationToken ct) { Interlocked.Increment(ref claims); throw new InvalidOperationException(); }
         using (var later = new ProtocolClient(RemoteServer.Connector(settings with { PairingCode = wire.Code() }, token, binding, "0.0.0-test", "Test PC", lines.Add, Counted), "0.0.0-test"))
-            await later.ConnectAsync().WaitAsync(Patience);
+            await Within(later.ConnectAsync());
         Check(claims == 0 && wire.Host.Pairing.Open && wire.Host.Devices.Count == 1, "a paired client claimed again");
 
         // The settings now name another server (another pin, or another server): the token is not presented there. With
@@ -1421,7 +1420,7 @@ internal static class ProtocolNetworkChecks
         // (the old server's token is gone).
         var repaired = new Lines();
         var toOtherPaired = RemoteServer.Connector(new RemoteSettings(other.Socket, other.Pin, other.Code()), token, binding, "0.0.0-test", "Test PC", repaired.Add);
-        var channel = await toOtherPaired(CancellationToken.None).WaitAsync(Patience);
+        var channel = await Within(toOtherPaired(CancellationToken.None));
         channel.Close();
         Check(repaired.Has("^protocol paired outcome=ok") && other.Host.Devices.Count == 1 && await binding.MatchesAsync(other.Pin, "127.0.0.1") == true
             && !(await token.ReadAsync())!.SequenceEqual(kept!), "re-pairing with the new server");
@@ -1433,8 +1432,8 @@ internal static class ProtocolNetworkChecks
         await olderToken.StoreAsync(await wire.PairAsync("Older PC"));
         var legacy = new Lines();
         var legacyConnector = RemoteServer.Connector(new RemoteSettings(wire.Socket, wire.Pin, null), olderToken, olderBinding, "0.0.0-test", "Older PC", legacy.Add);
-        (await legacyConnector(CancellationToken.None).WaitAsync(Patience)).Close();
-        (await legacyConnector(CancellationToken.None).WaitAsync(Patience)).Close();
+        (await Within(legacyConnector(CancellationToken.None))).Close();
+        (await Within(legacyConnector(CancellationToken.None))).Close();
         Check(legacy.Count("^protocol token bound reason=legacy$") == 1 && await olderBinding.MatchesAsync(wire.Pin, "127.0.0.1") == true, "a token from before the binding");
 
         // A refused code is said once and not tried again in that run.
@@ -1469,7 +1468,7 @@ internal static class ProtocolNetworkChecks
         using var link = new LocalLink(_ => Task.FromException<IFrameChannel>(new IOException("nobody")), "0.0.0-test", lines.Add, startServer: null, () => TimeSpan.Zero,
             (TimeSpan.FromMilliseconds(5), TimeSpan.FromMilliseconds(40)));
         link.Begin();
-        await link.Ready.WaitAsync(Patience);
+        await Within(link.Ready);
         Check(link.Failure == LinkFailure.Unreachable && !link.OwnsServer && link.ServerExit is null && lines.Has("^server start ms=\\d+ outcome=unreachable remote=yes$"), string.Join("|", lines.All()));
         Console.WriteLine("PASS A remote link whose server is not there starts nothing, says outcome=unreachable and lets the launch stop waiting");
     }
@@ -1493,7 +1492,7 @@ internal static class ProtocolNetworkChecks
     private static async Task<(double Median, double P90, double Max)> MeasureAsync(Func<CancellationToken, Task<IFrameChannel>> connector)
     {
         using var client = new ProtocolClient(connector, "0.0.0-test");
-        await client.ConnectAsync().WaitAsync(Patience);
+        await Within(client.ConnectAsync());
         for (var i = 0; i < 50; i++) await client.CallAsync<IReadOnlyList<ChatSnooze>>(ProtocolMethods.SnoozesList);
         var micros = new double[500];
         for (var i = 0; i < micros.Length; i++)

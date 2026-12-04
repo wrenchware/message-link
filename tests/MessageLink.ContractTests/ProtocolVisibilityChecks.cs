@@ -154,10 +154,9 @@ internal static class ProtocolVisibilityChecks
 
         public async Task<Frame> NextAsync(Func<Frame, bool> wanted)
         {
-            using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             while (true)
             {
-                var text = await channel.Incoming.ReadAsync(patience.Token);
+                var text = await Within(channel.Incoming.ReadAsync().AsTask(), "the next frame");
                 if (Frames.TryParse(text, out var frame, out _) && wanted(frame!)) return frame!;
             }
         }
@@ -217,7 +216,7 @@ internal static class ProtocolVisibilityChecks
                 }
                 calls += answered;
             }
-            await serving.WaitAsync(TimeSpan.FromSeconds(4)).ContinueWith(_ => { });
+            await Within(serving).ContinueWith(_ => { });
         }
         Check(problems.Count == 0, "the host's answers do not follow the versions: " + string.Join("; ", problems.Take(40)));
         Console.WriteLine($"PASS Every one of the {ProtocolMethods.Catalog.Count} methods, asked by a client of each protocol from {ProtocolVersion.Supported} to {ProtocolVersion.Current} of a host with every port ({calls} calls), is refused as not supported before the version that brought it and served from it");
@@ -268,7 +267,7 @@ internal static class ProtocolVisibilityChecks
                     if (signals.Contains(signal) != version >= since)
                         problems.Add($"signal {signal} (since {since}) was {(signals.Contains(signal) ? "sent to" : "kept from")} a client of {version}");
             }
-            await serving.WaitAsync(TimeSpan.FromSeconds(4)).ContinueWith(_ => { });
+            await Within(serving).ContinueWith(_ => { });
         }
         Check(problems.Count == 0, "the feed does not follow the versions: " + string.Join("; ", problems.Take(40)));
         Console.WriteLine($"PASS A client of each protocol from {ProtocolVersion.Minimum} to {ProtocolVersion.Current} is sent every event kind and account signal from the version that brought it, and none before");

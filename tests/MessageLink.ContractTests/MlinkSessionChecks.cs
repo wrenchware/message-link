@@ -32,31 +32,10 @@ internal static class MlinkSessionChecks
     internal const string LocalKey = "google-direct:synthetic-device";
     internal static readonly string Profile = NotificationIdentity.ProfileOf(LocalKey)!;
     internal const string Alex = "messenger:alex", Bea = "messenger:bea";
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(4);
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at MlinkSessionChecks.cs:{line}{(what is null ? "" : " " + what)}");
-    }
-
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
-    private static async Task UntilAsync(Func<Task<bool>> condition, string what)
-    {
-        var clock = Stopwatch.StartNew();
-        while (!await condition())
-        {
-            if (clock.Elapsed > Patience) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
     }
 
     private static List<ConsoleLineViewModel> Lines(MlinkSession session)
@@ -179,7 +158,7 @@ internal static class MlinkSessionChecks
         var marked = SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread));
         var snooze = SharedRows.SnoozeKey(Profile, Bea);
         await session.Console.SubmitAsync("/read Bea");
-        await UntilAsync(async () =>
+        await Until(async () =>
         {
             var rows = await host.RowsAsync();
             var mark = rows.FirstOrDefault(row => row.Key == marked);
@@ -329,7 +308,7 @@ internal static class MlinkSessionChecks
     {
         // The list asked for Bea's newest messages (it has no preview), which made this terminal's copy of the server's
         // whole history of it.
-        await UntilAsync(async () => await session.Host.SavedHistoryAsync(Bea) is { Messages.Count: 2 }, "the copy of Bea's history");
+        await Until(async () => await session.Host.SavedHistoryAsync(Bea) is { Messages.Count: 2 }, "the copy of Bea's history");
         var syncs = host.Provider.Syncs;
         var pages = host.Provider.Pages;
         var peeks = host.Provider.Peeks;
@@ -344,6 +323,7 @@ internal static class MlinkSessionChecks
     private static async Task SendAsync(MlinkSession session, Host host)
     {
         await session.Console.SubmitAsync("/w Alex hello from a terminal");
+        // Fixed: a second send would arrive after a moment; the host gives no signal that it will not send again.
         await Until(() => Lines(session).Any(l => l.Line.Kind == ConsoleLineKind.Outgoing && l.SendState == ConsoleSendState.Sent), "the sent line");
         await Task.Delay(150);
         Check(host.Provider.Sent.SequenceEqual([Alex]), "the send did not reach the provider exactly once");
@@ -354,12 +334,12 @@ internal static class MlinkSessionChecks
     {
         await session.Console.SubmitAsync("/mute Alex");
         var muted = SharedRows.ChatPreferenceKey(Profile, Alex, ChatSetting.Muted.ToString());
-        await UntilAsync(async () => (await host.RowsAsync()).Any(row => row.Key == muted && !row.Deleted), "the mute row on the server");
+        await Until(async () => (await host.RowsAsync()).Any(row => row.Key == muted && !row.Deleted), "the mute row on the server");
 
         await Until(() => session.Host.LabelNames.Contains("Family"), "the server's label reaching the terminal");
         await session.Console.SubmitAsync("/label Alex Family");
         var book = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
-        await UntilAsync(async () => (await host.RowsAsync()).FirstOrDefault(row => row.Key == book) is { Value: { } value }
+        await Until(async () => (await host.RowsAsync()).FirstOrDefault(row => row.Key == book) is { Value: { } value }
             && value.Deserialize<LabelBook>() is { } labels && labels.Has(Alex, "label-1"), "the label on the server");
         Console.WriteLine("PASS mlink session: /mute and /label write the server's shared rows through the replica");
     }
@@ -421,6 +401,7 @@ internal static class MlinkSessionChecks
         }
         finally { await session.DisposeAsync(); }
         await link.DisposeAsync();
+        // Fixed: a resend would arrive after a moment; the host gives no signal that it will not send again.
         await Task.Delay(150);
         Check(host.Provider.Sent.SequenceEqual([Alex, Bea]), "a send of unknown outcome was sent again");
         Console.WriteLine("PASS mlink session: quitting with a send that never answers waits its bound, says the outcome is unknown once, and never sends it again");

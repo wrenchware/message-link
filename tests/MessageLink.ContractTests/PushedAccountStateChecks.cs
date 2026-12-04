@@ -142,16 +142,6 @@ internal static class PushedAccountStateChecks
         Console.WriteLine("PASS The helper announces the encrypted connection's state where it can change: socket opened, dropped, connected, refused, device removed");
     }
 
-    private static async Task Until(Func<bool> condition, string what)
-    {
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition())
-        {
-            if (clock.Elapsed > TimeSpan.FromSeconds(10)) throw new TimeoutException(what + " never held");
-            await Task.Delay(5);
-        }
-    }
-
     private static string ReadSource(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
 
     private static string RepositoryRoot()

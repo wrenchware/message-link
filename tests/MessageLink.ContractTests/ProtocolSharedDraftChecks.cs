@@ -189,6 +189,7 @@ internal static class ProtocolSharedDraftChecks
         var puts = b.Lines.Count("^shared put ");
         await onB.SelectAsync(closed);
         await onB.SelectAsync(OtherA);
+        // Fixed: the composer gives no signal that it has decided to write nothing; a stray put would arrive after a moment.
         await Task.Delay(100);
         Check(b.Lines.Count("^shared put ") == puts && await b.Device.Replica.PendingCountAsync() == 0, "B put what it only looked at");
 
@@ -288,6 +289,7 @@ internal static class ProtocolSharedDraftChecks
         onB.InputFocused = true;
         onB.Text = "typed at the caret";
         onB.InputFocused = false;
+        // Fixed: losing focus gives no signal when it decides to keep the words; a replaced text would show after a moment.
         await Task.Delay(50);
         Check(onB.Text == "typed at the caret");
         Console.WriteLine("PASS A draft that comes while the caret is in the box waits, and is taken when the caret leaves unless words were typed");
@@ -381,12 +383,14 @@ internal static class ProtocolSharedDraftChecks
             onA.Text = "A's draft";
             await SwitchAwayAsync(onA);
             // B's composer is taking A's draft, holding its gate, when it quits.
-            await held.Stalled.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            await Within(held.Stalled.Task);
             var flush = quit ? onB.FlushDraftsAsync() : onB.FlushDraftAsync(chat);
+            // Fixed: the flush is parked behind the held read with no signal that it got there.
             await Task.Delay(100);
             held.Stall.SetResult();
             Check(await flush);
             await Until(() => b.Lines.Has("^drafts remote applied="), "B's composer to take it");
+            // Fixed: the composer gives no signal that it has decided to write nothing; a stray delete would arrive after a moment.
             await Task.Delay(200);
             Check(await HostTextAsync(host, chat) == "A's draft", (quit ? "quit" : "leave") + " deleted the draft another device wrote");
             await Until(async () => await b.ReplicaTextAsync(chat) == "A's draft", "B's replica");
@@ -444,6 +448,7 @@ internal static class ProtocolSharedDraftChecks
         var clock = Stopwatch.StartNew();
         await Until(async () => await a.ReplicaTextAsync(chat) == "two", "the second save, not held back");
         Check(clock.Elapsed < TimeSpan.FromSeconds(5));
+        // Fixed: the host gives no signal that it did not receive a draft; a stray put would arrive after a moment.
         await Task.Delay(100);
         Check((await host.RowsAsync()).All(row => !row.Key.StartsWith("draft", StringComparison.Ordinal)) && !a.Lines.Has("^shared put "), "a draft reached a host of 5");
         // It is waiting for a server that keeps it, not lost: the server is upgraded and the draft goes.
@@ -506,6 +511,7 @@ internal static class ProtocolSharedDraftChecks
         Check(await onD.FlushDraftsAsync());
         Check((await d.State.ReadCategoryAsync<JsonElement>("draft-unfiled")).Count == 1, "the words were not kept");
         await d.SettledAsync("nothing of D's to send");
+        // Fixed: the replica has nothing to send, so no put gives a signal; a stray one would arrive after a moment.
         await Task.Delay(100);
         var rows = await host.RowsAsync();
         Check(rows.All(row => !row.Key.StartsWith("draft-unfiled:", StringComparison.Ordinal)), "unfiled words reached the host");

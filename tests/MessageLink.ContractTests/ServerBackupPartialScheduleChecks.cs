@@ -45,7 +45,7 @@ internal static partial class ServerBackupChecks
                 for (var hour = 0; hour <= 96; hour++)
                 {
                     // The next timer means all work for this simulated hour has completed.
-                    var timer = await clock.PollAsync().WaitAsync(Patience);
+                    var timer = await Within(clock.PollAsync());
                     if (hour == 50)
                     {
                         stop.Cancel(); await loop; stop.Dispose();
@@ -53,7 +53,7 @@ internal static partial class ServerBackupChecks
                         service = Open();
                         service.StaleNotice = _ => Task.FromResult(++told > 0);
                         loop = service.RunScheduleAsync(stop.Token);
-                        timer = await clock.PollAsync().WaitAsync(Patience);
+                        timer = await Within(clock.PollAsync());
                     }
                     if (service.Settings.LastWrittenAt is { } written && written >= start && (writes.Count == 0 || written != writes[^1])) writes.Add(written);
                     Check(service.Settings.LastSuccess == lastGood && service.Settings.LastCompleteName == daily[^1]);

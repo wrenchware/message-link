@@ -49,12 +49,13 @@ internal static class ServerCompositionChecks
                 {
                     using var stop = new CancellationTokenSource();
                     var restoring = composed.RestoreMessengerAndInstagramAsync(stop.Token);
+                    // Fixed: nothing signals that the restore has begun waiting on the lock.
                     await Task.Delay(30);
                     stop.Cancel();
                     // Answered while the lock is still held.
-                    await restoring.WaitAsync(TimeSpan.FromSeconds(2));
+                    await Within(restoring);
                     lock (lines) Check(lines.Contains("server restore provider=messenger outcome=stopped"), name + ": " + string.Join("|", lines));
-                    Check((await composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped,
+                    Check((await Within(composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!)).Skipped,
                         name + ": a client's restore was not answered skipped");
                 }
                 finally { gate.Release(); }
@@ -85,7 +86,7 @@ internal static class ServerCompositionChecks
                     await (Task)save.Invoke(messenger, [session.RootElement.Clone()])!;
                 Check(composed.Services.GetRequiredService<IMessengerAccount>().State.Saved, name + ": the synthetic session was not saved");
                 lock (lines) lines.Clear();
-                await composed.RestoreMessengerAndInstagramAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(4));
+                await Within(composed.RestoreMessengerAndInstagramAsync(CancellationToken.None));
                 lock (lines) Check(lines.Any(line => line.StartsWith("server restore provider=messenger outcome=", StringComparison.Ordinal))
                     && !lines.Contains("server restore provider=messenger outcome=not_saved") && !lines.Contains("server restore provider=messenger outcome=stopped"),
                     name + ": a saved account was not restored: " + string.Join("|", lines));
@@ -93,7 +94,7 @@ internal static class ServerCompositionChecks
                 var told = -1;
                 var ended = composed.Admin.Ended;
                 composed.Admin.Ended = (account, key) => { told = gate.CurrentCount; ended?.Invoke(account, key); };
-                Check((await composed.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null).WaitAsync(TimeSpan.FromSeconds(4))).Removed && !File.Exists(sessionPath),
+                Check((await Within(composed.Admin.RemoveAccountAsync(ServerAccountProviders.Messenger, null))).Removed && !File.Exists(sessionPath),
                     name + ": the saved account was not removed");
                 Check(told == 1 && gate.CurrentCount == 1, name + ": the host was told of the removal under the lock, or not told");
                 composed.Admin.Ended = ended;
@@ -242,9 +243,9 @@ internal static class ServerCompositionChecks
             {
                 lock (lines) lines.Clear();
                 var connects = 0;
-                await composed.RestoreMessengerAndInstagramAsync(stopped.Token).WaitAsync(TimeSpan.FromSeconds(2));
-                await composed.RestoreGoogleAsync(stopped.Token, () => { connects++; return null; }).WaitAsync(TimeSpan.FromSeconds(2));
-                await composed.RestoreVoiceAsync(stopped.Token).WaitAsync(TimeSpan.FromSeconds(2));
+                await Within(composed.RestoreMessengerAndInstagramAsync(stopped.Token));
+                await Within(composed.RestoreGoogleAsync(stopped.Token, () => { connects++; return null; }));
+                await Within(composed.RestoreVoiceAsync(stopped.Token));
                 lock (lines)
                     foreach (var provider in new[] { RestoreOnce.Messenger, RestoreOnce.Instagram, RestoreOnce.Google, ComposedServer.VoiceProvider })
                         // Without the check, a provider with nothing saved would have said not_saved: the step ran.
@@ -254,7 +255,7 @@ internal static class ServerCompositionChecks
                 // The slots were never run, so a client waiting on one is answered by the end.
                 var waiting = composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true));
                 composed.EndRestores();
-                Check(waiting is not null && (await waiting.WaitAsync(TimeSpan.FromSeconds(2))).Skipped, name + ": a client's restore was left waiting");
+                Check(waiting is not null && (await Within(waiting)).Skipped, name + ": a client's restore was left waiting");
             }
             Check(scratch.Spawned == 0, "a stopped restore started a helper");
         }
@@ -274,19 +275,19 @@ internal static class ServerCompositionChecks
             foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
             {
                 lock (lines) lines.Clear();
-                await composed.RestoreMessengerAndInstagramAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                await Within(composed.RestoreMessengerAndInstagramAsync(CancellationToken.None));
                 // Nothing saved: Google is not connected, and Voice runs where the platform restores it (the Linux
                 // image without Google has no slot for it).
-                await composed.RestoreGoogleAsync(CancellationToken.None, () => null).WaitAsync(TimeSpan.FromSeconds(2));
-                if (composed.Restores.Owns(RestoreOnce.Voice)) await composed.RestoreVoiceAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+                await Within(composed.RestoreGoogleAsync(CancellationToken.None, () => null));
+                if (composed.Restores.Owns(RestoreOnce.Voice)) await Within(composed.RestoreVoiceAsync(CancellationToken.None));
                 lock (lines)
                     Check(lines.Contains("server restore provider=messenger outcome=not_saved") && lines.Contains("server restore provider=instagram outcome=not_saved")
                         && lines.Contains("server restore provider=google outcome=not_saved"), name + ": " + string.Join("|", lines));
-                Check((await composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(1))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped
-                    && (await composed.Restores.Joined(RestoreOnce.Instagram, new AccountRestore(1))!.WaitAsync(TimeSpan.FromSeconds(2))).Skipped, name + ": Messenger's or Instagram's restore went round its slot");
+                Check((await Within(composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(1))!)).Skipped
+                    && (await Within(composed.Restores.Joined(RestoreOnce.Instagram, new AccountRestore(1))!)).Skipped, name + ": Messenger's or Instagram's restore went round its slot");
                 if (name == "windows")
-                    Check(await composed.Restores.Joined(RestoreOnce.Google, "skipped")!.WaitAsync(TimeSpan.FromSeconds(2)) == "not_saved"
-                        && await composed.Restores.Joined<IReadOnlyList<string>>(RestoreOnce.Voice, ["skipped"])!.WaitAsync(TimeSpan.FromSeconds(2)) is { Count: 0 }, name + ": Google's or Voice's restore went round its slot");
+                    Check(await Within(composed.Restores.Joined(RestoreOnce.Google, "skipped")!) == "not_saved"
+                        && await Within(composed.Restores.Joined<IReadOnlyList<string>>(RestoreOnce.Voice, ["skipped"])!) is { Count: 0 }, name + ": Google's or Voice's restore went round its slot");
             }
             Check(scratch.Spawned == 0, "the restore started a helper");
         }
@@ -315,15 +316,17 @@ internal static class ServerCompositionChecks
                     // A removal holds the lock: the restore waits for it.
                     await gate.WaitAsync();
                     var restoring = composed.RestoreMessengerAndInstagramAsync(CancellationToken.None);
+                    // Fixed: a restore blocked on the lock gives no signal; it only logs nothing.
                     await Task.Delay(50);
                     lock (lines) Check(!lines.Any(line => line.StartsWith($"server restore provider={provider} ", StringComparison.Ordinal)), name + ": the restore of " + provider + " went past a removal");
                     // And a removal on the page waits for whoever holds it, here a restore in progress.
                     var removing = composed.Admin.RemoveAccountAsync(page, null);
+                    // Fixed: a removal blocked on the lock gives no signal; it only does not finish.
                     await Task.Delay(30);
                     Check(!removing.IsCompleted, name + ": the page's removal of " + provider + " went past the restore's lock");
                     gate.Release();
-                    await restoring.WaitAsync(TimeSpan.FromSeconds(2));
-                    Check(!(await removing.WaitAsync(TimeSpan.FromSeconds(2))).Removed && gate.CurrentCount == 1, name + ": the lock was kept, or something was removed");
+                    await Within(restoring);
+                    Check(!(await Within(removing)).Removed && gate.CurrentCount == 1, name + ": the lock was kept, or something was removed");
                     lock (lines) Check(lines.Contains($"server restore provider={provider} outcome=not_saved"), name + ": " + string.Join("|", lines));
                 }
                 // The restore of one does not wait for the other's lock.
@@ -332,7 +335,7 @@ internal static class ServerCompositionChecks
                 try
                 {
                     var removal = composed.Admin.RemoveAccountAsync(ServerAccountProviders.Instagram, null);
-                    Check(!(await removal.WaitAsync(TimeSpan.FromSeconds(2))).Removed, name + ": Instagram's removal waited on Messenger's lock");
+                    Check(!(await Within(removal)).Removed, name + ": Instagram's removal waited on Messenger's lock");
                 }
                 finally { held.Release(); }
             }

@@ -33,7 +33,7 @@ internal static class IncomingPhotoChecks
         peek.Rows["last"] = Message("last", Photo("last")); photos.Offer(Batch(Changed("last")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = photos.RunAsync(lifetime.Token); await done.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = photos.RunAsync(lifetime.Token); await Within(done.Task); lifetime.Cancel(); await running;
         }
         Check(warmed.SequenceEqual(["ready", "preview", "outgoing", "sticker", "share", "last"]) && !peek.Calls.Contains("receipt") && !peek.Calls.Contains("stale-event"));
         Console.WriteLine("PASS incoming and canonical outgoing photos, stickers and link cards warm before thread selection; local/hidden/deleted/old records, read receipts, GIFs and manual media cause no downloads");
@@ -61,7 +61,7 @@ internal static class IncomingPhotoChecks
         catching.Offer(Batch(Changed("announced"), Changed("plain-old"), Changed("after")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = catching.RunAsync(lifetime.Token); await caughtDone.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = catching.RunAsync(lifetime.Token); await Within(caughtDone.Task); lifetime.Cancel(); await running;
         }
         Check(prepared.SequenceEqual(["reel", "mine", "announced", "after"]) && caught.Calls.Count(id => id == "announced") == 1);
         Console.WriteLine("PASS messages a catch-up names are prepared whatever their age or sender, reel cards included, and an announced one only once");
@@ -83,7 +83,7 @@ internal static class IncomingPhotoChecks
         carding.Offer(Batch(Changed("facebook"), Changed("instagram"), Changed("elsewhere"), Changed("carded"), Changed("worded"), Changed("facebook"), Changed("end")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = carding.RunAsync(lifetime.Token); await wordsDone.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = carding.RunAsync(lifetime.Token); await Within(wordsDone.Task); lifetime.Cancel(); await running;
         }
         Check(asked.SequenceEqual(["synthetic-chat/facebook", "synthetic-chat/instagram", "synthetic-chat/worded"]));
         Console.WriteLine("PASS a Facebook or Instagram address with no card, or a card of words alone, is asked for its card once; other links and pictured cards are not");
@@ -94,7 +94,7 @@ internal static class IncomingPhotoChecks
         delayed.Offer(Batch(Changed("late")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = delayed.RunAsync(lifetime.Token); await arrived.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = delayed.RunAsync(lifetime.Token); await Within(arrived.Task); lifetime.Cancel(); await running;
         }
         Check(retried.Calls.Count == 3);
         Console.WriteLine("PASS incoming photo lookup retries a late local record without history reads or provider lookups");
@@ -117,7 +117,7 @@ internal static class IncomingPhotoChecks
         updating.Offer(Batch(Changed("upgrade")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = updating.RunAsync(lifetime.Token); await upgraded.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = updating.RunAsync(lifetime.Token); await Within(upgraded.Task); lifetime.Cancel(); await running;
         }
         Check(versions.SequenceEqual(new string?[] { "preview", null }));
         Console.WriteLine("PASS incoming preview-to-full photo updates warm the final image even when the event is not a new message");
@@ -129,7 +129,7 @@ internal static class IncomingPhotoChecks
         bounded.Offer(Batch(Changed("dropped"), Changed("bad"), Changed("good")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = bounded.RunAsync(lifetime.Token); await completed.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = bounded.RunAsync(lifetime.Token); await Within(completed.Task); lifetime.Cancel(); await running;
         }
         Check(boundedPeek.Calls.SequenceEqual(["bad", "good"]));
         Console.WriteLine("PASS incoming photo backlog stays bounded and a failed download does not block the next arrival");
@@ -146,7 +146,7 @@ internal static class IncomingPhotoChecks
         cancellable.Offer(Batch(Changed("stop")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = cancellable.RunAsync(lifetime.Token); await entered.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running.WaitAsync(TimeSpan.FromSeconds(2));
+            var running = cancellable.RunAsync(lifetime.Token); await Within(entered.Task); lifetime.Cancel(); await Within(running);
         }
         Check(cancelled); Console.WriteLine("PASS shutting down cancels background photo work without opening a thread or sending a read marker");
     }
@@ -179,7 +179,7 @@ internal static class IncomingPhotoChecks
         photos.Offer(Batch(Changed("media"), Changed("end")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = photos.RunAsync(lifetime.Token); await done.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = photos.RunAsync(lifetime.Token); await Within(done.Task); lifetime.Cancel(); await running;
         }
         Check(warmed.SequenceEqual(["video", "still:gif", "end"]) && clips.SequenceEqual(["gif-clip", "gif-no-still"]));
 
@@ -190,7 +190,7 @@ internal static class IncomingPhotoChecks
         stillsOnly.Offer(Batch(Changed("media"), Changed("end")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = stillsOnly.RunAsync(lifetime.Token); await plainDone.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = stillsOnly.RunAsync(lifetime.Token); await Within(plainDone.Task); lifetime.Cancel(); await running;
         }
         Check(plain.SequenceEqual(["still:gif", "end"]));
         Console.WriteLine("PASS incoming video stills are prepared where the provider names one; a GIF clip prepares the very still drawn under it and keeps its bytes ahead; plain videos are never fetched");
@@ -216,7 +216,7 @@ internal static class IncomingPhotoChecks
         photos.Offer(Batch(Changed("any"), Changed("none"), Changed("carded"), Changed("pictured"), Changed("any"), Changed("end")));
         using (var lifetime = new CancellationTokenSource())
         {
-            var running = photos.RunAsync(lifetime.Token); await done.Task.WaitAsync(TimeSpan.FromSeconds(5)); lifetime.Cancel(); await running;
+            var running = photos.RunAsync(lifetime.Token); await Within(done.Task); lifetime.Cancel(); await running;
         }
         Check(asked.SequenceEqual(["any"]));
         Console.WriteLine("PASS a provider may ask cards for any link with no card yet, once per message, never for carded or pictured messages; the default stays Facebook and Instagram shares");
@@ -246,7 +246,7 @@ internal static class IncomingPhotoChecks
         photos.Offer(Batch(Changed("local:link"), Changed("old-link"), Changed(phone.Id), Changed(phone.Id)));
         using var lifetime = new CancellationTokenSource();
         var running = photos.RunAsync(lifetime.Token);
-        await ready.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await Within(ready.Task);
         lifetime.Cancel(); await running;
         Check(asked.SequenceEqual([phone.Id]) && warmed.Count > 0 && warmed.All(id => id == "phone-card"));
         Console.WriteLine("PASS a link sent from the phone requests its card once and prepares the arriving picture without opening the thread; optimistic and old outgoing links are skipped");

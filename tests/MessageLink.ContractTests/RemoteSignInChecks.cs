@@ -247,8 +247,10 @@ internal static class RemoteSignInChecks
             // The file appears after the wait began, half-written first.
             var never = new TaskCompletionSource().Task;
             var waiting = DevToolsActivePort.WaitAsync(folder, never, TimeSpan.FromSeconds(10), CancellationToken.None);
+            // Fixed: the wait polls the folder on its own and gives no signal that it has looked once.
             await Task.Delay(100);
             await File.WriteAllTextAsync(Path.Combine(folder, DevToolsActivePort.FileName), "4321\n");
+            // Fixed: the same; a wait that read the half-written file would end, and only a pause shows it did not.
             await Task.Delay(150);
             Check(!waiting.IsCompleted, "read a file that was not all there");
             await File.WriteAllTextAsync(Path.Combine(folder, DevToolsActivePort.FileName), "4321\n/devtools/browser/abc-123\n");
@@ -662,6 +664,7 @@ internal static class RemoteSignInChecks
             await Until(() => rig.Fake.SentOf("Target.detachFromTarget").Count == 2, "the extra sessions to be let go");
             var detached = rig.Fake.SentOf("Target.detachFromTarget").Select(item => (string)item!["sessionId"]!).Order(StringComparer.Ordinal).ToList();
             Check(detached.SequenceEqual(["S-DUPLICATE", "S-UI"]), string.Join(",", detached));
+            // Fixed: the service gives no signal that it has finished with a part; a stray set-up would show after a moment.
             await Task.Delay(100);
             Check(rig.Fake.SentOf("Target.detachFromTarget").Count == 2 && !rig.Fake.Sessions.Any(item => item.Session is "S-UI" or "S-DUPLICATE"), "something was set up on a part the browser keeps for itself");
 
@@ -819,6 +822,7 @@ internal static class RemoteSignInChecks
             await typing.BrowserReadyAsync();
             for (var i = 0; i < 7; i++)
             {
+                // Real time passes on purpose: the input comes within the idle limit (400 ms) each time.
                 await Task.Delay(150);
                 await typing.Service.InputAsync(typing.Owner, [mouse], CancellationToken.None);
             }
@@ -841,6 +845,7 @@ internal static class RemoteSignInChecks
                 {
                     try { await total.Service.InputAsync(total.Owner, [mouse], CancellationToken.None); }
                     catch (InvalidOperationException) { return; }
+                    // Input at a steady pace, as a person gives it.
                     await Task.Delay(50);
                 }
             });
@@ -859,6 +864,7 @@ internal static class RemoteSignInChecks
             await pairing.BrowserReadyAsync();
             await pairing.Fake.NavigateAsync(Config);
             await Until(() => pairing.Account.SignIns.Count == 1, "the pairing to begin");
+            // Fixed: real time has to pass beyond both limits (300 and 400 ms) to show they do not cut the pairing short.
             await Task.Delay(700);
             Check(!run.IsCompleted, "the pairing was cut short");
             pairing.Account.Hold.SetResult();

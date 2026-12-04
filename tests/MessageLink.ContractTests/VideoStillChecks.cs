@@ -98,6 +98,7 @@ internal static class VideoStillChecks
         var held = world.Read([7, 7], async () => { started.TrySetResult(); await release.Task; });
         var asks = Enumerable.Range(0, 6).Select(_ => world.Stills.ReadAsync(Google, held, CancellationToken.None)).ToArray();
         await started.Task;
+        // Fixed: the other asks joining the held download give no signal; they must be waiting before it is released.
         await Task.Delay(100);
         release.SetResult();
         var results = await Task.WhenAll(asks);

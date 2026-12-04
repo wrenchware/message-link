@@ -153,6 +153,9 @@ answer. When it is unclear which side a decision falls on, it is the maintainer'
 
 - Sessions may share a checkout: stage files by name, check `git branch --show-current` and `git log origin/main..`
   before committing, and leave others' edits alone. Parallel work goes in its own worktree.
+- A commit message is a subject of at most 72 characters saying what changed for a person, a blank line, then a body
+  of a few sentences: why, and the suites that passed. Leave out how the test went red and the internal names a reader
+  doesn't need. `.githooks/commit-msg` refuses a longer subject or a body of 1000 characters or more.
 - Before deleting a worktree or folder, unlink its reparse points with `[IO.Directory]::Delete(link, $false)`: removing
   a junction's folder can empty its target.
 - Keep each file's line endings. Use UTF-8 for PowerShell text writes.

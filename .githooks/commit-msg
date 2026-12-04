@@ -1,3 +1,39 @@
 #!/bin/sh
-# Refuses a commit message holding a word from the private list; see private-words.
-exec sh "$(dirname "$0")/private-words" message "$1"
+# Refuses a commit message that isn't a short subject and a short body, then one holding a word from the private list
+# (see private-words).
+#
+# The subject is at most 72 characters, since GitHub and git log --oneline show only that line. A body, if any,
+# follows a blank line and stays under 1000 characters. Merges, reverts and fixup/squash/amend commits pass.
+
+msg=$1
+LC_ALL=C.UTF-8 awk '
+    /^#/ { next }
+    { sub(/\r$/, ""); lines[++n] = $0 }
+    END {
+        while (n > 0 && lines[n] ~ /^[ \t]*$/) n--
+        if (n == 0) exit 0
+        subject = lines[1]
+        if (subject ~ /^(Merge |Revert "|fixup! |squash! |amend! )/) exit 0
+        bad = 0
+        if (length(subject) > 72) {
+            printf "commit message: the subject is %d characters; keep it to 72.\n", length(subject) > "/dev/stderr"
+            bad = 1
+        }
+        if (n > 1 && lines[2] !~ /^[ \t]*$/) {
+            print "commit message: put a blank line after the subject." > "/dev/stderr"
+            bad = 1
+        }
+        body = 0
+        for (i = 3; i <= n; i++) body += length(lines[i])
+        if (body >= 1000) {
+            printf "commit message: the body is %d characters; keep it under 1000.\n", body > "/dev/stderr"
+            bad = 1
+        }
+        if (bad) {
+            print "  Subject: what changed for a person. Body: why, and the suites that passed." > "/dev/stderr"
+            exit 1
+        }
+    }
+' "$msg" || exit 1
+
+exec sh "$(dirname "$0")/private-words" message "$msg"

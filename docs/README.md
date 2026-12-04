@@ -5,12 +5,10 @@ Every document in this repository, grouped by who reads it.
 ## Using Message Link
 
 - [The in-app guide](../src/MessageLink.Presentation/Help/guide.md): everything a person sees and does in the Windows
-  app and `mlink`. Press F1 in the app to open it.
+  app and `mlink`.
 - [Privacy policy](privacy-policy.md): what the apps and the server store, and where they send it.
 - [Message Link reports for Hermes](../integrations/hermes-messagelink/README.md): setting up `ml-report` so a Hermes
   profile can send reports and files into its conversation.
-- [Hermes skill](../integrations/hermes-messagelink/SKILL.md): the instructions a Hermes profile reads to use
-  `ml-report`.
 
 ## Running a server
 
@@ -18,8 +16,6 @@ Every document in this repository, grouped by who reads it.
   Linux with systemd, then running it and fixing common problems.
 - [Linux with systemd](../docker/messages-server/systemd/README.md): the server as a systemd service on a host without
   Docker.
-- [Proxmox install check](../docker/messages-server/proxmox/CHECKLIST.md): a test run of `install-proxmox.sh` on a fresh
-  container, step by step.
 - [Unraid templates](../docker/messages-server/unraid/ca/README.md): the Community Applications templates.
 
 ## Developing

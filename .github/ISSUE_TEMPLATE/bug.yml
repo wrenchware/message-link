@@ -25,9 +25,7 @@ body:
         - Windows app
         - Android app
         - mlink
-        - Server page
-        - Server on Windows
-        - Server on Linux
+        - Server
     validations:
       required: true
   - type: dropdown

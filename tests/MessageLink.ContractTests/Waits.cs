@@ -35,7 +35,7 @@ internal static class Waits
     public static async Task Until(Func<Task<bool>> condition, string? what = null, [CallerArgumentExpression(nameof(condition))] string expression = "")
     {
         var clock = Stopwatch.StartNew();
-        while (!await condition())
+        while (!await Answer(condition(), clock, what, expression))
         {
             if (clock.Elapsed > Patience) throw NeverHeld(what, expression, seen: null, hasSeen: false);
             await Task.Delay(Poll);
@@ -62,7 +62,7 @@ internal static class Waits
         var clock = Stopwatch.StartNew();
         while (true)
         {
-            var seen = await read();
+            var seen = await Answer(read(), clock, what, expression);
             if (holds(seen)) return seen;
             if (clock.Elapsed > Patience) throw NeverHeld(what, expression, seen, hasSeen: true);
             await Task.Delay(Poll);
@@ -82,6 +82,14 @@ internal static class Waits
     {
         try { return await task.WaitAsync(Patience); }
         catch (TimeoutException) when (!task.IsCompleted) { throw NeverHeld(what, expression, null, false, "never completed"); }
+    }
+
+    // A question the condition asks counts against the patience too, so one that is never answered still ends the wait.
+    private static async Task<T> Answer<T>(Task<T> asked, Stopwatch clock, string? what, string expression)
+    {
+        var left = Patience - clock.Elapsed;
+        try { return await asked.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero); }
+        catch (TimeoutException) when (!asked.IsCompleted) { throw NeverHeld(what, expression, null, false, "was never answered"); }
     }
 
     private static TimeoutException NeverHeld(string? what, string expression, object? seen, bool hasSeen, string verb = "never held") =>

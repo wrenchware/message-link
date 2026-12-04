@@ -18,6 +18,9 @@ using MessageLink.Protocol;
 internal sealed class RealPairs(Func<CancellationToken, Task<IFrameChannel>> connect, ChannelReader<WebSocketFrameChannel> accepted)
 {
     private Task turn = Task.CompletedTask;
+    // A connection that failed may still have left its host end queued, which the next one would take: after one,
+    // every later pair fails with its error instead of being matched to the wrong end.
+    private Exception? broken;
     private readonly ConcurrentQueue<IFrameChannel> ends = new();
     private int pairs;
 
@@ -30,12 +33,17 @@ internal sealed class RealPairs(Func<CancellationToken, Task<IFrameChannel>> con
         try
         {
             await before;
-            var client = await connect(CancellationToken.None);
-            ends.Enqueue(client);
-            var server = await Within(accepted.ReadAsync().AsTask(), "the host's end of a new connection");
-            ends.Enqueue(server);
-            Interlocked.Increment(ref pairs);
-            return (client, server);
+            if (broken is not null) throw new IOException("An earlier connection failed, so the host's ends can no longer be matched.", broken);
+            try
+            {
+                var client = await connect(CancellationToken.None);
+                ends.Enqueue(client);
+                var server = await Within(accepted.ReadAsync().AsTask(), "the host's end of a new connection");
+                ends.Enqueue(server);
+                Interlocked.Increment(ref pairs);
+                return (client, server);
+            }
+            catch (Exception failure) { broken = failure; throw; }
         }
         finally { mine.SetResult(); }
     }
@@ -85,6 +93,15 @@ internal sealed class RealPairs(Func<CancellationToken, Task<IFrameChannel>> con
         public override bool TryRead([MaybeNullWhen(false)] out string item)
         {
             if (end.IsCompletedSuccessfully) return end.Result.Incoming.TryRead(out item);
+            item = null;
+            return false;
+        }
+
+        public override bool CanPeek => true;
+
+        public override bool TryPeek([MaybeNullWhen(false)] out string item)
+        {
+            if (end.IsCompletedSuccessfully) return end.Result.Incoming.TryPeek(out item);
             item = null;
             return false;
         }

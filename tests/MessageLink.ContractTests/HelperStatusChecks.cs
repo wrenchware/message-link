@@ -63,9 +63,9 @@ internal static class HelperStatusChecks
         {
             await Until(() => talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true, "the helper's last words");
             Check(talker.LastError?.Contains("SECRET", StringComparison.Ordinal) == true);
-            // Gone by itself and not yet closed by its owner: stopped, with its code, before anything closed it.
-            var gone = Find(scope);
-            Check(gone is { Running: false, LastExit: { How: "gone", Code: "2" } });
+            // Gone by itself and not yet closed by its owner: stopped, with its code, before anything closed it. Its exit is
+            // noted a moment after its last words are read.
+            await Until(() => Find(scope) is { Running: false, LastExit: { How: "gone", Code: "2" } }, "the helper noted as gone with its code");
             Check(!Describe(HelperConnection.Snapshot()).Contains("SECRET", StringComparison.Ordinal));
         }
         finally { await talker.DisposeAsync(); }

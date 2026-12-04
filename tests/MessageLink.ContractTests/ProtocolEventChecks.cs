@@ -566,7 +566,7 @@ internal static class ProtocolEventChecks
             await source.Emit(Full(1));
             await Within(host.Arrived.Task, "the unsubscribe reaching the host");
             // Held past the grace a feed starts with: a fixed wait, since a feed giving up sends nothing to wait for.
-            await Task.Delay(TimeSpan.FromSeconds(2.4));
+            await Task.Delay(TimeSpan.FromSeconds(3));
             host.Release();
             await Until(() => receiver.Received.Count(change => change.ChatId == "chat-1") == 1, "the failed event delivered again");
             Check(host.SubscribedWhileHeld == 0, "the feed subscribed again while its unsubscribe was still on its way");

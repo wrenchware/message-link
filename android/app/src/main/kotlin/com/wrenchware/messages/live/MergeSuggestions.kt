@@ -6,7 +6,10 @@ import com.wrenchware.messages.protocol.ChatSummary
 enum class MergeMatch(val reason: String) { SamePhone("Same phone number"), SameName("Same name"), SimilarName("Similar name") }
 data class MergeOption(val chat: Chat, val reason: String? = null, val differentNumbers: Boolean = false)
 
-/** Hints only, from already known rows. The PC's MergeSuggestions is the reference; never select a hint for the user. */
+/**
+ * Hints only, from already known rows; never select a hint for the user. The rule's cases are the table in
+ * tests/MessageLink.ContractTests/Fixtures/merge-suggestion-cases.json, which MergeSuggestionsTest and the PC's harness both hold to.
+ */
 object MergeSuggestions {
     data class Suggestion(val chat: ChatSummary, val kind: MergeMatch, val score: Int)
     private val honorifics = setOf("mr", "mrs", "ms", "dr", "jr", "sr", "ii", "iii")
@@ -76,7 +79,7 @@ object MergeSuggestions {
         else if (a.length > b.length) a.drop(i + 1) == b.drop(i) else a.drop(i) == b.drop(i + 1)
     }
 
-    // Kept in the same families as MergeSuggestions.Nicknames.cs; overlapping short forms do not equate their full names.
+    // The table's givenNames, as the PC's MergeSuggestions.Nicknames.cs are; overlapping short forms do not equate their full names.
     internal val nicknameFamilies: List<Set<String>> = listOf(
         setOf("james", "jim", "jimmy", "jamie", "jimbo"),
         setOf("robert", "rob", "robbie", "bob", "bobby", "bert", "robby"),

@@ -1,84 +1,73 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 
 // The merge picker's suggestions: who might be the same person, from names and numbers already on this PC. A hint only.
+// The rule's cases are the table in Fixtures/merge-suggestion-cases.json, which the phone's MergeSuggestionsTest holds its
+// own rule to; the checks after it are the PC's own.
 internal static class MergeSuggestionChecks
 {
     private static readonly DateTimeOffset At = new(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
     public static async Task RunAsync()
     {
-        Check(Offered(Chat("google-direct:f1", "Google Messages", "José Álvarez"), Chat("messenger:f2", "Messenger", "jose alvarez")) == MergeMatchKind.SameName);
-        Check(Offered(Chat("google-direct:f3", "Google Messages", "Sean O'Brien"), Chat("instagram:f4", "Instagram", "Sean OBrien")) == MergeMatchKind.SameName);
-        Check(MergeSuggestions.Tokens("jim.smith_92").SequenceEqual(["jim", "smith"]) && MergeSuggestions.Tokens("Dr. Alex Morgan (work)").SequenceEqual(["alex", "morgan"]));
-        Check(MergeSuggestions.Tokens("+1 (555) 010-0100").Length == 0);
-        Console.WriteLine("PASS Merge suggestions fold accents, apostrophes, punctuation, honorifics and bracketed notes out of names");
+        TheTable();
+        await ThePcsOwnAsync();
+    }
 
-        var jim = Chat("google-direct:n1", "Google Messages", "Jim Smith");
-        Check(Offered(jim, Chat("messenger:n2", "Messenger", "James Smith")) == MergeMatchKind.SimilarName);
-        Check(Offered(jim, Chat("instagram:n3", "Instagram", "Jimmy Smith")) == MergeMatchKind.SimilarName);
-        Check(Offered(jim, Chat("messenger:n4", "Messenger", "Jim Smyth")) == MergeMatchKind.SimilarName);
-        Check(Offered(jim, Chat("messenger:n5", "Messenger", "Tim Smith")) is null && Offered(jim, Chat("messenger:n6", "Messenger", "Jimmy Page")) is null &&
-            Offered(jim, Chat("messenger:n7", "Messenger", "Jim Smithers")) is null);
-        Check(Offered(Chat("google-direct:n8", "Google Messages", "Chris Evans"), Chat("messenger:n9", "Messenger", "Christine Evans")) == MergeMatchKind.SimilarName);
-        Check(Offered(Chat("google-direct:n10", "Google Messages", "Christopher Evans"), Chat("messenger:n11", "Messenger", "Christine Evans")) is null);
-        // A first name alone is the weakest hint, and two letters are none.
-        Check(Find(Chat("google-direct:n12", "Google Messages", "Jim"), Chat("messenger:n13", "Messenger", "James Smith")).Single().Score == 55);
-        Check(Offered(Chat("google-direct:n14", "Google Messages", "Al"), Chat("messenger:n15", "Messenger", "Al Green")) is null &&
-            Offered(Chat("google-direct:n16", "Google Messages", "Al"), Chat("messenger:n17", "Messenger", "Al")) is null);
-        Console.WriteLine("PASS Merge suggestions match nicknames and near surnames without matching another first name, surname or a lone short name");
-
-        var google = Chat("google-direct:ph1", "Google Messages", "+1 (555) 010-0100") with { Participants = [new("person", "+1 (555) 010-0100", Phone: "+1 (555) 010-0100")] };
-        var voice = Chat("gvoice:account:t.ph2", "Google Voice", "Someone") with { Participants = [new("voice", "Someone", Phone: "+15550100100")] };
-        Check(Find(google, voice).Single() is { Kind: MergeMatchKind.SamePhone, Score: 100 });
-        // The same number on the same service and account is Google listing one person twice; a phone still matches it.
-        Check(Offered(google, google with { Id = "google-direct:ph3", Participants = [new("other", "x", Phone: "5550100100")] }) == MergeMatchKind.SamePhone);
-        Check(Offered(google with { Participants = [new("p", "x", Phone: "55501")] }, voice with { Participants = [new("v", "y", Phone: "55501")] }) is null);
-        Check(Offered(Chat("messenger:15550100100", "Messenger", "Unknown") with { Participants = [new("15550100100", "Unknown")] }, voice) is null);
-        Console.WriteLine("PASS Merge suggestions match a number by its last ten digits, never a short code or a numeric service id");
-
-        var hiddenSelf = Chat("google-direct:hidden", "Google Messages", "Pat Lee") with
+    private static void TheTable()
+    {
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "merge-suggestion-cases.json");
+        using var file = JsonDocument.Parse(File.ReadAllText(path));
+        var root = file.RootElement;
+        var cases = root.GetProperty("cases").EnumerateArray().ToArray();
+        Check(cases.Length >= 30, "the table is there");
+        foreach (var item in cases)
         {
-            Participants = [new("viewer-hidden", "Taylor Viewer", IsSelf: false),
-                new("pat", "Pat Lee", IsSelf: false, Phone: "+15550100200"), new("viewer", "Taylor Viewer", IsSelf: true)]
-        };
-        var ownChat = Chat("messenger:viewer", "Messenger", "Taylor Viewer");
-        Check(Find(hiddenSelf, ownChat).Count == 0 && Find(ownChat, hiddenSelf).Count == 0);
-        Check(Offered(hiddenSelf, Chat("messenger:pat", "Messenger", "Pat Lee")) == MergeMatchKind.SameName);
-        Check(Offered(hiddenSelf with { Title = "Work" }, Chat("instagram:pat", "Instagram", "Pat Lee")) == MergeMatchKind.SameName);
-        Check(Offered(hiddenSelf, hiddenSelf with { Id = "google-direct:unrelated", Title = "Jordan Lee",
-            Participants = [new("viewer-hidden", "Taylor Viewer"), new("jordan", "Jordan Lee", Phone: "+15550100300")] }) is null);
-        Console.WriteLine("PASS Merge suggestions exclude the viewer's unmarked hidden Google RCS name in either matching direction, retaining counterpart names");
+            var name = item.GetProperty("name").GetString()!;
+            var anchor = Chats(item, "anchor");
+            var merged = item.TryGetProperty("merged", out var held) ? held.EnumerateArray().Select(id => id.GetString()!).ToHashSet(StringComparer.Ordinal) : [];
+            // The picker's own steps (MainWindow.MergeCandidates, then Find).
+            var candidates = MergeSuggestions.Candidates(anchor, Chats(item, "loaded"), merged, Chats(item, "saved"));
+            var expect = item.GetProperty("expect");
+            var ids = expect.GetProperty("candidates").EnumerateArray().Select(id => id.GetString()!).Order(StringComparer.Ordinal);
+            Check(candidates.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(ids), $"\"{name}\" offered {string.Join(", ", candidates.Select(c => c.Id))}");
+            var found = MergeSuggestions.Find(anchor, candidates).Select(s => $"{s.Chat.Id} {s.Kind} {s.Score}");
+            var wanted = expect.GetProperty("suggestions").EnumerateArray()
+                .Select(s => $"{s.GetProperty("id").GetString()} {s.GetProperty("kind").GetString()} {s.GetProperty("score").GetInt32()}");
+            Check(found.SequenceEqual(wanted), $"\"{name}\" suggested {string.Join(", ", found)}");
+        }
+        Console.WriteLine($"PASS Merge suggestions: {cases.Length} cases of names, numbers, candidates and order (the phone holds the same table)");
 
-        var old = Chat("google-direct:old", "Google Messages", "James Sample") with { LastActivity = At.AddYears(-10), IsArchived = true };
-        var latest = old with { Title = "Jim Sample", LastActivity = At };
-        var eligible = MergeSuggestions.Candidates([hiddenSelf], [latest, ownChat], new HashSet<string>(["messenger:held"]),
-            [old, old with { Id = "google-direct:older", Title = "Older Sample" }, hiddenSelf,
-                ownChat with { Id = "messenger:held" }, ownChat with { Id = "messenger:spam", IsSpam = true }, ownChat with { Id = "messenger:group", Type = "group" }]);
-        Check(eligible.Count == 3 && eligible.Single(c => c.Id == old.Id) == latest && eligible.Any(c => c.Id == "google-direct:older"));
-        Check(MergeSuggestions.Candidates([hiddenSelf], [ownChat], new HashSet<string>(), [old]).Contains(old));
-        Console.WriteLine("PASS Merge candidates include old archived saved conversations, prefer current loaded identities and exclude anchors, held merges, spam and groups");
+        var tokens = root.GetProperty("tokens").EnumerateArray().ToArray();
+        foreach (var item in tokens)
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var words = MergeSuggestions.Tokens(name);
+            Check(words.SequenceEqual(item.GetProperty("expect").EnumerateArray().Select(w => w.GetString()!)), $"\"{name}\" gave {string.Join(" ", words)}");
+        }
+        var differ = root.GetProperty("phonesDiffer").EnumerateArray().ToArray();
+        foreach (var item in differ)
+            Check(MergeSuggestions.PhonesDiffer(Chats(item, "chats")) == item.GetProperty("expect").GetBoolean(), $"\"{item.GetProperty("name").GetString()}\" numbers");
+        var families = root.GetProperty("givenNames").EnumerateArray().Select(f => f.EnumerateArray().Select(n => n.GetString()!).ToArray()).ToArray();
+        Check(families.Length == MergeSuggestions.Families.Length && families.Zip(MergeSuggestions.Families).All(pair => pair.First.SequenceEqual(pair.Second)),
+            "the nicknames are the table's");
+        Console.WriteLine($"PASS Merge suggestions: {tokens.Length} names as words, {differ.Length} cautions about different numbers and {families.Length} nickname families as in the table");
+    }
 
+    private static async Task ThePcsOwnAsync()
+    {
+        // Find on its own, as Details' "Also on" and joining a merge ask it, leaves out what Candidates would.
         var anchor = Chat("google-direct:x1", "Google Messages", "Alex Morgan");
         var twin = Chat("messenger:x2", "Messenger", "Alex Morgan");
         Check(Find(anchor, twin with { Type = "group" }).Count == 0 && Find(anchor, twin with { IsSpam = true }).Count == 0 && Find(anchor, anchor).Count == 0);
         Check(MergeSuggestions.Find([anchor], [twin], new HashSet<string>([twin.Id])).Count == 0);
-        Check(Find(anchor, anchor with { Id = "google-direct:x3" }).Count == 0 && Find(anchor, anchor with { Id = "google-direct:x4", AccountId = "other" }).Count == 1);
         var voiceText = Chat("gvoice:account:t.x5", "Google Voice", "Alex Morgan") with { AccountId = "voice", Participants = [new("vp", "Alex Morgan")] };
         var voiceCall = voiceText with { Id = "gvoice:account:x6", Preview = Message("gvoice:account:x6", "call") with { CallKind = "missed", Type = "system" } };
         Check(MergeSuggestions.Find([anchor, voiceText], [voiceCall, twin]).Select(s => s.Chat.Id).SequenceEqual([twin.Id]));
-        Console.WriteLine("PASS Merge suggestions leave out groups, spam, merged conversations, the anchor, a namesake on its own service and its Voice calls");
-
-        var many = Enumerable.Range(0, 7).Select(n => Chat($"instagram:o{n}", "Instagram", n < 2 ? "Alex Morgan" : "Alex Morgans") with { LastActivity = At.AddMinutes(n) }).ToArray();
-        var order = MergeSuggestions.Find([anchor], many.Reverse());
-        Check(order.Count == MergeSuggestions.MaxShown && order.Select(s => s.Chat.Id).SequenceEqual(["instagram:o1", "instagram:o0", "instagram:o6", "instagram:o5", "instagram:o4"]));
-        Check(order.Select(s => s.Chat.Id).SequenceEqual(MergeSuggestions.Find([anchor], many).Select(s => s.Chat.Id)));
-        // Extending a merge: any of its members can be the one a candidate resembles.
-        Check(MergeSuggestions.Find([Chat("google-direct:m1", "Google Messages", "A M"), Chat("messenger:m2", "Messenger", "Alex Morgan")],
-            [Chat("instagram:m3", "Instagram", "Alexander Morgan")]).Single().Kind == MergeMatchKind.SimilarName);
-        Console.WriteLine("PASS Merge suggestions are ordered by strength then recency, capped at five, and work from every member of a merge");
+        Console.WriteLine("PASS Merge suggestions asked directly leave out groups, spam, merged conversations, the anchor and its Voice calls");
 
         var store = new Store();
         var merges = new MergedConversations(new PrivateState(store, new Tokens()));
@@ -98,13 +87,44 @@ internal static class MergeSuggestionChecks
         Console.WriteLine($"PASS Merge suggestions change nothing, log counts only and search 2,000 conversations in {watch.ElapsedMilliseconds} ms");
     }
 
+    // A row of the table: its counterpart is one person named by its title unless it lists people.
+    private static ChatSummary[] Chats(JsonElement item, string property) =>
+        item.TryGetProperty(property, out var rows) ? [.. rows.EnumerateArray().Select(Row)] : [];
+    private static ChatSummary Row(JsonElement row)
+    {
+        var id = row.GetProperty("id").GetString()!;
+        var title = row.GetProperty("title").GetString()!;
+        var network = Text(row, "network") ?? "Messenger";
+        var callKind = Text(row, "callKind");
+        ChatParticipant[] people = row.TryGetProperty("people", out var listed)
+            ? [.. listed.EnumerateArray().Select(p => new ChatParticipant(p.GetProperty("id").GetString()!, p.GetProperty("name").GetString()!,
+                IsSelf: p.TryGetProperty("self", out var self) ? self.GetBoolean() : null, Phone: Text(p, "phone")))]
+            : [new("person:" + id, title)];
+        var activity = row.TryGetProperty("minutes", out var minutes) ? At.AddMinutes(minutes.GetInt32()) : (DateTimeOffset?)null;
+        return new(id, Text(row, "account") ?? "account", title, network, Text(row, "type") ?? "single", activity, 0, false, false, false, false, null,
+            callKind is null ? null : Message(id, "call") with { CallKind = callKind, Type = "system" }, [], null, null, ChatCapabilities.Unknown, people, people.Length,
+            IsSpam: Flag(row, "spam"), IsCallHistory: Flag(row, "callHistory"));
+    }
+    private static string? Text(JsonElement item, string name) => item.TryGetProperty(name, out var value) ? value.GetString() : null;
+    private static bool Flag(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.GetBoolean();
+
     private static IReadOnlyList<MergeSuggestion> Find(ChatSummary anchor, ChatSummary candidate) => MergeSuggestions.Find([anchor], [candidate]);
-    private static MergeMatchKind? Offered(ChatSummary anchor, ChatSummary candidate) => Find(anchor, candidate) is [var only] ? only.Kind : null;
-    private static void Check(bool condition) { if (!condition) throw new Exception("Merge suggestion assertion failed"); }
+    private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    {
+        if (!condition) throw new Exception($"Merge suggestion assertion failed at MergeSuggestionChecks.cs:{line}{(what is null ? "" : " " + what)}");
+    }
     private static ChatSummary Chat(string id, string network, string name) => new(id, network, name, network, "single", At, 0, false, false, false,
         false, null, null, [], null, null, ChatCapabilities.Unknown, [new(id + ":person", name)], 1);
     private static ChatMessage Message(string chat, string id) => new(id, chat, "sender", "Synthetic", At, id, null, "text", false, false, false, null, null, [], [],
         new(null, null, null, null, new Dictionary<string, bool?>()));
+
+    private static string RepositoryRoot()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
+        throw new DirectoryNotFoundException("Repository root not found.");
+    }
+
     private sealed class Tokens : IAccessTokenStore
     { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
     private sealed class Store : IPrivateStateStore

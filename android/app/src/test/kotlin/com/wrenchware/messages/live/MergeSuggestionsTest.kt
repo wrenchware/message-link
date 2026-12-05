@@ -1,76 +1,83 @@
 package com.wrenchware.messages.live
 
+import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatParticipant
 import com.wrenchware.messages.protocol.ChatSummary
-import org.junit.Assert.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.boolean
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.time.Instant
 
+/**
+ * The phone's merge suggestions held to the table the PC's MergeSuggestionChecks also reads
+ * (tests/MessageLink.ContractTests/Fixtures/merge-suggestion-cases.json): the same rows give the same candidates, hints, words, cautions and
+ * nicknames, so the phone never suggests differently.
+ */
 class MergeSuggestionsTest {
-    private fun person(id: String, name: String, network: String = "Messenger", account: String = "account", phone: String? = null) = ChatSummary(
-        id = id, title = name, network = network, accountId = account, participants = listOf(ChatParticipant(id = "person:$id", displayName = name, phone = phone)),
-    )
-    private fun find(anchor: List<ChatSummary>, vararg rows: ChatSummary) = MergeSuggestions.find(anchor, MergeSuggestions.candidates(anchor, rows.toList(), emptySet()))
+    private val at = Instant.parse("2026-09-20T12:00:00Z")
+    // Gradle runs unit tests from the app module's folder.
+    private val table = Json.parseToJsonElement(File("../../tests/MessageLink.ContractTests/Fixtures/merge-suggestion-cases.json").readText()).jsonObject
 
-    @Test fun phoneBeatsNamesAndNormalizesCountryAndPunctuation() {
-        val a = person("a", "Alex Reed", "Google Messages", phone = "+1 (202) 555-0100")
-        val phone = person("b", "Old contact", "Google Voice", phone = "202.555.0100")
-        val name = person("c", "Alex Reed", "Instagram")
-        assertEquals(listOf("b", "c"), find(listOf(a), name, phone).map { it.chat.id })
-        assertEquals(MergeMatch.SamePhone, find(listOf(a), phone).single().kind)
-        assertNull(MergeSuggestions.phoneKey("12345"))
+    @Test
+    fun theTableOfCasesGivesThePcsSuggestions() {
+        val cases = table.getValue("cases").jsonArray.map { it.jsonObject }
+        assertTrue("the table is there", cases.size >= 30)
+        for (case in cases) {
+            val name = case.getValue("name").jsonPrimitive.content
+            val anchor = chats(case, "anchor")
+            val merged = case["merged"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet() ?: emptySet()
+            // The phone has no separate saved rows: everything it knows is one list, loaded first (LiveInbox.mergeOptions).
+            val candidates = MergeSuggestions.candidates(anchor, chats(case, "loaded") + chats(case, "saved"), merged)
+            val expect = case.getValue("expect").jsonObject
+            assertEquals(name, expect.getValue("candidates").jsonArray.map { it.jsonPrimitive.content }.sorted(), candidates.map { it.id }.sorted())
+            assertEquals(name, expect.getValue("suggestions").jsonArray.map { it.jsonObject }.map {
+                "${it.getValue("id").jsonPrimitive.content} ${it.getValue("kind").jsonPrimitive.content} ${it.getValue("score").jsonPrimitive.int}"
+            }, MergeSuggestions.find(anchor, candidates).map { "${it.chat.id} ${it.kind} ${it.score}" })
+        }
     }
 
-    @Test fun namesUseAccentsAnnotationsNicknamesAndConservativeTypos() {
-        assertEquals(MergeMatch.SameName, find(listOf(person("a", "Dr. José O’Brien (work)")), person("b", "Jose OBrien", "Instagram")).single().kind)
-        assertEquals(MergeMatch.SimilarName, find(listOf(person("a", "Robert Thompson")), person("b", "Bob Thomson", "Instagram")).single().kind)
-        assertTrue(find(listOf(person("a", "Christopher Reed")), person("b", "Christine Reed", "Instagram")).isEmpty())
-        assertTrue(find(listOf(person("a", "Al")), person("b", "Alex Reed", "Instagram")).isEmpty())
-        assertTrue(find(listOf(person("a", "Alex Reed")), person("b", "Alex Ryan", "Instagram")).isEmpty())
+    @Test
+    fun namesAsWordsAndNumberCautionsAreThePcs() {
+        for (case in table.getValue("tokens").jsonArray.map { it.jsonObject }) {
+            val name = case.getValue("name").jsonPrimitive.content
+            assertEquals(name, case.getValue("expect").jsonArray.map { it.jsonPrimitive.content }, MergeSuggestions.tokens(name))
+        }
+        for (case in table.getValue("phonesDiffer").jsonArray.map { it.jsonObject })
+            assertEquals(case.getValue("name").jsonPrimitive.content, case.getValue("expect").jsonPrimitive.boolean, MergeSuggestions.phonesDiffer(chats(case, "chats")))
     }
 
-    @Test fun sameServiceNamesakesAreNotSuggestedButOtherAccountsAre() {
-        val a = person("a", "Alex Reed")
-        assertTrue(find(listOf(a), person("b", "Alex Reed")).isEmpty())
-        assertEquals("c", find(listOf(a), person("c", "Alex Reed", account = "other")).single().chat.id)
+    @Test
+    fun nicknamesAreThePcs() {
+        val families = table.getValue("givenNames").jsonArray.map { family -> family.jsonArray.map { it.jsonPrimitive.content } }
+        assertEquals(families, MergeSuggestions.nicknameFamilies.map { it.toList() })
     }
 
-    @Test fun groupsSpamOwnRowsAndAlreadyMergedRowsAreExcluded() {
-        val a = person("a", "Alex Reed")
-        val good = person("good", "Alex Reed", "Instagram")
-        val rows = listOf(a, good, good.copy(id = "group", type = "group"), good.copy(id = "spam", isSpam = true),
-            good.copy(id = "self", participants = listOf(ChatParticipant(displayName = "Alex Reed", isSelf = true))), good.copy(id = "taken"))
-        assertEquals(listOf("good"), MergeSuggestions.candidates(listOf(a), rows, setOf("taken")).map { it.id })
+    // A row of the table: its counterpart is one person named by its title unless it lists people.
+    private fun chats(item: JsonObject, property: String) = item[property]?.jsonArray?.map { row(it.jsonObject) } ?: emptyList()
+    private fun row(row: JsonObject): ChatSummary {
+        val id = row.getValue("id").jsonPrimitive.content
+        val title = row.getValue("title").jsonPrimitive.content
+        val callKind = text(row, "callKind")
+        val people = row["people"]?.jsonArray?.map { it.jsonObject }?.map {
+            ChatParticipant(id = it.getValue("id").jsonPrimitive.content, displayName = it.getValue("name").jsonPrimitive.content,
+                isSelf = it["self"]?.jsonPrimitive?.boolean, phone = text(it, "phone"))
+        } ?: listOf(ChatParticipant(id = "person:$id", displayName = title))
+        return ChatSummary(
+            id = id, accountId = text(row, "account") ?: "account", title = title, network = text(row, "network") ?: "Messenger",
+            type = text(row, "type") ?: "single", lastActivity = row["minutes"]?.jsonPrimitive?.int?.let { at.plusSeconds(it * 60L) },
+            preview = callKind?.let { ChatMessage(id = "call", chatId = id, senderId = "sender", timestamp = at, type = "system", callKind = it) },
+            participants = people, participantCount = people.size, isSpam = flag(row, "spam"), isCallHistory = flag(row, "callHistory"),
+        )
     }
-
-    @Test fun selfAndHiddenGoogleRcsParticipantsSupplyNeitherNamesNorPhones() {
-        val a = person("a", "Alex Reed", "Google Messages", phone = "2025550100").copy(participants = listOf(
-            ChatParticipant(displayName = "My Own Name", isSelf = true, phone = "2025550199"),
-            ChatParticipant(displayName = "Hidden Viewer"), ChatParticipant(displayName = "Alex Reed", phone = "2025550100")))
-        assertTrue(find(listOf(a), person("b", "My Own Name", "Google Voice", phone = "2025550199"), person("c", "Hidden Viewer", "Instagram")).isEmpty())
-        // A numeric Meta id is never interpreted as a phone number.
-        assertTrue(find(listOf(a), person("2025550100", "Different Person", "Instagram")).isEmpty())
-    }
-
-    @Test fun anyMergeMemberCanSuggestAndOnlyFiveHintsAreRanked() {
-        val anchor = listOf(person("a", "Alex Reed"), person("b", "Robert Smith", "Instagram"))
-        val rows = (1..7).map { person("c$it", "Bob Smith", "Google Voice", "voice$it").copy(lastActivity = Instant.ofEpochSecond(it.toLong())) }
-        assertEquals(listOf("c7", "c6", "c5", "c4", "c3"), find(anchor, *rows.toTypedArray()).map { it.chat.id })
-    }
-
-    @Test fun duplicateVoiceCallsOfferOnlyNewestAndAnchorsOwnHistoryNeverAppears() {
-        val voice = person("v", "Alex Reed", "Google Voice")
-        val call = voice.copy(id = "call", isCallHistory = true, lastActivity = Instant.ofEpochSecond(1))
-        val newer = call.copy(id = "newer", lastActivity = Instant.ofEpochSecond(2))
-        assertEquals(listOf("newer"), MergeSuggestions.candidates(listOf(person("a", "Alex Reed")), listOf(call, newer), emptySet()).map { it.id })
-        assertTrue(MergeSuggestions.candidates(listOf(voice), listOf(call, newer), emptySet()).isEmpty())
-    }
-
-    @Test fun differentNumbersWarnButMissingNumbersAndShortCodesDoNot() {
-        val a = person("a", "Alex Reed", "Google Messages", phone = "2025550100")
-        val b = person("b", "Alex Reed", "Google Voice", phone = "2025550199")
-        assertTrue(MergeSuggestions.phonesDiffer(listOf(a, b)))
-        assertFalse(MergeSuggestions.phonesDiffer(listOf(a, b.copy(participants = emptyList()))))
-        assertFalse(MergeSuggestions.phonesDiffer(listOf(a, person("short", "Code", "Google Voice", phone = "12345"))))
-    }
+    private fun text(item: JsonObject, name: String) = item[name]?.jsonPrimitive?.contentOrNull
+    private fun flag(item: JsonObject, name: String) = item[name]?.jsonPrimitive?.boolean ?: false
 }

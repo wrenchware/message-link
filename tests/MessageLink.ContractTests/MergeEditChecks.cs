@@ -22,7 +22,6 @@ internal static class MergeEditChecks
         await DropMembersAsync();
         await WithoutMembersCursorAsync();
         await HeaderFollowsMembershipAsync();
-        PhonesDiffer();
         await GroupMuteAsync();
     }
 
@@ -371,30 +370,6 @@ internal static class MergeEditChecks
         var sealedChat = plain with { Id = "messenger:b", Kind = "Encrypted" };
         Check(sealedChat.DistinctDetail([plain, sealedChat]) == "Encrypted" && plain.DistinctDetail([plain, sealedChat]) is null);
         Console.WriteLine("PASS Two routes at one number are told apart by RCS, SMS or Encrypted, and the badge still counts both conversations");
-    }
-
-    private static void PhonesDiffer()
-    {
-        ChatSummary Numbered(string id, string network, params string?[] phones) => Chat(id, network) with
-        {
-            Participants = [.. phones.Select((phone, n) => new ChatParticipant($"{id}:p{n}", "Synthetic person", Phone: phone))]
-        };
-        var first = Numbered("google-direct:p1", "Google Messages", "+1 (555) 010-1234");
-        var second = Numbered("google-direct:p2", "Google Messages", "(555) 010-4321");
-        Check(MergeSuggestions.PhonesDiffer([first, second]));
-        Check(!MergeSuggestions.PhonesDiffer([first, Numbered("google-direct:p3", "Google Messages", "5550101234")]));
-        Check(!MergeSuggestions.PhonesDiffer([first, Chat("messenger:p4", "Messenger")]));
-        Check(!MergeSuggestions.PhonesDiffer([first, Numbered("instagram:p5", "Instagram", [null])]));
-        Check(MergeSuggestions.PhonesDiffer([first, Numbered("gvoice:p6", "Google Voice", "15550101234"), second]));
-        Check(!MergeSuggestions.PhonesDiffer([first, Numbered("google-direct:p7", "Google Messages", "55501")]));
-        Check(!MergeSuggestions.PhonesDiffer([first, Numbered("google-direct:p8", "Google Messages", "22395"), Numbered("google-direct:p9", "Google Messages", "86753")]));
-        var withSelf = Chat("google-direct:p10", "Google Messages") with
-        {
-            Participants = [new("google-direct:p10:me", "Me", IsSelf: true, Phone: "(555) 010-9999"), new("google-direct:p10:them", "Synthetic person", Phone: "555-010-1234")]
-        };
-        Check(!MergeSuggestions.PhonesDiffer([first, withSelf]));
-        Check(!MergeSuggestions.PhonesDiffer([first]) && !MergeSuggestions.PhonesDiffer([]) && !MergeSuggestions.PhonesDiffer([first, first]));
-        Console.WriteLine("PASS Different phone numbers are told apart from one number written differently; short codes, the user's own number and numberless services never count");
     }
 
     private static async Task GroupMuteAsync()

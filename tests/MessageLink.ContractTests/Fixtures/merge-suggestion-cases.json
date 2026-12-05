@@ -1,0 +1,411 @@
+{
+  "about": "The merge picker's suggestions, held by the PC's MergeSuggestionChecks and the phone's MergeSuggestionsTest. Each case runs the picker's own steps: candidates from anchor, loaded then saved rows and merged ids, compared in any order, then suggestions from those candidates, compared in order. A chat lists its counterpart as one person named by its title unless it gives people; minutes put its last activity after 2026-09-20 12:00 UTC, and without them it has none.",
+  "cases": [
+    {
+      "name": "accents fold away",
+      "anchor": [{ "id": "google-direct:f1", "network": "Google Messages", "title": "José Álvarez" }],
+      "loaded": [{ "id": "messenger:f2", "title": "jose alvarez" }],
+      "expect": { "candidates": ["messenger:f2"], "suggestions": [{ "id": "messenger:f2", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "an apostrophe joins a surname",
+      "anchor": [{ "id": "google-direct:f3", "network": "Google Messages", "title": "Sean O'Brien" }],
+      "loaded": [{ "id": "instagram:f4", "network": "Instagram", "title": "Sean OBrien" }],
+      "expect": { "candidates": ["instagram:f4"], "suggestions": [{ "id": "instagram:f4", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "honorifics, brackets and curly apostrophes fold away",
+      "anchor": [{ "id": "messenger:f5", "title": "Dr. José O’Brien (work)" }],
+      "loaded": [{ "id": "instagram:f6", "network": "Instagram", "title": "Jose OBrien" }],
+      "expect": { "candidates": ["instagram:f6"], "suggestions": [{ "id": "instagram:f6", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "a nickname or a near surname is similar, another first name or surname is not",
+      "anchor": [{ "id": "google-direct:n1", "network": "Google Messages", "title": "Jim Smith" }],
+      "loaded": [
+        { "id": "messenger:n2", "title": "James Smith" },
+        { "id": "instagram:n3", "network": "Instagram", "title": "Jimmy Smith" },
+        { "id": "messenger:n4", "title": "Jim Smyth" },
+        { "id": "messenger:n5", "title": "Tim Smith" },
+        { "id": "messenger:n6", "title": "Jimmy Page" },
+        { "id": "messenger:n7", "title": "Jim Smithers" }
+      ],
+      "expect": {
+        "candidates": ["messenger:n2", "instagram:n3", "messenger:n4", "messenger:n5", "messenger:n6", "messenger:n7"],
+        "suggestions": [
+          { "id": "instagram:n3", "kind": "SimilarName", "score": 80 },
+          { "id": "messenger:n2", "kind": "SimilarName", "score": 80 },
+          { "id": "messenger:n4", "kind": "SimilarName", "score": 60 }
+        ]
+      }
+    },
+    {
+      "name": "a short form shared by two families matches each, the two full names do not",
+      "anchor": [{ "id": "google-direct:n8", "network": "Google Messages", "title": "Chris Evans" }],
+      "loaded": [{ "id": "messenger:n9", "title": "Christine Evans" }],
+      "expect": { "candidates": ["messenger:n9"], "suggestions": [{ "id": "messenger:n9", "kind": "SimilarName", "score": 80 }] }
+    },
+    {
+      "name": "Christopher is not Christine",
+      "anchor": [{ "id": "google-direct:n10", "network": "Google Messages", "title": "Christopher Evans" }],
+      "loaded": [{ "id": "messenger:n11", "title": "Christine Evans" }],
+      "expect": { "candidates": ["messenger:n11"], "suggestions": [] }
+    },
+    {
+      "name": "a surname one letter off from a nickname",
+      "anchor": [{ "id": "messenger:n18", "title": "Robert Thompson" }],
+      "loaded": [{ "id": "instagram:n19", "network": "Instagram", "title": "Bob Thomson" }],
+      "expect": { "candidates": ["instagram:n19"], "suggestions": [{ "id": "instagram:n19", "kind": "SimilarName", "score": 60 }] }
+    },
+    {
+      "name": "letters swapped in a surname",
+      "anchor": [{ "id": "messenger:n20", "title": "Alex Morgan" }],
+      "loaded": [{ "id": "instagram:n21", "network": "Instagram", "title": "Alex Mroagn" }, { "id": "instagram:n22", "network": "Instagram", "title": "Alex Mrogan" }],
+      "expect": { "candidates": ["instagram:n21", "instagram:n22"], "suggestions": [{ "id": "instagram:n22", "kind": "SimilarName", "score": 60 }] }
+    },
+    {
+      "name": "a short surname one letter off is somebody else",
+      "anchor": [{ "id": "messenger:n23", "title": "Alex Reed" }],
+      "loaded": [{ "id": "instagram:n24", "network": "Instagram", "title": "Alex Reid" }, { "id": "instagram:n25", "network": "Instagram", "title": "Alex Ryan" }],
+      "expect": { "candidates": ["instagram:n24", "instagram:n25"], "suggestions": [] }
+    },
+    {
+      "name": "a first name alone is the weakest hint",
+      "anchor": [{ "id": "google-direct:n12", "network": "Google Messages", "title": "Jim" }],
+      "loaded": [{ "id": "messenger:n13", "title": "James Smith" }],
+      "expect": { "candidates": ["messenger:n13"], "suggestions": [{ "id": "messenger:n13", "kind": "SimilarName", "score": 55 }] }
+    },
+    {
+      "name": "two first names alone are the same name",
+      "anchor": [{ "id": "google-direct:n26", "network": "Google Messages", "title": "Jordan" }],
+      "loaded": [{ "id": "messenger:n27", "title": "jordan" }, { "id": "instagram:n28", "network": "Instagram", "title": "Jo" }],
+      "expect": { "candidates": ["messenger:n27", "instagram:n28"], "suggestions": [{ "id": "messenger:n27", "kind": "SameName", "score": 70 }] }
+    },
+    {
+      "name": "two letters match nothing",
+      "anchor": [{ "id": "google-direct:n14", "network": "Google Messages", "title": "Al" }],
+      "loaded": [{ "id": "messenger:n15", "title": "Al Green" }, { "id": "instagram:n17", "network": "Instagram", "title": "Al" }, { "id": "instagram:n29", "network": "Instagram", "title": "Alex Reed" }],
+      "expect": { "candidates": ["messenger:n15", "instagram:n17", "instagram:n29"], "suggestions": [] }
+    },
+    {
+      "name": "a full name against a first name alone, either way round",
+      "anchor": [{ "id": "messenger:n30", "title": "Margaret Hill" }],
+      "loaded": [{ "id": "instagram:n31", "network": "Instagram", "title": "Peggy" }],
+      "expect": { "candidates": ["instagram:n31"], "suggestions": [{ "id": "instagram:n31", "kind": "SimilarName", "score": 55 }] }
+    },
+    {
+      "name": "a number's last ten digits match",
+      "anchor": [{ "id": "google-direct:ph1", "network": "Google Messages", "title": "+1 (555) 010-0100", "people": [{ "id": "person", "name": "+1 (555) 010-0100", "phone": "+1 (555) 010-0100" }] }],
+      "loaded": [{ "id": "gvoice:account:t.ph2", "network": "Google Voice", "title": "Someone", "people": [{ "id": "voice", "name": "Someone", "phone": "+15550100100" }] }],
+      "expect": { "candidates": ["gvoice:account:t.ph2"], "suggestions": [{ "id": "gvoice:account:t.ph2", "kind": "SamePhone", "score": 100 }] }
+    },
+    {
+      "name": "a number outranks a name, written any way",
+      "anchor": [{ "id": "google-direct:ph4", "network": "Google Messages", "title": "Alex Reed", "people": [{ "id": "alex", "name": "Alex Reed", "phone": "+1 (555) 010-0150" }] }],
+      "loaded": [
+        { "id": "instagram:ph5", "network": "Instagram", "title": "Alex Reed" },
+        { "id": "gvoice:account:t.ph6", "network": "Google Voice", "title": "Old contact", "people": [{ "id": "old", "name": "Old contact", "phone": "555.010.0150" }] }
+      ],
+      "expect": {
+        "candidates": ["instagram:ph5", "gvoice:account:t.ph6"],
+        "suggestions": [{ "id": "gvoice:account:t.ph6", "kind": "SamePhone", "score": 100 }, { "id": "instagram:ph5", "kind": "SameName", "score": 90 }]
+      }
+    },
+    {
+      "name": "one number twice on the same service and account still matches",
+      "anchor": [{ "id": "google-direct:ph1", "network": "Google Messages", "title": "+1 (555) 010-0100", "people": [{ "id": "person", "name": "+1 (555) 010-0100", "phone": "+1 (555) 010-0100" }] }],
+      "loaded": [{ "id": "google-direct:ph3", "network": "Google Messages", "title": "+1 (555) 010-0100", "people": [{ "id": "other", "name": "x", "phone": "5550100100" }] }],
+      "expect": { "candidates": ["google-direct:ph3"], "suggestions": [{ "id": "google-direct:ph3", "kind": "SamePhone", "score": 100 }] }
+    },
+    {
+      "name": "a short code is nobody's number",
+      "anchor": [{ "id": "google-direct:ph7", "network": "Google Messages", "title": "Alerts", "people": [{ "id": "p", "name": "x", "phone": "55501" }] }],
+      "loaded": [{ "id": "gvoice:account:t.ph8", "network": "Google Voice", "title": "Codes", "people": [{ "id": "v", "name": "y", "phone": "55501" }] }],
+      "expect": { "candidates": ["gvoice:account:t.ph8"], "suggestions": [] }
+    },
+    {
+      "name": "a numeric service id is nobody's number",
+      "anchor": [{ "id": "messenger:15550100100", "title": "Unknown", "people": [{ "id": "15550100100", "name": "Unknown" }] }],
+      "loaded": [{ "id": "gvoice:account:t.ph9", "network": "Google Voice", "title": "Someone", "people": [{ "id": "voice", "name": "Someone", "phone": "+15550100100" }] }],
+      "expect": { "candidates": ["gvoice:account:t.ph9"], "suggestions": [] }
+    },
+    {
+      "name": "the viewer's hidden Google row gives no name to match from",
+      "anchor": [{ "id": "google-direct:hidden", "network": "Google Messages", "title": "Pat Lee", "people": [
+        { "id": "viewer-hidden", "name": "Taylor Viewer", "self": false },
+        { "id": "pat", "name": "Pat Lee", "self": false, "phone": "+15550100200" },
+        { "id": "viewer", "name": "Taylor Viewer", "self": true }
+      ] }],
+      "loaded": [{ "id": "messenger:viewer", "title": "Taylor Viewer" }, { "id": "messenger:pat", "title": "Pat Lee" }],
+      "expect": { "candidates": ["messenger:viewer", "messenger:pat"], "suggestions": [{ "id": "messenger:pat", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "the viewer's hidden Google row gives no name to be matched by",
+      "anchor": [{ "id": "messenger:viewer", "title": "Taylor Viewer" }],
+      "loaded": [{ "id": "google-direct:hidden", "network": "Google Messages", "title": "Pat Lee", "people": [
+        { "id": "viewer-hidden", "name": "Taylor Viewer", "self": false },
+        { "id": "pat", "name": "Pat Lee", "self": false, "phone": "+15550100200" },
+        { "id": "viewer", "name": "Taylor Viewer", "self": true }
+      ] }],
+      "expect": { "candidates": ["google-direct:hidden"], "suggestions": [] }
+    },
+    {
+      "name": "a Google conversation's counterpart names it when its title does not",
+      "anchor": [{ "id": "google-direct:hidden", "network": "Google Messages", "title": "Work", "people": [
+        { "id": "viewer-hidden", "name": "Taylor Viewer", "self": false },
+        { "id": "pat", "name": "Pat Lee", "self": false, "phone": "+15550100200" },
+        { "id": "viewer", "name": "Taylor Viewer", "self": true }
+      ] }],
+      "loaded": [{ "id": "instagram:pat", "network": "Instagram", "title": "Pat Lee" }],
+      "expect": { "candidates": ["instagram:pat"], "suggestions": [{ "id": "instagram:pat", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "two Google conversations sharing only the hidden viewer row",
+      "anchor": [{ "id": "google-direct:hidden", "network": "Google Messages", "title": "Pat Lee", "account": "google", "people": [
+        { "id": "viewer-hidden", "name": "Taylor Viewer", "self": false },
+        { "id": "pat", "name": "Pat Lee", "self": false, "phone": "+15550100200" }
+      ] }],
+      "loaded": [{ "id": "google-direct:unrelated", "network": "Google Messages", "title": "Jordan Lee", "account": "other", "people": [
+        { "id": "viewer-hidden", "name": "Taylor Viewer" },
+        { "id": "jordan", "name": "Jordan Lee", "phone": "+15550100300" }
+      ] }],
+      "expect": { "candidates": ["google-direct:unrelated"], "suggestions": [] }
+    },
+    {
+      "name": "the user's own name and number never match",
+      "anchor": [{ "id": "google-direct:own", "network": "Google Messages", "title": "Alex Reed", "people": [
+        { "id": "me", "name": "My Own Name", "self": true, "phone": "5550100199" },
+        { "id": "hidden", "name": "Hidden Viewer" },
+        { "id": "alex", "name": "Alex Reed", "phone": "5550100150" }
+      ] }],
+      "loaded": [
+        { "id": "gvoice:account:t.own", "network": "Google Voice", "title": "My Own Name", "people": [{ "id": "mine", "name": "My Own Name", "phone": "5550100199" }] },
+        { "id": "instagram:hidden", "network": "Instagram", "title": "Hidden Viewer" },
+        { "id": "instagram:5550100150", "network": "Instagram", "title": "Different Person", "people": [{ "id": "5550100150", "name": "Different Person" }] }
+      ],
+      "expect": { "candidates": ["gvoice:account:t.own", "instagram:hidden", "instagram:5550100150"], "suggestions": [] }
+    },
+    {
+      "name": "saved Google rows join the loaded ones, the loaded copy winning",
+      "anchor": [{ "id": "messenger:sample", "title": "Jim Sample" }],
+      "loaded": [{ "id": "google-direct:old", "network": "Google Messages", "title": "Jim Sample", "minutes": 0 }],
+      "saved": [
+        { "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "minutes": -5256000 },
+        { "id": "google-direct:older", "network": "Google Messages", "title": "Older Sample", "minutes": -5256000 }
+      ],
+      "expect": {
+        "candidates": ["google-direct:old", "google-direct:older"],
+        "suggestions": [{ "id": "google-direct:old", "kind": "SameName", "score": 90 }]
+      }
+    },
+    {
+      "name": "a saved row alone is offered",
+      "anchor": [{ "id": "messenger:sample", "title": "Jim Sample" }],
+      "saved": [{ "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "minutes": -5256000 }],
+      "expect": { "candidates": ["google-direct:old"], "suggestions": [{ "id": "google-direct:old", "kind": "SimilarName", "score": 80 }] }
+    },
+    {
+      "name": "the anchor, merged conversations, spam, groups, Hermes and empty rows are never offered",
+      "anchor": [{ "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" }],
+      "loaded": [
+        { "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" },
+        { "id": "messenger:held", "title": "Alex Morgan" },
+        { "id": "messenger:spam", "title": "Alex Morgan", "spam": true },
+        { "id": "messenger:group", "title": "Alex Morgan", "type": "group" },
+        { "id": "merged:x", "title": "Alex Morgan" },
+        { "id": "hermes:alex", "network": "Hermes", "title": "Alex Morgan" },
+        { "id": "messenger:self", "title": "Alex Morgan", "people": [{ "id": "me", "name": "Alex Morgan", "self": true }] },
+        { "id": "messenger:x2", "title": "Alex Morgan" }
+      ],
+      "merged": ["messenger:held"],
+      "expect": { "candidates": ["messenger:x2"], "suggestions": [{ "id": "messenger:x2", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "a namesake on the anchor's own service and account is somebody else",
+      "anchor": [{ "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" }],
+      "loaded": [
+        { "id": "google-direct:x3", "network": "Google Messages", "title": "Alex Morgan" },
+        { "id": "google-direct:x4", "network": "Google Messages", "title": "Alex Morgan", "account": "other" }
+      ],
+      "expect": { "candidates": ["google-direct:x3", "google-direct:x4"], "suggestions": [{ "id": "google-direct:x4", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "a Voice member's own calls are never offered",
+      "anchor": [
+        { "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" },
+        { "id": "gvoice:account:t.x5", "network": "Google Voice", "account": "voice", "title": "Alex Morgan", "people": [{ "id": "vp", "name": "Alex Morgan" }] }
+      ],
+      "loaded": [
+        { "id": "gvoice:account:x6", "network": "Google Voice", "account": "voice", "title": "Alex Morgan", "callKind": "missed", "people": [{ "id": "vp", "name": "Alex Morgan" }] },
+        { "id": "messenger:x2", "title": "Alex Morgan" }
+      ],
+      "expect": { "candidates": ["messenger:x2"], "suggestions": [{ "id": "messenger:x2", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "one person's Voice calls are offered once, the newest",
+      "anchor": [{ "id": "messenger:v1", "title": "Alex Reed" }],
+      "loaded": [
+        { "id": "gvoice:account:call", "network": "Google Voice", "title": "Alex Reed", "callHistory": true, "minutes": 1, "people": [{ "id": "alex", "name": "Alex Reed" }] },
+        { "id": "gvoice:account:newer", "network": "Google Voice", "title": "Alex Reed", "callHistory": true, "minutes": 2, "people": [{ "id": "alex", "name": "Alex Reed" }] }
+      ],
+      "expect": { "candidates": ["gvoice:account:newer"], "suggestions": [{ "id": "gvoice:account:newer", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "strongest first, then the newest, then by id, five at most",
+      "anchor": [{ "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" }],
+      "loaded": [
+        { "id": "instagram:o6", "network": "Instagram", "title": "Alex Morgans", "minutes": 6 },
+        { "id": "instagram:o5", "network": "Instagram", "title": "Alex Morgans", "minutes": 5 },
+        { "id": "instagram:o4", "network": "Instagram", "title": "Alex Morgans", "minutes": 4 },
+        { "id": "instagram:o3", "network": "Instagram", "title": "Alex Morgans", "minutes": 3 },
+        { "id": "instagram:o2", "network": "Instagram", "title": "Alex Morgans", "minutes": 2 },
+        { "id": "instagram:o1", "network": "Instagram", "title": "Alex Morgan", "minutes": 1 },
+        { "id": "instagram:o0", "network": "Instagram", "title": "Alex Morgan", "minutes": 0 },
+        { "id": "messenger:o8", "title": "Alex Morgan" },
+        { "id": "messenger:o7", "title": "Alex Morgan" }
+      ],
+      "expect": {
+        "candidates": ["instagram:o6", "instagram:o5", "instagram:o4", "instagram:o3", "instagram:o2", "instagram:o1", "instagram:o0", "messenger:o8", "messenger:o7"],
+        "suggestions": [
+          { "id": "instagram:o1", "kind": "SameName", "score": 90 },
+          { "id": "instagram:o0", "kind": "SameName", "score": 90 },
+          { "id": "messenger:o7", "kind": "SameName", "score": 90 },
+          { "id": "messenger:o8", "kind": "SameName", "score": 90 },
+          { "id": "instagram:o6", "kind": "SimilarName", "score": 60 }
+        ]
+      }
+    },
+    {
+      "name": "the order does not depend on the list's",
+      "anchor": [{ "id": "google-direct:x1", "network": "Google Messages", "title": "Alex Morgan" }],
+      "loaded": [
+        { "id": "messenger:o7", "title": "Alex Morgan" },
+        { "id": "messenger:o8", "title": "Alex Morgan" },
+        { "id": "instagram:o0", "network": "Instagram", "title": "Alex Morgan", "minutes": 0 },
+        { "id": "instagram:o1", "network": "Instagram", "title": "Alex Morgan", "minutes": 1 },
+        { "id": "instagram:o2", "network": "Instagram", "title": "Alex Morgans", "minutes": 2 },
+        { "id": "instagram:o3", "network": "Instagram", "title": "Alex Morgans", "minutes": 3 },
+        { "id": "instagram:o4", "network": "Instagram", "title": "Alex Morgans", "minutes": 4 },
+        { "id": "instagram:o5", "network": "Instagram", "title": "Alex Morgans", "minutes": 5 },
+        { "id": "instagram:o6", "network": "Instagram", "title": "Alex Morgans", "minutes": 6 }
+      ],
+      "expect": {
+        "candidates": ["messenger:o7", "messenger:o8", "instagram:o0", "instagram:o1", "instagram:o2", "instagram:o3", "instagram:o4", "instagram:o5", "instagram:o6"],
+        "suggestions": [
+          { "id": "instagram:o1", "kind": "SameName", "score": 90 },
+          { "id": "instagram:o0", "kind": "SameName", "score": 90 },
+          { "id": "messenger:o7", "kind": "SameName", "score": 90 },
+          { "id": "messenger:o8", "kind": "SameName", "score": 90 },
+          { "id": "instagram:o6", "kind": "SimilarName", "score": 60 }
+        ]
+      }
+    },
+    {
+      "name": "any member of a merge can be the one a candidate resembles",
+      "anchor": [{ "id": "google-direct:m1", "network": "Google Messages", "title": "A M" }, { "id": "messenger:m2", "title": "Alex Morgan" }],
+      "loaded": [{ "id": "instagram:m3", "network": "Instagram", "title": "Alexander Morgan" }],
+      "expect": { "candidates": ["instagram:m3"], "suggestions": [{ "id": "instagram:m3", "kind": "SimilarName", "score": 80 }] }
+    },
+    {
+      "name": "a merge's best member decides, five most recent shown",
+      "anchor": [{ "id": "messenger:m4", "title": "Alex Reed" }, { "id": "instagram:m5", "network": "Instagram", "title": "Robert Smith" }],
+      "loaded": [
+        { "id": "gvoice:voice1:c1", "network": "Google Voice", "account": "voice1", "title": "Bob Smith", "minutes": 1 },
+        { "id": "gvoice:voice2:c2", "network": "Google Voice", "account": "voice2", "title": "Bob Smith", "minutes": 2 },
+        { "id": "gvoice:voice3:c3", "network": "Google Voice", "account": "voice3", "title": "Bob Smith", "minutes": 3 },
+        { "id": "gvoice:voice4:c4", "network": "Google Voice", "account": "voice4", "title": "Bob Smith", "minutes": 4 },
+        { "id": "gvoice:voice5:c5", "network": "Google Voice", "account": "voice5", "title": "Bob Smith", "minutes": 5 },
+        { "id": "gvoice:voice6:c6", "network": "Google Voice", "account": "voice6", "title": "Bob Smith", "minutes": 6 },
+        { "id": "gvoice:voice7:c7", "network": "Google Voice", "account": "voice7", "title": "Bob Smith", "minutes": 7 }
+      ],
+      "expect": {
+        "candidates": ["gvoice:voice1:c1", "gvoice:voice2:c2", "gvoice:voice3:c3", "gvoice:voice4:c4", "gvoice:voice5:c5", "gvoice:voice6:c6", "gvoice:voice7:c7"],
+        "suggestions": [
+          { "id": "gvoice:voice7:c7", "kind": "SimilarName", "score": 80 },
+          { "id": "gvoice:voice6:c6", "kind": "SimilarName", "score": 80 },
+          { "id": "gvoice:voice5:c5", "kind": "SimilarName", "score": 80 },
+          { "id": "gvoice:voice4:c4", "kind": "SimilarName", "score": 80 },
+          { "id": "gvoice:voice3:c3", "kind": "SimilarName", "score": 80 }
+        ]
+      }
+    }
+  ],
+  "tokens": [
+    { "name": "jim.smith_92", "expect": ["jim", "smith"] },
+    { "name": "Dr. Alex Morgan (work)", "expect": ["alex", "morgan"] },
+    { "name": "Alex [old number] Reed", "expect": ["alex", "reed"] },
+    { "name": "Mrs. Pat (home (2)) Lee III", "expect": ["pat", "lee"] },
+    { "name": "+1 (555) 010-0100", "expect": [] },
+    { "name": "José O’Brien", "expect": ["jose", "o", "brien"] },
+    { "name": "Zoë Ångström", "expect": ["zoe", "angstrom"] },
+    { "name": "", "expect": [] }
+  ],
+  "phonesDiffer": [
+    { "name": "two numbers", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p2", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p2", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "expect": true },
+    { "name": "one number written two ways", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p3", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p3", "name": "Synthetic person", "phone": "5550101234" }] }
+    ], "expect": false },
+    { "name": "a service without numbers", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "messenger:p4", "title": "Synthetic person" },
+      { "id": "instagram:p5", "network": "Instagram", "title": "Synthetic person", "people": [{ "id": "p5", "name": "Synthetic person" }] }
+    ], "expect": false },
+    { "name": "a third conversation with another number", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p6", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p6", "name": "Synthetic person", "phone": "15550101234" }] },
+      { "id": "google-direct:p2", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p2", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "expect": true },
+    { "name": "a short code", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p7", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p7", "name": "Synthetic person", "phone": "55501" }] }
+    ], "expect": false },
+    { "name": "two short codes", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p8", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p8", "name": "Synthetic person", "phone": "22395" }] },
+      { "id": "google-direct:p9", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p9", "name": "Synthetic person", "phone": "86753" }] }
+    ], "expect": false },
+    { "name": "the user's own number", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p10", "network": "Google Messages", "title": "Synthetic person", "people": [
+        { "id": "me", "name": "Me", "self": true, "phone": "(555) 010-9999" },
+        { "id": "them", "name": "Synthetic person", "phone": "555-010-1234" }
+      ] }
+    ], "expect": false },
+    { "name": "one conversation", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "expect": false },
+    { "name": "none", "chats": [], "expect": false },
+    { "name": "the same conversation twice", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "expect": false }
+  ],
+  "givenNames": [
+    ["james", "jim", "jimmy", "jamie", "jimbo"], ["robert", "rob", "robbie", "bob", "bobby", "bert", "robby"],
+    ["william", "will", "bill", "billy", "liam", "willie", "willy"], ["elizabeth", "liz", "lizzie", "beth", "betty", "eliza", "libby", "lisa", "betsy"],
+    ["katherine", "catherine", "kathryn", "kate", "katie", "kathy", "cathy", "kat", "kay"], ["michael", "mike", "mikey", "mick", "mickey"],
+    ["margaret", "maggie", "meg", "peggy", "marge", "greta"], ["richard", "rick", "ricky", "rich", "dick", "richie"],
+    ["joseph", "joe", "joey"], ["thomas", "tom", "tommy"], ["jonathan", "john", "jon", "johnny", "jack"],
+    ["christopher", "chris", "kit", "topher"], ["christine", "christina", "chris", "chrissy", "tina", "kristin", "kristen"],
+    ["alexander", "alex", "al", "xander", "sasha", "lex"], ["alexandra", "alex", "alexa", "lexi", "sandra", "sasha"],
+    ["samuel", "sam", "sammy"], ["samantha", "sam", "sammy"], ["patrick", "pat", "paddy"], ["patricia", "pat", "patty", "trish", "tricia"],
+    ["edward", "ed", "eddie", "ted", "teddy", "ned"], ["theodore", "ted", "teddy", "theo"], ["harold", "harry", "hal"], ["henry", "harry", "hank", "hal"],
+    ["daniel", "dan", "danny"], ["david", "dave", "davey"], ["matthew", "matt", "matty"], ["andrew", "andy", "drew"],
+    ["anthony", "tony"], ["benjamin", "ben", "benny", "benji"], ["nicholas", "nick", "nicky", "nico"], ["nicole", "nicky", "nikki", "nic"],
+    ["steven", "stephen", "steve", "stevie"], ["stephanie", "steph", "stephie"], ["charles", "charlie", "chuck", "chas"],
+    ["charlotte", "charlie", "lottie"], ["jennifer", "jen", "jenny", "jenn"], ["jessica", "jess", "jessie"], ["rebecca", "becky", "becca", "bec"],
+    ["deborah", "debra", "deb", "debbie"], ["susan", "sue", "susie", "suzy"], ["victoria", "vicky", "tori", "vic"], ["gregory", "greg"],
+    ["jeffrey", "geoffrey", "jeff", "geoff"], ["kenneth", "ken", "kenny"], ["ronald", "ron", "ronnie"], ["donald", "don", "donny"],
+    ["timothy", "tim", "timmy"], ["peter", "pete"], ["philip", "phillip", "phil"], ["raymond", "ray"], ["lawrence", "laurence", "larry"],
+    ["gerald", "gerry", "jerry"], ["jeremy", "jerry"], ["frederick", "fred", "freddie", "freddy"], ["francis", "frank", "frankie", "fran"],
+    ["frances", "fran", "frannie", "francie"], ["zachary", "zach", "zack"], ["joshua", "josh"], ["jacob", "jake"], ["nathaniel", "nathan", "nate", "nat"],
+    ["abigail", "abby", "abbie"], ["amanda", "mandy", "manda"], ["barbara", "barb", "barbie"], ["dorothy", "dot", "dottie", "dolly"],
+    ["kimberly", "kim"], ["megan", "meg"], ["pamela", "pam"], ["sandra", "sandy"], ["cynthia", "cindy"], ["judith", "judy", "jude"],
+    ["douglas", "doug"], ["leonard", "leo", "len", "lenny"], ["walter", "walt", "wally"], ["albert", "al", "bert", "bertie"],
+    ["gabriel", "gabe"], ["gabrielle", "gabby", "gabi"], ["madeline", "madeleine", "maddie", "maddy"], ["benedict", "ben"]
+  ]
+}

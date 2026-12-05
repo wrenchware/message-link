@@ -4,8 +4,9 @@ public static partial class MergeSuggestions
 {
     // English given names and their usual short forms. A name in several families (Chris, Alex, Sam, Pat, Ted, Harry)
     // belongs to each, so "Chris" is like both Christopher and Christine while Christopher and Christine are not alike.
-    // Names from other languages match only when written the same, accents aside.
-    private static readonly string[][] Families =
+    // Names from other languages match only when written the same, accents aside. The phone keeps its own copy; both
+    // must equal the table's givenNames (Fixtures/merge-suggestion-cases.json).
+    internal static readonly string[][] Families =
     [
         ["james", "jim", "jimmy", "jamie", "jimbo"], ["robert", "rob", "robbie", "bob", "bobby", "bert", "robby"],
         ["william", "will", "bill", "billy", "liam", "willie", "willy"], ["elizabeth", "liz", "lizzie", "beth", "betty", "eliza", "libby", "lisa", "betsy"],

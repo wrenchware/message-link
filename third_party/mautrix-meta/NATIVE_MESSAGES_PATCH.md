@@ -1,6 +1,6 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261204141938-920eb0eab147` (upstream `main` at 920eb0e,
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261204232107-39c2b27876f9` (upstream `main` at 39c2b27,
 2026-12-04), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
@@ -41,6 +41,20 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-05, from 920eb0e to 39c2b27: upstream's whole diff applied without conflict, since none of it touches a local
+change. `go.mod` is unchanged, so no dependency moved. Four commits touch `pkg/messagix` and none `pkg/instameow`. The
+other three, `024dc6c`, its revert `e699da8` and `985dcf1`, are in the bridge layer. What reaches the helpers:
+- `3906a16` adds `bk.action.bloks.GetValue` to the Bloks interpreter, which only the in-app password sign-in runs. It
+  also makes the decoder read a layout's `values` list. The Messenger helper reads Facebook's laid-out cards through
+  that decoder (`template.go`). A card whose `values` hold an expression the script parser can't read is now
+  unreadable, as a card with such a script already was. An empty or readable list reads as before.
+- `ce428a3`, `8c8f179` and `39c2b27` change only `securehistory`, Meta's encrypted message archive: queued uploads of
+  sent messages, gaps in archive backfill, archive refusals, and the recovery PIN typed as text. The Messenger helper
+  links the package through `Client.GetSecureHistoryClient` but never calls it, and the Instagram helper doesn't link
+  it. Neither of Messenger's known problems goes through it. "Couldn't read this message" stands in for a live message
+  whatsmeow could not decrypt (`e2eeunreadable.go`). `history check unreadable` is the server's history walk meeting
+  the helper's `ui.chat refused` (`identity.go`).
 
 2026-12-04, from 13c9976 to 920eb0e: 21 upstream commits touch `pkg/messagix`, `pkg/instameow` or `go.mod`, all
 taken but part of `5efdbf5`. The same three-way merge; the one conflict was in `SyncTransactions`, where upstream now logs the previous
@@ -95,4 +109,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/920eb0eab147e8431e9f6b3eb1d1b21eb8addf0a
+Source: https://github.com/mautrix/meta/tree/39c2b27876f97bdd435736da46bd49845bae18e7

@@ -48,6 +48,14 @@
       "expect": ["standard", "daylight"]
     },
     {
+      "name": "the same clock reading twice as clocks fall back: the later moment comes first, not the lower id",
+      "rows": [
+        { "id": "a-daylight", "time": "2026-11-01T01:10:00-04:00" },
+        { "id": "b-standard", "time": "2026-11-01T01:10:00-05:00" }
+      ],
+      "expect": ["b-standard", "a-daylight"]
+    },
+    {
       "name": "no activity goes last, by id",
       "rows": [
         { "id": "hermes:b", "time": null },

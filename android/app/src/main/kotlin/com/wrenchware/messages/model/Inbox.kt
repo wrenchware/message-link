@@ -176,9 +176,14 @@ data class Message(
     val notSent: NotSent? = null,
     /** On a message kept to send later: the photos and files still to go with it, each drawn as its own message, its words ([body]) after them. */
     val scheduledFiles: List<Message> = emptyList(),
+    /**
+     * The phone's zone when it was made, which [time] reads [at] in. Part of the message, so one mapped again after the zone changed is not equal to the
+     * row already drawn, which the live inbox would otherwise keep with the old zone's time.
+     */
+    val zone: ZoneId = ZoneId.systemDefault(),
 ) {
-    /** [at] on this phone's clock, for showing it. Worked out once, as the thread and the list read it at every draw. */
-    val time: LocalDateTime = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
+    /** [at] on the phone's clock, for showing it. Worked out once, as the thread and the list read it at every draw. */
+    val time: LocalDateTime = LocalDateTime.ofInstant(at, zone)
 }
 
 /**

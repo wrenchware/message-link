@@ -5,7 +5,7 @@ using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 using MessageLink.App.Services.GoogleVoice;
 
-internal static class MergedConversationChecks
+internal static partial class MergedConversationChecks
 {
     private static readonly DateTimeOffset At = new(2026, 9, 20, 12, 0, 0, TimeSpan.Zero);
     public static async Task RunAsync()
@@ -698,6 +698,11 @@ internal static class MergedConversationChecks
         using var cold = new ConversationViewModel(f.Reader, new ConversationCache(), _ => TimeSpan.FromHours(1), f.Merges, copies: held)
             { ProgressDelay = TimeSpan.Zero, StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromSeconds(5) };
         await cold.OpenAsync(a);
+        // Drawn a page at a time from what is held, nothing read.
+        Check(cold.Messages.Count == ConversationViewModel.DrawnRows && cold.HasMore);
+        var reads = f.Backend.PageReads.Count;
+        for (var load = 0; load < 10 && cold.Messages.Count < 300; load++) await cold.LoadOlderCommand.ExecuteAsync(null);
+        Check(f.Backend.PageReads.Count == reads);
         Check(cold.Messages.Count == 300 && cold.Messages.Count(m => m.Message.ChatId == a.Id) == 150 && cold.Messages.Count(m => m.Message.ChatId == b.Id) == 150);
         f.Backend.NotReady.Clear();
         await cold.ApplyEventsAsync(f.Backend, [], true, default);
@@ -935,9 +940,9 @@ internal static class MergedConversationChecks
             await cold.OpenAsync(a);
             return (renders, cold.Messages.Count);
         }
-        // Every member held, the held copies draw first and the read after them.
+        // Every member held, the held copies draw first; the read after them changes nothing and draws nothing again.
         var firstOpen = await ColdOpenAsync();
-        if (firstOpen != (2, 10)) throw new Exception("held open " + firstOpen);
+        if (firstOpen != (1, 10)) throw new Exception("held open " + firstOpen);
         await f.Merges.AddMembersAsync(id, [c]);
         var added = await ColdOpenAsync();
         if (added != (1, 15)) throw new Exception("added open " + added);
@@ -1101,6 +1106,8 @@ internal static class MergedConversationChecks
         await ConcurrentOpenAsync();
         await FirstPageEndsWhereServiceRunsOutAsync();
         await SpliceOneMemberAsync();
+        await CurrentCopiesAsync();
+        await DrawnFloorAsync();
     }
 
     // A chat event in one linked service reads that service's newest page and puts it among the rows already loaded,

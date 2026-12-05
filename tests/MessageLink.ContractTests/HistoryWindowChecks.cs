@@ -79,7 +79,7 @@ internal static class HistoryWindowChecks
         await conversation.LoadNewerCommand.ExecuteAsync(null);
         Check(kept.Reads == reads && conversation.Messages[^1].Message.Id == "messenger:d1499");
         Check(conversation.JoinHistoryAt(MessageIdentity.Key(deep.At(1480))));
-        Check(!conversation.IsInWindow && conversation.Messages[0].Message.Id == "messenger:d1450" && conversation.Messages[^1].Message.Id == "messenger:d1499");
+        Check(!conversation.IsInWindow && conversation.Messages[0].Message.Id == "messenger:d1460" && conversation.HasMore && conversation.Messages[^1].Message.Id == "messenger:d1499");
         Console.WriteLine("PASS A window whose kept history ends inside the loaded history carries on with the conversation's own rows and joins it");
     }
 

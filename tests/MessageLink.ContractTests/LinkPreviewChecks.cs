@@ -60,9 +60,14 @@ internal static class LinkPreviewChecks
         var many = new Reader { Rows = Enumerable.Range(0, 250).Select(index => Reader.Message($"m{index}", index, "https://example.test/item")).ToArray() };
         using var bounded = new ConversationViewModel(many, new());
         await bounded.OpenAsync(many.Chat);
-        Check(many.Requests.Single().Length == 200 && many.Requests[0][0] == "m50" && many.Requests[0][^1] == "m249");
+        // Only the rows drawn ask: the newest of what is held.
+        var drawn = ConversationViewModel.DrawnRows;
+        Check(many.Requests.Single().Length == drawn && many.Requests[0][0] == $"m{250 - drawn}" && many.Requests[0][^1] == "m249");
         await bounded.ApplyEventsAsync(many, [], false, default);
         Check(many.Requests.Count == 1);
+        // Held rows drawn by Load earlier ask for their own previews, and only theirs.
+        await bounded.LoadOlderCommand.ExecuteAsync(null);
+        Check(many.Requests.Count == 2 && many.Requests[1].Length == drawn && many.Requests[1][0] == $"m{250 - 2 * drawn}" && many.Requests[1][^1] == $"m{250 - drawn - 1}");
 
         var savedSource = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         var savedCopies = new HeldCopies();

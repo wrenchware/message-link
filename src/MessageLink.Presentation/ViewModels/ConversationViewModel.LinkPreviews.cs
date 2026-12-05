@@ -25,7 +25,7 @@ public sealed partial class ConversationViewModel
             previewRequestRevision++;
             previewRequests?.Cancel(); previewRequests?.Dispose(); previewRequests = null;
             if (value && current is not null)
-                LoadVisibleLinkPreviews(WithOutgoing(current.Messages).Where(message => !message.IsHidden).ToArray());
+                ReconsiderLinkPreviews();
             else ShowHeldLinkPreviews();
         }
     }
@@ -40,10 +40,10 @@ public sealed partial class ConversationViewModel
         if (row is not { PreviewHeld: true }) return;
         if (previewsAsked.Count >= 512) previewsAsked.Clear();
         previewsAsked.Add(MessageIdentity.Key(message));
-        LoadVisibleLinkPreviews([.. Messages.Select(item => item.Message)]);
+        ReconsiderLinkPreviews();
     }
 
-    /// <summary>Weighs the conversation's links again after private reading changed for a service.</summary>
+    /// <summary>Weighs the links of the rows drawn again: after private reading changed for a service, after a reconnect, when previews are turned on.</summary>
     public void ReconsiderLinkPreviews()
     {
         if (current is not null) LoadVisibleLinkPreviews([.. Messages.Select(item => item.Message)]);

@@ -209,6 +209,8 @@ internal static class KeptHistoryChecks
         }
         using var history = new ConversationViewModel(f.Backend, new ConversationCache(), peek: f.Backend);
         await history.OpenAsync(chat);
+        // Every reply drawn: the held rows below the newest are drawn a page at a time.
+        for (var load = 0; load < 20 && history.Messages.Count < replies.Length; load++) await history.LoadOlderCommand.ExecuteAsync(null);
         int Drawn() => history.Messages.Count(row => row.Reply.StartsWith("Quoted ", StringComparison.Ordinal));
         var drawn = Drawn();
         for (var drawing = 0; drawing < 30 && drawn < replies.Length; drawing++)
@@ -237,6 +239,7 @@ internal static class KeptHistoryChecks
         using var full = new ConversationViewModel(many.Backend, new ConversationCache(), peek: many.Backend);
         full.Timed += (_, line) => lines.Add(line);
         await full.OpenAsync(longer);
+        for (var load = 0; load < 20 && full.Messages.Count < more.Length; load++) await full.LoadOlderCommand.ExecuteAsync(null);
         int Quoted() => full.Messages.Count(row => row.Reply.StartsWith("Quoted ", StringComparison.Ordinal));
         for (var drawing = 0; drawing < 40; drawing++)
         {

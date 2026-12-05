@@ -286,12 +286,15 @@ public sealed partial class ConversationView : UserControl
         Views.MessageBubble? found = null;
         try
         {
-            // Covered from the start, behind a picture of what was there, as a switch from the list is: a result in the
+            // Covered from the start, after what was there fades out, as a switch from the list is: a result in the
             // conversation already open has no switch of its own, and one elsewhere would otherwise blank the old one at once.
             if (hit.Message is not null && !revealPending)
             {
-                await SnapshotConversationAsync();
+                var openings = History.Openings;
+                await FadeOutConversationAsync();
                 if (closed) return false;
+                // A conversation chosen during the fade is the one that opens.
+                if (History.Openings != openings) { KeepConversation(); return false; }
                 BeginConversationSwitch();
             }
             var reached = await History.OpenSearchResultAsync(hit);

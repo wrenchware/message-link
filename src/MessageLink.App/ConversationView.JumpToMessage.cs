@@ -29,7 +29,7 @@ public sealed partial class ConversationView
         var quotedChat = row.Message.ChatId;
         var wasFollowing = followLatest;
         var scrolls = userScrolls; var presses = latestPresses;
-        var searching = false;
+        var searching = false; var held = false;
         // The reader scrolling, pressing Latest or otherwise going back to the newest message, or opening another conversation
         // takes the history back from the jump, while it pages and while it settles: nothing more is read and nothing moves.
         // Latest leaves userScrolls alone, and an older page's render can set followLatest back after it, so its press counts.
@@ -37,12 +37,27 @@ public sealed partial class ConversationView
         try
         {
             var target = QuotePaging.Target(History.Messages, quotedChat, quotedId);
+            // Held below the drawn rows, on any service: drawn with nothing read, and looked for once that render is in.
+            if (target is null && History.IsHeld(quotedChat, quotedId))
+            {
+                StopFollowingForJump();
+                held = searching = History.Reach(quotedChat, quotedId);
+                await AfterPrependAsync();
+                if (Away()) { NoteQuoteJump("stopped", 0); EndJumpInPlace(chatId, wasFollowing, scrolls); return; }
+                target = QuotePaging.Target(History.Messages, quotedChat, quotedId);
+            }
             var allowed = QuotePaging.Allowed(History.CurrentChat, QuoteMembers());
             var pages = 0;
             if (target is null && allowed)
             {
                 StopFollowingForJump();
                 searching = true;
+                // The pages a quote may read are for what isn't held: every held row is drawn first, with nothing read.
+                if (History.DrawEveryHeldRow())
+                {
+                    await AfterPrependAsync();
+                    if (Away()) { NoteQuoteJump("stopped", 0); EndJumpInPlace(chatId, wasFollowing, scrolls); return; }
+                }
                 bool Found() => (target = QuotePaging.Target(History.Messages, quotedChat, quotedId)) is not null;
                 // Asked again right before every page, after any wait for a page already on its way: the conversation must
                 // still be this one, the reader must not have taken it back, and it must still be one that may page.
@@ -66,7 +81,7 @@ public sealed partial class ConversationView
             var bubble = await SettleOnAsync(target, Away);
             bubble?.Spotlight();
             UpdateJumpButton();
-            NoteQuoteJump(pages == 0 ? "loaded" : "paged", pages);
+            NoteQuoteJump(pages > 0 ? "paged" : held ? "held" : "loaded", pages);
         }
         catch (Exception error)
         {

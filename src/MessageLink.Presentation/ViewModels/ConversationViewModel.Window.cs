@@ -31,7 +31,7 @@ public sealed partial class ConversationViewModel
     public IEnumerable<ChatMessage> LiveMessages => window is null ? Messages.Select(row => row.Message) : current?.Messages ?? [];
 
     // The rows a render draws: the window's, or the conversation's with its sends in flight.
-    private IEnumerable<ChatMessage> DrawnMessages(HistorySnapshot snapshot) => window?.Messages ?? WithOutgoing(snapshot.Messages);
+    private IEnumerable<ChatMessage> DrawnMessages(HistorySnapshot snapshot) => window?.Messages ?? AboveFloor(snapshot.Messages, WithOutgoing(snapshot.Messages));
 
     // Reads the window around a message the loaded history does not reach. When the window's newer side already reaches
     // the loaded history, the two are one run of messages and simply become the history; otherwise the window is drawn.
@@ -60,10 +60,12 @@ public sealed partial class ConversationViewModel
                 Union(read.Messages, current.Messages) is { Length: <= ConversationCache.MaxMessages } joined)
             {
                 current = current with { Messages = joined };
-                Hold(current); Render(true, needsRecovery);
+                Hold(current);
+                // Read to be shown: every row read is drawn, with the history it joins.
+                drawnFloor = null;
+                Render(true, needsRecovery);
                 TimedPage("window_open", readDone - readStarted, readDone, read.Messages.Count);
                 WatchRefresh(read, version);
-               
                 return "joined";
             }
             window = new(current.Chat.Id, [.. read.Messages], read.MoreOlder, read.MoreNewer, SendsUnderWay());
@@ -149,6 +151,7 @@ public sealed partial class ConversationViewModel
         if (window is null || current is null || !WindowMeetsHistory(window) ||
             !current.Messages.Any(m => MessageIdentity.Key(m) == firstShownKey)) return false;
         window = null;
+        LowerFloorTo(m => MessageIdentity.Key(m) == firstShownKey);
         Render(true, needsRecovery);
         Timed?.Invoke(this, "history window joined");
         return true;

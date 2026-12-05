@@ -49,6 +49,7 @@ public sealed partial class ConversationViewModel
         sourceFilter = key;
         NotifySourceFilter();
         if (current is null) return true;
+        FloorForFilter();
         Render(false, needsRecovery);
         return true;
     }

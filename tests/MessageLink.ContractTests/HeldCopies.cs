@@ -33,8 +33,11 @@ internal sealed class HeldCopies : IThreadCopies
     }
     public Task<IReadOnlyList<ChatMessage>?> KeptAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Copy(chatId)?.Messages);
 
+    // How many times an older page was asked of the copies.
+    public int OlderReads;
     public Task<ThreadCopyView?> OlderAsync(string chatId, CancellationToken cancellationToken = default)
     {
+        Interlocked.Increment(ref OlderReads);
         lock (held)
         {
             if (!held.TryGetValue(chatId, out var copy)) return Task.FromResult<ThreadCopyView?>(null);

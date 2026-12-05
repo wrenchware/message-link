@@ -95,11 +95,20 @@ public sealed partial class ConversationView
         if (!closed && Composer.EditNotSent(localId)) ComposeBox.Focus(FocusState.Programmatic);
     }
 
-    // Goes to a message already in the history and lights it up, as a jump to a quote does, without reading more pages.
-    // What opening a reminder's notification uses once the conversation is open at that message.
+    // Goes to a message already in the history and lights it up, as a jump to a quote does, without reading more pages: one
+    // held below the drawn rows is drawn first. What opening a reminder's notification uses once the conversation is open
+    // at that message.
     internal async Task<bool> SpotlightMessageAsync(string chatId, string messageId)
     {
-        if (closed || MessageLink.Presentation.Services.QuotePaging.Target(History.Messages, chatId, messageId) is not { } target) return false;
+        if (closed) return false;
+        if (MessageLink.Presentation.Services.QuotePaging.Target(History.Messages, chatId, messageId) is null && History.IsHeld(chatId, messageId))
+        {
+            StopFollowingForJump();
+            History.Reach(chatId, messageId);
+            await AfterPrependAsync();
+            if (closed) return false;
+        }
+        if (MessageLink.Presentation.Services.QuotePaging.Target(History.Messages, chatId, messageId) is not { } target) return false;
         StopFollowingForJump();
         CentreOn(target);
         var scrolls = userScrolls;

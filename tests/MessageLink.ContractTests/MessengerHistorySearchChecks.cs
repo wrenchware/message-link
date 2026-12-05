@@ -303,13 +303,13 @@ internal static class MessengerHistorySearchChecks
             Check(!conversation.HasNewer && conversation.IsInWindow && conversation.Messages.Count <= 600);
             Check(conversation.Messages.Any(m => m.Message.Id == "messenger:d1460"));
             Check(conversation.JoinHistoryAt(MessageIdentity.Key(deep.At(1460))));
-            Check(!conversation.IsInWindow && conversation.Messages[^1].Message.Id == "messenger:d1499" && conversation.Messages[0].Message.Id == "messenger:d1450");
+            Check(!conversation.IsInWindow && conversation.Messages[^1].Message.Id == "messenger:d1499" && conversation.Messages[0].Message.Id == "messenger:d1460" && conversation.HasMore);
 
             Check(await conversation.OpenSearchResultAsync(new(deep.Chat, deep.At(300))));
             var leaving = 0;
             conversation.WindowLeaving += (_, _) => leaving++;
             conversation.LeaveWindow();
-            Check(!conversation.IsInWindow && leaving == 1 && conversation.Messages[^1].Message.Id == "messenger:d1499" && conversation.Messages.Count == 50);
+            Check(!conversation.IsInWindow && leaving == 1 && conversation.Messages[^1].Message.Id == "messenger:d1499" && conversation.Messages.Count == ConversationViewModel.DrawnRows);
         }
         using (var conversation = new ConversationViewModel(deep, new(), windows: kept))
         {

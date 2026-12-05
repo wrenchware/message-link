@@ -250,7 +250,8 @@ internal static class MergeEditChecks
         var merged = await g.Merges.MergeAsync("Ends", [a, b, c]);
         using var history = new ConversationViewModel(g.Reader, new ConversationCache(), merges: g.Merges);
         await history.OpenAsync(a);
-        Check(history.HasMore && history.Messages.Count == 52 && history.Messages.Count(m => m.Message.ChatId == c.Id) == 17);
+        // 52 rows held, 17 of them c's (c83 to c99); the newest 40 drawn, 5 of them c's.
+        Check(history.HasMore && history.Messages.Count == ConversationViewModel.DrawnRows && history.Messages.Count(m => m.Message.ChatId == c.Id) == 5);
         var gone = (await g.Merges.RemoveMemberAsync(merged, c.Id)).ToHashSet(StringComparer.Ordinal);
         var before = g.Backend.PageReads.Count;
         history.DropMembers(gone);

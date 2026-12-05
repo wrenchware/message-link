@@ -14,9 +14,9 @@ internal static class MessageRowChecks
         var changes = new List<NotifyCollectionChangedAction>();
         history.Messages.CollectionChanged += (_, args) => changes.Add(args.Action);
         await history.OpenAsync(reader.Chat);
-        // The open clears what was drawn (a Reset of its own), then draws the whole history.
-        Check(history.Messages.Count == 1000 && changes.Count <= 2 && changes.All(action => action == NotifyCollectionChangedAction.Reset));
-        Console.WriteLine("PASS A conversation's whole history is drawn as one change, not a thousand inserts");
+        // The open clears what was drawn (a Reset of its own), then draws the newest rows of the thousand it holds.
+        Check(history.Messages.Count == ConversationViewModel.DrawnRows && changes.Count <= 2 && changes.All(action => action == NotifyCollectionChangedAction.Reset));
+        Console.WriteLine("PASS An open draws its newest rows as one change, not an insert per row");
 
         // The composer's reply strip names who the reply answers by the rule a sent reply's quote uses.
         Check(history.ReplyStripName("c", "m1") == "Bob" && history.ReplyStripName("c", "m2") == "Ann");

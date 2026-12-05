@@ -151,8 +151,13 @@ internal static class MessagingChecks
         });
         await Test("History window remains bounded", async () =>
         {
-            using var vm = new ConversationViewModel(new Reader { Messages = (id, _) => Task.FromResult(new Page<ChatMessage>(Enumerable.Range(0, 1100).Select(i => Message(i.ToString(), id)).ToArray(), true, "cursor", null)) }, new());
-            await vm.OpenAsync(Chat("c")); Check(vm.Messages.Count == 1000 && !vm.HasMore);
+            var reads = 0;
+            using var vm = new ConversationViewModel(new Reader { Messages = (id, _) => { reads++; return Task.FromResult(new Page<ChatMessage>(Enumerable.Range(0, 1100).Select(i => Message(i.ToString(), id)).ToArray(), true, "cursor", null)); } }, new());
+            await vm.OpenAsync(Chat("c")); Check(vm.Messages.Count == ConversationViewModel.DrawnRows && vm.HasMore);
+            // The rest of the thousand held are drawn a page at a time with nothing read, and then there is no more.
+            var opened = reads;
+            for (var load = 0; load < 30 && vm.HasMore; load++) await vm.LoadOlderCommand.ExecuteAsync(null);
+            Check(vm.Messages.Count == 1000 && !vm.HasMore && reads == opened);
         });
         await Test("Chat pages deduplicate, filter loaded scope and restart a cursor cycle from the newest page", async () =>
         {

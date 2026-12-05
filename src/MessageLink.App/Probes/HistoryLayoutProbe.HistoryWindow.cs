@@ -65,8 +65,8 @@ internal sealed partial class HistoryLayoutProbe
             // shows a read would be seen if one were asked for from the window.
             view.IsWindowActive = true;
             await rig.OpenAsync(chat);
-            Check(history.Messages.Count == 100 && history.Messages[0].Message.Id == "row-300" && history.HasMore,
-                $"The generated conversation opened with {history.Messages.Count} rows, not its newest 100.");
+            Check(history.Messages.Count == ConversationViewModel.DrawnRows && history.Messages[0].Message.Id == "row-360" && history.HasMore,
+                $"The generated conversation opened with {history.Messages.Count} rows, not its newest 40.");
             Check(await Until(() => reads.Calls > 0, 4000), "Reading the conversation at its end marked nothing read, so a read from the window could not be told apart from none.");
             await Task.Delay(700);
             var readsBefore = reads.Calls;

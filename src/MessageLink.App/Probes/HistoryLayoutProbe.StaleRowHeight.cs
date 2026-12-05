@@ -156,8 +156,8 @@ internal sealed partial class HistoryLayoutProbe
 
     private static async Task OpenStaleAsync(ConversationView view, ConversationViewModel history, ChatSummary chat)
     {
-        // As MainWindow switches: a picture of the old history, the cover, then the open.
-        await view.SnapshotConversationAsync();
+        // As MainWindow switches: the old history fades out, is covered, then the open.
+        await view.FadeOutConversationAsync();
         view.BeginConversationSwitch();
         await history.OpenAsync(chat);
     }

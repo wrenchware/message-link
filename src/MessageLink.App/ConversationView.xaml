@@ -94,7 +94,6 @@
             <ListView.ItemsPanel><ItemsPanelTemplate><ItemsStackPanel CacheLength="1.0" VerticalAlignment="Bottom"/></ItemsPanelTemplate></ListView.ItemsPanel>
         </ListView>
         <ProgressRing x:Name="InitialLoadingIndicator" Grid.Row="2" Canvas.ZIndex="2" IsActive="False" Width="28" Height="28" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Loading conversation"/>
-        <Image x:Name="ConversationSnapshot" Grid.Row="2" Canvas.ZIndex="3" Margin="0,0,12,0" HorizontalAlignment="Left" VerticalAlignment="Top" Stretch="Fill" IsHitTestVisible="False" Visibility="Collapsed" AutomationProperties.AccessibilityView="Raw"/>
         <Image x:Name="EmptyConversationArt" Grid.Row="2" Canvas.ZIndex="1" Source="ms-appx:///Assets/EmptyConversation.png" MaxWidth="420" MaxHeight="420" Margin="64,32,76,64" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}, ConverterParameter=Invert}" AutomationProperties.Name="No conversation selected"/>
         <!-- The same surface as the floating pills below. A plain button's fill is nearly clear over the history, so the
              pill would be hard to see over the messages behind it; its hover and pressed states keep the surface too. -->

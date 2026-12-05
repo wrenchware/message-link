@@ -19,6 +19,18 @@ public static class PhotoGroups
     // photo is confirmed. Its photos stay separate.
     private static bool Stacks(string? network) => !string.Equals(network, "Google Messages", StringComparison.OrdinalIgnoreCase);
 
+    /// <summary>
+    /// Whether two neighbouring messages could be drawn in one set, by what Apply needs of every pair in a set: a cut
+    /// between two that cannot never falls inside a set, however the rows on either side group. A looser test than Apply's,
+    /// so it answers yes for some pairs that end up apart.
+    /// </summary>
+    public static bool MayJoin(ChatMessage older, ChatMessage newer, IReadOnlyDictionary<string, string>? exactBatches = null) =>
+        SinglePhoto(older) && SinglePhoto(newer) && older.ChatId == newer.ChatId && older.SenderId == newer.SenderId &&
+        older.IsOutgoing == newer.IsOutgoing && (newer.Timestamp - older.Timestamp <= TimeSpan.FromMinutes(5) ||
+            exactBatches?.GetValueOrDefault(MessageIdentity.Key(older)) is { } batch && exactBatches.GetValueOrDefault(MessageIdentity.Key(newer)) == batch);
+    private static bool SinglePhoto(ChatMessage message) => !message.IsDeleted && !message.IsHidden && string.IsNullOrWhiteSpace(message.Text) &&
+        message.Attachments.Count == 1 && PhotoPresentation.IsPhoto(message.Attachments[0]);
+
     /// <summary>Folds runs of single photos into sets, replacing their rows in place: the set's last row draws it, the others are hidden members.</summary>
     public static void Apply(IList<MessageRow> rows, string? network = null,
         IReadOnlyDictionary<string, string>? exactBatches = null)

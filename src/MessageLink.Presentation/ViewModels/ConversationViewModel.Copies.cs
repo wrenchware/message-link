@@ -155,7 +155,7 @@ public sealed partial class ConversationViewModel
             if (unconfirmed.Count > 0) { RenderLive(); return; }
             // A reconnect arrives as a batch naming nothing here: a link preview whose request failed while the helper was
             // away gets its next chance (RenderCore's input, without a render).
-            LoadVisibleLinkPreviews([.. WithOutgoing(current!.Messages).Where(m => !m.IsHidden).Select(WithPendingReaction)]);
+            ReconsiderLinkPreviews();
             return;
         }
         var members = IsMerged ? Paged(id).ToHashSet(StringComparer.Ordinal) : [id];

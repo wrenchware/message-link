@@ -71,7 +71,7 @@ internal sealed partial class HistoryLayoutProbe
                     // As MainWindow.OpenSelectedAsync switches.
                     var open = history.OpenAsync(chat, async () =>
                     {
-                        await view.SnapshotConversationAsync();
+                        await view.FadeOutConversationAsync();
                         return true;
                     }, view.BeginConversationSwitch);
                     var clock = Stopwatch.StartNew();

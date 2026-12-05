@@ -544,7 +544,7 @@ public sealed partial class ConversationViewModel
         // the render would have handed them, without the view model per message that goes with it.
         if (!touched)
         {
-            LoadVisibleLinkPreviews([.. WithOutgoing(current.Messages).Where(m => !m.IsHidden).Select(WithPendingReaction)]);
+            ReconsiderLinkPreviews();
             return;
         }
         current = current with { Messages = rows.Values.OrderBy(m => m.Timestamp).ThenBy(m => m.SortKey, StringComparer.Ordinal).TakeLast(ConversationCache.MaxMessages).ToArray() };

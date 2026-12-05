@@ -141,7 +141,7 @@ internal static class ViewModelFixChecks
         history.Timed += (_, line) => lines.Add(line);
         await history.OpenAsync(reader.Chats["c"]);
         Check(!history.IsBusy && lines.Count == 1 && lines[0].StartsWith("history open read_ms=", StringComparison.Ordinal) &&
-            lines[0].Contains(" render_after_read_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 changed=0/{history.Messages.Count}/0/0", StringComparison.Ordinal));
+            lines[0].Contains(" render_after_read_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 drawn={history.Messages.Count} changed=0/{history.Messages.Count}/0/0", StringComparison.Ordinal));
         await history.OpenAsync(reader.Chats["new"] = Chat("new", minutes: 1));
         await history.OpenAsync(reader.Chats["c"]);
         Check(lines.Count == 2);
@@ -169,7 +169,7 @@ internal static class ViewModelFixChecks
             Check(!opening.IsCompleted && Shows(history, "h1", "h2") && history.Messages.Count == 2);
             reader.Pending["c"].SetResult(new([At_("h1", 1), At_("h2", 2)], false, null, null));
             await opening;
-            Check(lines[^1].Contains(" first=archive held=2 changed=", StringComparison.Ordinal) && windows.Asked[^1] == ("c", DateTimeOffset.MinValue));
+            Check(lines[^1].Contains(" first=archive held=2 drawn=2 changed=", StringComparison.Ordinal) && windows.Asked[^1] == ("c", DateTimeOffset.MinValue));
         }
         // A holder that cannot vouch (null) leaves the conversation waiting for its read.
         reader.Chats["d"] = Chat("d", minutes: 0);
@@ -182,7 +182,7 @@ internal static class ViewModelFixChecks
             Check(history.Messages.Count == 0);
             reader.Pending["d"].SetResult(new([Message("d", "visible")], false, null, null));
             await opening;
-            Check(lines[^1].Contains(" first=none held=0 changed=", StringComparison.Ordinal));
+            Check(lines[^1].Contains(" first=none held=0 drawn=1 changed=", StringComparison.Ordinal));
         }
         Console.WriteLine("PASS An opening conversation draws what this PC holds of its newest messages while the read is out");
     }

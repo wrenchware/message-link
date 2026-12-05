@@ -94,8 +94,8 @@ internal sealed partial class HistoryLayoutProbe
                     Check(viewer.ScrollableHeight - viewer.VerticalOffset < 1, "cold conversation revealed before reaching its final row");
                     Check(Math.Abs(viewer.VerticalOffset - offset) < 1, $"revealed cold conversation moved during its first frames (sample {sample}: {offset:0.#}->{viewer.VerticalOffset:0.#} of {viewer.ScrollableHeight:0.#})");
                 }
-                Check(history.Messages.Count == 400, "cold synthetic history lost messages");
-                report.AppendLine($"PASS actual conversation settles 400 mixed text/photo/link group rows before reveal (response {delay}ms)");
+                Check(history.Messages.Count is >= ConversationViewModel.DrawnRows and < 400 && history.HasMore, "cold synthetic history drew more than its newest rows, or lost them");
+                report.AppendLine($"PASS actual conversation settles its newest rows of 400 mixed text/photo/link group rows before reveal (response {delay}ms)");
 
                 // Media bytes intentionally arrive after the list is visible, through the production image decoder.
                 ProbeStep($"cold {delay}ms delayed photo/link decode");

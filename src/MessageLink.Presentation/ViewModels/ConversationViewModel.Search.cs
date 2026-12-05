@@ -20,6 +20,7 @@ public sealed partial class ConversationViewModel
         var version = generation;
         var opened = System.Diagnostics.Stopwatch.GetTimestamp();
         if (Contains(hit.Message)) { TimeSearchOpen("loaded", 0); return true; }
+        if (version == generation && Reach(hit.Message.ChatId, hit.Message.Id) && Contains(hit.Message)) { TimeSearchOpen("held", 0); return true; }
         // Older than anything loaded, where its history is kept on this PC: read around it, at any depth, in one read.
         if (version == generation && ContainsChat(hit.Chat.Id) && !ReachesBack(hit.Message) &&
             await OpenWindowAsync(hit.Message, version) is { } around && Contains(hit.Message))
@@ -98,6 +99,8 @@ public sealed partial class ConversationViewModel
                 if (reached) break;
                 reached = Holds(current, target);
             }
+            // Older than every held row: all of them are drawn, with the pages read.
+            drawnFloor = null;
             Hold(current!); Render(true, needsRecovery);
             if (warning is not null && !(IsMerged && needsRecovery)) Status = warning;
         }

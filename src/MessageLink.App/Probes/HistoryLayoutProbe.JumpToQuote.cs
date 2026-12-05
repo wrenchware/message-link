@@ -20,7 +20,7 @@ internal sealed partial class HistoryLayoutProbe
 {
     private async Task CheckJumpToQuoteAsync(Grid root, System.Text.StringBuilder report)
     {
-        // 300 Messenger rows in one page; the newest quotes the one 200 rows up.
+        // 300 Messenger rows in one page; the newest quotes the one 200 rows up, held below the drawn rows.
         {
             var backend = new PolishBackend();
             var chat = backend.Add("synthetic:quote-loaded", "Messenger", PolishRows("synthetic:quote-loaded", 300, quote: (299, "row-99")));
@@ -41,7 +41,7 @@ internal sealed partial class HistoryLayoutProbe
                 var viewport = rig.Viewer.ViewportHeight;
                 Check(middle >= viewport / 3 && middle <= viewport * 2 / 3,
                     $"The quoted row's middle is at {middle:0} px of a {viewport:0} px view, outside its middle third.");
-                Check(rig.View.ProbeQuoteResult == "loaded" && backend.Reads == reads, "A jump to a loaded original read history or reported otherwise.");
+                Check(rig.View.ProbeQuoteResult == "held" && backend.Reads == reads, "A jump to a held original read history or reported otherwise.");
                 Check(rig.Bubble(target)?.ProbeSpotlit == true, $"The quoted row was not highlighted (at the jump: {rig.View.ProbeSpotlightFound}; now bubble={(rig.Bubble(target) is null ? "none" : "found")}).");
                 var offset = rig.Viewer.VerticalOffset;
                 // The highlight fades over 1.2 s: across it and after it, nothing moves and nothing changes size.
@@ -56,7 +56,7 @@ internal sealed partial class HistoryLayoutProbe
                 }
                 Check(rig.Bubble(target)?.ProbeSpotlit != true, "The highlight was still on after 1.6 s.");
                 Check(((FrameworkElement)rig.View.FindName("JumpToLatest")).Visibility == Visibility.Visible, "Jump to latest did not appear after the jump.");
-                Check(backend.Reads == reads, "Something read history after a jump to a loaded original.");
+                Check(backend.Reads == reads, "Something read history after a jump to a held original.");
                 CheckUnexplained(rig, report, "jump to a loaded quote");
                 report.AppendLine($"PASS a quote 200 rows up is centred ({middle:0} of {viewport:0} px) and highlighted with no row moving or resizing and no read");
             }
@@ -118,7 +118,7 @@ internal sealed partial class HistoryLayoutProbe
         foreach (var (id, network, rows, size, quoted, expectReads, expectResult) in new[]
         {
             ("synthetic:quote-top", "Messenger", 200, 40, "row-85", 3, "paged"),
-            ("instagram:synthetic-quote-top", "Instagram", 80, 60, "row-22", 1, "loaded"),
+            ("instagram:synthetic-quote-top", "Instagram", 80, 60, "row-22", 1, "held"),
         })
         {
             var backend = new PolishBackend();

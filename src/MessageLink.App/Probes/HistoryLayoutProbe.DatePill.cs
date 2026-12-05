@@ -32,7 +32,7 @@ internal sealed partial class HistoryLayoutProbe
                 Check(Math.Abs(pill.Margin.Right - (width < 520 ? 4 : 12)) < .1 && pill.Margin.Top == 8, $"The pill's margin is {pill.Margin} at {width:0} px.");
 
                 // The app's own scroll to a few rows below today's divider: not the reader's, so no pill.
-                var yesterday = rig.Row("row-45");
+                var yesterday = rig.Row("row-55");
                 var today = rig.Row("row-60");
                 Check(today.ShowDivider && yesterday.DateLabel != today.DateLabel, "The generated history has no day boundary at row 60.");
                 rig.View.ProbeStopFollowing();

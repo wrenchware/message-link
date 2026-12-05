@@ -48,7 +48,7 @@ public sealed partial class ConversationView
         layoutWatch?.Note("jump to latest", cause: true);
         // From far back (a search result, a long scroll) the rows between were never drawn and the list only estimates
         // their heights, so one scroll lands short and catches up over the next frames. Like a conversation switch, the
-        // history is then covered behind a picture of where it was, settled at the end and faded in there.
+        // history then fades out, is settled at the end while covered and fades in there.
         // A window of older history is let go of, and the newest messages are drawn in its place, the same way.
         var far = History.IsInWindow || messageScroller is { } viewer && viewer.ScrollableHeight - viewer.VerticalOffset > viewer.ViewportHeight * 3;
         followLatest = true; var revision = ++scrollRevision; newMessages.MarkViewed();
@@ -62,13 +62,14 @@ public sealed partial class ConversationView
     private async Task CoveredJumpToLatestAsync(long revision, long press, long scrolls)
     {
         var chat = History.ActiveChatId;
-        await SnapshotConversationAsync();
-        if (closed || History.ActiveChatId != chat) return;
-        // Any render while the picture is taken moves the revision on. Out of a window that is the reader's own business:
+        await FadeOutConversationAsync();
+        if (closed) return;
+        // Any render during the fade moves the revision on. Out of a window that is the reader's own business:
         // a render of a page of the window arriving (the reader near its bottom loads one) would say the press was overtaken,
         // and nothing else leaves a window, so Latest would do nothing at all. There only the reader's own scroll
-        // or another press since overtakes it.
-        if (History.IsInWindow ? userScrolls != scrolls || press != latestPresses : revision != scrollRevision) return;
+        // or another press since overtakes it. Overtaken, the history fades back in where it is.
+        if (History.ActiveChatId != chat ||
+            (History.IsInWindow ? userScrolls != scrolls || press != latestPresses : revision != scrollRevision)) { KeepConversation(); return; }
         MessageLink.App.Services.AppLog.Write($"jump to latest covered=true window={History.IsInWindow}");
 #if DEBUG
         ProbeCoveredJumps++;

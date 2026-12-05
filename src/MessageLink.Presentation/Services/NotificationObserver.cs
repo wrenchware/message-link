@@ -80,7 +80,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         // The client's own link to its host dropped (RealtimeFeedProxy), not a provider's connection to its service. The host kept running, and a feed that resumes
         // replays what arrived meanwhile, so the cutoff stays where the providers' last connect put it: what the replay brings is news, not backfill. A feed that
         // could not resume says so with a resync, which moves the cutoff, and so does an outage longer than ReplayWindow (below).
-        if (change.Kind == RealtimeKind.Disconnected && change.Scope is null && change.ClientLink == true)
+        if (change.LostServer())
         {
             lostLinkAt ??= DateTimeOffset.UtcNow;
             return;

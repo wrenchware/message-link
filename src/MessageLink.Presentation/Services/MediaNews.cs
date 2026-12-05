@@ -97,15 +97,17 @@ public sealed class MediaNews
     /// One event of the server's feed, as it arrives. The helpers run on the server, so a helper session's start and end
     /// are heard only in this feed, and in its order: a message counts as handed out from its own event, never from the
     /// batch it is later applied in, which can come after its helper has gone. Its account's helper disconnecting,
-    /// connecting or asking for a resync ends what it handed out, and so does a resync of the whole feed (the window
-    /// resubscribed and may have missed any of those, as after a server restart). The window losing its server is not
-    /// one: the server's helpers ran on, and a feed that cannot resume says so with a resync. Instagram's announcements
-    /// come from polling, and one it could not read whole in time goes out with the list's words alone
-    /// (InstagramBackend.CatchUp), so they never count towards calling a picture gone.
+    /// connecting, being refused its sign-in (every way back replaces the helper) or asking for a resync ends what it
+    /// handed out, and so does a resync of the whole feed (the window resubscribed and may have missed any of those, as
+    /// after a server restart). The window losing its server is not one: the server's helpers ran on, and a feed that
+    /// cannot resume says so with a resync. Instagram's announcements come from polling, and one it could not read whole
+    /// in time goes out with the list's words alone (InstagramBackend.CatchUp), so they never count towards calling a
+    /// picture gone.
     /// </summary>
     public void Observe(RealtimeEvent change)
     {
-        if (change is { Kind: RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.ResyncRequired, ClientLink: not true })
+        if (change.Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired or RealtimeKind.ResyncRequired
+            && !change.LostServer())
         {
             if (change.Scope is null) Forget();
             else if (ConnectionScope.Parse(change.Scope) is { } scope) Forget(scope);

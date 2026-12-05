@@ -21,6 +21,9 @@ public sealed record RealtimeEvent(RealtimeKind Kind, string? ChatId = null, IRe
     // not on the wire.
     bool? ClientLink = null)
 {
+    // The client lost its server (ClientLink), not a provider its service: the server and its helpers ran on, and readers
+    // that act on a provider's disconnect leave this one alone. A method, so it is never serialized.
+    public bool LostServer() => Kind == RealtimeKind.Disconnected && Scope is null && ClientLink == true;
     public bool Affects(string chatId) => ChatId == chatId ||
         Kind is RealtimeKind.ChatChanged or RealtimeKind.ChatDeleted && Ids?.Contains(chatId) == true ||
         Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.AuthenticationRequired or RealtimeKind.ResyncRequired &&

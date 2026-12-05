@@ -584,7 +584,7 @@ public sealed class ThreadCopies : IThreadCopies
     // conversations again and may find what the copy lacks. A conversation deleted goes, here and on this device.
     private void Named(RealtimeEvent change)
     {
-        if (change.Kind is RealtimeKind.AuthenticationRequired || change.ClientLink == true) return;
+        if (change.Kind is RealtimeKind.AuthenticationRequired || change.LostServer()) return;
         lock (gate)
         {
             if (change.Kind == RealtimeKind.ChatDeleted)

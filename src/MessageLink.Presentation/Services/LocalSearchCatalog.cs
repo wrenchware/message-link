@@ -207,7 +207,7 @@ public sealed class LocalSearchCatalog
         // The client's link to its host dropped, not a provider's to its service (RealtimeEvent.ClientLink): the host and its
         // accounts ran on and the resumed feed replays what was missed, so nothing here can be another account's. Clearing
         // the whole catalog would repeat every few seconds while the server could not be reached.
-        if (change.Kind == RealtimeKind.Disconnected && change.Scope is null && change.ClientLink == true) return;
+        if (change.LostServer()) return;
         lock (sync)
         {
             // A reconnect can be a different account behind a fixed provider id. Rebuild that service from

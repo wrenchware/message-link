@@ -100,6 +100,9 @@ internal static class PictureWaitChecks
         Check(!Named("messenger:d", "e1") && Named(added + "e", "f1") && Named("google-direct:a", "g1"), "a disconnect did not forget its own account alone");
         news.Observe(new(RealtimeKind.Connected, Scope: added));
         Check(!Named(added + "e", "f1") && Named("google-direct:a", "g1"), "a connection did not forget its own account alone");
+        news.Observe(Changed("messenger:d", "e2"));
+        news.Observe(new(RealtimeKind.AuthenticationRequired, Scope: "messenger:", SignInOnly: true));
+        Check(!Named("messenger:d", "e2") && Named("google-direct:a", "g1"), "a refused sign-in did not forget its own account alone");
 
         // The batch the old session's messages arrived in, applied after the helper had gone: it wakes the waiting pictures
         // once per conversation, and brings back no name.

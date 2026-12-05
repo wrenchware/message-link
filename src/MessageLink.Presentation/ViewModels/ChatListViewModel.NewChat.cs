@@ -21,7 +21,18 @@ public sealed partial class ChatListViewModel
     public void PromoteChat(ChatSummary chat)
     {
         promotedChatId = merges?.DisplayId(chat.Id) ?? chat.Id;
+        promotedWas = null;
         IncludeCreatedChat(chat);
+    }
+    // Whether the promoted row was archived or spam when a rebuild last listed it. A conversation New chat opened while
+    // archived stays in Inbox. Archiving it or marking it spam afterward, here or on another device, lets go of it, so it
+    // leaves Inbox as any other conversation does. The presented row is read because a merge's archive is its group's.
+    private (bool Archived, bool Spam)? promotedWas;
+    private void LetGoOfArchivedPromotion(IEnumerable<ChatSummary> presented)
+    {
+        if (promotedChatId is null || presented.FirstOrDefault(c => c.Id == promotedChatId) is not { } row) return;
+        if (promotedWas is { } was && (row.IsArchived && !was.Archived || row.IsSpam && !was.Spam)) promotedChatId = null;
+        else promotedWas = (row.IsArchived, row.IsSpam);
     }
     public void ReleasePromotion(string? activeChatId)
     {

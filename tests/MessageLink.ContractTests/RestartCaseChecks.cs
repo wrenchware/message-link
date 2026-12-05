@@ -21,6 +21,7 @@ internal static class RestartCaseChecks
         await RefusalsAndHealthAsync();
         await RestartIsTheLaunchResumeAsync();
         await MessengerHistoryStallAsync();
+        await MessengerStallBesideSendAsync();
         await HelpersListedByScopeAsync();
         await MessengerNeverTurnsOnEncryptedAsync();
         await GoogleOutOfDateHelperAsync();
@@ -155,13 +156,42 @@ internal static class RestartCaseChecks
         Check(heard.Last(change => change.Kind == RealtimeKind.ChatChanged).Chats is [var chat] && chat.EndsWith("synthetic-chat", StringComparison.Ordinal));
         var order = heard.Select(change => change.Kind).ToList();
         Check(order.LastIndexOf(RealtimeKind.Connected) < order.LastIndexOf(RealtimeKind.ChatChanged));
-        // The next stall, inside the interval the recovery budget asks between two.
+        // The next stall, inside the interval the recovery budget asks between two. The first recovery lets go of its
+        // turn just after it announces; a stall before that would be turned away as already recovering, which proves
+        // nothing about the budget, so the check waits that moment out.
+        await Task.Delay(200);
         rig.Emit(1, "history_stalled");
         await Task.Delay(300);
         Check(rig.Started == 2 && !rig.Exited(1) && rig.Messenger.IsConnected);
         stop.Cancel();
         try { await feed; } catch (OperationCanceledException) { }
         Console.WriteLine("PASS Messenger restarts a helper whose history stalled once, connects it before saying so, and announces its conversations again");
+    }
+
+    // A stall while a send is unanswered on that helper restarts nothing until the send settles, and the recovery
+    // belongs to the helper that stalled: once a connect has put another in place, it stops nothing.
+    private static async Task MessengerStallBesideSendAsync()
+    {
+        await using var rig = new MessengerRig();
+        Directory.CreateDirectory(rig.Root);
+        await rig.BuildAsync();
+        await rig.ReachAsync(State.Connected);
+        var (sending, answer) = rig.Hold("ui.sendText");
+        var send = rig.Messenger.Helper.Current!.CallAsync("ui.sendText", new { chatId = "synthetic", text = "synthetic" }, CancellationToken.None);
+        await Within(sending, "the send");
+        Check(rig.Target.MutationsInFlight == 1);
+        rig.Emit(0, "history_stalled");
+        // The recovery looks again each second while the send is in flight.
+        await Task.Delay(TimeSpan.FromSeconds(1.3));
+        Check(rig.Started == 1 && !rig.Exited(0), $"started={rig.Started}");
+        // A connect replaces the stalled helper (its send is lost with it, as any connect's close loses one).
+        await Within(rig.Messenger.ConnectAsync(new(), adoptLegacy: true));
+        answer.TrySetResult();
+        try { await send.WaitAsync(Waits.Patience); } catch (Exception) { }
+        Check(rig.Started == 2 && rig.Exited(0));
+        await Task.Delay(TimeSpan.FromSeconds(1.3));
+        Check(rig.Started == 2 && !rig.Exited(1) && rig.Messenger.IsConnected, $"started={rig.Started}");
+        Console.WriteLine("PASS Messenger's history recovery waits for a send on the stalled helper and stops nothing a connect put in place since");
     }
 
     // Connection health lists each service's helper under the scope it serves, from its start; a Voice number refused
@@ -178,8 +208,10 @@ internal static class RestartCaseChecks
             await using var rig = (VoiceRig)await ServiceRig.CreateAsync("voice");
             await rig.SaveAsync();
             rig.Refuse();
+            // The number's line is kept from the rig above, so it must count this restore's start.
+            var starts = HelperConnection.Snapshot().FirstOrDefault(status => status.Scope == rig.Scope)?.Starts ?? 0;
             Check((await Within(rig.Voice.Accounts.RestoreAsync())).Contains("auth_required"));
-            Check(HelperConnection.Snapshot().Any(status => status.Scope == rig.Scope && !status.Running));
+            Check(HelperConnection.Snapshot().Any(status => status.Scope == rig.Scope && !status.Running && status.Starts == starts + 1));
         }
         {
             await using var rig = (GoogleRig)await ServiceRig.CreateAsync("google");
@@ -254,17 +286,23 @@ internal static class RestartCaseChecks
             var server = new ServerHelperRestarter(pool, voice, _ => { });
             var withoutGoogle = new ServerHelperRestarter(pool, voice, _ => { }, firstGoogle: false);
             var voiceScope = GoogleVoiceModels.Qualify(GoogleVoiceAccounts.KeyFor("+15550181"), "");
-            foreach (var (host, scope, signingIn, code) in new (ServerHelperRestarter, string, bool, string)[]
+            // Two Messenger accounts, the first signed in and an added one not: each scope is answered by its own.
+            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+            var added = (await pool.AddAsync("messenger")).Scope.ToString();
+            foreach (var (host, scope, signingIn, code) in new (ServerHelperRestarter, string, bool, string?)[]
             {
                 (server, "google-direct:", true, "not_signed_in"), (server, "google-direct:", false, "not_signed_in"),
-                (server, "messenger:", true, "signing_in"), (server, "messenger:", false, "not_signed_in"),
+                (server, "messenger:", true, "signing_in"), (server, "messenger:", false, null),
+                (server, added, true, "signing_in"), (server, added, false, "not_signed_in"),
                 (server, "instagram:", true, "signing_in"), (server, "instagram:", false, "not_signed_in"),
                 (server, voiceScope, true, "signing_in"), (server, voiceScope, false, "not_started"),
                 (withoutGoogle, "google-direct:", true, "not_started"), (withoutGoogle, "messenger:", true, "signing_in"),
             })
             {
                 var answer = await Within(host.RestartAsync(scope, signingIn, force: false, settle: true));
-                Check(answer is { Outcome: "refused" } && answer.Code == code, $"{scope} signing_in={signingIn}: {answer.Outcome}/{answer.Code}");
+                // Null: not refused, so the settle call that stops nothing answers settled.
+                Check(code is null ? answer is { Outcome: "settled" } : answer is { Outcome: "refused" } && answer.Code == code, $"{scope} signing_in={signingIn}: {answer.Outcome}/{answer.Code}");
             }
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }

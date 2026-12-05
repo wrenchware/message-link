@@ -82,13 +82,13 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
     }
 
     private static bool Supported(string service) => service is "google" or "messenger" or "instagram";
-    internal async Task<Account?> SelectForSignInAsync(string service, string? key, CancellationToken token)
+    private async Task<Account> SelectForSignInAsync(string service, string? key, CancellationToken token)
     {
         if (!Supported(service) || string.IsNullOrEmpty(key)) throw new ArgumentException("Choose an account on the server page.");
         await LoadAsync(token);
         if (key == "new" && service == "google" && google.Files.SessionSaved && await google.SavedIdentityAsync() is null)
             throw new AccountRefusedException(AccountRefusal.GoogleNoIdentity);
-        return key switch { "legacy" => null, "new" => await AddAsync(service, token, pending: true), _ => ByKey(key, service) };
+        return key switch { FirstKey => First(service), "new" => await AddAsync(service, token, pending: true), _ => ByKey(key, service) };
     }
     internal async Task<Account> AddAsync(string service, CancellationToken token = default, bool pending = false)
     {
@@ -123,7 +123,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
 
     // End of both successful and cancelled attempts. Binding alone is not a session and must not disconnect older
     // clients.
-    internal async Task FinishSignInAsync(string key)
+    private async Task FinishSignInAsync(string key)
     {
         Account? abandoned = null, published = null;
         await gate.WaitAsync();
@@ -215,12 +215,15 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
     internal IEnumerable<InstagramBackend> Instagrams => Live.Where(a => a.Instagram is not null).Select(a => a.Instagram!);
 
     private readonly HashSet<string> authenticating = [];
-    internal async Task<IDisposable> HoldSignInAsync(string key, string service, CancellationToken token)
+    private async Task<IDisposable> HoldSignInAsync(Account account, CancellationToken token)
     {
+        // A first account is held by its service's word, since every first account's key is the same word; an added
+        // account's key is its own, which a removal looks for.
+        var key = account.Slot.Key ?? account.Registration.Service;
         await gate.WaitAsync(token);
         try
         {
-            _ = ByKey(key, service);
+            if (account.Slot.Key is not null) _ = ByKey(key, account.Registration.Service);
             if (!authenticating.Add(key)) throw new BackendException(BackendFailure.Unavailable, $"Sign-in is already open for this account.");
             return new SignInLease(this, key);
         }

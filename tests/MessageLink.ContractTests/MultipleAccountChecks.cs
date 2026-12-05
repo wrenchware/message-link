@@ -72,13 +72,10 @@ internal static class MultipleAccountChecks
         var discovery = new RefusingDiscovery();
         await Refused(() => new MultipleAccountBackend(discovery, pool).DiscoverAsync());
         Check(discovery.Calls == 1);
-        var unstarted = (await pool.SelectForSignInAsync("messenger", "new", default))!;
-        await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, unstarted, "messenger",
-            () => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
-        Check(pool.Available.Count == 0 && !pool.RequiresAccountProtocol);
         foreach (var service in new[] { "google", "messenger", "instagram" })
         {
-            var pending = (await pool.SelectForSignInAsync(service, "new", default))!;
+            var signIn = await pool.OpenSignInAsync(service, "new", opened => opened, default);
+            var pending = signIn.Account;
             Check(ReferenceEquals(pool.Of(pending.Scope), pending) && !pool.Live.Contains(pending), "a restart does not find an account still signing in");
             var guard = pending.Google?.ValidateAccount ?? pending.Messenger?.ValidateAccount ?? pending.Instagram!.ValidateAccount!;
             await guard(ProviderAccounts.Identity(service, "cancelled"), default);
@@ -88,12 +85,12 @@ internal static class MultipleAccountChecks
                 var pendingBackup = ServerBackupExport.Write(payload, new(root, root), protector, new(false, null, null), null, "not_signed_in", "test", DateTimeOffset.UtcNow, default);
                 Check(!pendingBackup.IncompleteMessenger && pendingBackup.Accounts?.Count == 0);
             }
-            await pool.FinishSignInAsync(pending.Registration.Key);
+            await signIn.EndAsync();
             Check(!pool.RequiresAccountProtocol && pool.Available.Count == 0 && !File.Exists(Path.Combine(root, "ProviderAccounts", "registry.protected")));
         }
         Directory.CreateDirectory(Path.GetDirectoryName(tokens.SessionFile)!);
         await File.WriteAllBytesAsync(tokens.SessionFile, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes("{\"mobile\":{\"userID\":7},\"browser\":{\"userID\":8}}")));
-        await Refused(() => pool.SelectForSignInAsync("google", "new", default));
+        await Refused(() => pool.OpenSignInAsync("google", "new", opened => opened, default));
         Check(pool.Available.Count == 0 && !pool.RequiresAccountProtocol);
         File.Delete(tokens.SessionFile);
         Console.WriteLine("PASS Unknown original Google pairing identity refuses Add before an auth handoff or new slot");
@@ -102,10 +99,12 @@ internal static class MultipleAccountChecks
         {
             var a = await pool.AddAsync(service);
             var b = await pool.AddAsync(service);
-            await Refused(() => pool.SelectForSignInAsync(service, null, default));
-            await Refused(() => pool.SelectForSignInAsync(service, "", default));
-            await Refused(() => pool.SelectForSignInAsync(service == "google" ? "messenger" : "google", b.Registration.Key, default));
-            Check(await pool.SelectForSignInAsync(service, "legacy", default) is null && ReferenceEquals(await pool.SelectForSignInAsync(service, b.Registration.Key, default), b));
+            await Refused(() => pool.OpenSignInAsync(service, null, opened => opened, default));
+            await Refused(() => pool.OpenSignInAsync(service, "", opened => opened, default));
+            await Refused(() => pool.OpenSignInAsync(service == "google" ? "messenger" : "google", b.Registration.Key, opened => opened, default));
+            // A service's first account is chosen as an added one is, by its key.
+            Check(ReferenceEquals(await SignedInAsync(pool, service, ProviderAccounts.FirstKey), pool.Live.First(account => account.Registration.Service == service))
+                && ReferenceEquals(await SignedInAsync(pool, service, b.Registration.Key), b));
             if (service == "google")
             {
                 var quiet = TimeSpan.FromSeconds(15);
@@ -128,9 +127,8 @@ internal static class MultipleAccountChecks
             await Refused(() => Guard(b)(identity, default));
             await Refused(() => Guard(b)(null, default));
             await Guard(b)(ProviderAccounts.Identity(service, "202"), default);
-            await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, b, service,
-                () => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
-            using (await pool.HoldSignInAsync(b.Registration.Key, service, default)) { }
+            await Refused(() => pool.OpenSignInAsync<object>(service, b.Registration.Key, _ => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
+            await SignedInAsync(pool, service, b.Registration.Key);
             if (service == "google") Check(ReferenceEquals(pool.Google(one), a.Google));
             if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.Messenger));
             if (service == "instagram")
@@ -141,8 +139,9 @@ internal static class MultipleAccountChecks
             // A restart finds the account its scope names, the first included, a sign-in still open on it too.
             Check(pool.Of(b.Scope)?.Registration.Key == b.Registration.Key && ReferenceEquals(pool.Of(b.Scope)!.Messenger ?? (object?)pool.Of(b.Scope)!.Instagram ?? pool.Of(b.Scope)!.Google, b.Messenger ?? (object?)b.Instagram ?? b.Google) && ReferenceEquals(pool.Of(ConnectionScope.Parse(prefix)!), pool.Live.First(account => account.Registration.Service == service))
                 && pool.Live.Count(account => account.Registration.Service == service) == 1 + pool.Added.Count(account => account.Registration.Service == service));
-            using (await pool.HoldSignInAsync(a.Registration.Key, service, default))
-                await Refused(() => pool.RemoveAsync(a.Registration.Key));
+            var open = await pool.OpenSignInAsync(service, a.Registration.Key, opened => opened, default);
+            await Refused(() => pool.RemoveAsync(a.Registration.Key));
+            await open.EndAsync();
             await pool.RemoveAsync(a.Registration.Key);
             var composer = new ComposerActivity(() => 100);
             new TypingRouter(new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram), composer) { Accounts = pool }.NoteComposerActivity(one);
@@ -150,10 +149,12 @@ internal static class MultipleAccountChecks
             await Refused(() => Task.FromResult(pool.ByKey(a.Registration.Key)));
             Check(pool.Of(a.Scope) is null && !pool.Live.Any(account => account.Registration.Key == a.Registration.Key));
             Check(caughtUp.Heard == pool.Live.Count, "a removed account's backend is still heard, or a live one is not");
-            await Refused(() => pool.SelectForSignInAsync(service, a.Registration.Key, default));
+            await Refused(() => pool.OpenSignInAsync(service, a.Registration.Key, opened => opened, default));
             Check(pool.RequiresAccountProtocol);
         }
         Console.WriteLine("PASS Added account slots bind once, reject duplicates and cross-account IDs, and remain retired after removal");
+        await SignInHoldsAsync(pool);
+        Console.WriteLine("PASS A sign-in holds its account, first or added, until it ends, and a failure or cancel in the host's step lets it go");
         using (var data = JsonDocument.Parse("{\"messages\":{\"42\":[\"same\"]},\"receipts\":{\"42\":[\"same\"]},\"deleted\":{\"42\":[\"same\"]}}"))
         {
             var namespaces = new[] { new AccountNamespace(new string('a', 32)), new AccountNamespace(new string('b', 32)) };
@@ -529,6 +530,56 @@ internal static class MultipleAccountChecks
             await instagram.ValidateAccount!(other, default);
         }
         Console.WriteLine("PASS A saved Instagram pointer that can't say whose it is refuses another account into the original slot; the account its folder names signs in");
+    }
+
+    // The server engine's sign-in sequence (ProviderAccounts.OpenSignInAsync), which both hosts run with their own step:
+    // a second sign-in on a held account is refused, and the account is let go however the sign-in ends.
+    private static async Task SignInHoldsAsync(ProviderAccounts pool)
+    {
+        var added = pool.Added.First(account => account.Messenger is not null);
+        var available = pool.Available.Count;
+        foreach (var (service, key) in new[] { ("messenger", added.Registration.Key), ("google", ProviderAccounts.FirstKey), ("messenger", ProviderAccounts.FirstKey), ("instagram", ProviderAccounts.FirstKey) })
+        {
+            var open = await pool.OpenSignInAsync(service, key, opened => opened, default);
+            Check(open.Current, "an open sign-in's account is not current");
+            await Refused(() => pool.OpenSignInAsync(service, key, opened => opened, default));
+            await open.EndAsync();
+            await open.EndAsync();
+            await SignedInAsync(pool, service, key);
+            await Refused(() => pool.OpenSignInAsync<object>(service, key, _ => throw new BackendException(BackendFailure.Unavailable, $"synthetic host step refusal"), default));
+            await SignedInAsync(pool, service, key);
+            using var cancel = new CancellationTokenSource();
+            await CancelledAsync(() => pool.OpenSignInAsync<object?>(service, key, _ => { cancel.Cancel(); cancel.Token.ThrowIfCancellationRequested(); return null; }, cancel.Token));
+            await SignedInAsync(pool, service, key);
+        }
+        // Each service's first account is held on its own, though they share a key.
+        var firstGoogle = await pool.OpenSignInAsync("google", ProviderAccounts.FirstKey, opened => opened, default);
+        await SignedInAsync(pool, "messenger", ProviderAccounts.FirstKey);
+        await firstGoogle.EndAsync();
+        // A new account that fails, or is cancelled, in the host's step is discarded with its hold.
+        await Refused(() => pool.OpenSignInAsync<object>("messenger", "new", _ => throw new BackendException(BackendFailure.Unavailable, $"synthetic host step refusal"), default));
+        using (var cancel = new CancellationTokenSource())
+            await CancelledAsync(() => pool.OpenSignInAsync<object?>("instagram", "new", _ => { cancel.Cancel(); cancel.Token.ThrowIfCancellationRequested(); return null; }, cancel.Token));
+        var pending = await pool.OpenSignInAsync("google", "new", opened => opened, default);
+        await Refused(() => pool.OpenSignInAsync("google", pending.Account.Registration.Key, opened => opened, default));
+        Check(pool.Available.Any(account => account.Registration.Key == pending.Account.Registration.Key), "a refused second sign-in discarded the open one's new account");
+        await pending.EndAsync();
+        Check(pool.Available.Count == available, "an ended new sign-in with no session kept its account");
+    }
+
+    // Opens a sign-in and ends it at once: the account it chose.
+    private static async Task<ProviderAccounts.Account> SignedInAsync(ProviderAccounts pool, string service, string key)
+    {
+        var open = await pool.OpenSignInAsync(service, key, opened => opened, default);
+        await open.EndAsync();
+        return open.Account;
+    }
+
+    private static async Task CancelledAsync(Func<Task> action)
+    {
+        try { await action(); }
+        catch (OperationCanceledException) { return; }
+        throw new Exception("A cancelled sign-in went on.");
     }
 
     private static async Task Refused(Func<Task> action)

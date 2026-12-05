@@ -32,12 +32,14 @@ internal sealed partial class LinuxServerStartup
         };
         // Only the host with its own sign-in browser can add accounts on its page.
         if (google?.Chrome is not { SignInOffered: true } browser) return;
-        Host.ConfigureAccountSignIn(async (service, key, ct) =>
+        Host.ConfigureAccountSignIn((service, key, ct) =>
         {
-            var account = await accounts.SelectForSignInAsync(service, key, ct) ?? throw new ArgumentException("Choose an added account.");
-            accounts.BeginAccount(account);
-            return await WithAccountSignInLeaseAsync(accounts, account, service, () =>
+            // The page here names no key for a first account, which signs in on the host's own ports (Google's keeps its
+            // browser profile), never on the added accounts' ports below.
+            if (key == ProviderAccounts.FirstKey) throw new ArgumentException("Choose an added account.");
+            return accounts.OpenSignInAsync(service, key, signIn =>
             {
+                var account = signIn.Account;
                 var selected = Host.Services;
                 if (account.Google is { } g)
                 {
@@ -49,29 +51,8 @@ internal sealed partial class LinuxServerStartup
                 // (RemoteSignInFinish), so its ports are not behind the lock themselves.
                 if (account.Messenger is { } m) selected = selected with { MessengerAccount = new MessengerAccount(m), SignInLock = account.Lifecycle };
                 if (account.Instagram is { } i) selected = selected with { InstagramAccount = new InstagramAccountLifecycle(i), SignInLock = account.Lifecycle };
-                return selected;
+                return selected with { AccountSignInEnded = () => signIn.EndAsync().GetAwaiter().GetResult() };
             }, ct);
         });
-    }
-
-    internal static async Task<ProtocolServices> WithAccountSignInLeaseAsync(ProviderAccounts accounts, ProviderAccounts.Account account,
-        string service, Func<ProtocolServices> create, CancellationToken token)
-    {
-        IDisposable? lease = null;
-        try
-        {
-            lease = await accounts.HoldSignInAsync(account.Registration.Key, service, token);
-            return create() with { AccountSignInEnded = () =>
-            {
-                try { accounts.FinishSignInAsync(account.Registration.Key).GetAwaiter().GetResult(); }
-                finally { lease.Dispose(); }
-            } };
-        }
-        catch
-        {
-            try { await accounts.FinishSignInAsync(account.Registration.Key); }
-            finally { lease?.Dispose(); }
-            throw;
-        }
     }
 }

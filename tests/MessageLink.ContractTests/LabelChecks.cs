@@ -3,6 +3,7 @@ using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
+using MessageLink.Protocol;
 
 // The user's own labels: colours that stay legible, a store that keeps them per profile and in order, a list filter
 // that combines with service and kind and treats a merged row as itself, labels that follow a merge and an unmerge,
@@ -162,7 +163,7 @@ internal static class LabelChecks
         Check(reopened.Labels.SequenceEqual(labels.Labels) && reopened.Labels.Select(l => (l.Name, l.Color)).SequenceEqual([("Work", "red"), ("Home", "green")]));
         Check(reopened.For("gm:one").Select(l => l.Id).SequenceEqual([work.Id]) && reopened.For("merged:abc").Select(l => l.Id).SequenceEqual([work.Id, family.Id]));
         // One sealed row per profile, under the labels category, named only by a keyed hash.
-        var keys = store.Values.Keys.Where(key => key.StartsWith(LabelStore.Category + ":", StringComparison.Ordinal)).ToArray();
+        var keys = store.Values.Keys.Where(key => key.StartsWith(SharedCategories.Labels.Prefix, StringComparison.Ordinal)).ToArray();
         Check(keys.Length == 1 && store.Values.Count == 1 && !keys[0].Contains("gm:one") && !keys[0].Contains("Work"));
         Console.WriteLine("PASS Labels: definitions and assignments survive a reload, per profile, in one row of the protected store");
 
@@ -184,7 +185,7 @@ internal static class LabelChecks
 
         // What is read back is mended rather than trusted: no name, an unknown colour, a label that is gone.
         var profile = (await state.ProfileAsync())!;
-        await state.WriteAsync(profile, LabelStore.Category, "book", new KeptBook(
+        await state.WriteAsync(profile, SharedCategories.Labels.Category, "book", new KeptBook(
             [new("a", "  Kept  ", "no-such-colour"), new("b", "   ", "blue"), new("a", "Duplicate id", "blue")],
             new() { ["gm:one"] = ["a", "gone", "a"], ["gm:two"] = ["b"] }));
         var mended = new LabelStore(state);
@@ -203,7 +204,7 @@ internal static class LabelChecks
         await first.EnsureLoadedAsync();
         var work = first.Create("Work", "blue", applyTo: "gm:one");
         await first.LastSave;
-        var key = store.Values.Keys.Single(k => k.StartsWith(LabelStore.Category + ":", StringComparison.Ordinal));
+        var key = store.Values.Keys.Single(k => k.StartsWith(SharedCategories.Labels.Prefix, StringComparison.Ordinal));
         var book = store.Values[key];
         byte[] damaged = [.. "not a label book"u8];
         store.Values[key] = damaged;
@@ -511,7 +512,7 @@ internal static class LabelChecks
 
         var profile = (await state.ProfileAsync())!;
         var merged = await new MergedConversations(state).MergeAsync("Restored person", [reader.Chats[1], reader.Chats[2]]);
-        await state.WriteAsync(profile, LabelStore.Category, "book",
+        await state.WriteAsync(profile, SharedCategories.Labels.Category, "book",
             LabelBook.Of([new("restored", "Restored", "teal")], new() { ["gm:two"] = ["restored"] }));
         await state.WriteAsync(profile, "preferences", "pinned-order", new[] { "gm:one" });
         // Held in memory, none of it shows yet.
@@ -523,7 +524,7 @@ internal static class LabelChecks
         // The next change keeps what was restored rather than writing the empty copy over it.
         var work = labels.Create("Work", "blue", applyTo: "gm:one");
         await labels.LastSave;
-        var book = (await state.ReadAsync<LabelBook>(profile, LabelStore.Category, "book"))!;
+        var book = (await state.ReadAsync<LabelBook>(profile, SharedCategories.Labels.Category, "book"))!;
         Check(book.Labels.Select(l => l.Id).SequenceEqual(["restored", work.Id]) && book.On(merged).SequenceEqual(["restored"]));
         model.ApplyLocalSetting(merged, ChatSetting.Pinned, true);
         await Task.Yield();

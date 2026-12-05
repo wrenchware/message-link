@@ -27,9 +27,9 @@ class SharedKeysTest {
         assertEquals(formatted(MessageDigest.getInstance("SHA-256").digest("desktop:127.0.0.1:23373\nsample:local-key".toByteArray()), true), profile)
         for (id in listOf("messenger:sam", "google-direct:maya", "é ✓ 🎂")) repeat(2) {
             assertEquals(made(profile, SharedKeys.ChatPreference.category, id), SharedKeys.ChatPreference.keyOf(profile, id))
-            assertEquals(made(profile, SharedKeys.Draft, id), SharedKeys.keyOf(profile, SharedKeys.Draft, id))
+            assertEquals(made(profile, SharedKeys.Draft.category, id), SharedKeys.Draft.keyOf(profile, id))
         }
-        assertNotEquals(SharedKeys.keyOf(profile, SharedKeys.Draft, "messenger:sam"), SharedKeys.keyOf(profile + "\nowner:x", SharedKeys.Draft, "messenger:sam"))
+        assertNotEquals(SharedKeys.Draft.keyOf(profile, "messenger:sam"), SharedKeys.Draft.keyOf(profile + "\nowner:x", "messenger:sam"))
         // Past what is kept, keys are still right.
         repeat(3_000) { assertEquals(made("p", SharedKeys.Snooze.category, "chat$it"), SharedKeys.keyOf("p", SharedKeys.Snooze.category, "chat$it")) }
         assertEquals(made("p", SharedKeys.Snooze.category, "chat1"), SharedKeys.keyOf("p", SharedKeys.Snooze.category, "chat1"))

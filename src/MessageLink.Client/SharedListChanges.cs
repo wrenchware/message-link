@@ -105,8 +105,8 @@ internal sealed class SharedListChanges : IDisposable
     // against the profile later.
     private void OnReplica(object? sender, SharedRowsChange change)
     {
-        var own = change.Keys.Where(key => key.StartsWith("preferences:", StringComparison.Ordinal) || key.StartsWith(SharedCategories.Merges + ":", StringComparison.Ordinal)
-            || key.StartsWith(SharedCategories.Labels + ":", StringComparison.Ordinal)).ToArray();
+        var own = change.Keys.Where(key => key.StartsWith(SharedCategories.Preferences + ":", StringComparison.Ordinal) || SharedCategories.Merges.Holds(key)
+            || SharedCategories.Labels.Holds(key)).ToArray();
         if (own.Length > 0) Gather(own, change.Arrived, everything: false);
     }
 
@@ -233,15 +233,15 @@ internal sealed class SharedListChanges : IDisposable
             else if (Digest(key, SharedCategories.Snooze) is { } snooze) chats.Add(snooze);
             else if (Digest(key, SharedCategories.ContactName) is { } name) names.Add(name);
         }
-        var pinnedOrder = burst.Keys.Contains(PrivateState.KeyOf(profile, "preferences", "pinned-order"), StringComparer.Ordinal);
+        var pinnedOrder = burst.Keys.Contains(SharedCategories.PinnedOrder.KeyOf(profile), StringComparer.Ordinal);
         // Another device's merges or labels: already held where the list reads them, so one redraw builds the merged
         // rows and the pills again.
-        var regrouped = burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Merges, SharedCategories.MergesRow), StringComparer.Ordinal);
-        var regroup = regrouped || burst.Keys.Contains(SharedCategories.KeyOf(profile, SharedCategories.Labels, SharedCategories.LabelsRow), StringComparer.Ordinal);
+        var regrouped = burst.Keys.Contains(SharedCategories.Merges.KeyOf(profile), StringComparer.Ordinal);
+        var regroup = regrouped || burst.Keys.Contains(SharedCategories.Labels.KeyOf(profile), StringComparer.Ordinal);
         // Another device's private reads: ReadHereMarks holds them (the replica hands them over first, as it does the
         // merges and labels), and the redraw applies them to every row (ChatListViewModel.Present), clearing the bold
         // of a conversation read on another device. Nothing to read again.
-        var readHere = burst.Keys.Contains(SharedCategories.ReadHereKey(profile), StringComparer.Ordinal);
+        var readHere = burst.Keys.Contains(SharedCategories.ReadHere.KeyOf(profile), StringComparer.Ordinal);
         regroup |= readHere;
         // Quick replies, another profile's rows: nothing the list shows.
         if (chats.Count == 0 && names.Count == 0 && !pinnedOrder && !regroup && !burst.All) return;

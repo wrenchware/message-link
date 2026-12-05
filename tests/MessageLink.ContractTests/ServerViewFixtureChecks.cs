@@ -99,7 +99,7 @@ internal static class ServerViewFixtureChecks
             Check(rows ? shown.Pinned && !shown.Muted : shown.Muted && !shown.Pinned, $"{name}: shown from the {(rows ? "files" : "rows")}");
             // A draft, which came at 6, counts as shared only where the last server heard kept drafts: a composer then
             // writes one made before that, which the first snapshot would otherwise drop.
-            Check(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Draft, Chat), Profile) == heard >= 6, $"{name}: a draft read as shared or not");
+            Check(replica.Shares(SharedCategories.Draft.KeyOf(Profile, Chat), Profile) == heard >= 6, $"{name}: a draft read as shared or not");
 
             IReadOnlyList<ReadService> saved = [];
             using var reading = new SharedPrivateReading(replica, new PrivateReading(PrivateReading.All), tokens, () => saved, services => saved = services);
@@ -307,7 +307,7 @@ internal static class ServerViewFixtureChecks
             var rows = await source.RowsAsync() ? "rows" : "files";
             var kept = $"kept@2={Word(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Preferences, "quick-replies"), Profile))}"
                 + $" kept@3={Word(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Preferences, "pinned-order"), Profile))}"
-                + $" kept@7={Word(replica.Shares(SharedCategories.ReadHereKey(Profile), Profile))}";
+                + $" kept@7={Word(replica.Shares(SharedCategories.ReadHere.KeyOf(Profile), Profile))}";
             return $"{kept} preferences={rows} reading={shared.SourceWord}";
         }
 

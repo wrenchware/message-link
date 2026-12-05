@@ -103,25 +103,25 @@ internal static class SharedSpaceViewChecks
     {
         using var space = new Space();
         var store = space.Attach(Profile);
-        var filed = (await store.View<LabelBook>(SharedCategories.Labels).FiledAsync())!;
+        var filed = (await store.View(LabelStore.Rows).FiledAsync())!;
         var first = LabelBook.Of([new("w", "Work", "red")], []);
-        Check(await filed.WriteIfAsync(SharedCategories.LabelsRow, first, 0), "created at 0");
-        var created = (await filed.ReadAsync(SharedCategories.LabelsRow))!;
-        Check(!await filed.WriteIfAsync(SharedCategories.LabelsRow, new LabelBook(), 0), "0 creates only");
-        Check(!await filed.WriteIfAsync(SharedCategories.LabelsRow, new LabelBook(), created.Rev + 7), "another rev does not hold");
-        Check((await filed.ReadAsync(SharedCategories.LabelsRow))!.Rev == created.Rev, "a write that did not hold kept nothing");
-        Check(await filed.WriteIfAsync(SharedCategories.LabelsRow, new LabelBook(), created.Rev), "the rev it was read at holds");
+        Check(await filed.WriteIfAsync(SharedCategories.Labels.Row!, first, 0), "created at 0");
+        var created = (await filed.ReadAsync(SharedCategories.Labels.Row!))!;
+        Check(!await filed.WriteIfAsync(SharedCategories.Labels.Row!, new LabelBook(), 0), "0 creates only");
+        Check(!await filed.WriteIfAsync(SharedCategories.Labels.Row!, new LabelBook(), created.Rev + 7), "another rev does not hold");
+        Check((await filed.ReadAsync(SharedCategories.Labels.Row!))!.Rev == created.Rev, "a write that did not hold kept nothing");
+        Check(await filed.WriteIfAsync(SharedCategories.Labels.Row!, new LabelBook(), created.Rev), "the rev it was read at holds");
         // A category's one row is kept only under the profile it is filed under; a key of another profile's is refused.
-        Check(await Throws<ArgumentException>(() => store.WriteOwnBatchAsync([(SharedCategories.KeyOf(Other, SharedCategories.Labels, SharedCategories.LabelsRow), "{}"u8.ToArray())],
+        Check(await Throws<ArgumentException>(() => store.WriteOwnBatchAsync([(SharedCategories.Labels.KeyOf(Other), "{}"u8.ToArray())],
             filedUnder: Profile)), "another profile's book is refused");
         // A writer that read the profile before the space was filed under another keeps nothing under the old one, as a
         // put is refused.
         var current = Profile;
         store.Attach(null, _ => Task.FromResult<string?>(current));
-        var stale = (await store.View<LabelBook>(SharedCategories.Labels).FiledAsync())!;
+        var stale = (await store.View(LabelStore.Rows).FiledAsync())!;
         current = Other;
-        var before = (await stale.ReadAsync(SharedCategories.LabelsRow))!.Rev;
-        Check(await Throws<ArgumentException>(() => stale.WriteIfAsync(SharedCategories.LabelsRow, first, before)) && (await stale.ReadAsync(SharedCategories.LabelsRow))!.Rev == before,
+        var before = (await stale.ReadAsync(SharedCategories.Labels.Row!))!.Rev;
+        Check(await Throws<ArgumentException>(() => stale.WriteIfAsync(SharedCategories.Labels.Row!, first, before)) && (await stale.ReadAsync(SharedCategories.Labels.Row!))!.Rev == before,
             "a book filed under a profile the space no longer files under is refused");
 
         // On a space nothing has pinned yet, a write that does not hold pins nothing; and only such a write, not the
@@ -130,10 +130,10 @@ internal static class SharedSpaceViewChecks
         var live = new StateImportChecks.Live(Key);
         fresh.Store.AttachSpace(null, live);
         fresh.Store.GiveReadingDefaults();
-        var book = (await fresh.Store.View<LabelBook>(SharedCategories.Labels).FiledAsync())!;
-        Check(!await book.WriteIfAsync(SharedCategories.LabelsRow, first, 1), "a write held to a rev the row is not at");
+        var book = (await fresh.Store.View(LabelStore.Rows).FiledAsync())!;
+        Check(!await book.WriteIfAsync(SharedCategories.Labels.Row!, first, 1), "a write held to a rev the row is not at");
         live.Key = OtherKey;
-        Check((await fresh.Store.View<LabelBook>(SharedCategories.Labels).FiledAsync())?.Profile == Other, "a write that did not hold pinned the space");
+        Check((await fresh.Store.View(LabelStore.Rows).FiledAsync())?.Profile == Other, "a write that did not hold pinned the space");
         live.Key = Key;
         var repeats = (await fresh.Store.View(HermesThreads.RepeatRows).FiledAsync())!;
         await repeats.WriteAsync([("rep-a", new RepeatingSend("rep-a", "hermes:mltest", "Brief", RepeatRule.Weekdays, 420, At, At))], pin: true);
@@ -142,7 +142,7 @@ internal static class SharedSpaceViewChecks
         await fresh.Store.WriteOwnBatchAsync([(SharedCategories.Repeat.KeyOf(Profile, "rep-b"),
             JsonSerializer.SerializeToUtf8Bytes(new RepeatingSend("rep-b", "hermes:mltest", "Brief", RepeatRule.Weekdays, 420, At, At)))], pin: true, ifRevs: [0]);
         Check(await fresh.Store.ReadLiveAsync(SharedCategories.PrivateReadingKey(Profile, SharedCategories.PrivateReadingWords[0])) is null, "the host's own row held to a rev gives no defaults");
-        Check(await book.WriteIfAsync(SharedCategories.LabelsRow, first, 0)
+        Check(await book.WriteIfAsync(SharedCategories.Labels.Row!, first, 0)
             && await fresh.Store.ReadLiveAsync(SharedCategories.PrivateReadingKey(Profile, SharedCategories.PrivateReadingWords[0])) is { } off && off.SequenceEqual("false"u8.ToArray()),
             "a client's row written by the host gives them, as a put does");
         Console.WriteLine("PASS Shared-space view: a write held to a rev creates only at 0, holds only at the rev it was read at, keeps and pins nothing when it does not, is refused under a stale profile, and alone gives private reading's defaults");
@@ -154,17 +154,17 @@ internal static class SharedSpaceViewChecks
     {
         using var space = new Space();
         var store = space.Attach(Profile);
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Labels, SharedCategories.LabelsRow);
+        var key = SharedCategories.Labels.KeyOf(Profile);
         var book = LabelBook.Of([new("w", "Work", "red")], new() { ["gm:one"] = ["w"] });
         var put = await store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(), [new SharedWrite(key, JsonSerializer.SerializeToElement(book), 0)]));
         Check(put.Results.Single().Status == SharedWriteStatus.Written, "a client's put");
-        var filed = (await store.View<LabelBook>(SharedCategories.Labels).FiledAsync())!;
-        var read = (await filed.ReadAsync(SharedCategories.LabelsRow))!;
+        var filed = (await store.View(LabelStore.Rows).FiledAsync())!;
+        var read = (await filed.ReadAsync(SharedCategories.Labels.Row!))!;
         Check(read.Rev == put.Rev && read.Bytes.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(book)) && read.Value.SameAs(book),
             "a client's book reads back the same");
         var written = book.Copy();
         Check(written.Replace("w", label => label with { Name = "Job" }) == true, "the rename to write");
-        Check(await filed.WriteIfAsync(SharedCategories.LabelsRow, written, read.Rev), "the host's write");
+        Check(await filed.WriteIfAsync(SharedCategories.Labels.Row!, written, read.Rev), "the host's write");
         Check((await store.ReadLiveAsync(key))!.SequenceEqual(System.Text.Encoding.UTF8.GetBytes(JsonSerializer.SerializeToElement(written).GetRawText())),
             "the host keeps the bytes a put of the same book keeps");
         Console.WriteLine("PASS Shared-space view: a client's label book reads back the same, and the host's write keeps the bytes a put would");

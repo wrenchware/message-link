@@ -22,9 +22,8 @@ public sealed record QuickReplyRead(IReadOnlyList<QuickReply> Replies, bool Read
 /// </summary>
 public sealed class QuickReplyBook(PrivateState state)
 {
-    // The protected store's category and row. A backup that carries quick replies names this row.
-    public const string Category = "preferences";
-    public const string RowId = "quick-replies";
+    // The protected store's category and row, shared with a server's other clients (SharedCategories.QuickReplies).
+    private static readonly string Category = MessageLink.Protocol.SharedCategories.QuickReplies.Category, RowId = MessageLink.Protocol.SharedCategories.QuickReplies.Row!;
     public const int MaxEntries = 50, MaxNameLength = 40, MaxTextLength = 2000;
 
     /// <summary>Raised after a save reached the store.</summary>

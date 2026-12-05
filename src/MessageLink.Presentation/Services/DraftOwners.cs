@@ -1,4 +1,5 @@
 using MessageLink.Core.Services;
+using MessageLink.Protocol;
 
 namespace MessageLink.Presentation.Services;
 
@@ -17,9 +18,11 @@ public sealed class DraftOwners
 {
     // MessengerModels.Account; the Backends project is not visible from here, and a harness check holds the two together.
     public const string MessengerAccount = "messenger:me";
-    /// <summary>The category of the rows noting who owns what (the attribution marker, the conversations taken over, the accounts seen); the id of the last.</summary>
-    public const string OwnerCategory = "draft-owner", KnownScopesId = "scopes";
-    private const string MarkerCategory = OwnerCategory, MarkerId = "marker";
+    /// <summary>The id of the row of the accounts seen, among the rows noting who owns what (SharedCategories.DraftOwner: the attribution marker, the
+    /// conversations taken over, the accounts seen).</summary>
+    public const string KnownScopesId = "scopes";
+    private static readonly string OwnerCategory = MessageLink.Protocol.SharedCategories.DraftOwner.Category;
+    private const string MarkerId = "marker";
     private readonly IServerIdentity identity;
     private readonly PrivateState? state;
     private readonly Action<string>? log;
@@ -226,11 +229,11 @@ public sealed class DraftOwners
                         continue;
                     }
                     var filed = FileUnder(profile, row.ChatId, owner);
-                    var held = await state.ReadAsync<SavedDraft>(filed, "draft", row.ChatId);
-                    if (held is null && await AdoptAsync(profile, row.ChatId, owner)) held = await state.ReadAsync<SavedDraft>(filed, "draft", row.ChatId);
+                    var held = await state.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, row.ChatId);
+                    if (held is null && await AdoptAsync(profile, row.ChatId, owner)) held = await state.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, row.ChatId);
                     // The draft first, then the note. A note that fails (or a quit between) files the row again at the next look, which can bring
                     // back words sent since; the note first could lose the only copy of the words instead (twice rather than none).
-                    await state.WriteAsync(filed, "draft", row.ChatId, new SavedDraft(FileWords(held?.Text ?? "", row.Text), held?.ReplyId ?? row.ReplyId,
+                    await state.WriteAsync(filed, SharedCategories.Draft.Category, row.ChatId, new SavedDraft(FileWords(held?.Text ?? "", row.Text), held?.ReplyId ?? row.ReplyId,
                         held?.ReplyId is not null ? held.ReplyPreview : row.ReplyPreview));
                     if (row.Id is not null) await state.WriteAsync(profile, FiledCategory, rowId, row.Id);
                     await state.RemoveKeyAsync(key);
@@ -295,7 +298,7 @@ public sealed class DraftOwners
             if (owner is null)
             {
                 // Not told apart yet (signed out, still connecting, or more than one): they wait, and are said once per run.
-                if (!hiddenLogged && (await state.ExistingIdsAsync(profile, "draft", ids)).Count is var waiting and > 0)
+                if (!hiddenLogged && (await state.ExistingIdsAsync(profile, SharedCategories.Draft.Category, ids)).Count is var waiting and > 0)
                 { hiddenLogged = true; log?.Invoke($"drafts migrated owner=0 hidden={waiting}"); }
                 return false;
             }
@@ -332,7 +335,7 @@ public sealed class DraftOwners
         if (decidedFor == profile) return true;
         var look = profile + "\n" + Messenger;
         if (absentLook == look) return false;
-        marker = await state!.ReadAsync<DraftOwnerMarker>(profile, MarkerCategory, MarkerId);
+        marker = await state!.ReadAsync<DraftOwnerMarker>(profile, OwnerCategory, MarkerId);
         if (marker is null) { absentLook = look; return false; }
         decidedFor = profile;
         return true;
@@ -341,13 +344,13 @@ public sealed class DraftOwners
     private async Task<bool> DecideAsync(string profile, string owner, string[] ids)
     {
         int migrated = 0, hidden = 0;
-        foreach (var id in await state!.ExistingIdsAsync(profile, "draft", ids))
+        foreach (var id in await state!.ExistingIdsAsync(profile, SharedCategories.Draft.Category, ids))
         {
             var moved = await AdoptCoreAsync(profile, id, owner);
             if (moved == true) migrated++;
             else if (moved == false) hidden++;
         }
-        await state.WriteAsync(profile, MarkerCategory, MarkerId, marker = new(owner));
+        await state.WriteAsync(profile, OwnerCategory, MarkerId, marker = new(owner));
         decidedFor = profile;
         log?.Invoke($"drafts migrated owner={migrated} hidden={hidden}");
         return migrated > 0;
@@ -357,14 +360,14 @@ public sealed class DraftOwners
     // when it is not a draft or was taken over before (a row with nothing written and nothing replied to is not one).
     private async Task<bool?> AdoptCoreAsync(string profile, string id, string owner)
     {
-        var legacy = await state!.ReadAsync<SavedDraft>(profile, "draft", id);
+        var legacy = await state!.ReadAsync<SavedDraft>(profile, SharedCategories.Draft.Category, id);
         if (legacy is null || legacy.Text.Length == 0 && legacy.ReplyId is null) return null;
         var taken = "taken:" + id;
-        if (await state.ReadAsync<bool?>(profile, MarkerCategory, taken) is not null) return null;
+        if (await state.ReadAsync<bool?>(profile, OwnerCategory, taken) is not null) return null;
         var filed = FileUnder(profile, id, owner);
-        var copied = await state.ReadAsync<SavedDraft>(filed, "draft", id) is null;
-        if (copied) await state.WriteAsync(filed, "draft", id, legacy);
-        await state.WriteAsync<bool?>(profile, MarkerCategory, taken, true);
+        var copied = await state.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, id) is null;
+        if (copied) await state.WriteAsync(filed, SharedCategories.Draft.Category, id, legacy);
+        await state.WriteAsync<bool?>(profile, OwnerCategory, taken, true);
         return copied;
     }
 }

@@ -490,7 +490,7 @@ class LiveInboxTest {
         val call = row("gvoice:sample:call", "Google Voice", unread = 1, account = "gvoice:sample", person = "voice-person", call = true)
         val chats = listOf(named, group, archivedHere, markedHere, markedThere, folded, first, second, voice, call)
         val profile = com.wrenchware.messages.protocol.SharedKeys.profileOf("synthetic-offline-space")!!
-        val mergesKey = com.wrenchware.messages.protocol.SharedKeys.keyOf(profile, com.wrenchware.messages.protocol.SharedKeys.Merges, com.wrenchware.messages.protocol.SharedKeys.MergesRow)
+        val mergesKey = com.wrenchware.messages.protocol.SharedKeys.Merges.keyOf(profile)
         val shared = mapOf(
             mergesKey to MergeEdits.create(null, "merged:synthetic", "Synthetic merged", listOf(first, second, voice).map(MergeEdits::snapshot)),
             NameRows.key(profile, AvatarRows.idOf(named)) to NameRows.value("Given name")!!,
@@ -558,7 +558,7 @@ class LiveInboxTest {
         }
         val id = "merged:synthetic-calls"
         val profile = com.wrenchware.messages.protocol.SharedKeys.profileOf("synthetic-calls-space")!!
-        val key = com.wrenchware.messages.protocol.SharedKeys.keyOf(profile, com.wrenchware.messages.protocol.SharedKeys.Merges, com.wrenchware.messages.protocol.SharedKeys.MergesRow)
+        val key = com.wrenchware.messages.protocol.SharedKeys.Merges.keyOf(profile)
         val memory = Kept().apply { kept = Remembered(calls,
             shared = mapOf(key to MergeEdits.create(null, id, "Synthetic calls", listOf(calls.first(), calls.last()).map(MergeEdits::snapshot))), profile = profile) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
@@ -599,7 +599,7 @@ class LiveInboxTest {
         val otherAccount = call.copy(id = "gvoice:other:call", accountId = "gvoice:other", preview = call.preview!!.copy(id = "other-call", chatId = "gvoice:other:call"))
         val id = "merged:synthetic-voice"
         val profile = com.wrenchware.messages.protocol.SharedKeys.profileOf("synthetic-voice-space")!!
-        val key = com.wrenchware.messages.protocol.SharedKeys.keyOf(profile, com.wrenchware.messages.protocol.SharedKeys.Merges, com.wrenchware.messages.protocol.SharedKeys.MergesRow)
+        val key = com.wrenchware.messages.protocol.SharedKeys.Merges.keyOf(profile)
         val memory = Kept().apply { kept = Remembered(listOf(google, text, call, otherAccount),
             shared = mapOf(key to MergeEdits.create(null, id, "Synthetic merged person", listOf(google, text).map(MergeEdits::snapshot))), profile = profile) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)

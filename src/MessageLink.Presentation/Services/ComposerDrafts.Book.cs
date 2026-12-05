@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using MessageLink.Protocol;
 
 namespace MessageLink.Presentation.Services;
 
@@ -305,8 +306,8 @@ public sealed partial class ComposerDrafts
             try
             {
                 var filed = DraftOwners.FileUnder(draftProfile, key.Id, key.Scope);
-                if (IsEmpty(back.Draft)) await privateState.RemoveAsync(filed, "draft", key.Id);
-                else await privateState.WriteAsync(filed, "draft", key.Id, back.Draft);
+                if (IsEmpty(back.Draft)) await privateState.RemoveAsync(filed, SharedCategories.Draft.Category, key.Id);
+                else await privateState.WriteAsync(filed, SharedCategories.Draft.Category, key.Id, back.Draft);
                 if (parked.TryGetValue(key, out var now) && ReferenceEquals(now, back)) parked.Remove(key);
                 Saved(key.Id, back.Draft.Text, key.Scope);
             }
@@ -329,11 +330,11 @@ public sealed partial class ComposerDrafts
     // handed to the account that had them (DraftOwners.AdoptAsync) the first time that account opens the conversation.
     private async Task<SavedDraft?> ReadSavedAsync(string profile, string id, string? scope)
     {
-        if (owners is null || !DraftOwners.Partitioned(id)) return await privateState!.ReadAsync<SavedDraft>(profile, "draft", id);
+        if (owners is null || !DraftOwners.Partitioned(id)) return await privateState!.ReadAsync<SavedDraft>(profile, SharedCategories.Draft.Category, id);
         if (scope is null) return null;
         var filed = DraftOwners.FileUnder(profile, id, scope);
-        var saved = await privateState!.ReadAsync<SavedDraft>(filed, "draft", id);
-        if (saved is null && await owners.AdoptAsync(profile, id, scope)) saved = await privateState.ReadAsync<SavedDraft>(filed, "draft", id);
+        var saved = await privateState!.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, id);
+        if (saved is null && await owners.AdoptAsync(profile, id, scope)) saved = await privateState.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, id);
         return saved;
     }
 
@@ -588,7 +589,7 @@ public sealed partial class ComposerDrafts
             if (wasParked) parked[(id, scope)] = back! with { Draft = WithoutWords(back.Draft, words) ?? back.Draft };
             else
             {
-                before = await privateState!.ReadAsync<SavedDraft>(filed, "draft", id);
+                before = await privateState!.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, id);
                 after = before is null ? null : WithoutWords(before, words);
                 if (after is not null) await WriteRowAsync(after);
             }
@@ -648,8 +649,8 @@ public sealed partial class ComposerDrafts
     // drafts to the conversations that actually have one.
     private Task SaveDraftAsync(string profile, string id, SavedDraft draft)
     {
-        if (!IsEmpty(draft)) { unreadableDrafts.Remove(id); return privateState!.WriteAsync(profile, "draft", id, draft); }
-        return unreadableDrafts.Contains(id) ? Task.CompletedTask : privateState!.RemoveAsync(profile, "draft", id);
+        if (!IsEmpty(draft)) { unreadableDrafts.Remove(id); return privateState!.WriteAsync(profile, SharedCategories.Draft.Category, id, draft); }
+        return unreadableDrafts.Contains(id) ? Task.CompletedTask : privateState!.RemoveAsync(profile, SharedCategories.Draft.Category, id);
     }
 
     // ---- Drafts shared with a server's other clients ----
@@ -672,7 +673,7 @@ public sealed partial class ComposerDrafts
 
     private static bool SameDraft(SavedDraft? a, SavedDraft? b) => IsEmpty(a) ? IsEmpty(b) : !IsEmpty(b) && a == b;
 
-    private string? DraftKey(string id) => FiledUnder(id) is { } profile ? PrivateState.KeyOf(profile, "draft", id) : null;
+    private string? DraftKey(string id) => FiledUnder(id) is { } profile ? PrivateState.KeyOf(profile, SharedCategories.Draft.Category, id) : null;
 
     // How much longer a draft being typed waits before it is saved: the rest of SharedPutInterval since its last put, when the server keeps it.
     private TimeSpan SharedPause(string id)
@@ -687,7 +688,7 @@ public sealed partial class ComposerDrafts
         if (hostRows is null) return;
         var filed = owners is null || !DraftOwners.Partitioned(id) ? profile : scope is null ? null : DraftOwners.FileUnder(profile, id, scope);
         if (filed is null) return;
-        heldRows[PrivateState.KeyOf(filed, "draft", id)] = IsEmpty(saved) ? null : saved;
+        heldRows[PrivateState.KeyOf(filed, SharedCategories.Draft.Category, id)] = IsEmpty(saved) ? null : saved;
         edited.Remove(id);
     }
 
@@ -696,7 +697,7 @@ public sealed partial class ComposerDrafts
     private bool Unchanged(string profile, string id, SavedDraft draft)
     {
         if (hostRows is null || unfiledRows.Contains(id)) return false;
-        var key = PrivateState.KeyOf(profile, "draft", id);
+        var key = PrivateState.KeyOf(profile, SharedCategories.Draft.Category, id);
         return heldRows.TryGetValue(key, out var was) && SameDraft(was, draft) && hostRows.Shares(key);
     }
 
@@ -704,7 +705,7 @@ public sealed partial class ComposerDrafts
     private void NotePut(string profile, string id, SavedDraft draft, bool wrote)
     {
         if (hostRows is null) return;
-        var key = PrivateState.KeyOf(profile, "draft", id);
+        var key = PrivateState.KeyOf(profile, SharedCategories.Draft.Category, id);
         heldRows[key] = IsEmpty(draft) ? null : draft;
         if (wrote && hostRows.Shares(key)) lastPut[key] = Stopwatch.GetTimestamp();
         if (!Boxed(id)) edited.Remove(id);
@@ -713,7 +714,7 @@ public sealed partial class ComposerDrafts
     // The store took drafts from the server (another device's, or a snapshot). Raised off the interface thread.
     private void OnBookServerChanged(object? sender, IReadOnlyList<string> keys)
     {
-        if (ended || !keys.Any(key => key.StartsWith("draft:", StringComparison.Ordinal))) return;
+        if (ended || !keys.Any(key => SharedCategories.Draft.Holds(key))) return;
         if (home is not null && SynchronizationContext.Current != home) { home.Post(_ => OnBookServerChanged(sender, keys), null); return; }
         _ = ApplyRemoteDraftsAsync(keys);
     }
@@ -730,7 +731,7 @@ public sealed partial class ComposerDrafts
     private async Task ApplyRemoteDraftsAsync(IReadOnlyList<string> keys, bool blur = false)
     {
         if (hostRows is null || privateState is null) return;
-        var changed = keys.Where(key => key.StartsWith("draft:", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var changed = keys.Where(key => SharedCategories.Draft.Holds(key)).ToHashSet(StringComparer.Ordinal);
         int applied = 0, kept = 0;
         await draftGate.WaitAsync();
         try
@@ -741,7 +742,7 @@ public sealed partial class ComposerDrafts
                 if (FiledUnder(id) is not { } filed || DraftKey(id) is not { } key || !changed.Contains(key)) continue;
                 if (unreadableDrafts.Contains(id) || parked.Keys.Any(parkedKey => parkedKey.Id == id)) continue;
                 SavedDraft? stored;
-                try { stored = await privateState.ReadAsync<SavedDraft>(filed, "draft", id); }
+                try { stored = await privateState.ReadAsync<SavedDraft>(filed, SharedCategories.Draft.Category, id); }
                 catch (Exception) { continue; /* The next change, or opening it again, reads it. */ }
                 if (ended) return;
                 var box = BoxOf(id);
@@ -919,7 +920,7 @@ public sealed partial class ComposerDrafts
         await draftGate.WaitAsync();
         try
         {
-            foreach (var (key, draft) in await privateState.ReadCategoryAsync<SavedDraft>("draft"))
+            foreach (var (key, draft) in await privateState.ReadCategoryAsync<SavedDraft>(SharedCategories.Draft.Category))
             {
                 if (draft is null) continue;
                 if (!IsEmpty(draft)) { saved++; continue; }
@@ -967,7 +968,7 @@ public sealed partial class ComposerDrafts
             foreach (var key in parked.Keys.Where(key => matches(key.Id)).ToArray()) parked.Remove(key);
             // The words kept for no account yet are drafts too: left, they would be filed back to the account at the next run.
             if (owners is not null) await owners.ForgetUnfiledWhereAsync(profile, Forgets);
-            var removed = await privateState.RemoveIdsAsync(profile, "draft", ids.Where(id => !Boxed(id)));
+            var removed = await privateState.RemoveIdsAsync(profile, SharedCategories.Draft.Category, ids.Where(id => !Boxed(id)));
             foreach (var id in removed) Saved(id, "");
             return removed.Count;
         }
@@ -985,7 +986,7 @@ public sealed partial class ComposerDrafts
         await draftGate.WaitAsync();
         try
         {
-            foreach (var (key, _) in await privateState.ReadCategoryAsync<SavedDraft>("draft")) await privateState.RemoveKeyAsync(key);
+            foreach (var (key, _) in await privateState.ReadCategoryAsync<SavedDraft>(SharedCategories.Draft.Category)) await privateState.RemoveKeyAsync(key);
             ForgetHeld(id => !Boxed(id));
             // A notice kept for words no longer held would be said over a conversation without them.
             foreach (var id in notices.Keys.ToArray()) if (!Boxed(id)) notices.Remove(id);

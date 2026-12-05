@@ -14,50 +14,47 @@ object SharedKeys {
     val ChatPreference = SharedCategory("chatpref", since = 3)
     /** A name kept for a person or a group, a JSON string (NameRows). */
     val ContactName = SharedCategory("name", since = 3)
-    const val Merges = "merges"
-    const val MergesRow = "groups"
-    const val Labels = "labels"
-    const val LabelsRow = "book"
+    /** The category the fixed rows below share with this device's own (the PC's emoji recents). */
     const val Preferences = "preferences"
-    const val ReadHereRow = "read-here"
-    const val PinnedOrderRow = "pinned-order"
+    /** The composer's saved replies, one row (QuickReplyBook). */
+    val QuickReplies = SharedCategory(Preferences, "quick-replies", since = 2)
+    /** Pinned conversations in the order the person put them, one row. */
+    val PinnedOrder = SharedCategory(Preferences, "pinned-order", since = 3)
+    /** The merged conversations, one row kept whole (MergedConversations). */
+    val Merges = SharedCategory("merges", "groups", since = 5, compareAndSet = true)
+    /** The labels, one book kept whole (LabelStore). */
+    val Labels = SharedCategory("labels", "book", since = 5, compareAndSet = true)
+    /** Read here through a moment, by conversation, one row (ReadHereMarks). */
+    val ReadHere = SharedCategory(Preferences, "read-here", since = 7, compareAndSet = true)
     const val PrivateReadingRowPrefix = "private-reading."
-    const val Draft = "draft"
+    /** A conversation's draft, one a row; a Messenger one filed under its account too (DraftOwners). */
+    val Draft = SharedCategory("draft", since = 6)
+    /** Who owns which draft (DraftOwners): the marker, the conversations taken over, the accounts seen. */
+    val DraftOwner = SharedCategory("draft-owner", since = 6)
     /** A message kept to send later, one a row, written by the server alone (ServerScheduledSends). */
     val Scheduled = SharedCategory("scheduled", since = 9, hostOwned = true)
     /** A repeating prompt in a Hermes thread, one a row, written by the server alone (ServerRepeats; protocol 31). */
     val Repeat = SharedCategory("repeat", since = 31, hostOwned = true)
     /** A send the server holds as refused or of unknown outcome (ServerUnsettledSends), one a row under its operation id, written by the server alone. */
     val Refused = SharedCategory("refused", since = 9, hostOwned = true)
+    /** A saved message, filed by account scope rather than profile (SavedRows). */
+    val Saved = SharedCategory("saved", since = 8)
+    /** A custom photo for a conversation or a person (AvatarRows). */
+    val Avatar = SharedCategory("avatar-v2", since = 8)
     /** [Refused]'s name before protocol 35, which a copy kept from an earlier run may still hold (Replica.seed renames it). */
     const val RefusedBefore = "outbox"
 
     /** The private reading words, one a service (PrivateReading.cs). No row for one means it is read privately. */
     val PrivateReadingWords = listOf("google-messages", "messenger", "instagram", "google-voice")
+    val PrivateReading = PrivateReadingWords.map { SharedCategory(Preferences, PrivateReadingRowPrefix + it, since = 7) }
 
     /**
      * Every kind of shared row, as the PC files them (SharedCategories.All). SharedCategoriesTest holds this list to
      * tests/MessageLink.ContractTests/Fixtures/shared-categories.json, which the PC's harness writes from its own, so the phone keeps no category the
      * server would refuse and misses none it hands over.
      */
-    val all: List<SharedCategory> = listOf(
-        SharedCategory(Preferences, "quick-replies", since = 2),
-        SharedCategory(Preferences, PinnedOrderRow, since = 3),
-        ChatPreference,
-        ContactName,
-        Snooze,
-        SharedCategory(Merges, MergesRow, since = 5, compareAndSet = true),
-        SharedCategory(Labels, LabelsRow, since = 5, compareAndSet = true),
-        SharedCategory(Preferences, ReadHereRow, since = 7, compareAndSet = true),
-    ) + PrivateReadingWords.map { SharedCategory(Preferences, PrivateReadingRowPrefix + it, since = 7) } + listOf(
-        SharedCategory(Draft, since = 6),
-        SharedCategory("draft-owner", since = 6),
-        Scheduled,
-        Refused,
-        SharedCategory("saved", since = 8),
-        SharedCategory("avatar-v2", since = 8),
-        Repeat,
-    )
+    val all: List<SharedCategory> = listOf(QuickReplies, PinnedOrder, ChatPreference, ContactName, Snooze, Merges, Labels, ReadHere) + PrivateReading +
+        listOf(Draft, DraftOwner, Scheduled, Refused, Saved, Avatar, Repeat)
 
     /** A chat preference's key: the conversation's key, a dot and the setting's name ("Pinned", "Muted", "MarkedUnread", "Archived"), as the PC keys it. */
     fun chatPreferenceKey(profile: String, chatId: String, setting: String) = ChatPreference.keyOf(profile, chatId) + "." + setting
@@ -124,4 +121,7 @@ data class SharedCategory(val category: String, val row: String? = null, val sin
 
     /** The key of the row [id] names under [profile]. */
     fun keyOf(profile: String, id: String) = SharedKeys.keyOf(profile, category, id)
+
+    /** The key of the category's fixed [row] under [profile]. */
+    fun keyOf(profile: String) = keyOf(profile, checkNotNull(row) { "$category has no fixed row" })
 }

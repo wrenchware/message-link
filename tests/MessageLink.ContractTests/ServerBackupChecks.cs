@@ -184,7 +184,7 @@ internal static partial class ServerBackupChecks
         var now = DateTimeOffset.UtcNow;
         string Scheduled(string id) => SharedCategories.Scheduled.KeyOf(Profile, id);
         byte[] Item(string id, DateTimeOffset due, ScheduledSendState state) => JsonSerializer.SerializeToUtf8Bytes(new ScheduledSend(id, "messenger:chat-1", "SYNTHETIC", due, now.AddDays(-1), State: state));
-        var draftKey = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "messenger:chat-1");
+        var draftKey = SharedCategories.Draft.KeyOf(Profile, "messenger:chat-1");
         await shared.WriteOwnBatchAsync([
             (draftKey, "{\"text\":\"SYNTHETIC draft\"}"u8.ToArray()),
             (Scheduled("due"), Item("due", now.AddHours(-2), ScheduledSendState.Waiting)),

@@ -246,7 +246,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     public bool Shares(string key, string profile) =>
         // A category with no fixed row shares every key under its prefix only for the drafts, the saved messages and
         // the avatars; the others are one row each, found by their key under the profile.
-        SharedCategories.Match(key, profile) is { } category && (category.Row is not null || SharedCategories.SharesEveryKey(category))
+        SharedCategories.Match(key, profile) is { } category && (category.Row is not null || category.Followed)
         && category.Since <= ServerNow.Version;
 
     public int SharedValueLimit => SharedLimits.ValueBytes;
@@ -1570,7 +1570,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         Tell(SharedRowTold.Replaced);
     }
 
-    private static bool IsReadHere(string key, string? profile) => profile is not null && key == SharedCategories.ReadHereKey(profile);
+    private static bool IsReadHere(string key, string? profile) => profile is not null && key == SharedCategories.ReadHere.KeyOf(profile);
 
     private void Tell(SharedRowTold what)
     {

@@ -206,7 +206,7 @@ internal static class ProtocolSharedSavedChecks
         var added = SharedCategories.All.Where(category => category.Since == ProtocolVersion.SharedSaved).ToList();
         Check(added.Count == 2 && ProtocolVersion.SharedSaved == 8 && added.All(category => category is { Row: null, Policy: SharedConflictPolicy.LastWriterWins })
             && added.Any(category => category.Category == "saved") && added.Any(category => category.Category == "avatar-v2"), "the categories of version 8");
-        Check(added.All(SharedCategories.SharesEveryKey) && !SharedCategories.SharesEveryKey(SharedCategories.All.First(category => category.Category == "preferences")));
+        Check(added.All(category => category.Followed) && !SharedCategories.All.First(category => category.Category == "preferences").Followed);
         // Filed exactly as SavedMessages and the avatars file them: by account scope for a saved message, by profile
         // for a picture.
         using var pair = new Pair();
@@ -218,7 +218,7 @@ internal static class ProtocolSharedSavedChecks
         Check(key == "saved:" + NotificationIdentity.Hash(Scope) + ":" + NotificationIdentity.Hash(JsonSerializer.Serialize(new[] { chat.Id, message.Id })));
         Check(SharedCategories.Match(key, Profile) is { Since: 8, Category: "saved" } && SharedCategories.Match(key, null) is { Since: 8 } && SharedCategories.SinceOf(key, Profile) == 8);
         var avatar = PrivateState.KeyOf(Profile, "avatar-v2", "contact:messenger:x");
-        Check(SharedCategories.KeyOf(Profile, SharedCategories.Avatar, "contact:messenger:x") == avatar && SharedCategories.Match(avatar, Profile) is { Since: 8, Category: "avatar-v2" });
+        Check(SharedCategories.Avatar.KeyOf(Profile, "contact:messenger:x") == avatar && SharedCategories.Match(avatar, Profile) is { Since: 8, Category: "avatar-v2" });
         // Never to a peer of version 7, which keeps both on its own device; the older avatar slot (a bare conversation
         // id) was never shared.
         Check(SharedCategories.Match(key, Profile, protocol: 7) is null && SharedCategories.Match(avatar, Profile, protocol: 7) is null);

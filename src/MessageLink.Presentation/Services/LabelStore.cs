@@ -20,9 +20,8 @@ public sealed record LabelChange(LabelChangeKind Kind, string? LabelId = null, s
 /// </remarks>
 public sealed class LabelStore
 {
-    // The protected store's category. A backup that carries labels names this one.
-    public const string Category = "labels";
-    private const string BookId = "book";
+    /// <summary>The book as a server reads it from its shared space (ServerMarketplaceLabels), in System.Text.Json's default spelling.</summary>
+    public static MessageLink.Protocol.SharedRowCodec<LabelBook> Rows { get; } = new(MessageLink.Protocol.SharedCategories.Labels);
 
     /// <summary>What a change is refused with while there is no book to change: none loaded, or the book being read again.</summary>
     public const string Refused = "Reconnect before changing labels.";
@@ -45,7 +44,7 @@ public sealed class LabelStore
     public LabelStore(PrivateState state, Action<string>? loadFailed = null)
     {
         this.loadFailed = loadFailed;
-        row = new SharedRow<LabelBook, LabelChange>(state, Category, BookId, new()
+        row = new SharedRow<LabelBook, LabelChange>(state, MessageLink.Protocol.SharedCategories.Labels, new()
         {
             Empty = () => new LabelBook(),
             Same = (a, b) => a.SameAs(b),

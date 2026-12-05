@@ -19,7 +19,6 @@ import java.util.Base64
  * merged conversation have their own, under the conversation.
  */
 object AvatarRows {
-    const val CATEGORY = "avatar-v2"
     /** The longest side of a photo chosen here, as the PC keeps one (LocalAvatarStore). */
     const val SIDE = 256
     /** The PC's words when a photo cannot be kept (MainWindow.ChatSettings). */
@@ -36,7 +35,7 @@ object AvatarRows {
     fun personId(network: String, personId: String) = "contact:" + network.lowercase() + ":" + personId
     fun conversationId(chatId: String) = "chat:$chatId"
 
-    fun key(profile: String, id: String) = SharedKeys.keyOf(profile, CATEGORY, id)
+    fun key(profile: String, id: String) = SharedKeys.Avatar.keyOf(profile, id)
 
     /** The row for [bytes], a picture already cut down; null bytes: the service's picture. */
     fun value(bytes: ByteArray?): JsonElement = buildJsonObject { put("Bytes", bytes?.let { JsonPrimitive(Base64.getEncoder().encodeToString(it)) } ?: JsonNull) }

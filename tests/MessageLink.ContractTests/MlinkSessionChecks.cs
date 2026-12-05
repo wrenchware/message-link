@@ -64,7 +64,7 @@ internal static class MlinkSessionChecks
             // ran.
             var family = new Label("label-1", "Family", LabelColors.Colors[0].Key);
             await host.Store.PutAsync(new StatePutParams(Guid.NewGuid().ToString("N"),
-                [new SharedWrite(PrivateState.KeyOf(Profile, LabelStore.Category, "book"), JsonSerializer.SerializeToElement(LabelBook.Of([family], [])))]));
+                [new SharedWrite(SharedCategories.Labels.KeyOf(Profile), JsonSerializer.SerializeToElement(LabelBook.Of([family], [])))]));
 
             var link = host.Link();
             var session = await MlinkSession.CreateAsync(link, context, copied.Add, CancellationToken.None);
@@ -181,7 +181,7 @@ internal static class MlinkSessionChecks
 
         var marks = new Dictionary<string, DateTimeOffset> { [Bea] = at };
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
-            [new SharedWrite(SharedCategories.ReadHereKey(Profile), JsonSerializer.SerializeToElement(marks))]));
+            [new SharedWrite(SharedCategories.ReadHere.KeyOf(Profile), JsonSerializer.SerializeToElement(marks))]));
         await Until(() => Shown(session) is { UnreadCount: 0 } && session.Console.UnreadChats == 0, "another device's read-here mark reaching the list");
         await session.Console.SubmitAsync("/ls unread");
         Check(Bodies(session).Last().Contains("No matching chats", StringComparison.Ordinal), "/ls unread listed a conversation read privately elsewhere");
@@ -338,7 +338,7 @@ internal static class MlinkSessionChecks
 
         await Until(() => session.Host.LabelNames.Contains("Family"), "the server's label reaching the terminal");
         await session.Console.SubmitAsync("/label Alex Family");
-        var book = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
+        var book = SharedCategories.Labels.KeyOf(Profile);
         await Until(async () => (await host.RowsAsync()).FirstOrDefault(row => row.Key == book) is { Value: { } value }
             && value.Deserialize<LabelBook>() is { } labels && labels.Has(Alex, "label-1"), "the label on the server");
         Console.WriteLine("PASS mlink session: /mute and /label write the server's shared rows through the replica");

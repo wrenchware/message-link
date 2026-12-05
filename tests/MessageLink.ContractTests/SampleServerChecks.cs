@@ -200,17 +200,17 @@ internal static class SampleServerChecks
         var profile = NotificationIdentity.ProfileOf(state.Identity!.LocalKey)!;
         var sync = await Within(client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new()));
         JsonElement? Row(string category, string id) => sync.Rows.SingleOrDefault(row => row.Key == PrivateState.KeyOf(profile, category, id))?.Value;
-        var merges = Row(SharedCategories.Merges, SharedCategories.MergesRow)?.Deserialize<MergedConversation[]>();
+        var merges = Row(SharedCategories.Merges.Category, SharedCategories.Merges.Row!)?.Deserialize<MergedConversation[]>();
         Check(merges is { Length: 2 } && merges.All(merge => merge.Id.StartsWith("merged:", StringComparison.Ordinal) && merge.Members.Length >= 2)
             && merges[0].Members.Select(m => m.Id).SequenceEqual([SampleWorld.Google("maya"), SampleWorld.Instagram("maya")]) && merges[1].Members.Length == 3, "the merges row as the PC writes it");
-        var labels = Row(SharedCategories.Labels, SharedCategories.LabelsRow)?.Deserialize<LabelBook>();
+        var labels = Row(SharedCategories.Labels.Category, SharedCategories.Labels.Row!)?.Deserialize<LabelBook>();
         Check(labels is { Labels.Count: 4 } && labels.On(merges![0].Id).Count == 1 && !labels.ChatIds.Contains(SampleWorld.Google("maya")),
             "a merged conversation wears its label as the merge");
         // A scope for each of the four accounts, which saved messages are filed under; Messenger's also files a
         // Messenger draft.
         Check(state.Identity.SavedScopes.Count == 4 && state.Identity.SavedScopes.Single(s => s.AccountId == DraftOwners.MessengerAccount).Scope == SampleHost.MessengerScope &&
             state.Identity.SavedScopes.Select(s => s.AccountId).SequenceEqual(state.Identity.SavedScopes.Select(s => s.AccountId).Order(StringComparer.Ordinal)), "the sample's account scopes");
-        var draftKey = PrivateState.KeyOf(DraftOwners.FileUnder(profile, SampleWorld.Draft.ChatId, SampleHost.MessengerScope), SharedCategories.Draft, SampleWorld.Draft.ChatId);
+        var draftKey = SharedCategories.Draft.KeyOf(DraftOwners.FileUnder(profile, SampleWorld.Draft.ChatId, SampleHost.MessengerScope), SampleWorld.Draft.ChatId);
         Check(sync.Rows.Single(row => row.Key == draftKey).Value?.GetProperty("Text").GetString() == SampleWorld.Draft.Text, "Sam's draft, filed under the Messenger account as the PC files it");
         foreach (var word in SharedCategories.PrivateReadingWords)
         {

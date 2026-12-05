@@ -9,6 +9,7 @@ using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
+using MessageLink.Protocol;
 using MessageLink.Storage;
 
 // Backups: the encrypted file, the folder it lives in, what goes into it and what a restore does with it. Everything
@@ -480,9 +481,9 @@ internal static class BackupChecks
         await state.WriteAsync(DraftOwners.FileUnder(ProfileA, group, owner), "draft", group, new Draft("FOR-A", null, null));
         await state.WriteAsync(DraftOwners.FileUnder(ProfileA, group, second), "draft", group, new Draft("FOR-B", "r1", "Reply B"));
         await state.WriteAsync(ProfileA, "draft", group, new Draft("LEGACY", null, null));
-        await state.WriteAsync(ProfileA, DraftOwners.OwnerCategory, DraftOwners.KnownScopesId, new List<string> { owner, second });
-        await state.WriteAsync(ProfileA, DraftOwners.OwnerCategory, "marker", new { Owner = owner });
-        await state.WriteAsync<bool?>(ProfileA, DraftOwners.OwnerCategory, "taken:" + group, true);
+        await state.WriteAsync(ProfileA, SharedCategories.DraftOwner.Category, DraftOwners.KnownScopesId, new List<string> { owner, second });
+        await state.WriteAsync(ProfileA, SharedCategories.DraftOwner.Category, "marker", new { Owner = owner });
+        await state.WriteAsync<bool?>(ProfileA, SharedCategories.DraftOwner.Category, "taken:" + group, true);
         // Words kept for no account yet are transient and are not carried.
         await state.WriteAsync(ProfileA, "draft-unfiled", group + "\nwriter", new { ChatId = group, Writer = "writer", Text = "UNFILED-MARKER" });
 
@@ -507,9 +508,9 @@ internal static class BackupChecks
         Check(await otherState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileB, group, second), "draft", group) is { Text: "FOR-B", ReplyId: "r1" });
         Check(await otherState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileB, group, stranger), "draft", group) is null);
         Check(await otherState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileA, group, owner), "draft", group) is null);
-        Check((await otherState.ReadAsync<JsonObject>(ProfileB, DraftOwners.OwnerCategory, "marker"))!["Owner"]!.GetValue<string>() == owner);
-        Check(await otherState.ReadAsync<bool?>(ProfileB, DraftOwners.OwnerCategory, "taken:" + group) == true);
-        Check((await otherState.ReadAsync<List<string>>(ProfileB, DraftOwners.OwnerCategory, DraftOwners.KnownScopesId))!.SequenceEqual([owner, second]));
+        Check((await otherState.ReadAsync<JsonObject>(ProfileB, SharedCategories.DraftOwner.Category, "marker"))!["Owner"]!.GetValue<string>() == owner);
+        Check(await otherState.ReadAsync<bool?>(ProfileB, SharedCategories.DraftOwner.Category, "taken:" + group) == true);
+        Check((await otherState.ReadAsync<List<string>>(ProfileB, SharedCategories.DraftOwner.Category, DraftOwners.KnownScopesId))!.SequenceEqual([owner, second]));
         Check(await otherState.ReadAsync<Draft>(ProfileB, "draft", group) is { Text: "LEGACY" });
         // Restored again, nothing is added twice; and on a PC that keeps drafts of its own none of it comes.
         Check((await LocalStateBackup.RestoreAsync(other.Stores, round, ProfileB)).Added == 0);
@@ -518,7 +519,7 @@ internal static class BackupChecks
         await busyState.WriteAsync(ProfileB, "draft", "messenger:2", new Draft("MINE", null, null));
         var held = await LocalStateBackup.RestoreAsync(busy.Stores, round, ProfileB);
         Check(held.Held >= 5 && await busyState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileB, group, owner), "draft", group) is null &&
-            await busyState.ReadAsync<JsonObject>(ProfileB, DraftOwners.OwnerCategory, "marker") is null);
+            await busyState.ReadAsync<JsonObject>(ProfileB, SharedCategories.DraftOwner.Category, "marker") is null);
         // The same profile: the keys are used as they were.
         var same = NewPc(root, "owned-same");
         var sameState = new PrivateState(same.State, new Tokens(null));

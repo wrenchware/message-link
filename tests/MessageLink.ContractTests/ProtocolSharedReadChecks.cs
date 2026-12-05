@@ -94,7 +94,7 @@ internal static class ProtocolSharedReadChecks
         }
         Check(SharedCategories.PrivateReadingWords.Order().SequenceEqual(PrivateReading.All.Select(PrivateReading.Word).Order()), "the words differ from PrivateReading's");
         // Filed exactly as ReadHereMarks files it, and shared with a peer of version 7 or later only.
-        Check(SharedCategories.ReadHereKey(Profile) == ReadHereKey);
+        Check(SharedCategories.ReadHere.KeyOf(Profile) == ReadHereKey);
         Check(SharedCategories.Match(ReadHereKey, Profile, protocol: 6) is null && SharedCategories.Match(ReadHereKey, Profile, protocol: 7) is { Policy: SharedConflictPolicy.CompareAndSet });
         foreach (var service in PrivateReading.All)
             Check(SharedCategories.Match(ChoiceKey(service), Profile, protocol: 6) is null && SharedCategories.SinceOf(ChoiceKey(service), Profile) == 7);

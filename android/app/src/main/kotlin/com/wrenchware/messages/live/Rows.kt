@@ -4,6 +4,7 @@ import com.wrenchware.messages.model.Scheduled
 import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.Iso
 import com.wrenchware.messages.protocol.RowJson
+import com.wrenchware.messages.protocol.SharedCategory
 import com.wrenchware.messages.protocol.SharedKeys
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.Serializable
@@ -159,23 +160,23 @@ object RepeatDays {
 
 /** What the shared rows say, read for one profile; [messengerScope] is the signed-in Messenger account's one-way scope (DraftOwners), null when unknown. */
 class SharedView(private val rows: Map<String, JsonElement>, private val profile: String?, private val messengerScope: String? = null) {
-    private fun <T> read(category: String, id: String, serializer: KSerializer<T>): T? {
-        val key = SharedKeys.keyOf(profile ?: return null, category, id)
+    private fun <T> read(row: SharedCategory, serializer: KSerializer<T>): T? {
+        val key = row.keyOf(profile ?: return null)
         return rows[key]?.let { runCatching { RowJson.decodeFromJsonElement(serializer, it) }.getOrNull() }
     }
 
     val merges: List<MergeRow> by lazy {
-        read(SharedKeys.Merges, SharedKeys.MergesRow, ListSerializer(MergeRow.serializer()))?.filter { it.members.size in 2..8 } ?: emptyList()
+        read(SharedKeys.Merges, ListSerializer(MergeRow.serializer()))?.filter { it.members.size in 2..8 } ?: emptyList()
     }
 
-    val labels: LabelBook by lazy { read(SharedKeys.Labels, SharedKeys.LabelsRow, LabelBook.serializer()) ?: LabelBook() }
+    val labels: LabelBook by lazy { read(SharedKeys.Labels, LabelBook.serializer()) ?: LabelBook() }
 
     /** Pinned conversations in the order the person put them, by the id the list shows. */
-    val pinnedOrder: List<String> by lazy { read(SharedKeys.Preferences, SharedKeys.PinnedOrderRow, ListSerializer(String.serializer())) ?: emptyList() }
+    val pinnedOrder: List<String> by lazy { read(SharedKeys.PinnedOrder, ListSerializer(String.serializer())) ?: emptyList() }
 
     /** Read on this or another device while the service could not be told (private reading), until the moment named. */
     val readHere: Map<String, Instant> by lazy {
-        read(SharedKeys.Preferences, SharedKeys.ReadHereRow, MapSerializer(String.serializer(), com.wrenchware.messages.protocol.InstantSerializer)) ?: emptyMap()
+        read(SharedKeys.ReadHere, MapSerializer(String.serializer(), com.wrenchware.messages.protocol.InstantSerializer)) ?: emptyMap()
     }
 
     /** A conversation's draft with words in it: what the list shows as its draft (a reply alone shows none, as on the PC). */
@@ -196,7 +197,7 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
     private fun readDraft(chatId: String): DraftRow? {
         val base = profile ?: return null
         val filed = if (chatId.startsWith("messenger:")) base + "\nowner:" + (messengerScope ?: return null) else base
-        val value = rows[SharedKeys.keyOf(filed, SharedKeys.Draft, chatId)] ?: return null
+        val value = rows[SharedKeys.Draft.keyOf(filed, chatId)] ?: return null
         return runCatching { RowJson.decodeFromJsonElement(DraftRow.serializer(), value) }.getOrNull()?.takeIf { it.text.isNotEmpty() || it.replyId != null }
     }
 
@@ -269,7 +270,7 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
     fun name(id: String): String? = NameRows.nameOf(rows[NameRows.key(profile ?: return null, id)])
 
     /** The picture of the photo row [key]; null when it is gone or unreadable. */
-    fun avatarBytes(key: String): ByteArray? = if (key.startsWith(AvatarRows.CATEGORY + ":")) AvatarRows.bytesOf(rows[key]) else null
+    fun avatarBytes(key: String): ByteArray? = if (SharedKeys.Avatar.holds(key)) AvatarRows.bytesOf(rows[key]) else null
 
     val known get() = profile != null
 }

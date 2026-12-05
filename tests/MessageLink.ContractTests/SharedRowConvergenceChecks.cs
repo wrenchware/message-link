@@ -26,7 +26,7 @@ internal static class SharedRowConvergenceChecks
     private static readonly string[] LabelChats = ["messenger:l1", "messenger:l2", "messenger:l3", "messenger:l4"];
     private static readonly string[] People = ["messenger:m1", "messenger:m2", "messenger:m3", "messenger:m4", "messenger:m5", "messenger:m6"];
     private static readonly string[] ReadChats = ["messenger:r1", "messenger:r2", "messenger:r3", "messenger:r4", "messenger:r5"];
-    private static readonly string LabelsKey = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
+    private static readonly string LabelsKey = SharedCategories.Labels.KeyOf(Profile);
     private static readonly string MergesKey = PrivateState.KeyOf(Profile, "merges", "groups");
     private static readonly string ReadsKey = PrivateState.KeyOf(Profile, "preferences", "read-here");
 

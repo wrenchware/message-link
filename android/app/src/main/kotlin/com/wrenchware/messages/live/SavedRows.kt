@@ -4,6 +4,7 @@ import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.MessageDelivery
 import com.wrenchware.messages.protocol.RowJson
+import com.wrenchware.messages.protocol.SharedKeys
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -23,7 +24,6 @@ import java.time.Instant
  * saved, and the reminder's two times (none from here). Saving is create-only and unsaving deletes (SharedWriter.create, set to null).
  */
 object SavedRows {
-    const val CATEGORY = "saved"
     /** The PC's words when a save or unsave cannot be made (MessageBubble.Actions). */
     const val FAILED = "Could not update Saved messages. Check that the original account is still signed in and try again."
     /** SavedMessages.Validate's, for a message taken back or hidden since. */
@@ -32,7 +32,7 @@ object SavedRows {
     /** A saved message as a row holds it. [key] is the row's own, which Unstar deletes. */
     data class Saved(val key: String, val scope: String, val chat: ChatSummary, val message: ChatMessage, val savedAt: Instant, val remindAt: Instant?)
 
-    fun prefix(scope: String) = "$CATEGORY:" + hash(scope) + ":"
+    fun prefix(scope: String) = SharedKeys.Saved.prefix + hash(scope) + ":"
 
     fun key(scope: String, chatId: String, messageId: String) = prefix(scope) + hash(dotnetJson(listOf(chatId, messageId)))
 
@@ -83,7 +83,7 @@ object SavedRows {
 
     // The row read whole, judged by its own scope: what does not depend on the accounts signed in now.
     private fun parse(key: String, value: JsonElement): Saved? {
-        if (!key.startsWith("$CATEGORY:")) return null
+        if (!SharedKeys.Saved.holds(key)) return null
         val row = value as? JsonObject ?: return null
         if ((row["Version"] as? JsonPrimitive)?.intOrNull != 1) return null
         val saved = row["Value"] as? JsonObject ?: return null
@@ -106,7 +106,7 @@ object SavedRows {
 
         /** The saved messages among [rows], newest saved first (SavedMessages.ListAsync), of the accounts [scopes] names. */
         fun list(rows: Map<String, JsonElement>, scopes: Map<String, String>): List<Saved> {
-            val keys = rows.keys.filter { it.startsWith("$CATEGORY:") }
+            val keys = rows.keys.filter { SharedKeys.Saved.holds(it) }
             parsed.keys.retainAll(keys.toSet())
             if (scopes.isEmpty()) return emptyList()
             return keys.mapNotNull { key ->

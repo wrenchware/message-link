@@ -170,7 +170,7 @@ class SampleServerTest {
             val identity = WireJson.decodeFromJsonElement(HostState.serializer(), state.frame.payload!!).identity!!
             val profile = SharedKeys.profileOf(identity.localKey)!!
             val sync = session.read(Methods.StateSync, paramsOf(StateSyncParams()), StateSyncResult.serializer())
-            val merges = sync.rows.single { it.key == SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow) }.value as JsonArray
+            val merges = sync.rows.single { it.key == SharedKeys.Merges.keyOf(profile) }.value as JsonArray
             assertEquals(2, merges.size)
             assertEquals("Maya Chen", merges[0].jsonObject["Title"]!!.jsonPrimitive.content)
             assertEquals(null, sync.rows.firstOrNull { it.key == SharedKeys.keyOf(profile, SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + "instagram") })

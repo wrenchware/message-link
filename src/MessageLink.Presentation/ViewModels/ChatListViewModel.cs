@@ -584,7 +584,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         if (profile is null || profile == pinnedOrderProfile && !reload) return;
         try
         {
-            var saved = await state.ReadAsync<string[]>(profile, "preferences", "pinned-order") ?? [];
+            var saved = await state.ReadAsync<string[]>(profile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!) ?? [];
             token.ThrowIfCancellationRequested();
             pinnedOrder.Clear();
             pinnedOrder.AddRange(saved.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal));
@@ -614,7 +614,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private async Task SavePinnedOrderAsync()
     {
         if (state is null || pinnedOrderProfile is null) return;
-        try { await state.WriteAsync(pinnedOrderProfile, "preferences", "pinned-order", pinnedOrder.ToArray()); }
+        try { await state.WriteAsync(pinnedOrderProfile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!, pinnedOrder.ToArray()); }
         catch { }
     }
     /// <summary>The saved pin order, by conversation id, including ids not loaded now.</summary>

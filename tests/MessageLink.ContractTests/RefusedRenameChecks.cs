@@ -25,7 +25,7 @@ internal static class RefusedRenameChecks
     {
         var key = SharedCategories.Refused.KeyOf(Profile, "op-1");
         var older = SharedCategories.KeyOf(Profile, SharedCategories.RefusedBefore, "op-1");
-        var draft = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat");
+        var draft = SharedCategories.Draft.KeyOf(Profile, "chat");
         Check(older == "outbox:" + key["refused:".Length..] && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.Current >= ProtocolVersion.RefusedRows);
         Check(SharedCategories.ToWire(key, 34) == older && SharedCategories.ToWire(key, 35) == key && SharedCategories.ToWire(draft, 34) == draft);
         Check(SharedCategories.FromWire(older, 34) == key && SharedCategories.FromWire(older, 35) == older && SharedCategories.FromWire(key, 34) == key);
@@ -89,7 +89,7 @@ internal static class RefusedRenameChecks
         var store = New(root, []);
         var live = SharedCategories.Refused.KeyOf(Profile, "op-wire");
         var value = "{\"OperationId\":\"op-wire\"}"u8.ToArray();
-        var draft = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat-wire");
+        var draft = SharedCategories.Draft.KeyOf(Profile, "chat-wire");
         await store.WriteOwnBatchAsync([(live, value), (draft, "{\"text\":\"x\"}"u8.ToArray())]);
         foreach (var version in new[] { ProtocolVersion.Supported, ProtocolVersion.RefusedRows - 1, ProtocolVersion.Current })
         {

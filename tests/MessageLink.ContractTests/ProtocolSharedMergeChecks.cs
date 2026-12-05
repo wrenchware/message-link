@@ -59,7 +59,7 @@ internal static class ProtocolSharedMergeChecks
     }
 
     private static readonly string MergesKey = PrivateState.KeyOf(Profile, "merges", "groups");
-    private static readonly string LabelsKey = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
+    private static readonly string LabelsKey = SharedCategories.Labels.KeyOf(Profile);
 
     private static ChatSummary Person(string id) => Chat(id, "Messenger", person: "person-" + id);
 
@@ -121,10 +121,10 @@ internal static class ProtocolSharedMergeChecks
     {
         var added = SharedCategories.All.Where(category => category.Since == ProtocolVersion.SharedMerges).ToList();
         Check(added.Count == 2 && added.All(category => category.Policy == SharedConflictPolicy.CompareAndSet)
-            && added.Any(category => category is { Category: "merges", Row: "groups" }) && added.Any(category => category is { Category: LabelStore.Category, Row: "book" }));
+            && added.Any(category => category is { Category: "merges", Row: "groups" }) && added.Any(category => category is { Category: "labels", Row: "book" }));
         // Filed exactly as MergedConversations and LabelStore file them; never shared with a peer of version 4.
-        Check(SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow) == MergesKey
-            && SharedCategories.KeyOf(Profile, SharedCategories.Labels, SharedCategories.LabelsRow) == LabelsKey);
+        Check(SharedCategories.Merges.KeyOf(Profile) == MergesKey
+            && SharedCategories.Labels.KeyOf(Profile) == LabelsKey);
         Check(SharedCategories.Match(MergesKey, Profile) is not null && SharedCategories.Match(LabelsKey, Profile) is not null
             && SharedCategories.Match(MergesKey, Profile, protocol: 4) is null && SharedCategories.Match(LabelsKey, Profile, protocol: 4) is null);
         // Only the one row: another key under the prefix, or the row of another profile, stays on the device.

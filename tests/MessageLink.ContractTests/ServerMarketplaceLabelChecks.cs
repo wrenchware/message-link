@@ -16,7 +16,7 @@ internal static class ServerMarketplaceLabelChecks
 {
     private const string LocalKey = "google-direct:synthetic-device";
     private static readonly string Profile = NotificationIdentity.ProfileOf(LocalKey)!;
-    private static readonly string BookKey = SharedCategories.KeyOf(Profile, SharedCategories.Labels, SharedCategories.LabelsRow);
+    private static readonly string BookKey = SharedCategories.Labels.KeyOf(Profile);
     private static readonly DateTimeOffset At = new(2026, 11, 12, 12, 0, 0, TimeSpan.Zero);
 
     public static async Task RunAsync()
@@ -118,7 +118,7 @@ internal static class ServerMarketplaceLabelChecks
         using var shared = new Shared();
         var sale = Chat("messenger:sale");
         await shared.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
-            [new SharedWrite(SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),
+            [new SharedWrite(SharedCategories.Merges.KeyOf(Profile),
                 JsonSerializer.SerializeToElement(new[] { new MergedConversation("merged:shared", "Person", [sale, Chat("google:sale", false)]) }))]));
         var host = ServerMarketplaceLabels.Over(new Feed([]), new Reader([]), shared.Store,
             new PrivateState(new MemoryState(), new Tokens()), new SharedMergeMembership(shared.Store), _ => { });

@@ -58,13 +58,13 @@ internal static class ProtocolSharedDraftChecks
         Check(ProtocolVersion.SharedDrafts == 6 && added.Count == 2 && added.All(category => category is { Row: null, Policy: SharedConflictPolicy.LastWriterWins })
             && added.Any(category => category.Category == "draft") && added.Any(category => category.Category == "draft-owner"));
         // Filed exactly as the composer and DraftOwners file them: the allowlist computes the key PrivateState does.
-        Check(SharedCategories.KeyOf(Profile, SharedCategories.Draft, "google-direct:a") == DraftKey("google-direct:a")
-            && SharedCategories.KeyOf(Profile, SharedCategories.DraftOwner, DraftOwners.KnownScopesId) == PrivateState.KeyOf(Profile, DraftOwners.OwnerCategory, DraftOwners.KnownScopesId));
+        Check(SharedCategories.Draft.KeyOf(Profile, "google-direct:a") == DraftKey("google-direct:a")
+            && SharedCategories.DraftOwner.KeyOf(Profile, DraftOwners.KnownScopesId) == SharedCategories.DraftOwner.KeyOf(Profile, DraftOwners.KnownScopesId));
         Check(SharedCategories.Match(DraftKey("google-direct:a"), Profile) is { Since: 6 }
-            && SharedCategories.Match(PrivateState.KeyOf(Profile, DraftOwners.OwnerCategory, "marker"), Profile) is { Since: 6 });
+            && SharedCategories.Match(SharedCategories.DraftOwner.KeyOf(Profile, "marker"), Profile) is { Since: 6 });
         // Never to a peer of version 5, which keeps its drafts on its own device.
         Check(SharedCategories.Match(DraftKey("google-direct:a"), Profile, protocol: 5) is null
-            && SharedCategories.Match(PrivateState.KeyOf(Profile, DraftOwners.OwnerCategory, "marker"), Profile, protocol: 5) is null);
+            && SharedCategories.Match(SharedCategories.DraftOwner.KeyOf(Profile, "marker"), Profile, protocol: 5) is null);
         // The words kept for no account yet name one composer of one device and are no category: whatever their key, it
         // is never shared.
         var unfiled = PrivateState.KeyOf(Profile, "draft-unfiled", "messenger:x\nwriter");
@@ -501,9 +501,9 @@ internal static class ProtocolSharedDraftChecks
         // attribute them again.
         await a.State.WriteAsync(Profile, "draft", legacy, new Draft("Old listed draft", null, null));
         Check(await a.Owners.ClaimAsync(Profile, [legacy]));
-        var marker = PrivateState.KeyOf(Profile, DraftOwners.OwnerCategory, "marker");
+        var marker = SharedCategories.DraftOwner.KeyOf(Profile, "marker");
         await Until(async () => (await host.RowsAsync()).Any(row => row.Key == marker), "the attribution marker on the host");
-        await Until(async () => await b.State.ReadAsync<JsonElement>(Profile, DraftOwners.OwnerCategory, "marker") is { ValueKind: JsonValueKind.Object }, "the marker on B");
+        await Until(async () => await b.State.ReadAsync<JsonElement>(Profile, SharedCategories.DraftOwner.Category, "marker") is { ValueKind: JsonValueKind.Object }, "the marker on B");
 
         // Words kept for no account name a composer of this device and never leave it.
         await onD.SelectAsync(noAccount);

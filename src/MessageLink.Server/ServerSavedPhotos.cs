@@ -79,7 +79,7 @@ internal sealed class ServerSavedPhotos : IDisposable
     private void OnCommitted(object? sender, SharedChange change)
     {
         foreach (var row in change.Rows)
-            if (row.Key.StartsWith(SharedCategories.Saved + ":", StringComparison.Ordinal)) keys.Writer.TryWrite(new Look(row.Key, null));
+            if (SharedCategories.Saved.Holds(row.Key)) keys.Writer.TryWrite(new Look(row.Key, null));
     }
 
     private async Task RunAsync()

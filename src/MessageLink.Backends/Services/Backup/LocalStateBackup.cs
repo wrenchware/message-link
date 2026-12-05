@@ -6,6 +6,7 @@ using System.Text.RegularExpressions;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
+using MessageLink.Protocol;
 
 namespace MessageLink.App.Services.Backup;
 
@@ -61,29 +62,27 @@ internal static class LocalStateBackup
     // Rows stored per conversation or person need no ids listed: they are matched against the loaded conversations.
     internal static readonly IReadOnlyDictionary<string, string[]> Categories = new Dictionary<string, string[]>(StringComparer.Ordinal)
     {
-        ["draft"] = [],
+        [SharedCategories.Draft.Category] = [],
         // Who a Messenger draft belongs to (DraftOwners): the attribution marker, the conversations taken over from the
         // drafts saved before accounts owned them ("taken:" + the conversation, named below), and the accounts seen, so
         // the drafts filed under each can be named. They travel with the drafts and are held back with them. Words kept
         // for no account yet (draft-unfiled) are transient, filed at the next look at the account, and never carried.
-        [DraftOwners.OwnerCategory] = ["marker", DraftOwners.KnownScopesId],
+        [SharedCategories.DraftOwner.Category] = ["marker", DraftOwners.KnownScopesId],
         // quick-replies: the composer's saved replies (QuickReplies), kept under preferences like the emoji choices.
-        ["preferences"] = ["pinned-order", "emoji-recents", "emoji-tone", "quick-replies"],
-        ["merges"] = ["groups"],
-        ["labels"] = ["book"],
+        [SharedCategories.Preferences] = [SharedCategories.PinnedOrder.Row!, "emoji-recents", "emoji-tone", SharedCategories.QuickReplies.Row!],
+        [SharedCategories.Merges.Category] = [SharedCategories.Merges.Row!],
+        [SharedCategories.Labels.Category] = [SharedCategories.Labels.Row!],
         // Which conversations a server has put the Marketplace label on, and which label it made
         // (ServerMarketplaceLabels), so a restored server does not put it back on conversations it was taken off, or
         // make it again after it was deleted. Only a server's own state holds it.
         ["auto-labels"] = ["marketplace"],
         // Custom photos for a conversation or person (LocalAvatarStore), and older releases' photos it moves on first
         // read.
-        ["avatar-v2"] = [],
+        [SharedCategories.Avatar.Category] = [],
         ["avatar"] = [],
         // Saved Messages: keyed by the account's scope rather than the profile, so their keys hold anywhere.
-        [Saved] = [],
+        [SharedCategories.Saved.Category] = [],
     };
-    internal const string Saved = "saved", Draft = "draft";
-    private const string Merges = "merges", MergesId = "groups";
     internal const int MaxPreferenceFile = 1024;
     private static readonly Regex HashPattern = new("^[0-9A-F]{64}$", RegexOptions.CultureInvariant);
     private static readonly Regex SavedKey = new("^saved:[0-9A-F]{64}:[0-9A-F]{64}$", RegexOptions.CultureInvariant);
@@ -106,8 +105,8 @@ internal static class LocalStateBackup
         // that keeps some of its own a missing one may be one the user took away since the backup, and adding it back
         // would undo that. They are restored only to a PC that has none of that kind yet, such as a new one. Labels are
         // held the same way (RestoreLabelsAsync).
-        var draftsHere = (await stores.State.KeysAsync(Draft + ":", token)).Count > 0;
-        var savedHere = (await stores.State.KeysAsync(Saved + ":", token)).Count > 0;
+        var draftsHere = (await stores.State.KeysAsync(SharedCategories.Draft.Prefix, token)).Count > 0;
+        var savedHere = (await stores.State.KeysAsync(SharedCategories.Saved.Prefix, token)).Count > 0;
         var namesHere = Files(stores.ContactNames).Any(path => NameFile.IsMatch(Path.GetFileName(path)));
         void Count(bool? stored, bool moved)
         {
@@ -132,21 +131,21 @@ internal static class LocalStateBackup
         }
 
         // Labels last, so the merges row they are matched against is this PC's as the restore leaves it.
-        foreach (var entry in (backup.State ?? []).OrderBy(entry => entry.Key?.StartsWith(LabelStore.Category + ":", StringComparison.Ordinal) == true))
+        foreach (var entry in (backup.State ?? []).OrderBy(entry => entry.Key?.StartsWith(SharedCategories.Labels.Prefix, StringComparison.Ordinal) == true))
         {
             token.ThrowIfCancellationRequested();
             var category = entry.Key.Split(':')[0];
             if (!Categories.ContainsKey(category) || !IsStateKey(category, entry.Key) || entry.Value is null) { refused++; continue; }
-            if ((category == Draft || category == DraftOwners.OwnerCategory) && draftsHere || category == Saved && savedHere) { held++; continue; }
+            if ((category == SharedCategories.Draft.Category || category == SharedCategories.DraftOwner.Category) && draftsHere || category == SharedCategories.Saved.Category && savedHere) { held++; continue; }
             // Only a draft is filed under an account; the owner named on any other row is not a reason to place it.
-            var owner = category == Draft ? entry.Owner : null; var ownerId = category == Draft ? entry.OwnerId : null;
-            var target = category == Saved ? entry.Key : Place(entry.Key[(category.Length + 1)..], entry.Id, owner, ownerId) is { } digest ? category + ":" + digest : null;
+            var owner = category == SharedCategories.Draft.Category ? entry.Owner : null; var ownerId = category == SharedCategories.Draft.Category ? entry.OwnerId : null;
+            var target = category == SharedCategories.Saved.Category ? entry.Key : Place(entry.Key[(category.Length + 1)..], entry.Id, owner, ownerId) is { } digest ? category + ":" + digest : null;
             if (target is null) { refused++; continue; }
             bool? stored;
             var holds = false;
             try
             {
-                if (category == LabelStore.Category) (stored, holds) = await RestoreLabelsAsync(stores.State, backup, target, entry.Value, profile!, token);
+                if (category == SharedCategories.Labels.Category) (stored, holds) = await RestoreLabelsAsync(stores.State, backup, target, entry.Value, profile!, token);
                 else stored = await stores.State.AddAsync(target, entry.Value, token);
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -233,8 +232,8 @@ internal static class LocalStateBackup
         var placed = book;
         try
         {
-            var mergesHere = await store.ReadAsync(Merges + ":" + NotificationIdentity.Hash(profile + "\n" + MergesId), token);
-            var theirs = backup.State.FirstOrDefault(row => row.Id == MergesId && row.Key?.StartsWith(Merges + ":", StringComparison.Ordinal) == true);
+            var mergesHere = await store.ReadAsync(SharedCategories.Merges.Prefix + NotificationIdentity.Hash(profile + "\n" + SharedCategories.Merges.Row), token);
+            var theirs = backup.State.FirstOrDefault(row => row.Id == SharedCategories.Merges.Row && row.Key?.StartsWith(SharedCategories.Merges.Prefix, StringComparison.Ordinal) == true);
             placed = Rehome(book, MergeGroups(theirs?.Value), MergeGroups(mergesHere).Keys.ToHashSet(StringComparer.Ordinal));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
@@ -299,7 +298,7 @@ internal static class LocalStateBackup
     }
 
     internal static bool IsStateKey(string category, string key) =>
-        category == Saved ? SavedKey.IsMatch(key)
+        category == SharedCategories.Saved.Category ? SavedKey.IsMatch(key)
         : key.Length == category.Length + 65 && key.StartsWith(category + ":", StringComparison.Ordinal) && HashPattern.IsMatch(key[(category.Length + 1)..]);
 
     internal static bool IsName(string? name) => name is { Length: > 0 and <= LocalContactNameStore.MaxNameLength } && name.Trim() == name;

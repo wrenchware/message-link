@@ -92,7 +92,8 @@ public sealed class ScheduledSends : IDisposable
     internal const string NotConnectedSentence = "Message Link isn't connected to its server yet. Try again in a moment.";
     // The words ScheduledProxy answers for a server below protocol 37, which this library cannot name.
     public const string FilesNeedServerSentence = "Update the server to schedule photos and files.";
-    private const string Category = "scheduled", Key = "all";
+    // This PC's own schedule without a server: the whole-list row the catalogue leaves out of the shared category (SharedCategory.LegacyRow).
+    private static readonly string Category = MessageLink.Protocol.SharedCategories.Scheduled.Category, Key = MessageLink.Protocol.SharedCategories.Scheduled.LegacyRow!;
     // Without a server: this PC's schedule. Null for a client of a server.
     private readonly ScheduledSendEngine? engine;
     private readonly PcSchedule? pc;

@@ -92,7 +92,7 @@ class CarConversationsTest {
     @Test fun aMergeMarkedUnreadShowsOnItsNewestMember() {
         val older = chat("gmessages:a", 1)
         val newest = chat("instagram:a", 3).copy(network = "Instagram")
-        val key = SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow)
+        val key = SharedKeys.Merges.keyOf(profile)
         val merge = MergeEdits.create(null, "merged:a", "A", listOf(older, newest).map(MergeEdits::snapshot))
         val marked = MergeEdits.set(merge, "merged:a", mapOf("MarkedUnread" to JsonPrimitive(true)), at(4))
         val kept = Remembered(listOf(older, newest), shared = mapOf(key to marked), profile = profile)
@@ -108,7 +108,7 @@ class CarConversationsTest {
         val a = chat("gmessages:a", 3, unread = 1)
         val b = chat("gmessages:b", 1)
         val c = chat("gmessages:c", 2)
-        val key = SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow)
+        val key = SharedKeys.Merges.keyOf(profile)
         val archived = MergeEdits.set(MergeEdits.create(null, "merged:ab", "AB", listOf(a, b).map(MergeEdits::snapshot)), "merged:ab", mapOf("Archived" to JsonPrimitive(true)), at(4))
         val both = kotlinx.serialization.json.JsonArray((archived as kotlinx.serialization.json.JsonArray) +
             (MergeEdits.create(null, "merged:ac", "AC", listOf(a, c).map(MergeEdits::snapshot)) as kotlinx.serialization.json.JsonArray))

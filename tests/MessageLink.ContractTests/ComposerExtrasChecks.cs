@@ -3,6 +3,7 @@ using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
+using MessageLink.Protocol;
 
 // Composer conveniences that never send by themselves: which message Up in an empty composer would edit (only the
 // newest outgoing one on the send route, only on Messenger and Instagram, never one known only from a send receipt),
@@ -707,7 +708,7 @@ internal static class ComposerExtrasChecks
         Console.WriteLine("PASS Quick replies: saved in order, trimmed, empty ones dropped, unnamed ones named from their first line");
 
         // Saved as one protected row in preferences, holding no preview.
-        var key = PrivateState.KeyOf(profile!, QuickReplyBook.Category, QuickReplyBook.RowId);
+        var key = SharedCategories.QuickReplies.KeyOf(profile!);
         Check(store.Values.Keys.Single() == key && !System.Text.Encoding.UTF8.GetString(store.Values[key]).Contains("Preview", StringComparison.Ordinal));
         // An empty book leaves no row behind.
         await book.SaveAsync(profile!, []);

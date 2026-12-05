@@ -2289,8 +2289,8 @@ class LiveInbox(
     // ---- The person's own settings, shared with the PC (the PC's MainWindow.ChatMenu does the same) ----
 
     private fun isMerge(id: String) = id.startsWith("merged:")
-    private fun mergesKey() = profile?.let { SharedKeys.keyOf(it, SharedKeys.Merges, SharedKeys.MergesRow) }
-    private fun labelsKey() = profile?.let { SharedKeys.keyOf(it, SharedKeys.Labels, SharedKeys.LabelsRow) }
+    private fun mergesKey() = profile?.let { SharedKeys.Merges.keyOf(it) }
+    private fun labelsKey() = profile?.let { SharedKeys.Labels.keyOf(it) }
 
     /** Makes a change to a shared row, says why it could not be made, and sends it. False when it was not made. [why]: for the diary's publish lines. */
     private fun writeShared(why: String = "shared", change: () -> Unit): Boolean {
@@ -2681,7 +2681,7 @@ class LiveInbox(
     // Off the main thread whoever asks: each chunk is JSON and Base64 to unpack.
     suspend fun picture(picture: Picture, inline: Boolean): ByteArray? = withContext(Dispatchers.IO) {
         // A photo chosen on a device is its shared row's, not the server's media (AvatarRows).
-        if (AvatarRows.isRowSource(picture.key)) AvatarRows.keyOfSource(picture.key).takeIf { it.startsWith(AvatarRows.CATEGORY + ":") }?.let { AvatarRows.bytesOf(replica[it]) }
+        if (AvatarRows.isRowSource(picture.key)) AvatarRows.keyOfSource(picture.key).takeIf { SharedKeys.Avatar.holds(it) }?.let { AvatarRows.bytesOf(replica[it]) }
         else pixels.picture(picture, inline)
     }
 
@@ -3118,7 +3118,7 @@ class LiveInbox(
 
     /** Unstars a saved message by its row, from Saved Messages, whether or not its conversation is loaded. */
     fun unsave(key: String) = scope.launch {
-        if (!key.startsWith(SavedRows.CATEGORY + ":")) return@launch
+        if (!SharedKeys.Saved.holds(key)) return@launch
         writer.set(key, null)
         publish("saved")
         writer.flush()

@@ -25,6 +25,8 @@ public sealed partial class MergedConversations
     private readonly Func<ChatSummary, ChatSummary?>? resolveVoiceText;
     private readonly TimeProvider? clock;
     private readonly SemaphoreSlim gate = new(1, 1);
+    /// <summary>The merges as a server reads and writes them in its shared space (SharedMergeMembership), in System.Text.Json's default spelling.</summary>
+    public static MessageLink.Protocol.SharedRowCodec<MergedConversation[]> Rows { get; } = new(MessageLink.Protocol.SharedCategories.Merges);
     // The merges, as one row under the profile (SharedRow): shared with a server's other clients from protocol 5.
     private readonly SharedRow<MergedConversation[], Note> row;
     private MergedConversation[] groups => row.Value;
@@ -35,7 +37,7 @@ public sealed partial class MergedConversations
         this.state = state;
         this.resolveVoiceText = resolveVoiceText;
         this.clock = clock;
-        row = new SharedRow<MergedConversation[], Note>(state, Category, Row, new()
+        row = new SharedRow<MergedConversation[], Note>(state, MessageLink.Protocol.SharedCategories.Merges, new()
         {
             Empty = () => [],
             Read = bytes => Usable(System.Text.Json.JsonSerializer.Deserialize<MergedConversation[]>(bytes) ?? []),
@@ -43,9 +45,6 @@ public sealed partial class MergedConversations
         row.Dropped += (_, dropped) => OnDropped(dropped);
         row.Replaced += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
     }
-    // The store and row names, shared with a server's other clients from protocol 5 (SharedCategories), and kept on this PC under the same key before that.
-    private const string Category = "merges";
-    private const string Row = "groups";
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, ChatSummary> known = new();
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> accountNames = new();
     public void SetAccounts(IEnumerable<ChatAccount> accounts)

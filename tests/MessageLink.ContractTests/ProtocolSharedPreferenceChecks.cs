@@ -389,7 +389,7 @@ internal static class ProtocolSharedPreferenceChecks
     }
 
     private static StatePutParams QuickPut(string op, string localKey) =>
-        new(op, [new SharedWrite(PrivateState.KeyOf(NotificationIdentity.ProfileOf(localKey)!, QuickReplyBook.Category, QuickReplyBook.RowId), JsonSerializer.Deserialize<JsonElement>("[]"))]);
+        new(op, [new SharedWrite(SharedCategories.QuickReplies.KeyOf(NotificationIdentity.ProfileOf(localKey)!), JsonSerializer.Deserialize<JsonElement>("[]"))]);
 
     private static async Task SpaceAsync()
     {

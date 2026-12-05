@@ -121,7 +121,7 @@ internal static class AndroidSharedRowsChecks
             var chat = ProtocolJson.FromElement<ChatSummary>(item.GetProperty("chat")) ?? throw new Exception("a conversation read as nothing");
             var id = AvatarOverrideIdentity.ForChat(chat);
             Check(item.GetProperty("id").GetString() == id, $"photo id of {chat.Id}: the PC says {id}, the phone {item.GetProperty("id").GetString()}");
-            Check(item.GetProperty("key").GetString() == PrivateState.KeyOf("0A1B2C", LocalAvatarRows.Category, id), $"photo key of {chat.Id}");
+            Check(item.GetProperty("key").GetString() == SharedCategories.Avatar.KeyOf("0A1B2C", id), $"photo key of {chat.Id}");
             photos++;
         }
         Check(photos >= 6, "photo ids");

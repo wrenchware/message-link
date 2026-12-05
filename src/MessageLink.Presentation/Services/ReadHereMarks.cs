@@ -35,8 +35,6 @@ public sealed class ReadHereMarks
     /// </summary>
     public static readonly TimeSpan DefaultWriteDelay = TimeSpan.FromSeconds(2);
 
-    private const string Category = "preferences";
-    private const string Id = "read-here";
     private readonly PrivateReading? reading;
     private readonly SharedRow<Marks, Change> row;
 
@@ -51,7 +49,7 @@ public sealed class ReadHereMarks
     {
         this.reading = reading;
         FollowsOnly = followsOnly;
-        row = new(state ?? new PrivateState(new Nowhere(), () => Task.FromResult<string?>(Nowhere.Profile)), Category, Id, new()
+        row = new(state ?? new PrivateState(new Nowhere(), () => Task.FromResult<string?>(Nowhere.Profile)), MessageLink.Protocol.SharedCategories.ReadHere, new()
         {
             Empty = () => new(StringComparer.Ordinal),
             Read = Read,

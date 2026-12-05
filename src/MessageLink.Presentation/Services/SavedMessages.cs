@@ -37,7 +37,7 @@ public sealed class SavedMessages : IDisposable
     }
 
     private sealed record Envelope(int Version, SavedMessage Value);
-    private static string Prefix(string scope) => "saved:" + NotificationIdentity.Hash(scope) + ":";
+    private static string Prefix(string scope) => MessageLink.Protocol.SharedCategories.Saved.Prefix + NotificationIdentity.Hash(scope) + ":";
     private static string Key(string scope, string chat, string message) => Prefix(scope) +
         NotificationIdentity.Hash(JsonSerializer.Serialize(new[] { chat, message }));
     // Raised after anything here changes, so reminders can look at their times again.
@@ -52,7 +52,7 @@ public sealed class SavedMessages : IDisposable
     // The server's rows changed a saved message on another device, or this device's write lost to another's: Changed, off the replica's thread, as for a change here.
     private void OnServerChanged(object? sender, IReadOnlyList<string> keys)
     {
-        if (!keys.Any(key => key.StartsWith("saved:", StringComparison.Ordinal))) return;
+        if (!keys.Any(MessageLink.Protocol.SharedCategories.Saved.Holds)) return;
         try { Changed?.Invoke(this, EventArgs.Empty); } catch (Exception) { /* a listener that fails must not stop the replica */ }
     }
 

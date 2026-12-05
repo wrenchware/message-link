@@ -17,7 +17,7 @@ namespace MessageLink.Presentation.Services;
 /// </remarks>
 public sealed class LocalAvatarRows : IDisposable
 {
-    public const string Category = "avatar-v2";
+    private static readonly string Category = MessageLink.Protocol.SharedCategories.Avatar.Category;
     private const string LegacyCategory = "avatar";
     // As many ids as pictures there can be on screen over a run; past it the memory starts again, which only costs a redraw missed until the id is asked about again.
     private const int KnownLimit = 20_000;
@@ -94,7 +94,7 @@ public sealed class LocalAvatarRows : IDisposable
     {
         foreach (var key in keys)
         {
-            if (!key.StartsWith(Category + ":", StringComparison.Ordinal) || !known.TryGetValue(key, out var id)) continue;
+            if (!MessageLink.Protocol.SharedCategories.Avatar.Holds(key) || !known.TryGetValue(key, out var id)) continue;
             try { Changed?.Invoke(this, id); } catch (Exception) { /* a listener that fails must not stop the replica */ }
         }
     }

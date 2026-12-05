@@ -1151,7 +1151,17 @@ and changes only through its own methods.
 
 A row's value is the JSON its category's own type writes, not the protocol's: member names are PascalCase, and a
 moment is an ISO 8601 string with its offset. A reader passes over a row it can't read and leaves it in place, since
-another device may read it. The tables below give each category's row as it is written today.
+another device may read it. The tables below give each category's row as it is written today. A nested conversation or
+message is the `ChatSummary` or `ChatMessage` the protocol describes, spelled in PascalCase like the rest of the row.
+
+| Fixed row | Value |
+| --- | --- |
+| `preferences:<H(profile, "quick-replies")>` | An array of `{Id, Name, Text}`, at most 50. |
+| `preferences:<H(profile, "pinned-order")>` | An array of chat ids, the pinned conversations in the order the person put them. |
+| `merges:<H(profile, "groups")>` | An array of merged conversations: `Id`, `Title`, `Members` (the member conversations as `ChatSummary` snapshots), `Archived`, `Pinned`, `Muted`, `MarkedUnread`, `SnoozedUntil`, `SendingRoute` (`{ChatId, ChosenAt}`), `MutedUntil`, `PinnedRoute` (`{ChatId, PinnedAt}`) and `PinEnded` (`{Service, Reason}`). |
+| `labels:<H(profile, "book")>` | `{Labels, Assignments}`: the labels as `{Id, Name, Color}` in the order they were made, and the label ids each chat id wears. |
+| `preferences:<H(profile, "read-here")>` | An object from chat id to the moment it was read here through, at most 2,000 entries. |
+| `preferences:<H(profile, "private-reading.<word>")>` | A JSON boolean, `true` for private. The words are `google-messages`, `messenger`, `instagram` and `google-voice`. |
 
 A `chatpref` key ends in a dot and the setting it holds: `Pinned`, `Muted`, `MarkedUnread` or `Archived`.
 
@@ -1170,6 +1180,25 @@ A `name` row is a JSON string, the name itself, trimmed and at most 128 characte
 | `Profile` | string | The profile the row is filed under. |
 | `ChatId` | string | The conversation, which the key's digest can't give back. |
 | `Until` | string | When the reminder fires. A moment already past still counts until a client ends it. |
+
+| `draft` row | Type | Meaning |
+| --- | --- | --- |
+| `Text` | string | The words in the box. |
+| `ReplyId` | string or null | The message the draft replies to. |
+| `ReplyPreview` | string or null | That message's words as the composer showed them. |
+
+A Messenger conversation's draft is filed under the profile and the account that wrote it. The `draft-owner` rows say
+who owns which draft: `marker` holds `{Owner}`, `taken:<chat id>` holds `true` for a conversation whose draft from before
+accounts owned them was taken over, and `scopes` holds the accounts seen as an array of strings.
+
+| `saved` row | Type | Meaning |
+| --- | --- | --- |
+| `Version` | integer | Always 1; a row of another version isn't read. |
+| `Value` | object | The saved message: `Scope` (the account), `Chat`, `Message`, `SavedAt`, `RemindAt`, `RemindedAt`, and `RaisedAt`, which is left out when null. |
+
+A `saved` key is `saved:<sha(scope)>:<sha(["chat id","message id"])>`, filed by the account rather than the profile.
+An `avatar-v2` row is `{Bytes}`: the picture, a 256 px image in base64, or null to show the service's picture again. Its
+id is `chat:<chat id>` or `contact:<network>:<person>`.
 
 The server alone writes the `scheduled`, `refused` and `repeat` rows. A row without an id or a conversation isn't one of
 them. The row an older version kept as a whole list under the same prefix, `scheduled:<H(profile, "all")>` or

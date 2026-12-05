@@ -40,7 +40,7 @@ class ReadClearsTest {
     private val dad = chat("google-direct:dad", "Google Messages", "p:dad")
     private val chats = listOf(momTexts, momMessenger, dad).associateBy { it.id }
     private val merge = "merged:00112233445566778899aabbccddeeff"
-    private val mergesKey = SharedKeys.keyOf(me, SharedKeys.Merges, SharedKeys.MergesRow)
+    private val mergesKey = SharedKeys.Merges.keyOf(me)
     private fun marked(id: String) = PreferenceRows.key(me, id, "MarkedUnread")
     private fun snoozed(id: String) = SharedKeys.Snooze.keyOf(me, id)
 

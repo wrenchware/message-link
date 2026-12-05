@@ -360,7 +360,7 @@ object PreferenceRows {
     /** Off. A mute the service reports is set aside by naming its end ([ServiceMute] key: its end in ms, -1 for none). */
     fun off(setAside: Long? = null): JsonElement = RowJson.encodeToJsonElement(PreferenceRow.serializer(), PreferenceRow(1, false, null, setAside))
 
-    fun pinnedOrderKey(profile: String) = SharedKeys.keyOf(profile, SharedKeys.Preferences, SharedKeys.PinnedOrderRow)
+    fun pinnedOrderKey(profile: String) = SharedKeys.PinnedOrder.keyOf(profile)
 
     /** Pinning puts the conversation first; unpinning takes it out (ChatListViewModel). */
     fun pinnedOrder(row: JsonElement?, chatId: String, pinned: Boolean): JsonElement {
@@ -382,7 +382,7 @@ object DraftRows {
     /** The key, or null for a Messenger conversation while its account is not known: unfiled words are not shared. */
     fun key(profile: String, chatId: String, messengerScope: String?): String? {
         val filed = if (chatId.startsWith("messenger:") && !chatId.startsWith("messenger:account:")) profile + "\nowner:" + (messengerScope ?: return null) else profile
-        return SharedKeys.keyOf(filed, SharedKeys.Draft, chatId)
+        return SharedKeys.Draft.keyOf(filed, chatId)
     }
 
     /** The draft's row; null (delete it) when there is nothing in it: no words and no reply (ComposerViewModel.IsEmpty). */
@@ -469,7 +469,7 @@ object DraftRows {
 object ReadHereEdits {
     const val KEPT = 2000
 
-    fun key(profile: String) = SharedKeys.keyOf(profile, SharedKeys.Preferences, SharedKeys.ReadHereRow)
+    fun key(profile: String) = SharedKeys.ReadHere.keyOf(profile)
 
     fun marks(row: JsonElement?): Map<String, Instant> = (row as? JsonObject)?.mapNotNull { (id, value) ->
         timeOf(value.jsonPrimitive.content)?.let { id to it }

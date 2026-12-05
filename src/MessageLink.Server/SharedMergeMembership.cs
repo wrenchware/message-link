@@ -30,7 +30,7 @@ internal sealed class SharedMergeMembership
     /// space key's once pinned), as asked.</param>
     public SharedMergeMembership(SharedStateStore store)
     {
-        view = store.View<MergedConversation[]>(SharedCategories.Merges);
+        view = store.View(MergedConversations.Rows);
         merges = new MergedConversations(view.ReadOnlyState(), GoogleVoiceIds.TextRouteForCall);
     }
 
@@ -70,7 +70,7 @@ internal sealed class SharedMergeMembership
         {
             if (await view.FiledAsync(cancellationToken).ConfigureAwait(false) is not { } filed) return false;
             // The rev first: a write after it moves the rev, and the write below is then refused and read again.
-            if (await filed.ReadAsync(SharedCategories.MergesRow, cancellationToken).ConfigureAwait(false) is not { } row) return false;
+            if (await filed.ReadAsync(SharedCategories.Merges.Row!, cancellationToken).ConfigureAwait(false) is not { } row) return false;
             var (group, ends) = await ReadAsync(chat, () => merges.Find(merges.DisplayId(chat.Id)) is { } found ? (found, merges.Ends(found, [newest])) : ((MergedConversation?)null, false),
                 cancellationToken).ConfigureAwait(false);
             if (group is null) return false;
@@ -78,7 +78,7 @@ internal sealed class SharedMergeMembership
             if (!lifts && !ends) return false;
             var changed = row.Value.Select(held => held.Id != group.Id ? held
                 : held with { Archived = !lifts && held.Archived, SendingRoute = ends ? null : held.SendingRoute }).ToArray();
-            if (await filed.WriteIfAsync(SharedCategories.MergesRow, changed, row.Rev, cancellationToken).ConfigureAwait(false)) return true;
+            if (await filed.WriteIfAsync(SharedCategories.Merges.Row!, changed, row.Rev, cancellationToken).ConfigureAwait(false)) return true;
         }
         return false;
     }

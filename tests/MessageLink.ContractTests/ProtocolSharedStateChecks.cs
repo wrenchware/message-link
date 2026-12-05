@@ -64,7 +64,7 @@ internal static class ProtocolSharedStateChecks
     /// <summary>Whether a catalogue method is one of these: the other protocol suites leave it to this one.</summary>
     public static bool Owns(string method) => Methods.Contains(method);
 
-    private static readonly string QuickKey = PrivateState.KeyOf(Profile, QuickReplyBook.Category, QuickReplyBook.RowId);
+    private static readonly string QuickKey = SharedCategories.QuickReplies.KeyOf(Profile);
 
     /// <summary>Samples of every params and result record, for the round trips every record of the protocol is held to
     /// (ProtocolChecks).</summary>
@@ -202,7 +202,7 @@ internal static class ProtocolSharedStateChecks
     {
         // The one category of protocol 2, filed exactly as QuickReplyBook files it (protocol 3's are
         // ProtocolSharedPreferenceChecks').
-        Check(SharedCategories.All[0] is { Category: QuickReplyBook.Category, Row: QuickReplyBook.RowId, Policy: SharedConflictPolicy.LastWriterWins, Since: 2 }
+        Check(SharedCategories.All[0] == SharedCategories.QuickReplies && SharedCategories.All[0] is { Row: "quick-replies", Policy: SharedConflictPolicy.LastWriterWins, Since: 2 }
             && SharedCategories.All.Count(category => category.Since == 2) == 1);
         // The set grows only with the version: no category is newer than this build's version, the newest is the last
         // version that brought categories (7 the read-here marks, 8 the saved messages, 9 the scheduled and unsettled
@@ -211,7 +211,7 @@ internal static class ProtocolSharedStateChecks
         Check(SharedCategories.All.All(category => category.Since is >= ProtocolVersion.SharedState and <= ProtocolVersion.Current)
             && SharedCategories.All.Max(category => category.Since) == ProtocolVersion.Hermes, "a category was added without a protocol version");
         Check(SharedCategories.Match(QuickKey, Profile, protocol: 1) is null && SharedCategories.Match(QuickKey, Profile, protocol: 2) is not null);
-        Check(SharedCategories.KeyOf(Profile, QuickReplyBook.Category, QuickReplyBook.RowId) == QuickKey, "the allowlist computes another key than PrivateState");
+        Check(SharedCategories.QuickReplies.KeyOf(Profile) == QuickKey, "the allowlist computes another key than PrivateState");
         Check(SharedCategories.Match(QuickKey, Profile) is not null);
         // The rows that share its category and stay on the device: emoji recents and tone (the pinned order is protocol
         // 3's, the read-here marks and the private reading choice are protocol 7's: ProtocolSharedReadChecks).
@@ -282,7 +282,7 @@ internal static class ProtocolSharedStateChecks
         // directly and over the wire, with nothing of the server's row told and nothing stored or announced; in a batch
         // with a shared key, that one is written and these are refused alone.
         var refusedKeys = new[] { "cache:" + new string('C', 64), PrivateState.KeyOf(Profile, "preferences", "emoji-recents"),
-            PrivateState.KeyOf(NotificationIdentity.ProfileOf("google-direct:another")!, QuickReplyBook.Category, QuickReplyBook.RowId) };
+            SharedCategories.QuickReplies.KeyOf(NotificationIdentity.ProfileOf("google-direct:another")!) };
         foreach (var key in refusedKeys)
         {
             var put = new StatePutParams("op-refused-" + Array.IndexOf(refusedKeys, key), [new SharedWrite(key, value)]);
@@ -626,7 +626,7 @@ internal static class ProtocolSharedStateChecks
         var losing = new LosingAnswer(host);
         host.Serving = losing;
         var oldProfile = NotificationIdentity.ProfileOf("google-direct:earlier-device")!;
-        var other = PrivateState.KeyOf(oldProfile, QuickReplyBook.Category, QuickReplyBook.RowId);
+        var other = SharedCategories.QuickReplies.KeyOf(oldProfile);
         void AsOtherProfile(Action write) { host.UseProfile(oldProfile); write(); host.UseProfile(Profile); }
         AsOtherProfile(() => host.Store.PutAsync(new StatePutParams("op-other", [new SharedWrite(other, Value("[]"))])).GetAwaiter().GetResult());
         using var a = new Device(host, root.Sub("a"));
@@ -666,7 +666,7 @@ internal static class ProtocolSharedStateChecks
         await Until(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).Count == 0, "A dropping the row the host deleted");
         await a.HeardAsync(QuickKey);
         Check(host.Lines.Count("^shared put repeat$") == 1 && (await host.RowsAsync()).All(row => row.Key != QuickKey), "the host's row is not the one A was left with");
-        Check(await a.Replica.ReadAsync(QuickKey) is null && (await a.Replica.KeysAsync(QuickReplyBook.Category + ":")).Count == 0);
+        Check(await a.Replica.ReadAsync(QuickKey) is null && (await a.Replica.KeysAsync(SharedCategories.Preferences + ":")).Count == 0);
         Console.WriteLine("PASS A write whose answer was lost, deleted on another device, then settled after a same-epoch snapshot by the host's older record is read back: the replica ends without the row, as the host has it");
     }
 
@@ -1171,7 +1171,7 @@ internal static class ProtocolSharedStateChecks
         host.Clock.Now += TimeSpan.FromDays(91);
         var oldProfile = NotificationIdentity.ProfileOf("google-direct:earlier-device")!;
         host.UseProfile(oldProfile);
-        await host.Store.PutAsync(new StatePutParams("op-after", [new SharedWrite(PrivateState.KeyOf(oldProfile, QuickReplyBook.Category, QuickReplyBook.RowId), Value("[]"))]));
+        await host.Store.PutAsync(new StatePutParams("op-after", [new SharedWrite(SharedCategories.QuickReplies.KeyOf(oldProfile), Value("[]"))]));
         host.UseProfile(Profile);
         Check(host.Lines.Has("^shared store pruned applied=\\d+ tombstones=1$"));
         // A server that restarted remembers no events, so the feed cannot hand over the delete either: only state.sync

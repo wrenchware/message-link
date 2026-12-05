@@ -31,7 +31,7 @@ internal static class SharedRowWireChecks
         if (!value) throw new Exception($"Assertion failed at SharedRowWireChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static readonly string LabelsKey = PrivateState.KeyOf(Profile, LabelStore.Category, "book");
+    private static readonly string LabelsKey = SharedCategories.Labels.KeyOf(Profile);
     private static readonly string MergesKey = PrivateState.KeyOf(Profile, "merges", "groups");
     private static readonly string ReadHereKey = PrivateState.KeyOf(Profile, "preferences", "read-here");
 

@@ -74,7 +74,7 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     private ServerMarketplaceLabels(IRealtimeFeed inner, IChatReader chats, SharedStateStore store, PrivateState state, SharedMergeMembership? merges, Action<string> log)
     {
         this.inner = inner; this.chats = chats; this.store = store; this.state = state; this.merges = merges; this.log = log;
-        books = store.View<LabelBook>(SharedCategories.Labels, decode: bytes => JsonSerializer.Deserialize<LabelBook>(bytes) ?? new LabelBook());
+        books = store.View(LabelStore.Rows.ReadingWith(bytes => JsonSerializer.Deserialize<LabelBook>(bytes) ?? new LabelBook()));
     }
 
     public static IRealtimeFeed Over(IRealtimeFeed inner, IChatReader chats, SharedStateStore store, PrivateState state, SharedMergeMembership? merges,
@@ -104,7 +104,7 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     // Under the store's gate: only queued, never read here. One look covers every commit before it.
     private void OnCommitted(object? sender, SharedChange change)
     {
-        if (change.Rows.Any(row => row.Key.StartsWith(SharedCategories.Labels + ":", StringComparison.Ordinal))
+        if (change.Rows.Any(row => SharedCategories.Labels.Holds(row.Key))
             && Interlocked.Exchange(ref bookQueued, 1) == 0 && !queue.Writer.TryWrite(BookCheck))
             Volatile.Write(ref bookQueued, 0);
     }
@@ -221,7 +221,7 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
                 return true;
             }
             bool written;
-            try { written = await filed.WriteIfAsync(SharedCategories.LabelsRow, book, rev, cancellationToken).ConfigureAwait(false); }
+            try { written = await filed.WriteIfAsync(SharedCategories.Labels.Row!, book, rev, cancellationToken).ConfigureAwait(false); }
             // A book the store will not keep (past a row's size): nothing was written, and trying again would not
             // change that.
             catch (ArgumentException)
@@ -294,7 +294,7 @@ internal sealed class ServerMarketplaceLabels : IRealtimeFeed
     // written so with the server's next change.
     private static async Task<(LabelBook Book, long Rev)> ReadBookAsync(SharedSpaceView<LabelBook>.Filed filed, CancellationToken cancellationToken)
     {
-        var stored = await filed.ReadAsync(SharedCategories.LabelsRow, cancellationToken).ConfigureAwait(false);
+        var stored = await filed.ReadAsync(SharedCategories.Labels.Row!, cancellationToken).ConfigureAwait(false);
         return (stored?.Value ?? new LabelBook(), stored?.Rev ?? 0);
     }
 

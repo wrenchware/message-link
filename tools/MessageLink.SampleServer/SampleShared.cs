@@ -29,11 +29,11 @@ internal static class SampleShared
                 .GroupBy(pair => pair.Chat).ToDictionary(group => group.Key, group => group.Select(pair => pair.Label).Distinct().ToArray()));
         var writes = new List<SharedWrite>
         {
-            Write(profile, SharedCategories.Merges, SharedCategories.MergesRow, merges),
-            Write(profile, SharedCategories.Labels, SharedCategories.LabelsRow, labels),
+            Write(profile, SharedCategories.Merges.Category, SharedCategories.Merges.Row!, merges),
+            Write(profile, SharedCategories.Labels.Category, SharedCategories.Labels.Row!, labels),
             // The composer's draft row (ComposerDrafts' SavedDraft): the words, and no reply.
             // A Messenger conversation's draft is filed under its account too (DraftOwners.FileUnder), as the PC files one.
-            Write(DraftOwners.FileUnder(profile, SampleWorld.Draft.ChatId, SampleHost.MessengerScope), SharedCategories.Draft, SampleWorld.Draft.ChatId,
+            Write(DraftOwners.FileUnder(profile, SampleWorld.Draft.ChatId, SampleHost.MessengerScope), SharedCategories.Draft.Category, SampleWorld.Draft.ChatId,
                 new { Text = SampleWorld.Draft.Text, ReplyId = (string?)null, ReplyPreview = (string?)null }),
         };
         writes.AddRange(ReadOpenly.Select(word => Write(profile, SharedCategories.Preferences, SharedCategories.PrivateReadingRowPrefix + word, false)));

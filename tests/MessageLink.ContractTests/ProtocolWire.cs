@@ -52,10 +52,10 @@ internal static class ProtocolWire
         [SharedCategories.Scheduled.Category] = (typeof(ScheduledSend), RowUse.Read),
         [SharedCategories.Refused.Category] = (typeof(SharedUnsettledSend), RowUse.Read),
         [SharedCategories.Snooze.Category] = (typeof(SharedRows).GetNestedType("SnoozeEntry", BindingFlags.NonPublic)!, RowUse.Both),
-        [SharedCategories.Merges] = (typeof(MergedConversation[]), RowUse.Sent),
+        [SharedCategories.Merges.Category] = (typeof(MergedConversation[]), RowUse.Sent),
         // The saved messages: the clients write them, and the server reads them to keep their photos
         // (ServerSavedPhotos, SavedMessages.FromRow).
-        [SharedCategories.Saved] = (typeof(SavedMessages).GetNestedType("Envelope", BindingFlags.NonPublic)!, RowUse.Sent),
+        [SharedCategories.Saved.Category] = (typeof(SavedMessages).GetNestedType("Envelope", BindingFlags.NonPublic)!, RowUse.Sent),
     };
 
     /// <summary>The server's own row writers, which the samples are made with: each must be there in the current build
@@ -176,7 +176,7 @@ internal static class ProtocolWire
             [SharedCategories.Refused.Category] = JsonNode.Parse(Written("MessageLink.Server.ServerUnsettledSends", refused)),
             [SharedCategories.Snooze.Category] = JsonNode.Parse(SharedRows.Snoozes.Encode(new ChatSnooze("profile-sample", "chat-sample", due))),
             [SharedCategories.ContactName.Category] = JsonNode.Parse(SharedRows.Names.Encode("Sample name")),
-            [SharedCategories.Saved] = JsonNode.Parse((byte[])typeof(SavedMessages).GetMethod("Serialize", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [SavedSample()])!),
+            [SharedCategories.Saved.Category] = JsonNode.Parse((byte[])typeof(SavedMessages).GetMethod("Serialize", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [SavedSample()])!),
         };
     }
 
@@ -199,7 +199,7 @@ internal static class ProtocolWire
         {
             _ when category == SharedCategories.Snooze.Category => SharedRows.Snoozes.Decode(bytes) is not null,
             _ when category == SharedCategories.ContactName.Category => SharedRows.Names.Decode(bytes) is not null,
-            SharedCategories.Saved => sample["Value"] is { } value && SavedMessages.FromRow((string)SavedKey().Invoke(null,
+            _ when category == SharedCategories.Saved.Category => sample["Value"] is { } value && SavedMessages.FromRow((string)SavedKey().Invoke(null,
                 [value["Scope"]?.GetValue<string>(), value["Chat"]?["Id"]?.GetValue<string>(), value["Message"]?["Id"]?.GetValue<string>()])!, bytes) is not null,
             _ => true,
         };
@@ -218,11 +218,11 @@ internal static class ProtocolWire
             [SharedCategories.ContactName.Category] = SharedCategories.ContactName.KeyOf(Profile, "person-sample"),
             [SharedCategories.Scheduled.Category] = SharedCategories.Scheduled.KeyOf(Profile, "host:scheduled:sample"),
             [SharedCategories.Refused.Category] = SharedCategories.Refused.KeyOf(Profile, "op-sample"),
-            [SharedCategories.Merges] = SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),
-            [SharedCategories.Labels] = SharedCategories.KeyOf(Profile, SharedCategories.Labels, SharedCategories.LabelsRow),
-            [SharedCategories.Draft] = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat-sample"),
-            [SharedCategories.Avatar] = SharedCategories.KeyOf(Profile, SharedCategories.Avatar, "chat:chat-sample"),
-            [SharedCategories.Saved] = (string)SavedKey().Invoke(null, ["google-direct:", "chat-sample", "message-sample"])!,
+            [SharedCategories.Merges.Category] = SharedCategories.Merges.KeyOf(Profile),
+            [SharedCategories.Labels.Category] = SharedCategories.Labels.KeyOf(Profile),
+            [SharedCategories.Draft.Category] = SharedCategories.Draft.KeyOf(Profile, "chat-sample"),
+            [SharedCategories.Avatar.Category] = SharedCategories.Avatar.KeyOf(Profile, "chat:chat-sample"),
+            [SharedCategories.Saved.Category] = (string)SavedKey().Invoke(null, ["google-direct:", "chat-sample", "message-sample"])!,
             // The profile the server files its own rows under, from its key (ServerScheduledSends,
             // ServerUnsettledSends, SharedSpace).
             ["profile"] = MessageLink.Presentation.Services.NotificationIdentity.ProfileOf("key-sample"),

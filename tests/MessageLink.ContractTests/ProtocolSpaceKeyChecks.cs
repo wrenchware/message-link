@@ -31,7 +31,7 @@ internal static class ProtocolSpaceKeyChecks
     private const string Second = "google-direct:2222222222222222222222222222222222222222222222222222222222222222";
     private const string Unpaired = "local:unpaired";
 
-    private static string KeyUnder(string localKey) => PrivateState.KeyOf(NotificationIdentity.ProfileOf(localKey)!, QuickReplyBook.Category, QuickReplyBook.RowId);
+    private static string KeyUnder(string localKey) => SharedCategories.QuickReplies.KeyOf(NotificationIdentity.ProfileOf(localKey)!);
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {

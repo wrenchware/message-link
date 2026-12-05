@@ -212,7 +212,7 @@ class DraftsTest {
         val w = World(this)
         w.inbox.merges = mapOf(merge to listOf(sam, samOnVoice))
         w.inbox.route = sam
-        w.rows.rows[SharedKeys.keyOf(me, SharedKeys.Merges, SharedKeys.MergesRow)] = RowJson.encodeToJsonElement(
+        w.rows.rows[SharedKeys.Merges.keyOf(me)] = RowJson.encodeToJsonElement(
             ListSerializer(MergeRow.serializer()), listOf(MergeRow(merge, "Sam", listOf(ChatSummary(sam), ChatSummary(samOnVoice)))),
         )
         w.drafts.set(merge, "Taken back", route = ComposerRoute.Via(samOnVoice))

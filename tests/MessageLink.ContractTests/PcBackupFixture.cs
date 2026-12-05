@@ -8,6 +8,7 @@ using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
+using MessageLink.Protocol;
 
 /// <summary> A backup in the shape a PC wrote: what it read out of the PC's stores, the payload, and the sealed file in
 /// its folder. A PC writes none, but a server still restores one (ServerRestore through BackupContents and
@@ -61,8 +62,8 @@ internal static class PcBackupFixture
             foreach (var key in await stores.State.KeysAsync(category + ":"))
             {
                 if (!LocalStateBackup.IsStateKey(category, key) || await stores.State.ReadAsync(key) is not { } value) continue;
-                var digest = category == LocalStateBackup.Saved ? null : key[(category.Length + 1)..];
-                if (category == LocalStateBackup.Draft && digest is not null && owned.TryGetValue(digest, out var mine)) state.Add(new(key, null, value, mine.Owner, mine.Id));
+                var digest = category == SharedCategories.Saved.Category ? null : key[(category.Length + 1)..];
+                if (category == SharedCategories.Draft.Category && digest is not null && owned.TryGetValue(digest, out var mine)) state.Add(new(key, null, value, mine.Owner, mine.Id));
                 else state.Add(new(key, digest is null ? null : Name(digest), value));
             }
 
@@ -128,7 +129,7 @@ internal static class PcBackupFixture
     // attributed to.
     private static async Task<string[]> OwnerScopesAsync(IPrivateStateStore store, string profile)
     {
-        string Key(string id) => DraftOwners.OwnerCategory + ":" + NotificationIdentity.Hash(profile + "\n" + id);
+        string Key(string id) => SharedCategories.DraftOwner.Prefix + NotificationIdentity.Hash(profile + "\n" + id);
         var scopes = new List<string>();
         if (await store.ReadAsync(Key(DraftOwners.KnownScopesId)) is { } seen && JsonSerializer.Deserialize<List<string>>(seen) is { } list) scopes.AddRange(list);
         if (await store.ReadAsync(Key("marker")) is { } marker && JsonNode.Parse(marker) is JsonObject { } node && node["Owner"]?.GetValue<string>() is { } owner) scopes.Add(owner);

@@ -770,8 +770,8 @@ class SampleServer(
         val (draftChat, draftText) = SampleWorld.DRAFT
         val tomorrow = java.time.LocalDate.now().plusDays(1).atTime(8, 0).atZone(ZoneId.systemDefault()).toInstant()
         commit(listOf(
-            shared(SharedKeys.Merges, SharedKeys.MergesRow) to merges,
-            shared(SharedKeys.Labels, SharedKeys.LabelsRow) to labels,
+            SharedKeys.Merges.keyOf(profile) to merges,
+            SharedKeys.Labels.keyOf(profile) to labels,
             DraftRows.key(profile, draftChat, MESSENGER_SCOPE)!! to DraftRows.value(draftText),
             SharedKeys.Snooze.keyOf(profile, SampleWorld.SNOOZED) to PreferenceRows.snooze(profile, SampleWorld.SNOOZED, tomorrow),
         ) + READ_OPENLY.map { shared(SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + it) to JsonPrimitive(false) })

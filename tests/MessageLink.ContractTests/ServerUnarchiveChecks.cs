@@ -390,12 +390,12 @@ internal static class ServerUnarchiveChecks
         public Task MergeAsync(params ChatSummary[] members) => MergeAsync(false, members);
         public Task MergeAsync(bool archived, params ChatSummary[] members) => Write(new MergedConversation("merged:shared", "Person", members, Archived: archived));
         public Task Write(object row) => Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
-            [new SharedWrite(SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),
+            [new SharedWrite(SharedCategories.Merges.KeyOf(Profile),
                 System.Text.Json.JsonSerializer.SerializeToElement(row is MergedConversation one ? new[] { one } : row))]));
 
         // The merge as the row holds it now.
         public async Task<MergedConversation?> MergeNowAsync() =>
-            (await Store.GetAsync(new StateGetParams([SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow)]))).Rows.SingleOrDefault()?.Value is { } value
+            (await Store.GetAsync(new StateGetParams([SharedCategories.Merges.KeyOf(Profile)]))).Rows.SingleOrDefault()?.Value is { } value
                 ? System.Text.Json.JsonSerializer.Deserialize<MergedConversation[]>(value.GetRawText())?.SingleOrDefault() : null;
 
         // A chat preference row as a client's replica writes it (LocalChatPreferenceStore's entry), and whether it is there now.

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using MessageLink.Protocol;
 
 namespace MessageLink.Presentation.Services;
 
@@ -65,7 +66,7 @@ public sealed partial class ComposerDrafts
     public async Task LoadAsync(PrivateState state, string profile, bool again = false)
     {
         if (!again && Profile == profile) return;
-        var rows = await state.ReadCategoryAsync<SavedDraft>("draft");
+        var rows = await state.ReadCategoryAsync<SavedDraft>(SharedCategories.Draft.Category);
         var previews = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var (key, draft) in rows)
             if (draft is not null && Preview(draft.Text) is { Length: > 0 } preview) previews[key] = preview;
@@ -102,7 +103,7 @@ public sealed partial class ComposerDrafts
 
     private void OnServerChanged(object? sender, IReadOnlyList<string> keys)
     {
-        var changed = keys.Where(key => key.StartsWith("draft:", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var changed = keys.Where(key => SharedCategories.Draft.Holds(key)).ToHashSet(StringComparer.Ordinal);
         if (changed.Count == 0) return;
         lock (gate)
         {
@@ -259,7 +260,7 @@ public sealed partial class ComposerDrafts
         if (partitioned && owner is null) return null;
         var cacheKey = owner is null ? chatId : chatId + "\n" + owner;
         if (keys.TryGetValue(cacheKey, out var key)) return key;
-        return keys[cacheKey] = PrivateState.KeyOf(owner is null ? profile! : DraftOwners.FileUnder(profile!, chatId, owner), "draft", chatId);
+        return keys[cacheKey] = PrivateState.KeyOf(owner is null ? profile! : DraftOwners.FileUnder(profile!, chatId, owner), SharedCategories.Draft.Category, chatId);
     }
 
     // The signed-in Messenger account is not the one every Messenger draft line here was worked out for: none of them is

@@ -150,11 +150,12 @@ public sealed class SharedRow<T, TNote> where T : class
         public byte[]? Copy { get; init; }
     }
 
-    public SharedRow(PrivateState state, string category, string id, SharedRowRules<T> rules)
+    /// <summary>Over <paramref name="row"/>, a catalogue entry with a fixed row.</summary>
+    public SharedRow(PrivateState state, MessageLink.Protocol.SharedCategory row, SharedRowRules<T> rules)
     {
         this.state = state;
-        this.category = category;
-        this.id = id;
+        category = row.Category;
+        id = row.Row ?? throw new ArgumentException($"{row.Category} has no fixed row.", nameof(row));
         this.rules = rules;
         replica = state.Shared is not null;
         value = serverValue = rules.Empty();

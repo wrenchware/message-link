@@ -735,7 +735,7 @@ internal static class PushChecks
         public void Snoozed(string chatId, DateTimeOffset until) =>
             rows[SharedCategories.Snooze.KeyOf(profile, chatId)] = Encoding.UTF8.GetString(SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, until)));
         public void Merged(params MergedConversation[] merges) =>
-            rows[SharedCategories.KeyOf(profile, SharedCategories.Merges, SharedCategories.MergesRow)] = JsonSerializer.Serialize(merges);
+            rows[SharedCategories.Merges.KeyOf(profile)] = JsonSerializer.Serialize(merges);
         public void Clear() => rows.Clear();
         public Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<StatePutResult> PutAsync(StatePutParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default) => throw new NotSupportedException();

@@ -160,10 +160,10 @@ internal static class MlinkFixtureChecks
         // read-here marks.
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
         [
-            new SharedWrite(SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),
+            new SharedWrite(SharedCategories.Merges.KeyOf(Profile),
                 JsonSerializer.SerializeToElement(new[] { new MergedConversation("merged:pair", "Pair", members) })),
-            new SharedWrite(SharedCategories.ReadHereKey(Profile), JsonSerializer.SerializeToElement(marks)),
-            new SharedWrite(PrivateState.KeyOf(Profile, LabelStore.Category, "book"),
+            new SharedWrite(SharedCategories.ReadHere.KeyOf(Profile), JsonSerializer.SerializeToElement(marks)),
+            new SharedWrite(SharedCategories.Labels.KeyOf(Profile),
                 JsonSerializer.SerializeToElement(LabelBook.Of([new Label("label-elsewhere", "Elsewhere", LabelColors.Colors[1].Key)], []))),
         ]));
         await Until(() => session.Host.LabelNames.Contains("Elsewhere"), "the other device's label reaching the terminal");

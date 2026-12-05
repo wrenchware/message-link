@@ -76,7 +76,7 @@ object ReadClears {
      * unread made after the read.
      */
     suspend fun clear(call: Call, profile: String, chats: Map<String, ChatSummary>, chatId: String, now: Instant): Outcome {
-        val mergesKey = SharedKeys.keyOf(profile, SharedKeys.Merges, SharedKeys.MergesRow)
+        val mergesKey = SharedKeys.Merges.keyOf(profile)
         var mergesRow = get(call, listOf(mergesKey))[mergesKey]
         val merges = SharedView(mergesRow?.value?.let { mapOf(mergesKey to it) }.orEmpty(), profile).merges
         // A notification names the member a message came to; the list (and the car) shows its merge.

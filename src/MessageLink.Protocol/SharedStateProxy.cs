@@ -30,7 +30,7 @@ public sealed class SharedStateProxy(ProtocolClient client) : ISharedState
     public async Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default)
     {
         var result = await client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, request, cancellationToken).ConfigureAwait(false);
-        return result?.Rows is null ? result! : result with { Rows = SharedCategories.FromWire(result.Rows, AnyServer) };
+        return result?.Rows is null ? result! : result with { Rows = SharedWire.FromWire(result.Rows, AnyServer) };
     }
 
     // The keys go under the names of the version the connection speaks, opened first if this is the first call. A call
@@ -47,7 +47,7 @@ public sealed class SharedStateProxy(ProtocolClient client) : ISharedState
             var result = await client.CallAsync<StateGetParams, StateGetResult>(ProtocolMethods.StateGet, asked, cancellationToken).ConfigureAwait(false);
             var answered = client.Version ?? ProtocolVersion.Current;
             var named = (speaks >= ProtocolVersion.RefusedRows) == (answered >= ProtocolVersion.RefusedRows);
-            if (named || attempt >= 2) return result?.Rows is null ? result! : result with { Rows = SharedCategories.FromWire(result.Rows, AnyServer) };
+            if (named || attempt >= 2) return result?.Rows is null ? result! : result with { Rows = SharedWire.FromWire(result.Rows, AnyServer) };
         }
     }
 

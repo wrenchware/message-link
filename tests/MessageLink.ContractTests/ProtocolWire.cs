@@ -153,7 +153,7 @@ internal static class ProtocolWire
         .ToDictionary(attribute => (string)attribute.TypeDiscriminator!, attribute => attribute.DerivedType, StringComparer.Ordinal);
 
     // Where the word classes live: the protocol, and the presentation library for the outbox row's states.
-    private static readonly Assembly[] WordAssemblies = [typeof(ProtocolMethods).Assembly, typeof(ScheduledSend).Assembly];
+    private static readonly Assembly[] WordAssemblies = [typeof(ProtocolMethods).Assembly, typeof(SharedCategories).Assembly, typeof(ScheduledSend).Assembly];
 
     /// <summary>The class a <see cref="WordClasses"/> or <see cref="InputLimits"/> name gives, or null where this build
     /// has none.</summary>

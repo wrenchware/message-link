@@ -22,7 +22,8 @@ public sealed class PrivateState
     public Task<string?> ProfileAsync() => profile();
     /// <summary>The profile's epoch there is now (<see cref="ProfileEpochs"/>): over access tokens, the one every holder of them shares.</summary>
     public Task<ProfileEpoch> EpochAsync(CancellationToken cancellationToken = default) => epochs.FollowAsync(cancellationToken);
-    private static string Key(string profile, string category, string id) => category + ":" + NotificationIdentity.Hash(profile + "\n" + id);
+    // The shared state files its rows by the same key (SharedCategories.KeyOf), so a row here and its shared copy are one.
+    private static string Key(string profile, string category, string id) => MessageLink.Protocol.SharedCategories.KeyOf(profile, category, id);
     // A row's stored key, as ReadCategoryAsync returns it, so an index read by category can find one conversation's row.
     public static string KeyOf(string profile, string category, string id) => Key(profile, category, id);
     public async Task<T?> ReadAsync<T>(string profile, string category, string id)

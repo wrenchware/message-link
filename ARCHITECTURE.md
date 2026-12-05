@@ -65,7 +65,9 @@ hotkeys and the local cache. Servers never replicate to each other.
 ### MessageLink.Core
 
 Models and ports: `IChatBackend`, the account interfaces, `ChatModels`, the send answer types. Every other project
-builds on it.
+builds on it. Its `Protocol` folder holds `ProtocolVersion` and the shared categories (`SharedCategories`), so the
+stores the Protocol project can't reach (the window's in Presentation, the backup in Backends) file a shared row's key
+by the same entry the server does.
 
 **Invariant:** Core references no other project and no package. Enforced by its project file, which builds for plain
 `net10.0` with no references.
@@ -85,7 +87,7 @@ SQLite state, the media cache, the server's `history.db`, and file writes that s
 
 ### MessageLink.Protocol
 
-The wire contract: frames, method names, `ProtocolVersion`, `ProtocolJson`, the dispatcher, the event log and the
+The wire contract: frames, method names, `ProtocolJson`, the dispatcher, the event log and the
 operation journal. This is an API boundary. Any language can speak it, and every change to it is versioned.
 
 **Invariant:** Protocol references Core alone, so it can't reach a backend, a store or a server. Enforced by its
@@ -234,7 +236,7 @@ Each side's first frame is `hello`. The client names its highest and lowest vers
 `ProtocolVersion.Negotiate` picks the highest both speak or refuses with `protocol_unsupported`. A server answers no
 client below `ProtocolVersion.Minimum` (25), and a client accepts no server below `ProtocolVersion.OldestServer` (25),
 so code for an older peer never runs. A version below 25 is read only by the catalogue (`ProtocolVersion`,
-`ProtocolMethods`, `Frames`), which `ProtocolChecks` holds. A feature newer than 25 checks its own minimum, such as
+`SharedCategories`, `ProtocolMethods`, `Frames`), which `ProtocolChecks` holds. A feature newer than 25 checks its own minimum, such as
 `ProtocolVersion.ServerBackup`, so an older peer isn't given it. `ProtocolSupportWindowChecks` serves every client
 from `ProtocolVersion.Supported` (27) to `ProtocolVersion.Current` as it was, with one approved exception: a client
 below 38 reads no scheduled row, because the server, the PC and the phone update together. The app's version number is

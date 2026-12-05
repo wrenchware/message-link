@@ -48,7 +48,7 @@ function Step([string]$name, [scriptblock]$body) {
 function Native([string]$what) { if ($LASTEXITCODE -ne 0) { throw "$what exited with code $LASTEXITCODE." } }
 
 # What a release speaks is held, so a nightly server can't break it unnoticed: the fixture is made from this commit (ProtocolSupportWindowChecks.cs). InstalledRelease goes up with it.
-$speaks = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\MessageLink.Protocol\ProtocolVersion.cs')), 'const int Current = (\d+);').Groups[1].Value
+$speaks = [regex]::Match([IO.File]::ReadAllText((Join-Path $PSScriptRoot '..\src\MessageLink.Core\Protocol\ProtocolVersion.cs')), 'const int Current = (\d+);').Groups[1].Value
 if (-not (Test-Path -LiteralPath (Join-Path $PSScriptRoot "..\tests\MessageLink.ContractTests\Fixtures\protocol-wire-$speaks.json"))) {
     throw "This release speaks protocol $speaks, and nothing holds its wire. With MESSAGELINK_WRITE_WIRE=1 run the harness's ProtocolSupportWindow checks, keep the fixture and raise InstalledRelease."
 }

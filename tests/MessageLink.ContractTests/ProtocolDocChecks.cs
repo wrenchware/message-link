@@ -27,7 +27,7 @@ internal static class ProtocolDocChecks
         var enums = EnumValues().ToArray();
         var words = typeof(ProtocolMethods).Assembly.GetTypes()
             .Where(type => type is { IsPublic: true, IsAbstract: true, IsSealed: true } && !NotWire.Contains(type.Name))
-            .Append(typeof(AccountHealthReasons)).Append(typeof(AgentApprovalStates))
+            .Append(typeof(AccountHealthReasons)).Append(typeof(AgentApprovalStates)).Append(typeof(SharedCategories))
             .SelectMany(Words).Where(word => !word.Any(char.IsWhiteSpace)).ToArray();
 
         var missing = methods.Concat(enums).Concat(words).Where(word => !named.Contains(word)).Distinct().Order(StringComparer.Ordinal).ToArray();

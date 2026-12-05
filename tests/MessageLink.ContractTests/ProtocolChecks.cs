@@ -150,9 +150,10 @@ internal static class ProtocolChecks
     }
 
     // A version older than every peer a server or client takes (ProtocolVersion.Minimum) only says what an entry of the
-    // catalogue came with, so no code keeps a path for a peer that old. The catalogue is ProtocolVersion itself,
-    // ProtocolMethods (the methods and the shared categories) and Frames (the event kinds and the signals). A comment
-    // is not a read. The one rule a check reads from the source for, since a constant leaves nothing in what is built.
+    // catalogue came with, so no code keeps a path for a peer that old. The catalogue is ProtocolVersion itself and the
+    // shared categories (Core's Protocol folder), ProtocolMethods (the methods) and Frames (the event kinds and the
+    // signals). A comment is not a read. The one rule a check reads from the source for, since a constant leaves
+    // nothing in what is built.
     private static void OldVersionsOnlyInCatalogue()
     {
         var old = typeof(ProtocolVersion).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
@@ -161,9 +162,10 @@ internal static class ProtocolChecks
         var read = new Regex(@"\bProtocolVersion\.(" + string.Join("|", old) + @")\b");
         var source = Path.Combine(TestKit.AppSourceRoot(), "src");
         var protocol = Path.Combine(source, "MessageLink.Protocol");
+        var core = Path.Combine(source, "MessageLink.Core", "Protocol");
         static bool Built(string path) => path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}");
-        bool Catalogue(string path) => Path.GetDirectoryName(path) == protocol
-            && (Path.GetFileName(path) is "ProtocolVersion.cs" or "Frames.cs" || Path.GetFileName(path).StartsWith("ProtocolMethods.", StringComparison.Ordinal));
+        bool Catalogue(string path) => Path.GetDirectoryName(path) == core
+            || Path.GetDirectoryName(path) == protocol && (Path.GetFileName(path) is "Frames.cs" || Path.GetFileName(path).StartsWith("ProtocolMethods.", StringComparison.Ordinal));
         var reads = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories).Where(path => !Built(path) && !Catalogue(path))
             .SelectMany(path => File.ReadLines(path).Select((text, index) => (Path: path, Code: text.Split("//")[0], Line: index + 1)))
             .Where(line => read.IsMatch(line.Code) || line.Code.Contains("using static MessageLink.Protocol.ProtocolVersion", StringComparison.Ordinal))

@@ -62,7 +62,7 @@ public sealed class SharedRowRules<T> where T : class
 /// Message Link server (<see cref="ISharedRows"/>) it is a row the server's other clients write too, and this is its follower: each change is kept, as the
 /// transform it was, until the server has taken a write holding it; when the server's row comes instead (another device's write, or this device's that lost
 /// to one) every change still kept is made again over it, and one that no longer holds there (it throws <see cref="InvalidOperationException"/>) is left out
-/// and said to be. Over the in-process app's and the loopback's <c>state.db</c> the same code runs: nothing is shared, so nothing is made again.
+/// and said to be. Over the sample's <c>state.db</c> the same code runs: nothing is shared, so nothing is made again.
 /// </summary>
 /// <remarks>
 /// <para>A value is never changed in place: a change returns a new one (or the same one, for no change), so <see cref="Value"/> can be read from any thread.</para>

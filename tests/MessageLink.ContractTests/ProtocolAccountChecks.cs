@@ -1302,17 +1302,17 @@ internal static class ProtocolAccountChecks
         // The window reaches the account only through its port, and waits for what needs the host.
         Check(Read("src/MessageLink.App/MainWindow.GoogleReset.cs").Contains("await google.KnownChatsForResetAsync()", StringComparison.Ordinal) && Read("src/MessageLink.App/MainWindow.GoogleReset.cs").Contains("await google.AvatarCacheKeysAsync(", StringComparison.Ordinal));
         var seams = AppSource.Seams(root);
-        var host = Read("src/MessageLink.Server/ProtocolServer.cs");
-        Check(host.Contains("State: statePublisher", StringComparison.Ordinal) && host.Contains("new OperationJournal(log: log, store: options.JournalStore)", StringComparison.Ordinal)
-            && seams.Contains("new MessengerAccountProxy(client, state)", StringComparison.Ordinal) && seams.Contains("new SearchProxy(client)", StringComparison.Ordinal)
+        // The servers serve their state and keep their journal in its store: asked of the composed servers
+        // (ServerCompositionChecks).
+        Check(seams.Contains("new MessengerAccountProxy(client, state)", StringComparison.Ordinal) && seams.Contains("new SearchProxy(client)", StringComparison.Ordinal)
             // Reject a `settled` variable (the settle-after-action shortcut), not the unrelated shared-outbox names
             // such as UnsettledSendRecorder.
-            && !Regex.IsMatch(seams, @"\bsettled\b") && !Regex.IsMatch(host, @"\bsettled\b"), "the host does not serve the account methods, or the client does not ask them");
+            && !Regex.IsMatch(seams, @"\bsettled\b"), "the client does not ask the account methods");
         // Log lines of the account code are fixed words: no interpolation in any line it writes.
         foreach (var path in new[] { "src/MessageLink.Protocol/ProtocolDispatcher.Accounts.cs", "src/MessageLink.Protocol/AccountProxies.cs", "src/MessageLink.Protocol/Remembered.cs" })
             Check(!Regex.IsMatch(Read(path), "(log\\?\\.Invoke|Write)\\(\\$\""), path + " writes an interpolated line");
         Check(Regex.Matches(Read("src/MessageLink.Protocol/ProtocolDispatcher.Accounts.cs"), "log\\?\\.Invoke\\(\"([^\"]*)\"\\)").Select(match => match.Groups[1].Value).SequenceEqual(["protocol settle gave up"]));
-        Console.WriteLine("PASS The window waits for the account calls that need the host, the host serves the account methods to the client's proxies, and the new code writes only fixed words to the log");
+        Console.WriteLine("PASS The window waits for the account calls that need the host, the client asks the account methods through its proxies, and the new code writes only fixed words to the log");
     }
 
     private static string RepositoryRoot()

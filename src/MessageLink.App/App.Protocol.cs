@@ -93,7 +93,7 @@ public partial class App
         catch (Exception failure) { AppLog.Write($"server logs error={failure.GetType().Name}"); }
     }
 
-    // Quit with `local`: the window's own sends are waited for within the bound the in-process quit gives sends, then the server is asked to stop if
+    // Quit with `local`: the window's own sends are waited for within the bound a quit gives sends, then the server is asked to stop if
     // this window started it, or left running for the server's owner if not (LocalQuit). Before the connection is let go with the services.
     private async Task StopLocalAsync(ShutdownBudget budget)
     {

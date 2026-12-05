@@ -96,9 +96,9 @@ public static class AccountHealthWords
 /// arrives in it. No client reads it now; an app installed from before the server took every one reads it to leave
 /// the one-to-one conversations to it.</param>
 /// <param name="FiresScheduled">This server keeps and fires its clients' scheduled sends itself (protocol 9): it serves
-/// <c>scheduled.*</c> and writes the <c>scheduled:</c> rows. False (an in-process host, the loopback, a host from
-/// before the flag) means the client keeps and fires its own. A client of a host of 9 or later never fires one itself
-/// whatever this says; the flag only tells it whether the server can take a new one.</param>
+/// <c>scheduled.*</c> and writes the <c>scheduled:</c> rows. False (a host from before the flag) means the client keeps
+/// and fires its own. A client of a host of 9 or later never fires one itself whatever this says; the flag only tells
+/// it whether the server can take a new one.</param>
 /// <param name="ChromeOutOfDate">The Chrome this host signs Google Messages in through (protocol 14) is older than the
 /// server's image was meant to keep it (21 days since the image was built), so the client says in Settings that the
 /// server should be reinstalled. False (a host from before the flag, or one with no such Chrome) says nothing.</param>

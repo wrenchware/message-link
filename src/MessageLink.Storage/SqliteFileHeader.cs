@@ -87,7 +87,7 @@ public sealed record StoreCompaction(string Outcome, long Before, long After)
 
 /// <summary>
 /// A store Settings > Troubleshooting > Storage can compact inside its own gate: the protected state, whichever file
-/// holds it (<c>state.db</c> in process, the replica of a server's shared state in the client modes).
+/// holds it (<c>state.db</c> on a server and in the sample, the replica of a server's shared state in the client modes).
 /// </summary>
 public interface ICompactableStore
 {

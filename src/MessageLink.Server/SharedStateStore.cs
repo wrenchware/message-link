@@ -9,8 +9,7 @@ namespace MessageLink.Server;
 
 /// <summary>
 /// The server's one authoritative copy of the shared state: <c>&lt;root&gt;\Server\shared.db</c>, served as
-/// <c>state.sync</c>, <c>state.get</c> and <c>state.put</c>. Only a server keeps one; the app's in-process server never
-/// makes the file.
+/// <c>state.sync</c>, <c>state.get</c> and <c>state.put</c>. Only a server keeps one.
 /// </summary>
 /// <remarks>
 /// <para><b>Rows.</b> <c>rows(key, payload, rev, deleted, size, since, updated)</c> (<c>since</c>: the protocol version
@@ -478,9 +477,9 @@ public sealed class SharedStateStore : ISharedState
     }
 
     // An import's record beside shared.db (Server\<name>.imported), as well as in its imports table. Beside the store
-    // rather than beside the files taken in: the files may be the in-process app's own (a local server shares its
-    // root), which this server never writes, and renaming them away would take the in-process app's snoozes (its
-    // rollback copy) with them. A record here goes only with the whole Server folder, and a server started anew taking
+    // rather than beside the files taken in: the files may be an older version's app's own (the PC's server shares
+    // its root), which this server never writes, and renaming them away would take that app's snoozes (its rollback
+    // copy) with them. A record here goes only with the whole Server folder, and a server started anew taking
     // its files in again is what a new server should do. Counts and a moment only.
     private string MarkerOf(string name) => Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, name + ".imported");
 

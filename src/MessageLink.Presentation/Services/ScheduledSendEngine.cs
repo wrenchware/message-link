@@ -12,7 +12,7 @@ public sealed class ScheduledStoreException(Sentence message) : IOException(mess
 
 /// <summary>
 /// Send later's policy: when a scheduled message goes, waits or is held, and that it goes at most once. Everything it
-/// acts on is a port (ScheduledSendPorts.cs), so the in-process app (ScheduledSends) and a host firing for its clients
+/// acts on is a port (ScheduledSendPorts.cs), so a PC without a server (ScheduledSends) and a host firing for its clients
 /// run the same rules.
 /// </summary>
 /// <remarks>
@@ -72,18 +72,18 @@ public sealed class ScheduledSendEngine : IDisposable
 
     /// <summary>
     /// Counts hand-overs (<see cref="ScheduledSend.Attempt"/>): each one is written, with the row marked sending, as one more than the last, so a server can send
-    /// under the fixed id <c>sched:&lt;id&gt;:&lt;n&gt;</c>. The in-process app leaves it off and its rows carry none.
+    /// under the fixed id <c>sched:&lt;id&gt;:&lt;n&gt;</c>. A PC without a server leaves it off and its rows carry none.
     /// </summary>
     public bool NumbersAttempts { get; init; }
 
     /// <summary>
     /// A send the outlet reports certainly refused is kept as a not-sent message (reason refused) with its words, for the user to decide, instead of ending the
-    /// schedule. A server needs it: the in-process outbox hands such a send's words back to the composer, and nobody is at a server's composer to take them.
+    /// schedule. A server needs it: a PC's own outbox hands such a send's words back to the composer, and nobody is at a server's composer to take them.
     /// </summary>
     public bool KeepsRejected { get; init; }
 
     /// <param name="store">Null keeps nothing: every message lives only in this run (the layout probe).</param>
-    /// <param name="dispatcher">Where passes run, when the outlet belongs to one thread (the in-process Outbox).</param>
+    /// <param name="dispatcher">Where passes run, when the outlet belongs to one thread (a PC's own Outbox).</param>
     public ScheduledSendEngine(IScheduledSendStore? store, IScheduledSendOutlet outlet, IScheduledSendConditions conditions,
         TimeProvider? clock = null, IUiDispatcher? dispatcher = null, Action<string>? log = null)
     {

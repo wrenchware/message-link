@@ -533,7 +533,7 @@ internal sealed class LocalLink : IDisposable
 
 /// <summary>
 /// What the window's Quit does about the server with <c>MESSAGELINK_PROTOCOL=local</c>. The window's own sends come first: each one still
-/// waiting for its answer is given the bound the in-process quit gives sends (<c>ShutdownBudget.Sends</c>), because the connection that carries the answer
+/// waiting for its answer is given the bound a quit gives sends (<c>ShutdownBudget.Sends</c>), because the connection that carries the answer
 /// is the one about to be let go. Then, only if this window started the server, the server is asked to stop (<c>host.shutdown</c>): busy (a send is on its
 /// wire) is waited out and asked again within what is left of the same bound; refused is left alone. A window that merely attached just disconnects, and the
 /// server goes on for its owner. A send that is cut off anyway is outcome unknown, asked about next run, and never sent again.

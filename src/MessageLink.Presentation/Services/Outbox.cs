@@ -791,8 +791,8 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
             End(localId, SendEnd.Confirmed);
         }
         // Any failed lookup is "not yet" for this one message, never sent or failed and never a second send. A helper that has the
-        // pairing but not the row answers unknown_message, which arrives as InvalidOperationException (in-process) or ProtocolException
-        // (remote); letting it out would fail the whole reconcile pass for every other pending message.
+        // pairing but not the row answers unknown_message, which arrives as InvalidOperationException (a port in this process) or ProtocolException
+        // (a server); letting it out would fail the whole reconcile pass for every other pending message.
         catch (Exception ex) when (ex is not OperationCanceledException) { }
     }
 

@@ -2,7 +2,7 @@ using MessageLink.Core.Services;
 
 namespace MessageLink.Presentation.Services;
 
-// What ScheduledSendEngine acts through. The in-process app gives it PrivateState, the one
+// What ScheduledSendEngine acts through. A PC without a server gives it PrivateState, the one
 // Outbox and the backends' send check (ScheduledSends); a server that fires for its clients gives it its own.
 
 /// <summary>Where scheduled messages are kept: one list per profile, changed a message at a time.</summary>
@@ -82,7 +82,7 @@ public interface IScheduledSendOutlet
     Task CarryInterruptedAsync(InterruptedSend send);
     /// <summary>
     /// <see cref="CarryInterruptedAsync(InterruptedSend)"/> with the message as it was saved (its words and its attempt), for an outlet that must keep more than the id and the time: a
-    /// server's, whose record is shown to every client. The default is the one above, which is all the in-process outbox keeps.
+    /// server's, whose record is shown to every client. The default is the one above, which is all a PC's own outbox keeps.
     /// </summary>
     Task CarryInterruptedAsync(ScheduledSend item, InterruptedSend send) => CarryInterruptedAsync(send);
     /// <summary>
@@ -112,8 +112,8 @@ public interface IScheduledSendConditions
     bool TracksAccounts { get; }
     /// <summary>
     /// Whether a conversation belongs to a service whose account must be known to keep or send a message for it (Messenger: its ids name no account). Where it does and the account
-    /// cannot be told, a message is refused instead of being kept with none, since one kept with none is sent from whichever account is signed in later. False by default: the in-process
-    /// app keeps one.
+    /// cannot be told, a message is refused instead of being kept with none, since one kept with none is sent from whichever account is signed in later. False by default: a PC without a server
+    /// keeps one.
     /// </summary>
     bool ExpectsAccount(string chatId) => false;
     /// <summary>

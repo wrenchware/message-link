@@ -10,8 +10,8 @@ internal sealed record ReplicaRow<T>(T Value, long Rev);
 /// One category of the replica as a client's own feature reads it, the client's side of the server's
 /// <c>SharedSpaceView</c>: the scheduled sends, the unsettled ones and the repeats (rows the server writes), and the
 /// stand-ins this device keeps. A row counts only when its value can be read as one of the feature's (<c>read</c>
-/// answers null for one that cannot) and it sits under the key its own id gives it under the profile asked for: the
-/// in-process app's whole-list rows share these prefixes under another key, and another profile's rows are not this
+/// answers null for one that cannot) and it sits under the key its own id gives it under the profile asked for: an
+/// older version's whole-list rows share these prefixes under another key, and another profile's rows are not this
 /// one's. A feature names a profile and gets typed rows; it never sees a key.
 /// </summary>
 /// <param name="prefix">The category's key prefix, with its colon.</param>

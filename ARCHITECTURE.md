@@ -137,8 +137,9 @@ first part. The guard is not enforced: take care.
 
 ### MessageLink.Server
 
-The server engine: `ProtocolServer` composes the stores, backends, journal, event log and uploads. `SharedStateStore`
-is the one authoritative copy of the shared state. `ServerScheduledSends`, `ServerUnsettledSends`, history, backups and
+The server engine: `ProtocolServer` composes the stores, backends, journal, event log and uploads.
+`ProtocolServer.Compose` is the one assembly step, shared by both servers and the sample server. `SharedStateStore` is
+the one authoritative copy of the shared state. `ServerScheduledSends`, `ServerUnsettledSends`, history, backups and
 multiple accounts live here.
 
 **Invariant:** one host per data root, so two processes never run the same accounts. Enforced at run time by
@@ -218,7 +219,8 @@ network door or the tailnet door, and keeps an inbox cache between runs. `docs/a
 ### tests and tools
 
 - `tests/MessageLink.ContractTests` is the contract harness. One suite proves both servers answer the same.
-- `tools/MessageLink.SampleServer` is a server over made-up people, for development only.
+- `tools/MessageLink.SampleServer` is a server over made-up people, for development only. It assembles through
+  `ProtocolServer.Compose`, as the real servers do.
 - `tools/MessageLink.WindowsChecks` holds checks that need Windows' own APIs.
 - `website` is the plain HTML website, published by `.github/workflows/website.yml`.
 
@@ -242,8 +244,9 @@ separate.
 1. A constant and an `Entry` with its `Since` version in `ProtocolMethods`.
 2. A route in the matching `Add...Routes` of `ProtocolDispatcher`. `ProtocolDispatcher.Mismatches` checks routes
    against the catalogue.
-3. The port in `ProtocolServices`, filled by `ProtocolServer.Create`. Nothing checks that a server fills it: a port
-   left out answers `not_supported` at run time.
+3. The port in `ProtocolServices`, filled by `ProtocolServer.Compose` or `ProtocolServer.Create` from a positional
+   field of `ServerCoreOptions` or `ProtocolServerOptions`, so a host that leaves it out fails the build. An optional
+   init property is only for a capability one host lacks. `ServerCompositionChecks` holds every host to the same parts.
 4. The client's proxy in `Proxies.cs` and its member in `ClientPorts`. A proxy or sample left out fails the build.
 5. The Android client, if the phone uses it.
 6. `docs/protocol.md`, which `ProtocolDocChecks` holds to the catalogue, and the wire fixture when the version

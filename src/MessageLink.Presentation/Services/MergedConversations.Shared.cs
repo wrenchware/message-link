@@ -8,7 +8,7 @@ public sealed record MergesDropped(int Changes, IReadOnlyDictionary<string, stri
 
 // The merges are one SharedRow: over a client's replica of a Message Link server, each change is kept until the server has taken it and made again over another
 // device's merges when its write lost to them; one that no longer holds there (the conversation is in another merge now) throws as it would have, is left
-// out, and is said to be (ChangedElsewhere). The in-process app and the loopback just write.
+// out, and is said to be (ChangedElsewhere). The sample just writes.
 public sealed partial class MergedConversations
 {
     // What a change is, for what the window is told if it is left out: a new merge's id and its members.

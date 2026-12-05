@@ -77,9 +77,8 @@ internal static class ServerComposition
         backends.Unavailable = platform.Unavailable?.Invoke(backends);
         var remoteSignIn = platform.RemoteSignIn?.Invoke(backends) ?? new RemoteSignIns(null, null, null);
         step.Took("feed");
-        // Made on first use, never by the app's in-process server. The server's snoozes are rows of it, and its
-        // ChatSnoozes-v1 files (the in-process app's too, on a root they share) are taken in once, at that first use,
-        // and left as they are.
+        // Made on first use. The server's snoozes are rows of it, and its ChatSnoozes-v1 files (an older version's app
+        // kept them on the same root) are taken in once, at that first use, and left as they are.
         var shared = new SharedStateStore(layout.Shared, protector, log);
         // A space nobody has chosen private reading in reads it off, as the guide says, and not private for every
         // service (no row is private to a client).
@@ -95,36 +94,38 @@ internal static class ServerComposition
             platform.Version, log, services.GetRequiredService<ServerDiagnosticsSource>(),
             backends.Keeper, backends.Accounts, services.GetRequiredKeyedService<IAccessTokenStore>(BackendServices.ServerTokensKey),
             JournalStore: new ProtectedFileJournalStore(layout.Journal, protector),
-            KeptHistory: kept,
             IncomingCards: services.GetRequiredService<IncomingCardRequester>(),
             ClientState: services.GetRequiredService<ServerClientState>(),
-            UploadFolder: layout.Uploads, Restores: platform.Restores, Unavailable: backends.Unavailable,
+            UploadFolder: layout.Uploads, Restores: platform.Restores,
+            SharedState: shared,
             // The incoming unarchive is the server's, once for all its clients. Its watermarks are the server's own
-            // state.db rows, the same ones the in-process app keeps on this root: a run of either after the other then
+            // state.db rows, which an older version's app kept on this root too: a run of either after the other then
             // never asks again for an arrival the other asked for.
             IncomingUnarchive: new ServerUnarchive(services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey)),
             // The originals of the clients' saved photos are the server's to keep: its own store, read through its own
             // media router.
-            SavedPhotos: services.GetRequiredService<SavedPhotos>(), SharedState: shared,
+            SavedPhotos: services.GetRequiredService<SavedPhotos>(),
             // The scheduled sends are the server's too: kept as rows of the shared state, fired by this server with
             // every client closed.
             Scheduled: new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(layout.ScheduledFiles, protector)),
             // Each provider's lifecycle lock in front of the ports the page and the clients sign in through, shared
             // with the start's restore and a removal.
             AccountLocks: backends.LoginGate,
-            RemoteSignIn: remoteSignIn.Messages, VoiceRemoteSignIn: remoteSignIn.Voice, MetaRemoteSignIn: remoteSignIn.Meta,
-            BrowserOutOfDate: platform.BrowserOutOfDate,
             // The server's own logs, by name, for the server's owner's copies (protocol 18): never a path from a
             // client, and nothing but the fixed-format logs.
             Logs: platform.Logs, Admin: admin,
             // The conversation list's revisions (protocol 23) in its own protected state.db, so a phone's sync after a
             // restart is a delta, not the whole list again.
             ConversationSyncStore: services.GetRequiredService<IPrivateStateStore>(),
-            // Every conversation kept whole (protocol 24), sealed under the state key like the other stores; the app's
-            // in-process server keeps none.
+            // Every conversation kept whole (protocol 24), sealed under the state key like the other stores.
             WholeHistory: new MessageLink.Storage.HistoryDatabase(layout.History, protector),
             // Its status to every device, Back up now and its password to the server's owner (protocol 26).
-            Backup: backup, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet);
+            Backup: backup, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet)
+        {
+            Unavailable = backends.Unavailable, KeptHistory = kept,
+            RemoteSignIn = remoteSignIn.Messages, VoiceRemoteSignIn = remoteSignIn.Voice, MetaRemoteSignIn = remoteSignIn.Meta,
+            BrowserOutOfDate = platform.BrowserOutOfDate,
+        };
         var host = ProtocolServer.Create(options);
         built = host;
         // Each change in how the backup stands is a signal in the server's sequence, so a client of 26 reads the status

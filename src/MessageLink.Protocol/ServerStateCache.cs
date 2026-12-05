@@ -12,9 +12,8 @@ namespace MessageLink.Protocol;
 /// <remarks>
 /// <para><b>Before the first state</b> every answer is the conservative one: nothing connected, nothing configured, no
 /// capability, a limit of zero ("unknown capability means unavailable"). A client that wants no such gap primes the
-/// cache with a state it already holds (<see cref="Apply"/>): the in-process loopback does, from the host's builder, so
-/// the window never reads the gap. A real subscription cannot lack a state for long, because the server follows every
-/// resync with one.</para>
+/// cache with a state it already holds (<see cref="Apply"/>). A real subscription cannot lack a state for long, because
+/// the server follows every resync with one.</para>
 /// <para><b>While the connection to the server is lost</b> (<see cref="MarkLost"/>) nothing is connected either,
 /// whatever the last state said; what the accounts and scopes are configured as stays. The next state, or a resumed
 /// subscription, ends it.</para>

@@ -13,7 +13,6 @@ using MessageLink.SampleServer;
 // read whole is, while chats.list answers: how the phone falls back), --sync-transfers <n> (paged syncs held at once, 8; 0 holds none, so each page
 // after a sync's first says restart), --list-previews (each Messenger row's preview is a message of its own, under another id and a moment after the
 // newest, as the real Messenger backend makes it from the thread's snippet).
-// --no-history (no whole history: every page read from the made-up people as a server before protocol 24 did).
 // --no-hermes (no made-up Hermes, protocol 31: its two profiles, answered in this process with nothing reaching a network, and the repeat seeded in them).
 // --page (the server's page drawn as one in use is, with four accounts, two devices, a tailnet and backups, none of them real; implies --ask).
 // While it runs, a line "<who> <words>" makes the first conversation whose title starts with <who> send <words>, as a new message arriving;
@@ -33,7 +32,7 @@ var port = int.Parse(Option("--port", SampleHostOptions.DefaultPort.ToString()))
 // --latency: a slow network in front (SampleLatency) takes the address; the server takes any free loopback port (also when the requested port is 65535).
 var latency = int.Parse(Option("--latency", "0"));
 var options = new SampleHostOptions(data, latency > 0 ? "127.0.0.1" : bind, latency > 0 ? 0 : port,
-    AutoApprove: !args.Contains("--ask") && !args.Contains("--page"), Page: args.Contains("--page"), SyncFails: args.Contains("--sync-fails"), ListPreviews: args.Contains("--list-previews"), MultipleAccounts: args.Contains("--multiple-accounts"), NoHistory: args.Contains("--no-history"), NoHermes: args.Contains("--no-hermes"),
+    AutoApprove: !args.Contains("--ask") && !args.Contains("--page"), Page: args.Contains("--page"), SyncFails: args.Contains("--sync-fails"), ListPreviews: args.Contains("--list-previews"), MultipleAccounts: args.Contains("--multiple-accounts"), NoHermes: args.Contains("--no-hermes"),
     SyncTransfers: int.Parse(Option("--sync-transfers", MessageLink.Protocol.ConversationSync.MaxTransfers.ToString(System.Globalization.CultureInfo.InvariantCulture)), System.Globalization.CultureInfo.InvariantCulture),
     Pace: SampleProvider.Pace.Human with
     {

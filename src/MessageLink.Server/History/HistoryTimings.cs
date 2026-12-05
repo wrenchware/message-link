@@ -10,7 +10,8 @@ internal sealed class HistoryTimings
     // A second: Messenger's reads of conversations not on the device go to Facebook, and nobody is waiting on these.
     public TimeSpan Pace { get; set; } = TimeSpan.FromSeconds(1);
     /// <summary>How long after starting the first walk of the list begins, and how often it repeats.</summary>
-    public TimeSpan WalkDelay { get; set; } = TimeSpan.FromSeconds(20);
+    public TimeSpan WalkDelay { get; set; } = DefaultWalkDelay;
+    public static readonly TimeSpan DefaultWalkDelay = TimeSpan.FromSeconds(20);
     public TimeSpan WalkEvery { get; set; } = TimeSpan.FromMinutes(30);
     /// <summary>
     /// How many pages of the list a routine read takes, between each the wait below. Reading all of it each walk would

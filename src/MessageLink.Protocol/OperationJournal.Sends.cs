@@ -17,7 +17,7 @@ public sealed partial class OperationJournal
     private bool publicationSignalled;
     private Task publisher = Task.CompletedTask;
 
-    /// <summary>A server publishes these to its shared outbox. In-process and loopback hosts leave this null.</summary>
+    /// <summary>A server publishes these to its shared outbox. Left null, none is published.</summary>
     public Func<UnsettledSendOperation, Task>? UnsettledSendRecorder { get; set; }
 
     /// <summary>

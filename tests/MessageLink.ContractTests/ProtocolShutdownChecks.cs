@@ -69,7 +69,7 @@ internal static class ProtocolShutdownChecks
             Check(Json(await Within(proxy.RequestAsync())) == actual && direct.Asked == 3);
         }
 
-        // No port, no support: an in-process host and a headless one with no owner leave it out.
+        // No port, no support: a headless host with no owner leaves it out.
         using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         Check(await Catch(() => new ServerShutdownProxy(without.Client).RequestAsync()) is NotSupportedException, "a host without the port answered");
 

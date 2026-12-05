@@ -1,9 +1,9 @@
 namespace MessageLink.Server;
 
 /// <summary>
-/// The right to host the backends for one data root ("one host per data root"): whichever process runs the providers,
-/// the in-process app or <c>MessageLinkServer.exe</c>, holds this for as long as it does. Two hosts on one account is
-/// the worst failure here (two Messenger devices, a second Instagram login), so a second one does not start.
+/// The right to host the backends for one data root ("one host per data root"): the server that runs the providers
+/// holds this for as long as it does. Two hosts on one account is the worst failure here (two Messenger devices, a
+/// second Instagram login), so a second one does not start.
 /// </summary>
 /// <remarks>
 /// The lease is the operating system's lock on <c>host.lock</c>, opened with no sharing and held open, not what the

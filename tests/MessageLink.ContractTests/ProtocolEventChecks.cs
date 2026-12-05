@@ -914,16 +914,12 @@ internal static class ProtocolEventChecks
         var protocol = AppSource.Protocol(root);
         var app = File.ReadAllText(Path.Combine(root, "src/MessageLink.App/App.xaml.cs"));
         var seams = AppSource.Seams(root);
-        var host = File.ReadAllText(Path.Combine(root, "src/MessageLink.Server/ProtocolServer.cs"));
         Check(Regex.IsMatch(app, "new NotificationRealtimeFeed\\(\\s*PortSet\\(sp\\)\\.Events"), "the decorators no longer wrap the port set's feed");
         Check(seams.Contains("Events = new RealtimeFeedProxy(client, state),", StringComparison.Ordinal)
             && !protocol.Contains("CompositeRealtimeFeed", StringComparison.Ordinal), "the app composes a providers' feed of its own");
-        // The servers' feeds hold every account's and service's feed under its own tag; the log's source is that feed, which
-        // only a server puts its incoming unarchive behind (ServerUnarchiveChecks). (Each server's composite, tag by
-        // tag, is asked of the composed servers: ServerCompositionChecks.)
-        Check(host.Contains("var source = options.ProviderFeed;", StringComparison.Ordinal)
-            && host.Contains("new EventLog(source,", StringComparison.Ordinal) && seams.Contains("new RealtimeFeedProxy(client, state)", StringComparison.Ordinal)
-            && host.Contains("Events: eventLog", StringComparison.Ordinal), "the host does not serve the providers' feed through the log, or the client does not read it");
+        // The servers' feeds hold every account's and service's feed under its own tag, and their log runs that feed and
+        // serves it (each server's composite, tag by tag, and its log: ServerCompositionChecks). The client reads it.
+        Check(seams.Contains("new RealtimeFeedProxy(client, state)", StringComparison.Ordinal), "the client does not read the server's log");
         Console.WriteLine("PASS The decorators wrap a proxy over the server's event log, or the sample's feed; only the servers compose the providers' feed");
     }
 

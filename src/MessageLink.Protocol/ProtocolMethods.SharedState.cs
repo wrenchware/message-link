@@ -236,19 +236,19 @@ public static class SharedCategories
     public const string DraftOwner = "draft-owner";
     /// <summary>
     /// A scheduled send: <c>scheduled:&lt;H(profile, id)&gt;</c>, one <c>ScheduledSend</c> a row, written by the server
-    /// alone (<see cref="SharedCategory.HostOwned"/>). The in-process schedule's one row,
-    /// <c>scheduled:&lt;H(profile, "all")&gt;</c> (a whole list, kept by the PC that fires it itself), is no part of
-    /// it: <see cref="Match"/> leaves it out, so a replica never sends it, never drops it for a snapshot and never
-    /// takes a server's row over it.
+    /// alone (<see cref="SharedCategory.HostOwned"/>). The one row of an older version's own schedule,
+    /// <c>scheduled:&lt;H(profile, "all")&gt;</c> (a whole list, kept by a PC that fired its own), is no part of it:
+    /// <see cref="Match"/> leaves it out, so a replica never sends it, never drops it for a snapshot and never takes a
+    /// server's row over it.
     /// </summary>
     public const string Scheduled = "scheduled";
     public const string ScheduledLegacyRow = "all";
     /// <summary>
     /// The server's record of a send refused or of unknown outcome: <c>refused:&lt;H(profile, operation id)&gt;</c>,
     /// one <c>SharedUnsettledSend</c> a row, written by the server alone and removed by its <c>outbox.dismiss</c>. The
-    /// in-process app's own record, <c>refused:&lt;H(profile, "unsettled")&gt;</c> (a whole list), shares the prefix
-    /// and is no part of it (<see cref="Match"/>). Filed as <see cref="RefusedBefore"/> below protocol 35, and still so
-    /// on the wire to a peer below it (<see cref="ToWire(string, int)"/>).
+    /// record an older version's app kept, <c>refused:&lt;H(profile, "unsettled")&gt;</c> (a whole list), shares the
+    /// prefix and is no part of it (<see cref="Match"/>). Filed as <see cref="RefusedBefore"/> below protocol 35, and
+    /// still so on the wire to a peer below it (<see cref="ToWire(string, int)"/>).
     /// </summary>
     public const string Refused = "refused";
     public const string RefusedLegacyRow = "unsettled";
@@ -349,7 +349,7 @@ public static class SharedCategories
         foreach (var category in All)
         {
             if (category.Since > protocol || !key.StartsWith(category.Category + ":", StringComparison.Ordinal)) continue;
-            // The in-process schedule's whole-list row shares the prefix and is not a scheduled send's row (see
+            // An older version's whole-list schedule row shares the prefix and is not a scheduled send's row (see
             // Scheduled).
             if (profile is not null && (category.Category == Scheduled && string.Equals(key, KeyOf(profile, Scheduled, ScheduledLegacyRow), StringComparison.Ordinal)
                 || category.Category == Refused && string.Equals(key, KeyOf(profile, Refused, RefusedLegacyRow), StringComparison.Ordinal))) continue;

@@ -1143,9 +1143,9 @@ and changes only through its own methods.
 | `draft-owner` | 6 | clients | Who owns which drafts. |
 | `saved` | 8 | clients | One saved message and its reminder. |
 | `avatar-v2` | 8 | clients | A custom picture for a conversation or a person. |
-| `scheduled` | 9 | server | One [scheduled send](#scheduled-sends-and-repeats). The in-process app's own `all` row is not shared. |
+| `scheduled` | 9 | server | One [scheduled send](#scheduled-sends-and-repeats). An older version's app kept its own `all` row, which is not shared. |
 | `repeat` | 31 | server | One repeating send in a Hermes thread. |
-| `refused` | 9 | server | A send that failed or whose outcome is unknown, until a client dismisses it. Named `outbox` on a connection below 35. The in-process app's `unsettled` row is not shared. |
+| `refused` | 9 | server | A send that failed or whose outcome is unknown, until a client dismisses it. Named `outbox` on a connection below 35. An older version's app kept an `unsettled` row, which is not shared. |
 
 `state.import` moves a PC's choices onto a server (protocol 11). The PC uploads a move bundle like a file, then names it.
 The import adds rows where the store holds nothing for a key, and never replaces one.
@@ -1908,7 +1908,7 @@ These fields are plain strings with a fixed set of words.
 | Scheduled id prefix | ScheduledAnswer `id` | `host:scheduled:` |
 | Repeat status | RepeatAnswer `status` | `done`, `refused` |
 | Shared category | SharedRow `key` | `preferences`, `chatpref`, `name`, `snooze`, `merges`, `labels`, `draft`, `draft-owner`, `saved`, `avatar-v2`, `scheduled`, `repeat`, `refused`, `outbox` (below 35) |
-| Shared row id | fixed row ids | `groups` (merges), `book` (labels), `read-here`, `private-reading.` followed by a service (preferences), `all` (in-process scheduled), `unsettled` (in-process refused) |
+| Shared row id | fixed row ids | `groups` (merges), `book` (labels), `read-here`, `private-reading.` followed by a service (preferences), `all` (an older app's scheduled), `unsettled` (an older app's refused) |
 | Push phone state | PushPhone `state` | `on`, `failing`, `missingApp`, `notSignedUp` |
 | Push failure | PushPhone `reason` | `refused`, `unreachable`, `gone` |
 | Phone contact kind | PhoneContactRequest `kind` | `new`, `addNumber`, `photo`, `search` |

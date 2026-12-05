@@ -8,7 +8,7 @@ namespace MessageLink.Server.Linux;
 /// empty space and the server adopts that PC's key. It removes every row of <c>Server/shared.db</c> (a new file with a
 /// new epoch and no rows takes its place, its <c>-wal</c> and <c>-shm</c> go) and <c>Server/space.protected</c>
 /// together, and nothing else: no session, no key, no paired device, no helper's data, no log. The shared state is a
-/// copy of what the person chose, which the PC (the in-process stores, never deleted) holds the other way round, so
+/// copy of what the person chose, which an older version's app on a PC (its own stores, never deleted) holds the other way round, so
 /// this is the one place a server's choices are thrown away, and it asks for it. The one thing the new file keeps is
 /// the <c>retired</c> table: a device whose answer to a scheduled create was lost replays it later, and a space that
 /// had forgotten the message had gone would send it a second time.

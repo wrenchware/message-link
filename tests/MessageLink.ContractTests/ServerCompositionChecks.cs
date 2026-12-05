@@ -24,6 +24,7 @@ internal static class ServerCompositionChecks
     {
         Layout();
         await ComposedAsync();
+        await OneAssemblyAsync();
         await StopCheckAsync();
         await SlotsAsync();
         await LoginLockAsync();
@@ -196,6 +197,19 @@ internal static class ServerCompositionChecks
                     && composed.Host.Services.MessengerAccount is LockedMessengerAccount && composed.Host.Services.InstagramAccount is LockedInstagramAccount, name + ": the ports are not behind the login lock");
                 Check(ReferenceEquals(options.Restores, composed.Restores) && ReferenceEquals(options.Accounts, services.GetRequiredService<ProviderAccounts>())
                     && options.Hermes is not null, name + ": restores, accounts or Hermes");
+                // What the host serves over its routers: a read marker and a typing start under the client's own
+                // admission, the media preparer and incoming cards, the providers' catch-ups announced in the log, and
+                // its journal kept where the layout says.
+                var served = composed.Host.Services;
+                Check(served.ReadState is PrivateReadingServerReadState && served.Typing is PrivateReadingServerTyping
+                    && ReferenceEquals(served.ComposerActivity, services.GetRequiredService<TypingRouter>()), name + ": the reading ports are not the server's own");
+                Check(ReferenceEquals(served.MediaPreparer, services.GetRequiredService<MediaRouter>()) && ReferenceEquals(served.IncomingCards, options.IncomingCards)
+                    && Typed<BackendCaughtUp>(composed.Host) is not null, name + ": the incoming media ports, or the catch-ups");
+                Check(Holds(composed.Host.Journal, options.JournalStore), name + ": the journal is not kept in its store");
+                // The log runs the providers' feed, and the state says the server returns archived conversations to the
+                // inbox.
+                Check(Reachable<IRealtimeFeed>(composed.Host.EventLog).Contains(options.ProviderFeed)
+                    && composed.Host.StatePublisher.Latest?.State.Limits is { UnarchivesChats: true }, name + ": the log's feed, or the unarchive in the state");
             }
             // What each platform gives.
             var w = windows.Options;
@@ -226,6 +240,72 @@ internal static class ServerCompositionChecks
         }
         finally { await scratch.DisposeAsync(windows, linux); }
         Console.WriteLine("PASS The PC's server and the Linux image are built by one composition: the same stores where the layout says, host ports, feeds by tag, backup hookup and login locks, and only the platform's own parts differ");
+    }
+
+    // Both servers and the sample server are assembled by one step (ProtocolServer.Compose): whatever serves the
+    // conversations, the same parts fill the same ports.
+    private static async Task OneAssemblyAsync()
+    {
+        using var scratch = new Scratch();
+        var (windows, linux) = scratch.Compose([]);
+        var folder = Temporary();
+        var sample = await MessageLink.SampleServer.SampleHost.StartAsync(new MessageLink.SampleServer.SampleHostOptions(folder, Port: 0,
+            Pace: new MessageLink.SampleServer.SampleProvider.Pace(TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30))));
+        try
+        {
+            foreach (var (name, host, shared) in new[] { ("windows", windows.Host, windows.Shared), ("linux", linux.Composed.Host, linux.Composed.Shared), ("sample", sample.Server, sample.Shared) })
+            {
+                var services = host.Services;
+                var history = services.WholeHistory;
+                // Reads and sends go through the whole history; files and a first message are read back into it.
+                Check(history is ConversationHistory && new object?[] { services.Chats, services.Sender, services.Peek, services.Actions, services.History, services.Mutations }.All(port => ReferenceEquals(port, history))
+                    && services.ConversationSync is { Persistent: true } sync && Holds(sync, history), name + ": a read or a send goes around the whole history");
+                Check(services.Attachments is HistoryReadBack readBack && ReferenceEquals(services.AttachmentBatches, readBack) && ReferenceEquals(services.FirstMessage, readBack),
+                    name + ": files or a first message are not read back into the history");
+                Check(ReferenceEquals(services.Events, host.EventLog) && ReferenceEquals(services.State, host.StatePublisher) && services.TypingFeed is not null && services.Uploads is not null,
+                    name + ": the log, the state, the typing feed or the uploads");
+                Check(ReferenceEquals(services.SharedState, shared) && ReferenceEquals(services.Scheduled, host.Scheduled) && services.Imports is ServerStateImport
+                    && services.AccountEnded is not null && services.HermesAccount is ServerHermesAccount && services.Repeats is not null && ReferenceEquals(services.Repeats, host.Repeats),
+                    name + ": the shared state, the schedule, imports, an account's end, Hermes or repeats");
+                // The incoming unarchive in the log's source reads the shared state's merges and Instagram archives, and
+                // the rows are filed under the space key.
+                Check(Reachable<SharedMergeMembership>(host.EventLog).Any(merges => Reachable<SharedStateStore>(merges, 2).Contains(shared))
+                    && Reachable<SharedArchivesHere>(host.EventLog).Any(archives => Reachable<SharedStateStore>(archives, 2).Contains(shared)),
+                    name + ": the incoming unarchive does not read the shared merges");
+                Check(host.Identity is SpaceIdentity space && Holds(space, shared.Space), name + ": the shared rows are not filed under the space key");
+                Check(host.StatePublisher.Latest?.State.Limits is { FiresScheduled: true, Repeats: true }, name + ": the state does not say the server fires scheduled sends and keeps repeats");
+            }
+        }
+        finally
+        {
+            await sample.DisposeAsync();
+            await scratch.DisposeAsync(windows, linux);
+            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        Console.WriteLine("PASS Both servers and the sample server are assembled by one step: the whole history, read-back, log, state, shared state under its space key, unarchive over its merges, schedule and repeats fill the same ports");
+    }
+
+    // Every object of this type the owner reaches through its fields and the closures it keeps, through Message Link's own
+    // types only: what a composed part was built over.
+    private static List<T> Reachable<T>(object owner, int depth = 8)
+    {
+        var found = new List<T>();
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var queue = new Queue<(object Value, int Left)>([(owner, depth)]);
+        while (queue.TryDequeue(out var next))
+        {
+            var (value, left) = next;
+            if (!seen.Add(value)) continue;
+            if (value is T match) found.Add(match);
+            if (left == 0) continue;
+            if (value is Delegate { Target: { } target }) { queue.Enqueue((target, left - 1)); continue; }
+            var type = value.GetType();
+            if (type.Namespace?.StartsWith("MessageLink", StringComparison.Ordinal) != true) continue;
+            for (var declared = type; declared is not null; declared = declared.BaseType)
+                foreach (var field in declared.GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public | BindingFlags.DeclaredOnly))
+                    if (!field.FieldType.IsValueType && field.GetValue(value) is { } held) queue.Enqueue((held, left - 1));
+        }
+        return found;
     }
 
     // A restore step started after the stop has begun starts nothing, on both servers: the slots it never reached are

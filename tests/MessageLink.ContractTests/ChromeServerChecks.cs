@@ -1404,8 +1404,7 @@ internal static class ChromeServerChecks
 
     private static void Unchanged()
     {
-        // Only the Linux host composes any of it: the app's in-process, loopback and local paths never name a Chrome
-        // type.
+        // Only the Linux host composes any of it: the app never names a Chrome type.
         var app = Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src"), "*.cs", SearchOption.AllDirectories)
             .Where(file => !file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") && !file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") && !file.Contains("MessageLink.Server.Linux"))
             .Where(file => Regex.IsMatch(File.ReadAllText(file), @"\b(ChromeRemoteSignIn|PersistentChrome|ChromeKeptBrowser|ChromeCookieStore|XcbDisplay|ChromeGoogle)\b")).Select(Path.GetFileName).ToArray();

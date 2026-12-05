@@ -422,12 +422,8 @@ internal static class ProtocolIncomingChecks
         Check(seams.Contains("new MediaPrepareProxy(client)", StringComparison.Ordinal) && seams.Contains("new IncomingCardsProxy(client)", StringComparison.Ordinal)
             && seams.Contains("new CaughtUpProxy(state)", StringComparison.Ordinal),
             "the client's seams do not hand the 3.0b proxies the client and the cache");
-        // The servers serve the cards from their own requester: asked of the composed servers
-        // (ServerCompositionChecks).
-        var host = Read("src/MessageLink.Server/ProtocolServer.cs");
-        Check(host.Contains("MediaPreparer: media", StringComparison.Ordinal) && host.Contains("IncomingCards: options.IncomingCards", StringComparison.Ordinal)
-            && host.Contains("new BackendCaughtUp(accounts)", StringComparison.Ordinal) && host.Contains("eventLog.AppendCaughtUp(notice)", StringComparison.Ordinal),
-            "the host does not serve the 3.0b ports and announce catch-ups");
+        // The servers serve the preparer and the cards from their own router and requester, and announce catch-ups:
+        // asked of the composed servers (ServerCompositionChecks).
         // Messenger announces its messages (their own events follow); the others' are page reads that nothing follows.
         var caught = Read("src/MessageLink.Backends/Services/BackendCaughtUp.cs");
         Check(Regex.IsMatch(caught, "fromInstagram = \\(chat, ids\\) => Raise\\(chat, ids, announced: false\\);") && Regex.IsMatch(caught, "fromMessenger = \\(chat, ids\\) => Raise\\(chat, ids, announced: true\\);")

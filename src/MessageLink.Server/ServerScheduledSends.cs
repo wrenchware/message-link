@@ -55,8 +55,8 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// bytes.</summary>
     internal static byte[] RowValue(ScheduledSend item) => ScheduledRowJson.Write(item);
 
-    /// <summary>Whether a shared row's key is one of the schedule's (its category; the whole-list row an in-process app
-    /// keeps is one too, and is no message).</summary>
+    /// <summary>Whether a shared row's key is one of the schedule's (its category; the whole-list row an older version's
+    /// app kept is one too, and is no message).</summary>
     internal static bool IsRowKey(string key) => key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal);
 
     /// <summary>
@@ -585,7 +585,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// the next start to settle (SettleFilesAsync); the row is what counts.</remarks>
     private sealed class Rows(SharedStateStore store, MessageLink.Storage.ScheduledFileStore? files, Action<string> log) : IScheduledSendStore
     {
-        // The whole-list row the in-process app keeps (scheduled:<H(profile, "all")>) is an array, not a message: not
+        // The whole-list row an older version's app kept (scheduled:<H(profile, "all")>) is an array, not a message: not
         // one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
             store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue, ScheduledRowJson.ReadSaved);

@@ -317,7 +317,7 @@ public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Fu
 
     // A picture the window drafted for a pending send lives in this process only (DraftMediaStore); the server cannot
     // see it, and asking it logs "media failed reason=Unavailable" for every pending photo. So it is answered here, as
-    // MediaRouter does in process.
+    // MediaRouter does on the server.
     public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false) =>
         draftBytes?.Invoke(attachment) is { } draft ? Task.FromResult(draft)
             : inline && stills?.Invoke(attachment, token => ReadWholeAsync(attachment, token), cancellationToken) is { } still ? still

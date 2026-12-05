@@ -14,8 +14,8 @@ namespace MessageLink.Client;
 /// <summary>
 /// The window's protected state when it is a client of a server (<c>local</c> and <c>remote</c>): a replica of the
 /// server's shared state at <c>&lt;root&gt;\Replica\&lt;server id&gt;\state.db</c> (<see cref="ServerIdOf"/>), which
-/// every read draws from. The in-process app and the loopback never register it, so their <c>state.db</c> is untouched,
-/// and data from two hosts never mixes.
+/// every read draws from. The sample never registers it, so its <c>state.db</c> is untouched, and data from two hosts
+/// never mixes.
 /// </summary>
 /// <remarks>
 /// <para><b>Writes.</b> A key <see cref="SharedCategories"/> names (under the profile the keys are filed under) goes
@@ -34,10 +34,10 @@ namespace MessageLink.Client;
 /// is pending for it. A write the server refuses is replaced by the server's row, or dropped.
 /// <see cref="RemoteChanged"/> names the keys that changed. A snapshot (another epoch, a position the server no longer
 /// covers, or a new profile) replaces the shared rows held from the server and keeps every pending write.</para>
-/// <para><b>A root that was used in process.</b> When the replica is made, the one row of <c>state.db</c> a client must
-/// not lose is copied in, read-only: the sends whose outcome is unknown (<c>refused:</c>, InterruptedSends), so their
-/// warning stays and they are still asked about with <c>ops.status</c>. Scheduled sends are not copied: a copy would
-/// make two places that fire them.</para>
+/// <para><b>A root an older version's app used without a server.</b> When the replica is made, the one row of
+/// <c>state.db</c> a client must not lose is copied in, read-only: the sends whose outcome is unknown (<c>refused:</c>,
+/// InterruptedSends), so their warning stays and they are still asked about with <c>ops.status</c>. Scheduled sends are
+/// not copied: a copy would make two places that fire them.</para>
 /// <para><b>Versions.</b> The categories grow with the protocol version (version 3 added the chat preferences, names,
 /// snoozes and pinned order). A write of a category newer than the connection's version waits in the queue, unsent, for
 /// a server that keeps it (one sent now would be refused and give way to the server's row, or to none), and a snapshot
@@ -1080,7 +1080,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     {
                         if (!prefixes.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal)) || SharedCategories.Match(key, profile, version) is not { } category) continue;
                         // A host-owned row (the scheduled and unsettled sends) is dropped only if it came from a server
-                        // (it has a rev): the in-process app's whole-list rows share those prefixes under the key of
+                        // (it has a rev): an older version's whole-list rows share those prefixes under the key of
                         // whichever profile wrote them, which no category can tell by its key, and a snapshot is not
                         // theirs to drop.
                         if (category.HostOwned && Convert.ToInt64(Scalar(connection, transaction, "SELECT rev FROM rows WHERE key = $key", ("$key", key))) == 0) continue;

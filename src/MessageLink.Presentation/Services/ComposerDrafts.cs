@@ -85,7 +85,7 @@ public sealed partial class ComposerDrafts
     // ---- Drafts another device wrote ----
     //
     // In a client of a Message Link server the draft rows are shared, so another device's draft changes a line the list shows: the lines it replaces are let go
-    // and the rows are read again. Only a store that shares rows (state.Shared) is followed: in the in-process app and the loopback nothing subscribes.
+    // and the rows are read again. Only a store that shares rows (state.Shared) is followed: in the sample nothing subscribes.
     private ISharedRows? following;
     private int hostReading, hostAgain;
 

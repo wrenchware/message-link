@@ -36,8 +36,8 @@ public sealed record HermesAgentState(string Name, string? Title, string Status,
 
 /// <summary>
 /// What a client may know of Hermes: the address, and each profile's name, title and state. Never a key.
-/// <paramref name="CanConfigure"/>: this host takes the address and profiles from this client (an app running its own
-/// services). A server takes them on its own page, where every account is set up.
+/// <paramref name="CanConfigure"/>: this host takes the address and profiles from this client. No server does: a server
+/// takes them on its own page, where every account is set up.
 /// </summary>
 public sealed record HermesAccountState(string? Address, IReadOnlyList<HermesAgentState> Agents, bool CanConfigure = false)
 {

@@ -7,7 +7,7 @@ using MessageLink.Protocol;
 namespace MessageLink.SampleServer;
 
 /// <summary>What a sample server is started with.</summary>
-/// <param name="DataFolder">Its certificate, paired devices, journal and shared state. A scratch folder: nothing in it is anybody's.</param>
+/// <param name="DataFolder">Its certificate, paired devices, shared state, history and schedule. A scratch folder: nothing in it is anybody's.</param>
 /// <param name="BindAddress">127.0.0.1 by default: the Android emulator reaches this PC's loopback as 10.0.2.2. 0.0.0.0 for a phone on the network.</param>
 /// <param name="AutoApprove">Let every request to join in as soon as its code is known, saying the code and the finish code (<see cref="SampleHostOptions.Say"/>).</param>
 /// <param name="Pace">How quickly the other side answers; the harness shortens it.</param>
@@ -17,16 +17,16 @@ namespace MessageLink.SampleServer;
 /// <param name="NoHermes">Leave out the made-up Hermes (<see cref="SampleHermes"/>) and its repeats, as a server from before protocol 31.</param>
 internal sealed record SampleHostOptions(string DataFolder, string BindAddress = "127.0.0.1", int Port = SampleHostOptions.DefaultPort, bool AutoApprove = true,
     SampleProvider.Pace? Pace = null, Action<string>? Log = null, Action<string>? Say = null, SampleScale? Scale = null, bool SyncFails = false,
-    int SyncTransfers = ConversationSync.MaxTransfers, bool ListPreviews = false, bool NoHistory = false, bool Page = false, bool MultipleAccounts = false, bool NoHermes = false)
+    int SyncTransfers = ConversationSync.MaxTransfers, bool ListPreviews = false, bool Page = false, bool MultipleAccounts = false, bool NoHermes = false)
 {
     /// <summary>Beside the real server's 8787, so both can run on one PC.</summary>
     public const int DefaultPort = 8790;
 }
 
 /// <summary>
-/// A Message Link Server over made-up people: the real network door (TLS with a pinned certificate, device tokens, asking to join with
-/// its codes, the page), dispatcher, operation journal, event log, pushed state and shared state, with <see cref="SampleProvider"/> where the providers
-/// would be. The shared state starts with the phone's sample merges, labels and draft (<see cref="SampleShared"/>).
+/// A Message Link Server over made-up people: the real server's parts, assembled by the real server's own step (<see cref="ProtocolServer.Compose"/>), with
+/// <see cref="SampleProvider"/> where the providers would be, behind the real network door (TLS with a pinned certificate, device tokens, asking to join
+/// with its codes, the page). The shared state starts with the phone's sample merges, labels and draft (<see cref="SampleShared"/>).
 /// </summary>
 internal sealed class SampleHost : IAsyncDisposable
 {
@@ -42,27 +42,21 @@ internal sealed class SampleHost : IAsyncDisposable
     /// <summary>The birthday message kept for Leo, as the phone's sample has it, and the operation it is made under (with its day).</summary>
     public const string SeedText = "Happy birthday Leo! 🎂", SeedOperation = "sample-seed-leo-";
 
+    /// <summary>The sample's version, as a client and the page see it.</summary>
+    private const string Version = "0.0.0-sample";
+
     private readonly NetworkServer network;
-    private readonly EventLog events;
-    private readonly StatePublisher state;
+    private readonly ProtocolServer server;
     private readonly CancellationTokenSource stop = new();
     private readonly Action<string> say;
-    private readonly ServerScheduledSends scheduled;
-    private readonly MessageLink.Server.ConversationHistory? history;
     private readonly MessageLink.App.Services.Hermes.HermesBackend? hermes;
-    private readonly ServerRepeats? repeats;
     private readonly CancellationTokenSource hermesTyping;
 
-    private SampleHost(NetworkServer network, EventLog events, StatePublisher state, SampleWorld world, SampleProvider provider, SharedStateStore shared,
-        ServerScheduledSends scheduled, Action<string> say, MessageLink.Server.ConversationHistory? history, MessageLink.App.Services.Hermes.HermesBackend? hermes,
-        ServerRepeats? repeats, CancellationTokenSource hermesTyping)
+    private SampleHost(NetworkServer network, ProtocolServer server, SampleWorld world, SampleProvider provider, SharedStateStore shared, Action<string> say,
+        MessageLink.App.Services.Hermes.HermesBackend? hermes, CancellationTokenSource hermesTyping)
     {
-        this.network = network; this.events = events; this.state = state; World = world; Provider = provider; Shared = shared; this.scheduled = scheduled; this.say = say; this.history = history;
-        this.hermes = hermes; this.repeats = repeats; this.hermesTyping = hermesTyping;
+        this.network = network; this.server = server; World = world; Provider = provider; Shared = shared; this.say = say; this.hermes = hermes; this.hermesTyping = hermesTyping;
     }
-
-    /// <summary>The server's repeats over the made-up Hermes; null with <see cref="SampleHostOptions.NoHermes"/>.</summary>
-    internal ServerRepeats? Repeats => repeats;
 
     public SampleWorld World { get; }
     public SampleProvider Provider { get; }
@@ -70,6 +64,7 @@ internal sealed class SampleHost : IAsyncDisposable
     public int Port => network.Port;
     public string Fingerprint => network.Fingerprint;
     internal NetworkServer Network => network;
+    internal ProtocolServer Server => server;
 
     public static async Task<SampleHost> StartAsync(SampleHostOptions options)
     {
@@ -84,70 +79,48 @@ internal sealed class SampleHost : IAsyncDisposable
         var hermesTyping = new CancellationTokenSource();
         var hermes = options.NoHermes ? null : await SampleHermes.StartAsync(options.DataFolder, protector, options.Pace ?? SampleProvider.Pace.Human, log).ConfigureAwait(false);
         if (hermes is not null) provider.Attach(hermes, hermesTyping.Token);
-        // The real server's whole history over the sample's people, unless asked to serve as a server before it did (--no-history).
-        var history = options.NoHistory ? null : new MessageLink.Server.ConversationHistory(new MessageLink.Storage.HistoryDatabase(Path.Combine(options.DataFolder, "history.db"), protector),
-            provider, provider, null, null, provider, provider, log, provider) { WalkDelay = TimeSpan.FromSeconds(2) };
-        var shared = new SharedStateStore(Path.Combine(options.DataFolder, "Server", SharedStateStore.FileName), protector, log);
-        // The real server's incoming unarchive over the sample's people, as ProtocolServer.Create puts it in a server's log: an arrival
-        // returns an archived conversation or merge to the inbox with every client closed, asking through the server's one journal.
-        var journal = new OperationJournal(log: log);
-        var watermarks = new PrivateState(new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(options.DataFolder, "Server", "state.db"), protector),
-            () => shared.ProfileAsync());
-        var source = ServerIncomingUnarchive.Over(history is null ? provider : history.Over(provider), provider, provider, journal,
-            new ServerUnarchive(watermarks, Merges: new SharedMergeMembership(shared), ArchivesHere: new SharedArchivesHere(shared)), log);
-        var events = new EventLog(source, history is null ? EventLog.DefaultCapacity : EventLog.DefaultCapacity * 2, log: log);
-        history?.Attach(events);
-        // As ProtocolServer.Create attaches a server's: rows filed under the pinned space key, and each commit put in the event log for every connection.
-        var identity = shared.AttachSpace(change => events.AppendShared(change), new FixedIdentity(LocalKey, world));
-        var served = await identity.ReadAsync().ConfigureAwait(false);
+        string Data(params string[] path) => Path.Combine([options.DataFolder, .. path]);
+        var shared = new SharedStateStore(Data("Server", SharedStateStore.FileName), protector, log);
+        var syncStore = new MessageLink.Storage.SqlitePrivateStateStore(Data("sync.db"), protector);
+        // The real server's parts over the sample's people: its whole history, incoming unarchive, shared state under a pinned space key, schedule, repeats,
+        // saved photos and the rest, each in this folder. The journal lives as long as the run.
+        ServerIdentity? served = null;
+        var server = ProtocolServer.Compose(new ServerCoreOptions(
+            new ServerConversations(provider, provider, Peek: null, Windows: null, provider, provider, provider, provider, provider, provider, provider, provider),
+            new ProtocolServices(Backend: provider, Contacts: provider, FrequentContacts: provider, Groups: provider, ReadState: provider, Settings: provider,
+                Deletion: provider, Media: provider, Typing: provider)
+            { RequiredProtocol = () => options.MultipleAccounts ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum },
+            provider, new FixedIdentity(LocalKey, world), shared, new MessageLink.Storage.HistoryDatabase(Data("history.db"), protector), new RunJournal(),
+            new ServerUnarchive(new PrivateState(new MessageLink.Storage.SqlitePrivateStateStore(Data("Server", "state.db"), protector), () => shared.ProfileAsync())),
+            new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(Data("scheduled-files.db"), protector)), syncStore, Data("Server", "uploads"),
+            new SavedPhotos(new MessageLink.Storage.SavedPhotoStore(Data("saved-photos.db"), protector), () => provider, log), hermes,
+            parts => () =>
+            {
+                served ??= Task.Run(() => parts.Identity.ReadAsync()).GetAwaiter().GetResult();
+                var built = SampleState(served, hermes, parts.Repeats);
+                return built with { Scopes = built.Scopes.Concat(world.AddedAccounts.Select(a => new ScopeState(ProviderScopes.OfChat(a.Id)!, true, true, CanSave: true))).ToArray() };
+            },
+            Version, log)
+        // The first walk soon, so a client sees the history filled while it is looked at.
+        { HistoryWalkDelay = TimeSpan.FromSeconds(2) });
+        var services = server.Services;
+        // --sync-fails and --sync-transfers: the same sync over the same history, refusing every list or holding fewer pages.
+        if (options.SyncFails || options.SyncTransfers != ConversationSync.MaxTransfers)
+            services = services with { ConversationSync = new ConversationSync(options.SyncFails ? new Unfinished(services.Chats!) : services.Chats!, syncStore, log, options.SyncTransfers) };
+        var identity = await server.Identity.ReadAsync().ConfigureAwait(false);
+        await SampleShared.SeedAsync(shared, identity.LocalKey ?? LocalKey, world).ConfigureAwait(false);
         // The server's repeats, in Hermes's threads only; one seeded on a new folder, weekdays at seven.
-        var repeats = hermes is null ? null : new ServerRepeats(shared, hermes, log: log);
-        var state = new StatePublisher(events, () =>
-        {
-            var built = SampleState(served, hermes, repeats is not null);
-            return built with { Scopes = built.Scopes.Concat(world.AddedAccounts.Select(a => new ScopeState(ProviderScopes.OfChat(a.Id)!, true, true, CanSave: true))).ToArray() };
-        }, write: log);
-        state.Start();
-        if (hermes is not null) hermes.Changed += (_, _) => state.Refresh();
-        await SampleShared.SeedAsync(shared, served.LocalKey ?? LocalKey, world).ConfigureAwait(false);
-        if (repeats is not null)
-        {
-            if ((await repeats.AllAsync().ConfigureAwait(false)).Count == 0)
-                await repeats.CreateAsync(new RepeatCreateParams("sample-repeat-seed", SampleHermes.DefaultChat, SampleHermes.RepeatText, MessageLink.Core.Messaging.RepeatRule.Weekdays, 7 * 60)).ConfigureAwait(false);
-            repeats.Start();
-        }
-        // The real server's schedule (ServerScheduledSends), over the sample's people: it keeps and fires Send later with every client closed, as a server does.
-        // And its record of every send refused or of unknown outcome (refused: rows) for every device, as ProtocolServer.Create keeps a server's.
-        var unsettled = new ServerUnsettledSends(shared, log: log);
-        unsettled.Serve(journal);
-        // Its files too (protocol 37), in the sample's own folder, so Send later with photos runs on a dev copy as on a server.
-        var uploads = new UploadStore();
-        var scheduledFiles = new MessageLink.Storage.ScheduledFileStore(Path.Combine(options.DataFolder, "scheduled-files.db"), protector);
-        var scheduled = new ServerScheduledSends(shared, provider, provider, provider, identity, journal, unsettled, new ServerScheduled(Files: scheduledFiles), log,
-            new ScheduledFilePorts(scheduledFiles, uploads, provider, provider));
-        var services = new ProtocolServices(Backend: provider, Chats: history is null ? provider : history, WholeHistory: history,
-            Peek: history, History: history,
-            ConversationSync: new ConversationSync(options.SyncFails ? new Unfinished(provider) : provider, new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(options.DataFolder, "sync.db"), protector), log, options.SyncTransfers),
-            Sender: history is null ? provider : history, Actions: history is null ? provider : history, ReadState: provider, Settings: provider,
-            Mutations: history is null ? provider : history, Deletion: provider,
-            Media: provider, Attachments: provider, AttachmentBatches: provider, Events: events, State: state, SharedState: shared, Uploads: uploads, Scheduled: scheduled,
-            Contacts: provider, FrequentContacts: provider, Groups: provider, FirstMessage: provider, Typing: provider, TypingFeed: new TypingHub(provider, log),
-            HermesAccount: hermes is null ? null : new ServerHermesAccount(hermes, canConfigure: false), Repeats: repeats) { RequiredProtocol = () => options.MultipleAccounts ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
-        await scheduled.StartAsync().ConfigureAwait(false);
-        if (history is not null)
-        {
-            history.Start();
-            events.Start();
-        }
+        if (server.Repeats is { } repeats && (await repeats.AllAsync().ConfigureAwait(false)).Count == 0)
+            await repeats.CreateAsync(new RepeatCreateParams("sample-repeat-seed", SampleHermes.DefaultChat, SampleHermes.RepeatText, MessageLink.Core.Messaging.RepeatRule.Weekdays, 7 * 60)).ConfigureAwait(false);
         // The phone's own sample keeps a birthday message for Leo at eight; so does this one, made once a day (the same operation answers the same row, and one
         // sent or cancelled is never made again under it).
         var now = DateTimeOffset.Now;
         var eight = new DateTimeOffset(now.Date.AddHours(20), now.Offset);
         if (eight <= now) eight = eight.AddDays(1);
-        await scheduled.CreateAsync(new ScheduledCreateParams(SeedOperation + eight.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture),
+        await server.Scheduled.CreateAsync(new ScheduledCreateParams(SeedOperation + eight.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture),
             SampleWorld.Messenger("leo"), SeedText, eight)).ConfigureAwait(false);
         var pageBackups = options.Page ? SamplePage.Backups(options.DataFolder, protector, log) : null;
-        var network = await NetworkServer.StartAsync(options.Page ? SamplePage.With(services, options.DataFolder) : services, journal, "0.0.0-sample",
+        var network = await NetworkServer.StartAsync(options.Page ? SamplePage.With(services, options.DataFolder) : services, server.Journal, Version,
             new NetworkServerOptions(options.DataFolder, protector, log)
             {
                 BindAddress = options.BindAddress, Port = options.Port,
@@ -163,7 +136,7 @@ internal sealed class SampleHost : IAsyncDisposable
                 Reports = options.Page ? hermes : null,
             }).ConfigureAwait(false);
         if (pageBackups is not null) await SamplePage.SeedAsync(network, pageBackups).ConfigureAwait(false);
-        var host = new SampleHost(network, events, state, world, provider, shared, scheduled, say, history, hermes, repeats, hermesTyping);
+        var host = new SampleHost(network, server, world, provider, shared, say, hermes, hermesTyping);
         if (options.AutoApprove) network.Joins.Changed += () => _ = host.ApproveWaitingAsync();
         return host;
     }
@@ -203,18 +176,14 @@ internal sealed class SampleHost : IAsyncDisposable
     {
         await stop.CancelAsync().ConfigureAwait(false);
         await network.DisposeAsync().ConfigureAwait(false);
-        scheduled.Dispose();
-        repeats?.Dispose();
         await hermesTyping.CancelAsync().ConfigureAwait(false);
+        server.Dispose();
         if (hermes is not null)
         {
             await hermes.CloseAsync().ConfigureAwait(false);
             hermes.Dispose();
         }
         hermesTyping.Dispose();
-        state.Dispose();
-        events.Dispose();
-        history?.Dispose();
         Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
         stop.Dispose();
     }
@@ -245,8 +214,20 @@ internal sealed class SampleHost : IAsyncDisposable
         public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 
+    // The journal kept for this run alone, as the sample always kept it: a relaunch on the same folder answers no operation an earlier run took.
+    private sealed class RunJournal : IOperationJournalStore
+    {
+        private byte[]? blob;
+        public Task<byte[]?> ReadAsync() => Task.FromResult(Volatile.Read(ref blob));
+        public Task WriteAsync(byte[] value)
+        {
+            Volatile.Write(ref blob, value);
+            return Task.CompletedTask;
+        }
+    }
+
     // --sync-fails: each page says there is more and gives nowhere to go on from, so the conversation sync refuses ("Incomplete conversation list"),
-    // as a server's whose provider list cannot be read whole; chats.list reads the provider itself and answers.
+    // as a server's whose provider list cannot be read whole; chats.list reads the history itself and answers.
     private sealed class Unfinished(IChatReader inner) : IChatReader
     {
         public async Task<MessageLink.Core.Messaging.Page<MessageLink.Core.Messaging.ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)

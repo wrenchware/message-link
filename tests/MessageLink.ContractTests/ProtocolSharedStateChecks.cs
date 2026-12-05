@@ -261,7 +261,7 @@ internal static class ProtocolSharedStateChecks
         var gotten = Json(await Within(store.GetAsync(get)));
         Check(gotten == Json(await Within(proxy.GetAsync(get))) && gotten.Contains("T <&>", StringComparison.Ordinal), "state.get differs through the transport");
 
-        // A server without a shared state (the app's in-process server) says so, for every method.
+        // A host without a shared state says so, for every method.
         using var without = ProtocolRig.Start(new ProtocolServices(), "0.0.0-test");
         var none = new SharedStateProxy(without.Client);
         Check(await Catch(() => none.SyncAsync(new StateSyncParams())) is NotSupportedException && await Catch(() => none.GetAsync(get)) is NotSupportedException

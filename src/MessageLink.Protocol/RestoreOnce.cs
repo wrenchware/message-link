@@ -17,8 +17,8 @@ namespace MessageLink.Protocol;
 /// <item><see cref="End"/> is the end of the server's restore, however it ended: whatever it did not reach answers
 /// <c>skipped</c>, so a client never waits for a restore that will not come.</item>
 /// </list>
-/// A server with no restore of its own (the app's in-process server, a server started without <c>--restore</c>) has no
-/// slots: a client runs its own restore.
+/// A server with no restore of its own (one started without <c>--restore</c>) has no slots: a client runs its own
+/// restore.
 /// <para>
 /// An account added beside a provider's first has a slot of its own, <c>provider:key</c>, wherever the server owns the
 /// provider's: made when first named, so the server's restore of it runs once too.

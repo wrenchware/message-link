@@ -4,7 +4,7 @@ namespace MessageLink.Presentation.Services;
 /// A protected store some of whose rows other devices write as well: a client's replica of a Message Link server's shared state.
 /// The merges and the labels are each one row there, written by compare-and-set: each write goes with the rev its value was made from, and one
 /// that lost to another device's is made again by what holds the row in memory (its <see cref="ISharedRowFollower"/>), from the server's row and what this
-/// device changed since. The in-process app's and the loopback's <c>state.db</c> are not one, so nothing there changes.
+/// device changed since. The sample's <c>state.db</c> is not one, so nothing there changes.
 /// </summary>
 public interface ISharedRows
 {
@@ -41,8 +41,8 @@ public interface ISharedRows
 
     /// <summary>
     /// Keys whose value changed because of the server (another device's write, or a snapshot), raised once the store holds them, off the caller's thread. For what
-    /// keeps rows in memory that no follower holds (the composers' drafts): they read the new value from the store. Absent from the in-process and
-    /// loopback <c>state.db</c>, so nothing subscribes there.
+    /// keeps rows in memory that no follower holds (the composers' drafts): they read the new value from the store. Absent from the sample's
+    /// <c>state.db</c>, so nothing subscribes there.
     /// </summary>
     event EventHandler<IReadOnlyList<string>>? ServerChanged;
 

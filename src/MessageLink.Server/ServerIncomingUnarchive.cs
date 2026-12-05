@@ -11,8 +11,8 @@ namespace MessageLink.Server;
 /// <c>state.db</c> at the server's root), where its <c>incoming-unarchive</c> watermarks are kept. Never the shared
 /// state: that is no shared category, so no client ever holds or writes these rows.</param>
 /// <param name="Merges">The clients' merges, the server's shared state's row: an arrival in a conversation a merge
-/// shows returns the merge, whose archive is that row's. <see cref="ProtocolServer.Create"/> gives them to a server
-/// that keeps a shared state and an identity; one without a shared state has no merges.</param>
+/// shows returns the merge, whose archive is that row's. <see cref="ProtocolServer.Compose"/> gives them to every server;
+/// left out, there are no merges.</param>
 /// <param name="ArchivesHere">The archives Message Link keeps for a service that cannot archive from here (Instagram), the
 /// clients' <c>chatpref:</c> rows in the same shared state: an arrival lifts one older than it. Given with
 /// <paramref name="Merges"/>.</param>

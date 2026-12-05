@@ -27,7 +27,7 @@ public sealed record ScheduledSend(string Id, string ChatId, string Text, DateTi
     // each. Null when that could not be told. Kept after the older fields, since rows are built positionally.
     string? Scope = null,
     // Which hand-over this is: a server that fires for its clients writes n here, in the same save that marks the row Sending, and
-    // sends under the fixed id sched:<id>:<n>; a Send now of a not-sent row is attempt n + 1, a different id. 0 where nothing counts (the in-process app), and
+    // sends under the fixed id sched:<id>:<n>; a Send now of a not-sent row is attempt n + 1, a different id. 0 where nothing counts (a PC without a server), and
     // then not written at all, so a row there carries no such field.
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int Attempt = 0,
     // The photos and files it carries (protocol 37), kept sealed on the server that keeps the schedule (ScheduledFileStore), read by ScheduledFiles.IdOf. Only a server's

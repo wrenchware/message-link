@@ -169,14 +169,14 @@ internal static class ProtocolSpaceKeyChecks
         Check(await store.SyncAsync(new StateSyncParams()) is { Rows.Count: 1 });
         Check(File.Exists(folder.Store) && !File.Exists(folder.Space) && lines.Count("^space ") == 0, "a store without a space wrote one");
 
-        // The in-process identity is the live one, unwrapped: a pairing moves it, and no file is written anywhere.
+        // An identity given no space is the live one, unwrapped: a pairing moves it, and no file is written anywhere.
         var live = new Live(First);
-        IServerIdentity inProcess = live;
-        Check((await inProcess.ReadAsync()).LocalKey == First);
+        IServerIdentity unspaced = live;
+        Check((await unspaced.ReadAsync()).LocalKey == First);
         live.Key = Second;
-        Check((await inProcess.ReadAsync()).LocalKey == Second);
+        Check((await unspaced.ReadAsync()).LocalKey == Second);
         Check(Directory.EnumerateFiles(folder.Path, SharedSpace.FileName + "*", SearchOption.AllDirectories).Count() == 0);
-        Console.WriteLine("PASS A host given no space (the app's in-process and loopback hosts) never reads or writes space.protected, and the in-process identity serves the live key");
+        Console.WriteLine("PASS A store given no space never reads or writes space.protected, and an identity given none serves the live key");
     }
 
     // ---- A space file that cannot be read ----
@@ -349,11 +349,8 @@ internal static class ProtocolSpaceKeyChecks
     private static void Wiring()
     {
         var root = RepositoryRoot();
-        string Clean(string path) => Regex.Replace(File.ReadAllText(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar))), "//[^\\r\\n]*", "");
-        // Only ProtocolServer attaches a space, only for a server given a shared state, and only the two servers give
-        // one (ProtocolSharedStateChecks.Composition).
-        var host = Clean("src/MessageLink.Server/ProtocolServer.cs");
-        Check(host.Contains("if (options.SharedState is { } shared && identity is not null) identity = shared.AttachSpace(", StringComparison.Ordinal), "the host attaches its space otherwise");
+        // Only ProtocolServer attaches a space, and every server it assembles files its rows under one: asked of the
+        // composed servers and the sample (ServerCompositionChecks).
         foreach (var file in Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories))
         {
             var text = Regex.Replace(File.ReadAllText(file), "//[^\\r\\n]*", "");
@@ -363,7 +360,7 @@ internal static class ProtocolSpaceKeyChecks
             if (text.Contains("new SpaceIdentity(", StringComparison.Ordinal)) Check(name == "src/MessageLink.Server/SharedStateStore.cs", name + " serves a space key");
         }
         Check(!File.Exists(Path.Combine(root, "src", "MessageLink.App", "Services", "ProtocolSeams.Loopback.cs")), "the app hosts the protocol again");
-        Console.WriteLine("PASS Only a host given a shared state (the two servers) attaches a space; the app hosts none");
+        Console.WriteLine("PASS Only the server assembly attaches a space; the app hosts none");
     }
 
     private static string RepositoryRoot()

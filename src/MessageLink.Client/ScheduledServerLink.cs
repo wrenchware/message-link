@@ -23,9 +23,9 @@ namespace MessageLink.Client;
 /// </remarks>
 internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 {
-    // A row counts only under the key its own id gives it under this profile: the in-process schedule's whole-list row,
-    // the in-process app's own record of unsettled sends (refused:<H(profile, "unsettled")>, a list) and another
-    // profile's rows are not this server's for this client.
+    // A row counts only under the key its own id gives it under this profile: an older version's whole-list schedule
+    // row, its own record of unsettled sends (refused:<H(profile, "unsettled")>, a list) and another profile's rows are
+    // not this server's for this client.
     private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, ScheduledRowJson.Read, item => item.Id);
     private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedCategories.Refused, ReadUnsettled, send => send.OperationId);
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";

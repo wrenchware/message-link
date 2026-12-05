@@ -182,7 +182,7 @@ internal sealed class WindowPorts(Func<ServiceProvider?> container, Func<MainWin
     }
 
     // Heard when the identity this window draws with changed (a pairing, a sign-in, a first state that differs from the memory it started
-    // from), from any thread. The window's own in-process port raises nothing: it refreshes itself.
+    // from), from any thread. The sample's identity raises nothing.
     public event EventHandler? IdentityChanged
     {
         add { if (ServerIdentity is { } identity) identity.Changed += value; }

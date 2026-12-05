@@ -277,8 +277,9 @@ internal static partial class ServerScheduledChecks
 
     // ---- A server and its clients ----
 
-    /// <summary>A server as ProtocolServer.Create composes one: the shared state, the server's one journal over a store
-    /// that outlives it, the event log, the schedule.</summary>
+    /// <summary>The schedule and what it runs on, made here rather than by the server's assembly so a check can fail a key
+    /// read or stop the server between steps: the shared state, one journal over a store that outlives the server, the
+    /// event log, the schedule. ServerCompositionChecks holds the assembly to the same parts.</summary>
     private sealed class Host : IDisposable
     {
         private readonly Folder folder = new();
@@ -339,8 +340,8 @@ internal static partial class ServerScheduledChecks
             Store = new SharedStateStore(Path.Combine(folder.Path, "Server", SharedStateStore.FileName), new ClientProtector(), Lines.Add, Clock);
             var log = Log;
             IServerIdentity identity = new Identity(() => Scopes(), () => LiveKey());
-            // As ProtocolServer.Create attaches a server's store: the key is the pinned one, and the first row kept
-            // pins it.
+            // As every server attaches its store (ProtocolServer.Compose): the key is the pinned one, and the first row
+            // kept pins it.
             if (Spaced) identity = Store.AttachSpace(change => log.AppendShared(change), identity);
             else
                 Store.Attach(change => log.AppendShared(change), async _ =>
@@ -2247,12 +2248,8 @@ internal static partial class ServerScheduledChecks
             if (Clean(name).Contains("new ServerScheduled(", StringComparison.Ordinal))
                 Check(name is "src/MessageLink.Server/Composition/ServerComposition.cs", name + " gives a host a schedule");
         }
-        // Both servers' servers are given one: asked of the composed servers (ServerCompositionChecks). A server fires
-        // only with the shared state its rows are in and the identity they are filed under, says so in its state, and
-        // serves the commands.
-        var host = Clean("src/MessageLink.Server/ProtocolServer.cs");
-        Check(host.Contains("options.Scheduled is { } scheduledOptions && options.SharedState is { } rowsStore && identity is { } scheduledIdentity", StringComparison.Ordinal)
-            && host.Contains("FiresScheduled: scheduled is not null", StringComparison.Ordinal) && host.Contains("Scheduled: scheduled,", StringComparison.Ordinal));
+        // Every server fires its clients' scheduled sends, says so in its state and serves the commands: asked of the
+        // composed servers and the sample (ServerCompositionChecks).
         // Send later's client half is made in one place: the composed client's, which the window, the rigs and the
         // layout probe all take theirs from, so the window's wiring is the one the scheduled and interrupted suites
         // run.

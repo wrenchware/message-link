@@ -52,8 +52,7 @@ public sealed record ServerLogChunk(bool Exists, long Length, long Next, string 
 }
 
 /// <summary>
-/// The server's side of <c>host.logs</c>: the logs it keeps, by name. A server without one (the app's in-process
-/// server, the Windows server) answers not supported.
+/// The server's side of <c>host.logs</c>: the logs it keeps, by name. A host without one answers not supported.
 /// </summary>
 public interface IServerLogs
 {

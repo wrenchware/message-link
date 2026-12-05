@@ -28,28 +28,28 @@ public sealed record ServerIdentity(bool GooglePaired, string? LocalKey, IReadOn
 }
 
 /// <summary>
-/// The accounts' identities, for any client. In process it is computed from the backends and the Google session files;
-/// across the protocol it is read from the server's pushed state, with the last state known kept protected so a first
-/// frame never waits on the server.
+/// The accounts' identities, for any client. On a server it is computed from the backends and the Google session files;
+/// in a client it is read from the server's pushed state, with the last state known kept protected so a first frame
+/// never waits on the server.
 /// </summary>
 public interface IServerIdentity
 {
     /// <summary>Google Messages is paired, as the last answer says; read without a call.</summary>
     bool GooglePaired { get; }
 
-    /// <summary>The current identity. In process this reads the server's files; across the protocol it answers from the
-    /// last state, awaiting only this PC's own memory of it.</summary>
+    /// <summary>The current identity. On a server this reads its files; in a client it answers from the last state,
+    /// awaiting only this PC's own memory of it.</summary>
     Task<ServerIdentity> ReadAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// A sign-in finished or a service was added or removed here: the identity is read again now rather than at the
-    /// host's next look. In process this drops what the Google profile had kept; across the protocol it asks the server
-    /// to, and returns once this client's answer has caught up (or a short wait has passed). A server that follows its
-    /// own files also does this by itself, so a failure here only costs the wait.
+    /// host's next look. On a server this drops what the Google profile had kept; in a client it asks the server to, and
+    /// returns once this client's answer has caught up (or a short wait has passed). A server that follows its own files
+    /// also does this by itself, so a failure here only costs the wait.
     /// </summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
 
     /// <summary>The identity this client answers with changed, or was first heard. Raised on any thread. Never raised
-    /// by the in-process port, which the window refreshes itself.</summary>
+    /// by a server's own port, which follows its files instead.</summary>
     event EventHandler? Changed;
 }

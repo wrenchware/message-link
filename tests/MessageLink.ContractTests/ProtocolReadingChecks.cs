@@ -1345,9 +1345,7 @@ internal static class ProtocolReadingChecks
         Check(seams.Contains("new MessagingProxy(client, state, log: AppLog.Write)", StringComparison.Ordinal) && seams.Contains("new DirectoryProxy(client, state)", StringComparison.Ordinal)
             && seams.Contains("new MediaProxy(client, state,", StringComparison.Ordinal) && seams.Contains("new SearchProxy(client)", StringComparison.Ordinal)
             && seams.Contains("new TypingProxy(client, state)", StringComparison.Ordinal), "the loopback seams do not hand the reading proxies the client and the cache");
-        var hostSource = System.IO.File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server", "ProtocolServer.cs"));
-        Check(hostSource.Contains("new PrivateReadingServerReadState(messaging)", StringComparison.Ordinal) && hostSource.Contains("new PrivateReadingServerTyping(options.Typing)", StringComparison.Ordinal)
-            && hostSource.Contains("TypingFeed: typingHub", StringComparison.Ordinal), "the loopback host does not wire the reading seams");
+        // The servers' reading ports and typing feed: asked of the composed servers (ServerCompositionChecks).
         Check(seams.Contains("Typing = new TypingProxy(client, state),", StringComparison.Ordinal) && seams.Contains("ReadState = messaging,", StringComparison.Ordinal)
             && System.IO.File.ReadAllText(Path.Combine(app, "App.xaml.cs")).Contains("new PrivateReadingGate(PortSet(sp).ReadState, PortSet(sp).Typing", StringComparison.Ordinal),
             "the private-reading gate does not wrap the typing proxy under the switch");

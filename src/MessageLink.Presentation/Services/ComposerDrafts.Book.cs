@@ -658,7 +658,7 @@ public sealed partial class ComposerDrafts
     // is typed here reaches the other devices, and what they type reaches the conversations held here. The person typing now wins: an arriving draft never
     // replaces words in a box the caret is in, or that has been changed since it was loaded (the next save here simply overwrites the other device's); a
     // conversation not open here, or open and untouched, takes the newer draft. Staged attachments stay on the device (StagedByConversation).
-    // Everything below is bookkeeping for that and does nothing in the in-process app and the loopback, whose state.db shares nothing (hostRows is null):
+    // Everything below is bookkeeping for that and does nothing in the sample, whose state.db shares nothing (hostRows is null):
     // saves go through the same writes at the same moments there.
     // Conversations whose words were changed here since they were loaded or last saved (an open one stays until it is loaded again).
     private readonly HashSet<string> edited = [];
@@ -888,7 +888,7 @@ public sealed partial class ComposerDrafts
             foreach (var (id, taken) in snapshot)
             {
                 // Shared with a server: another device's draft may have been installed while the gate was held (ApplyRemoteDraftsAsync), so what was captured
-                // before waiting for it is the old words, and writing them would delete the new. Captured again here; in process nothing else changes memory.
+                // before waiting for it is the old words, and writing them would delete the new. Captured again here; with nothing shared, nothing else changes memory.
                 var draft = hostRows is null ? taken : CaptureDraft(id);
                 if (FiledUnder(id) is not { } profile) { var one = await KeepUnfiledAsync(id, draft); Note(id, one); kept &= one; continue; }
                 var skipped = Unchanged(profile, id, draft);

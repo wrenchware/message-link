@@ -24,8 +24,7 @@ public enum SpacePin
 /// whatever its own Google pairing says later, because every shared row's key is a one-way digest of the profile made
 /// from it: a server that paired Google itself would otherwise get another key and orphan every row. Only a server's
 /// <see cref="SharedStateStore"/> has one, and only once the server attaches it
-/// (<see cref="SharedStateStore.AttachSpace"/>), so the app's in-process and loopback hosts never read or write the
-/// file.
+/// (<see cref="SharedStateStore.AttachSpace"/>).
 /// </summary>
 /// <remarks>
 /// <para><b>Pinned at the first write, not the first key served.</b> A key served while the store holds no row files

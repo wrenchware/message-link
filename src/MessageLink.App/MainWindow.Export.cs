@@ -97,8 +97,8 @@ public sealed partial class MainWindow
         finally { exporting = false; }
     }
 
-    // Each conversation as the server holds it, read from its copy alone (protocol 33). Null when the server cannot answer so (one below 33, the app's own
-    // in-process host, a read that failed): the export then writes what the window has loaded, and says so.
+    // Each conversation as the server holds it, read from its copy alone (protocol 33). Null when the server cannot answer so (one below 33, a read that
+    // failed): the export then writes what the window has loaded, and says so.
     private static async Task<List<ExportPart>?> ReadHeldAsync(IReadOnlyList<ChatSummary> members)
     {
         if (App.Ports.ExportReader is not { Available: true } reader) return null;

@@ -238,7 +238,7 @@ internal static class ProtocolIdentityChecks
         // A server that sends no identity changes nothing, even with a state.
         cache.Apply(StateWith(null));
         Check(!client.GooglePaired && Json(await client.ReadAsync()) == Json(ServerIdentity.Unknown) && cache.Identity is null);
-        // A cache primed with the host's first state (the in-process loopback) answers at once, with no memory to read.
+        // A cache primed with the host.s first state answers at once, with no memory to read.
         var identity = new ServerIdentity(true, Paired, [new(MessengerModels.Account, MessengerScope)]);
         var primed = new ServerStateCache();
         primed.Apply(StateWith(identity));

@@ -187,18 +187,18 @@ internal static class ServerUnarchiveChecks
         public EventLog Log { get; }
         public MemoryState State { get; }
         /// <param name="merges">The server's shared state, whose merges row it reads and returns an archived merge in, as
-        /// ProtocolServer.Create gives a server's; without one there are no merges.</param>
+        /// every server's assembly gives it (ProtocolServer.Compose); without one there are no merges.</param>
         public Host(Provider provider, MemoryState? state = null, SharedStateStore? merges = null)
         {
             Provider = provider;
             State = state ?? new MemoryState();
             Journal = new OperationJournal(log: Add);
-            // As ProtocolServer.Create composes a server's: the incoming unarchive in the log's source, asking through
-            // the server's one journal.
+            // As every server's assembly has it (ProtocolServer.Compose): the incoming unarchive in the log's source,
+            // asking through the server's one journal.
             var options = new ServerUnarchive(new PrivateState(State, new Tokens()),
                 Merges: merges is null ? null : new SharedMergeMembership(merges), ArchivesHere: merges is null ? null : new SharedArchivesHere(merges));
             Log = new EventLog(ServerIncomingUnarchive.Over(Feed, provider, provider, Journal, options, Add));
-            // The state a client reads before any event, saying what ProtocolServer.Create's would.
+            // The state a client reads before any event, saying what a server's would.
             Log.AppendState(new ServerState([], new(false, false, false, MessengerEncryption.Unknown), new(false, false, null, null),
                 new(false, false, false, false, null, null, false), [], [], new ServerLimits(UnarchivesChats: true),
                 new TypingState(), new AccountRevisions()));
@@ -731,11 +731,8 @@ internal static class ServerUnarchiveChecks
         var app = Clean("src/MessageLink.App/App.xaml.cs") + Clean("src/MessageLink.App/App.Protocol.cs");
         Check(!app.Contains("IncomingMessageUnarchiver", StringComparison.Ordinal) && app.Contains("new NotificationRealtimeFeed(", StringComparison.Ordinal),
             "the window returns conversations to the inbox itself");
-        // The server says it does, for apps installed from before, whenever it runs it.
-        Check(Clean("src/MessageLink.Server/ProtocolServer.cs") is var host && host.Contains("unarchivesChats = true;", StringComparison.Ordinal)
-            && host.Contains("UnarchivesChats: unarchivesChats,", StringComparison.Ordinal));
-        // A server given a shared state and an identity reads the merges for its unarchive; the two servers give both.
-        Check(host.Contains("Merges = new SharedMergeMembership(rows),", StringComparison.Ordinal));
+        // Every server runs it over its shared state's merges and says so in its state, for apps installed from before:
+        // asked of the composed servers and the sample (ServerCompositionChecks).
         // Only the two servers give their host one; the app hosts nothing.
         foreach (var file in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src"), "*.cs", SearchOption.AllDirectories))
         {

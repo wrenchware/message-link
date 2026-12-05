@@ -51,7 +51,7 @@ public sealed class InterruptedSends : IDisposable
     // session is the outbox's to settle; this is for one carried from an earlier run whose id the connection was asked about.
     // An answer changes the carried list the interface reads, so it is applied on dispatcher, which is required with outcomes.
     // server: the server's own record of sends it made for its clients that may not have gone (refused: rows): drawn beside the carried ones, and dismissed on the
-    // server for every device. A client of a server gives it; the in-process app and the loopback do not, and nothing here changes for them.
+    // server for every device. A client of a server gives it; the sample does not, and nothing here changes for it.
     public InterruptedSends(Outbox outbox, IMessageSender sender, PrivateState? state = null, IOperationOutcomes? outcomes = null, IUiDispatcher? dispatcher = null,
         IServerUnsettledLink? host = null)
     {

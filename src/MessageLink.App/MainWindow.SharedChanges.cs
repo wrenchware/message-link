@@ -10,7 +10,7 @@ public sealed partial class MainWindow
 {
     private void InitializeSharedChanges()
     {
-        // The in-process app and the loopback register none, so nothing below is attached for them.
+        // The sample registers none, so nothing below is attached for it.
         if (App.Ports.SharedListChanges is not { } shared) return;
         var chats = Chats;
         shared.Attach(new UiDispatcher(), chats, rows =>

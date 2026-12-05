@@ -744,8 +744,7 @@ Hermes's Docker image (v0.23.1) has `python3` 3.14.9 on the PATH, which `ml-repo
 Hermes is set up on the server's page, on Windows and Linux servers alike; protocol 28 and later manage accounts there.
 The page offers "Add an assistant" (see Adding an assistant below), or setting Hermes up by hand under "Change
 assistants". "Connect Hermes" (`/hermes/connect`) walks through both. The Store listing and the website leave Hermes to
-the in-app guide. Only a development build's in-process host takes Hermes settings in Settings. The apps show Hermes
-only once a profile exists.
+the in-app guide. The apps show Hermes only once a profile exists.
 
 #### Reports
 

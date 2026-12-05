@@ -7,12 +7,12 @@ namespace MessageLink.Server;
 /// <summary>
 /// The originals of the saved messages' photos, kept by the server for every device (protocol 8). A device that saves a
 /// message writes its row into the shared state; the server, which is always there, keeps the full-size copy of each
-/// photo in the row through its own <see cref="SavedPhotos"/> (the same one the in-process app keeps on its PC: read
-/// once through the media reader as opening it would read it, kept once however many saved messages show it, within the
-/// same 1 GB), and lets it go when the row is deleted. A device then opens a saved photo as it opens any photo, by
-/// <c>media.read</c>, and the server's <c>MediaRouter</c> answers from this copy before it asks the service. Nothing is
-/// sent to any device ahead of that, so a device fetches an original only when one is shown or opened; and none keeps a
-/// copy of its own (a client connected at 8 skips its own, SavedMessages).
+/// photo in the row through its own <see cref="SavedPhotos"/> (read once through the media reader as opening it would
+/// read it, kept once however many saved messages show it, within the same 1 GB), and lets it go when the row is
+/// deleted. A device then opens a saved photo as it opens any photo, by <c>media.read</c>, and the server's
+/// <c>MediaRouter</c> answers from this copy before it asks the service. Nothing is sent to any device ahead of that,
+/// so a device fetches an original only when one is shown or opened; and none keeps a copy of its own (a client
+/// connected at 8 skips its own, SavedMessages).
 /// </summary>
 /// <remarks>
 /// <para><b>Why not rows or a new method.</b> A shared row is read in full by every device that syncs, and a value is

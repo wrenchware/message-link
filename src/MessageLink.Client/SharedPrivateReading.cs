@@ -7,8 +7,8 @@ namespace MessageLink.Client;
 
 /// <summary>
 /// The private reading choice as one setting for every device (it is a promise to the other person, not a device
-/// setting), in a client of a server (<c>local</c> and <c>remote</c>) only. The in-process app and the loopback never
-/// make one: their choice is <c>app-preferences.json</c> and the gate reads it.
+/// setting), in a client of a server (<c>local</c> and <c>remote</c>) only. The sample never makes one: its choice is
+/// <c>app-preferences.json</c> and the gate reads it.
 /// </summary>
 /// <remarks>
 /// <para><b>Where the choice is read from</b>, decided at each moment from what the replica knows of its server
@@ -18,7 +18,7 @@ namespace MessageLink.Client;
 /// service is private unless its row (<see cref="SharedCategories.PrivateReadingKey"/>) says it is not. <b>No row means
 /// private</b>, the same as an unreadable one. A change made in Settings writes that service's row, and another
 /// device's change arrives as a row. Every choice made this way is also kept in this app's saved choice
-/// (<c>app-preferences.json</c>), so a rollback, a server older than 7 or the in-process app finds the last shared
+/// (<c>app-preferences.json</c>), so a rollback or a server older than 7 finds the last shared
 /// answer there and not a stale one.</item>
 /// <item><b>Files</b> (the server is older than 7): this device's own saved choice, and a change made here is saved
 /// there. A service is private if the saved choice or its last shared row says so; a change made here is also written
@@ -336,9 +336,9 @@ internal sealed class SharedPrivateReading : IDisposable
             : !rows.TryGetValue(service, out var state) || state.Explicit != false)];
     }
 
-    // The shared answer, kept in this app's saved choice as well: the in-process app, a server older than 7 and a
-    // rollback read it from there, and a stale "not private" kept there would be a receipt they sent on the strength of
-    // an answer the other devices no longer hold.
+    // The shared answer, kept in this app's saved choice as well: a server older than 7 and a rollback read it from
+    // there, and a stale "not private" kept there would be a receipt they sent on the strength of an answer the other
+    // devices no longer hold.
     private void Mirror(IReadOnlyCollection<ReadService> on)
     {
         var word = string.Join("|", PrivateReading.All.Where(on.Contains).Select(PrivateReading.Word));

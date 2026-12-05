@@ -8,7 +8,7 @@ namespace MessageLink.Server;
 /// <summary>
 /// A server's <c>snoozes.*</c>: the <c>snooze:</c> rows of its shared state, which every client of version 3 reads from
 /// its replica instead of asking, so a client of version 2 (which still asks) and one of version 3 see the same
-/// snoozes. Only a server composes this; the app's in-process host and the loopback keep the snooze files.
+/// snoozes. Only a server composes this.
 /// </summary>
 /// <remarks>
 /// The server's own <c>ChatSnoozes-v1</c> files, which served <c>snoozes.*</c> before protocol 3, are taken into rows

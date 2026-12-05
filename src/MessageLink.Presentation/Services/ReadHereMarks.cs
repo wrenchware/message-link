@@ -22,7 +22,7 @@ namespace MessageLink.Presentation.Services;
 /// so a private read on one device clears the row's bold on the others; each change made again over another device's row is made by the same rule it was
 /// made by here: a mark is the later moment per conversation, then the cap, and dropping a mark is made again only over a mark no newer than the one
 /// dropped, so a read made on another device meanwhile stays. Over a replica the row is written at most once in <see cref="DefaultWriteDelay"/> however many marks
-/// come (it is the whole row, up to the cap). The in-process app and the loopback keep a store of their own, with the same rules and nothing shared.</para>
+/// come (it is the whole row, up to the cap). The sample keeps a store of its own, with the same rules and nothing shared.</para>
 /// </remarks>
 public sealed class ReadHereMarks
 {

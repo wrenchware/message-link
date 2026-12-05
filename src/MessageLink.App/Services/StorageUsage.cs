@@ -103,7 +103,7 @@ internal static class StorageUsage
         // The stills a client of a Message Link Server makes from videos (Server\video-stills.db, ClientVideoStills): pictures kept for quick display, as media.db's are, and
         // cleared with them.
         if (parts.Length == 2 && Is(parts[0], "Server") && IsDatabaseFile(name, ClientVideoStills.FileName)) return Media;
-        // The client modes' replica of each server's shared state (Replica\<server id>\state.db) holds what state.db holds in process.
+        // The client modes' replica of each server's shared state (Replica\<server id>\state.db) holds what state.db holds without a server.
         if (parts.Length == 3 && Is(parts[0], "Replica") && IsDatabaseFile(name, "state.db")) return State;
         // Messenger's helper keeps each account's history in its own folder; an older build kept one beside them.
         if (Is(parts[0], "Messenger") && IsDatabaseFile(name, "messages.db") &&

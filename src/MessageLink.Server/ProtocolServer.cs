@@ -10,10 +10,11 @@ using MessageLink.Protocol;
 namespace MessageLink.Server;
 
 /// <summary>
-/// What a server is given: the backends it serves, and the few things only its platform can supply. What is
-/// Windows-only (the state protector, the photo re-encoder) is already inside the backends as a port;
-/// <see cref="Snoozes"/> is the one store the server serves directly, and how it is protected is the platform's
-/// business.
+/// What a server is given: the backends it serves, the stores every server keeps, and the few things only its platform
+/// can supply. What is Windows-only (the state protector, the photo re-encoder) is already inside the backends as a
+/// port; <see cref="Snoozes"/> is the one store the server serves directly, and how it is protected is the platform's
+/// business. Every server has each positional part, so a host that leaves one out does not build. The init-only parts
+/// are what only some servers have; one left null serves none.
 /// </summary>
 /// <param name="ProviderFeed">Every provider's events as one feed, which the server runs once into its event
 /// log.</param>
@@ -22,73 +23,110 @@ namespace MessageLink.Server;
 /// <param name="Log">The server's log; every line any part of the server writes goes through it.</param>
 /// <param name="Diagnostics">The server's helpers and cache sizes, served as <c>host.diagnostics</c>.</param>
 /// <param name="ServerTokens">The store the backends read the Google profile through
-/// (<c>BackendServices.ServerTokensKey</c>); with it the server puts the identities (Google paired, the local key, the
-/// saved-message scopes) in its state.</param>
-/// <param name="JournalStore">Where the operation journal keeps itself across a restart. Null (the app's in-process
-/// server, which dies with its client) keeps it in memory only.</param>
-/// <param name="KeptHistory">The kept history behind <c>search.query</c>'s kept source and <c>search.warmKept</c>; null
-/// where the server keeps none.</param>
+/// (<c>BackendServices.ServerTokensKey</c>); the server puts the identities read through it (Google paired, the local
+/// key, the saved-message scopes) in its state.</param>
+/// <param name="JournalStore">Where the operation journal keeps itself across a restart.</param>
 /// <param name="IncomingCards">What <c>media.requestCard</c> asks (it needs the Google archive, which the composition
-/// root holds). Null answers not supported.</param>
-/// <param name="UploadFolder">Where files on their way to a send spill, encrypted under a key that lives only in this
-/// run (<see cref="UploadStore"/>). Null keeps them in memory, as the app's in-process server does.</param>
-/// <param name="Restores">The server's own launch restore, when it has one (a server started with <c>--restore</c>): a
-/// client's restore of a provider it covers answers the server's. Null for a server that restores nothing
-/// itself.</param>
+/// root holds).</param>
 /// <param name="ClientState">What the host knows of its clients (<c>client.state</c>); the same object the backends
-/// read presence, busy, private reading and link previews through. Without one the host serves no
-/// <c>client.state</c>.</param>
-/// <param name="Unavailable">What the server serves in place of the providers it does not run. Null runs all
-/// four.</param>
-/// <param name="SharedState">The shared state behind <c>state.*</c>: a server's <c>Server\shared.db</c>, filed under
-/// the key pinned beside it in <c>Server\space.protected</c>, which the server then serves as its <c>LocalKey</c>. Null
-/// (the app's in-process server, whose window keeps its own state) serves none, makes neither file, and serves the live
-/// key.</param>
-/// <param name="IncomingUnarchive">Given (the two servers), the server returns an archived conversation to the inbox
-/// when a message arrives in it, once for all its clients, and they do not (<see cref="ServerIncomingUnarchive"/>).
-/// Null (the app's in-process server, whose window does it) runs none.</param>
-/// <param name="Scheduled">Given (the two servers), with a shared state and an identity, the server keeps its clients'
-/// scheduled sends and fires them itself, with every client closed, and serves <c>scheduled.*</c>
-/// (<see cref="ServerScheduledSends"/>). Null (the app's in-process host and the loopback, whose window keeps and fires
-/// its own schedule) fires none.</param>
-/// <param name="RemoteSignIn">Given (the Linux server run with Google Messages and a headed browser), the host signs
-/// Google Messages in in a browser of its own, shown on the server's page. Null offers none.</param>
-/// <param name="BrowserOutOfDate">Given (the Linux server run with its own Chrome), asked every time the state is built
-/// whether that Chrome has gone unrenewed past its age (protocol 14), whether or not the sign-in in it is offered.
-/// Null, and the sign-in port's own answer, say nothing.</param>
-/// <param name="VoiceRemoteSignIn">Given (the Linux server run with its own Chrome), the host signs Google Voice in in
-/// that Chrome on a profile of the account's own, shown on the server's page (<c>accounts.voice.remoteSignIn</c>,
-/// protocol 15), and says so in its state. Null serves no such method and says nothing.</param>
-/// <param name="SavedPhotos">Given with a shared state (the two servers), the host keeps the originals of its clients'
-/// saved messages' photos itself and serves them to whichever device opens one (<see cref="ServerSavedPhotos"/>). Null
-/// (the app's in-process server, whose window keeps its own) keeps none.</param>
-/// <param name="AccountLocks">Given (the Linux server), each provider's lifecycle lock
-/// (<see cref="RestoreOnce.Messenger"/>, <see cref="RestoreOnce.Instagram"/>), the one its start's restore and a
-/// removal on the page take: the Messenger and Instagram ports and their helper restarts are served behind it
-/// (LockedAccounts). Null serves them as they are.</param>
-/// <param name="Logs">Given (the Linux server), the server gives its own logs, by a name from a fixed list, to any
-/// paired device (<c>host.logs</c>, protocol 18). Null serves none.</param>
-/// <param name="Admin">Given (the Linux server), the server serves its status, its accounts and their removal
-/// (<c>host.status</c>, <c>host.accounts</c>, <c>host.removeAccount</c>, protocol 20). Null serves none.</param>
-/// <param name="WholeHistory">Given (the two servers), the server keeps every conversation whole in this store
+/// read presence, busy, private reading and link previews through.</param>
+/// <param name="UploadFolder">Where files on their way to a send spill, encrypted under a key that lives only in this
+/// run (<see cref="UploadStore"/>).</param>
+/// <param name="Restores">The server's own launch restore: a client's restore of a provider it covers answers the
+/// server's.</param>
+/// <param name="SharedState">The shared state behind <c>state.*</c>: <c>Server\shared.db</c>, filed under the key pinned
+/// beside it in <c>Server\space.protected</c>, which the server then serves as its <c>LocalKey</c>.</param>
+/// <param name="IncomingUnarchive">The server returns an archived conversation to the inbox when a message arrives in
+/// it, once for all its clients (<see cref="ServerIncomingUnarchive"/>), with its watermarks in these rows.</param>
+/// <param name="SavedPhotos">The originals of its clients' saved messages' photos, which the host keeps itself and
+/// serves to whichever device opens one (<see cref="ServerSavedPhotos"/>).</param>
+/// <param name="Scheduled">The server keeps its clients' scheduled sends and fires them itself, with every client
+/// closed, and serves <c>scheduled.*</c> (<see cref="ServerScheduledSends"/>).</param>
+/// <param name="AccountLocks">Each provider's lifecycle lock (<see cref="RestoreOnce.Messenger"/>,
+/// <see cref="RestoreOnce.Instagram"/>), the one its start's restore and a removal on the page take: the Messenger and
+/// Instagram ports and their helper restarts are served behind it (LockedAccounts).</param>
+/// <param name="Logs">The server gives its own logs, by a name from a fixed list, to any paired device
+/// (<c>host.logs</c>, protocol 18).</param>
+/// <param name="Admin">The server serves its status, its accounts and their removal (<c>host.status</c>,
+/// <c>host.accounts</c>, <c>host.removeAccount</c>, protocol 20).</param>
+/// <param name="ConversationSyncStore">Where the conversation list's revisions are kept (protocol 23), so a phone's sync
+/// after a restart is a delta.</param>
+/// <param name="WholeHistory">The server keeps every conversation whole in this store
 /// (<see cref="ConversationHistory"/>), answers its clients' history reads from it and serves <c>history.*</c>
-/// (protocol 24). Null (the app's in-process host and the loopback) keeps none and reads the services directly.</param>
-/// <param name="Backup">Given (the Linux server), the server serves its own backup (<c>server.backup.*</c>, protocol
-/// 26). Null serves none.</param>
-/// <param name="MetaRemoteSignIn">Given (the Linux server run with its own Chrome), the host signs Messenger and
-/// Instagram in in that Chrome on a throwaway profile, shown on the server's page (<c>accounts.remoteSignIn</c>,
-/// protocol 27), and says which in its state. Null serves neither and says nothing.</param>
+/// (protocol 24).</param>
+/// <param name="Backup">The server serves its own backup (<c>server.backup.*</c>, protocol 26).</param>
+/// <param name="HelperCells">What opens the cells Messenger's helper seals in its kept history.</param>
+/// <param name="Hermes">Hermes as the server's page sets it up; its repeats are the server's.</param>
+/// <param name="Tailnet">The way out through the server's tailnet door, which the door opens for each of its
+/// runs.</param>
 internal sealed record ProtocolServerOptions(
     MessagingRouter Messaging, DirectoryRouter Directory, MediaRouter Media, TypingRouter Typing,
     GoogleMessagesBackend Google, GoogleMediaBackend GoogleMedia, MessengerBackend Messenger, InstagramBackend Instagram, GoogleVoiceAccounts VoiceAccounts,
     IRealtimeFeed ProviderFeed, IChatSnoozes Snoozes, string Version, Action<string> Log, IServerDiagnostics Diagnostics, GoogleSignInKeeper Keeper, ProviderAccounts Accounts,
-    IAccessTokenStore? ServerTokens = null, IOperationJournalStore? JournalStore = null, IKeptHistorySearch? KeptHistory = null, IIncomingCards? IncomingCards = null,
-    ServerClientState? ClientState = null, string? UploadFolder = null, RestoreOnce? Restores = null, ServerUnavailablePorts? Unavailable = null,
-    SharedStateStore? SharedState = null, ServerUnarchive? IncomingUnarchive = null, SavedPhotos? SavedPhotos = null, ServerScheduled? Scheduled = null,
-    IRemoteSignInHost? RemoteSignIn = null, Func<bool>? BrowserOutOfDate = null, IRemoteSignInHost? VoiceRemoteSignIn = null,
-    Func<string, SemaphoreSlim>? AccountLocks = null, IServerLogs? Logs = null, IServerAdmin? Admin = null, IPrivateStateStore? ConversationSyncStore = null,
-    MessageLink.Storage.HistoryDatabase? WholeHistory = null, IServerBackup? Backup = null, IRemoteCookieSignInHost? MetaRemoteSignIn = null, IHelperCellUnprotector? HelperCells = null,
-    MessageLink.App.Services.Hermes.HermesBackend? Hermes = null, TailnetOutbound? Tailnet = null);
+    IAccessTokenStore ServerTokens, IOperationJournalStore JournalStore, IncomingCardRequester IncomingCards, ServerClientState ClientState, string UploadFolder,
+    RestoreOnce Restores, SharedStateStore SharedState, ServerUnarchive IncomingUnarchive, SavedPhotos SavedPhotos, ServerScheduled Scheduled,
+    Func<string, SemaphoreSlim> AccountLocks, IServerLogs Logs, IServerAdmin Admin, IPrivateStateStore ConversationSyncStore,
+    MessageLink.Storage.HistoryDatabase WholeHistory, IServerBackup Backup, IHelperCellUnprotector HelperCells,
+    MessageLink.App.Services.Hermes.HermesBackend Hermes, TailnetOutbound Tailnet)
+{
+    /// <summary>What the server serves in place of the providers it does not run (the Linux server). Null runs all
+    /// four.</summary>
+    public ServerUnavailablePorts? Unavailable { get; init; }
+    /// <summary>The kept history behind <c>search.query</c>'s kept source and <c>search.warmKept</c>, in the helper's
+    /// own store (the Linux server). Null searches the default one.</summary>
+    public IKeptHistorySearch? KeptHistory { get; init; }
+    /// <summary>Given (the Linux server run with Google Messages and a headed browser), the host signs Google Messages
+    /// in in a browser of its own, shown on the server's page.</summary>
+    public IRemoteSignInHost? RemoteSignIn { get; init; }
+    /// <summary>Given (the Linux server run with its own Chrome), asked every time the state is built whether that
+    /// Chrome has gone unrenewed past its age (protocol 14), whether or not the sign-in in it is offered. Null, and the
+    /// sign-in port's own answer, say nothing.</summary>
+    public Func<bool>? BrowserOutOfDate { get; init; }
+    /// <summary>Given (the Linux server run with its own Chrome), the host signs Google Voice in in that Chrome on a
+    /// profile of the account's own, shown on the server's page (<c>accounts.voice.remoteSignIn</c>, protocol 15), and
+    /// says so in its state.</summary>
+    public IRemoteSignInHost? VoiceRemoteSignIn { get; init; }
+    /// <summary>Given (the Linux server run with its own Chrome), the host signs Messenger and Instagram in in that
+    /// Chrome on a throwaway profile, shown on the server's page (<c>accounts.remoteSignIn</c>, protocol 27), and says
+    /// which in its state.</summary>
+    public IRemoteCookieSignInHost? MetaRemoteSignIn { get; init; }
+}
+
+/// <summary>
+/// The ports the server's own parts read and write conversations through: the whole history is made over them, the
+/// incoming unarchive asks <see cref="Settings"/> and <see cref="Sender"/>, a scheduled send reads
+/// <see cref="Chats"/>, files and a first message are read back into the history, and <see cref="Typing"/> feeds the
+/// typing hub. The real server gives its routers; the sample server its made-up people.
+/// </summary>
+/// <param name="Peek">Null where nothing answers a peek: the history then reads whole pages.</param>
+/// <param name="Windows">Null where nothing reads a window around a message: the history then reads pages.</param>
+internal sealed record ServerConversations(IChatReader Chats, IMessageSender Sender, IMessagePeek? Peek, IHistoryWindowReader? Windows, IMessageActions Actions,
+    IMessageMutations Mutations, IHistoryFacts Facts, IChatSettingsBackend Settings, IAttachmentBackend Attachments, IAttachmentBatchBackend Batches,
+    IFirstMessageStarter FirstMessage, ITypingService Typing);
+
+/// <summary>
+/// What <see cref="ProtocolServer.Compose"/> assembles a server from. The real server (<see cref="ProtocolServer.Create"/>)
+/// and the sample server both come through it, so the parts every server keeps are wired in one place.
+/// </summary>
+/// <param name="Ports">What the server serves besides its own parts: accounts, contacts, media, the host's
+/// administration. The ports <see cref="ProtocolServer.Compose"/> fills are replaced.</param>
+/// <param name="Identity">The accounts' identities; the shared state is filed under the space key pinned beside
+/// them.</param>
+/// <param name="State">The server's state, built from the parts the assembly made (<see cref="ServerParts"/>).</param>
+/// <param name="Hermes">Null for a server without Hermes (the sample run as one before protocol 31): no account and no
+/// repeats.</param>
+internal sealed record ServerCoreOptions(ServerConversations Conversations, ProtocolServices Ports, IRealtimeFeed ProviderFeed, IServerIdentity Identity,
+    SharedStateStore SharedState, MessageLink.Storage.HistoryDatabase WholeHistory, IOperationJournalStore JournalStore, ServerUnarchive IncomingUnarchive,
+    ServerScheduled Scheduled, IPrivateStateStore ConversationSyncStore, string UploadFolder, SavedPhotos SavedPhotos,
+    MessageLink.App.Services.Hermes.HermesBackend? Hermes, Func<ServerParts, Func<ServerState>> State, string Version, Action<string> Log)
+{
+    /// <summary>How long after starting the history's first walk begins; null keeps the history's own.</summary>
+    public TimeSpan? HistoryWalkDelay { get; init; }
+}
+
+/// <summary>What a server's state is built from, once the assembly has made it: the identity with its space attached,
+/// Hermes's account as clients see it, and whether repeats are kept.</summary>
+internal sealed record ServerParts(IServerIdentity Identity, IHermesAccount? Hermes, bool Repeats);
 
 /// <summary>
 /// The ports a server serves in place of the providers it does not run (the Linux server: Google Messages, Google Voice
@@ -115,42 +153,24 @@ internal sealed class ProtocolServer : IDisposable
 {
     private readonly UploadStore uploads;
     private readonly TypingHub typingHub;
-    private readonly BackendCaughtUp caughtUp;
+    private readonly ServerSavedPhotos savedPhotos;
+    private readonly ConversationHistory history;
+    // The providers' catch-ups, which only the real server announces.
+    private BackendCaughtUp? caughtUp;
 
-    private readonly IServerIdentity? identity;
-
-    private readonly ServerScheduledSends? scheduled;
-
-    private ServerRepeats? repeats;
     /// <summary>Hermes as the server's page sets it up: the backend itself, since a server's clients may not
     /// (ServerHermesAccount). Null where Hermes does not run.</summary>
-    internal IHermesAccount? HermesSetup { get; private init; }
+    internal MessageLink.App.Services.Hermes.HermesBackend? HermesSetup { get; }
     /// <summary>The way out through the server's tailnet door, which the door opens for each of its runs (TailnetDoor).
     /// Null where no server composed it.</summary>
-    internal TailnetOutbound? Tailnet { get; private init; }
-    private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads, TypingHub typingHub,
-        BackendCaughtUp caughtUp, IServerIdentity? identity, ServerScheduledSends? scheduled, ServerSavedPhotos? savedPhotos, ConversationHistory? history)
+    internal TailnetOutbound? Tailnet { get; private set; }
+
+    private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads,
+        TypingHub typingHub, IServerIdentity identity, ServerScheduledSends scheduled, ServerRepeats? repeats, ServerSavedPhotos savedPhotos, ConversationHistory history,
+        MessageLink.App.Services.Hermes.HermesBackend? hermes)
     {
-        Services = services; Version = version; EventLog = eventLog; StatePublisher = statePublisher; Journal = journal; this.uploads = uploads; this.typingHub = typingHub; this.caughtUp = caughtUp;
-        this.identity = identity; this.scheduled = scheduled; this.savedPhotos = savedPhotos; this.history = history;
-    }
-
-    private readonly ServerSavedPhotos? savedPhotos;
-
-    private readonly ConversationHistory? history;
-
-    /// <summary>
-    /// Reads the identity again now and puts it in the state before this returns, for a client in this process whose
-    /// window just saw a sign-in finish or a service come or go (the server also follows its files, but only at its
-    /// next look). Returns what the state now says, or none when this server has no identity.
-    /// </summary>
-    public async Task<ServerIdentity?> RefreshIdentityAsync(CancellationToken cancellationToken = default)
-    {
-        if (identity is null) return null;
-        await identity.RefreshAsync(cancellationToken);
-        // On the pool: the build reads the Google profile from a file, and the caller may be the interface thread.
-        await Task.Run(() => StatePublisher.Refresh(), cancellationToken);
-        return StatePublisher.Latest?.State.Identity;
+        Services = services; Version = version; EventLog = eventLog; StatePublisher = statePublisher; Journal = journal; this.uploads = uploads; this.typingHub = typingHub;
+        Identity = identity; Scheduled = scheduled; Repeats = repeats; this.savedPhotos = savedPhotos; this.history = history; HermesSetup = hermes;
     }
 
     public ProtocolServices Services { get; private set; }
@@ -163,13 +183,24 @@ internal sealed class ProtocolServer : IDisposable
     /// <summary>The journal belongs to the host, not to a connection: it is what makes a send, and a sign-in, happen at
     /// most once.</summary>
     public OperationJournal Journal { get; }
+    /// <summary>The accounts' identities, with the shared state's space attached: the key its rows are filed
+    /// under.</summary>
+    internal IServerIdentity Identity { get; }
+    /// <summary>The clients' scheduled sends, which this server keeps and fires.</summary>
+    internal ServerScheduledSends Scheduled { get; }
+    /// <summary>Hermes's repeats; null where Hermes does not run.</summary>
+    internal ServerRepeats? Repeats { get; }
 
     // The first Messenger and Instagram accounts' restarts wait for their provider's lock; each added one's takes its own
     // only when it is free (LockedHelperRestarter).
-    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim>? locks, ProviderAccounts accounts) => locks is null ? restarter
-        : new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
+    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim> locks, ProviderAccounts accounts) =>
+        new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
             : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? (account.Lifecycle, false) : null);
 
+    /// <summary>
+    /// The real server: its providers' account ports, each behind its lock, and every account's routes, assembled with
+    /// the parts every server keeps (<see cref="Compose"/>).
+    /// </summary>
     public static ProtocolServer Create(ProtocolServerOptions options)
     {
         var messaging = options.Messaging;
@@ -180,195 +211,172 @@ internal sealed class ProtocolServer : IDisposable
         accounts.LoadAsync().GetAwaiter().GetResult();
         messaging.Accounts = accounts; directory.Accounts = accounts; media.Accounts = accounts; options.Typing.Accounts = accounts;
         var log = options.Log;
-        // The account ports as BackendServices registers them. The window's own registrations are replaced by proxies
-        // over these (App.Protocol.cs), so they are made here rather than asked of the container; the adapters hold no
-        // state of their own.
+        // The account ports as BackendServices registers them, made here rather than asked of the container; the adapters
+        // hold no state of their own.
         var unavailable = options.Unavailable;
         var messengerAccount = new MessengerAccount(options.Messenger);
         IInstagramAccount instagramAccount = unavailable?.Instagram ?? new InstagramAccountLifecycle(options.Instagram);
         IGoogleMessagesAccount googleAccount = unavailable?.Google ?? new GoogleMessagesAccountPort(google, options.GoogleMedia);
         IGoogleVoiceAccounts voiceAccounts = unavailable?.Voice ?? new GoogleVoiceAccountsPort(options.VoiceAccounts);
-        // The host's state: built from the real ports, appended to the log whenever it changes, and put in the log
-        // ahead of the connection event that announced it. The publisher and the log refer to each other, so the hook
-        // is set through a local.
-        StatePublisher? publisher = null;
-        // The server runs the providers' feed once, into its log; the client's feed is a subscription to that log.
-        // Made ahead of the log: a server's own incoming unarchive asks through it, as a client's chats.set would.
-        var journal = new OperationJournal(log: log, store: options.JournalStore);
-        // Each connection's version: the incoming unarchive leaves groups to a connected client older than the version
-        // that gave them to the server.
-        // A server runs the incoming unarchive in the log's source, so it sees every provider event once however many
-        // clients read the log.
-        var source = options.ProviderFeed;
-        // A server's whole history sees each event first, nearest the providers: the messages it names are in the copy
-        // before anything else reads them.
-        var history = options.WholeHistory is { } historyStore
-            ? new ConversationHistory(historyStore, messaging, messaging, messaging, messaging, messaging, messaging, log, messaging)
-            : null;
-        if (history is not null) source = history.Over(source);
-        // Whether this server returns archived conversations to the inbox, put in its state (ServerLimits.UnarchivesChats)
-        // for apps installed from before it took every one.
-        var unarchivesChats = false;
-        if (options.IncomingUnarchive is { } unarchive)
-        {
-            // With a shared state and an identity the merges are a row the server reads and returns an archived merge in;
-            // without a shared state there are no merges.
-            if (options.SharedState is { } rows && options.ServerTokens is not null && unarchive.Merges is null)
-                unarchive = unarchive with
-                {
-                    // Read under the profile the store files the server's rows under, once the identity below is
-                    // attached to it; before that nothing can be told of the merges, and the unarchive then leaves the
-                    // conversation (it throws).
-                    Merges = new SharedMergeMembership(rows),
-                    ArchivesHere = new SharedArchivesHere(rows),
-                };
-            unarchivesChats = true;
-            source = ServerIncomingUnarchive.Over(source, messaging, messaging, journal, unarchive, log);
-            log("incoming unarchive via=host");
-            // The Marketplace label: one labeller and one memory for every device, writing the shared book as a client
-            // would.
-            if (options.SharedState is { } labelRows && options.ServerTokens is not null)
-            {
-                // Its lookups through the history's, so a conversation the service says it doesn't have counts toward
-                // forgetting it there too.
-                source = ServerMarketplaceLabels.Over(source, history?.Lookups ?? messaging, labelRows, unarchive.State, unarchive.Merges, log);
-                log("marketplace label via=host");
-            }
-        }
-        // With a whole history each message event has its history change beside it: twice the ring, so a phone that
-        // resumes reaches back as far as it would without them.
-        var eventLog = new EventLog(source, history is null ? EventLog.DefaultCapacity : EventLog.DefaultCapacity * 2,
-            history is null ? EventLog.DefaultSubscriberQueue : EventLog.DefaultSubscriberQueue * 2, log: log) { BeforeSourceEvent = change => publisher?.Watch(change) };
-        history?.Attach(eventLog);
-        // Not told of every sign-in the way the window's own port is, so it follows the files the key is read from
-        // itself.
-        IServerIdentity? identity = options.ServerTokens is { } tokens ? ServerIdentityPort.Over(tokens, options.Messenger, options.Instagram, options.VoiceAccounts, followsFiles: true) : null;
-        if (identity is not null) identity = new MultipleAccountIdentity(identity, accounts);
-        // A server's shared state is filed under its space key (Server\space.protected), pinned at the first write, and
-        // that key is what the server serves as LocalKey from then on, so a later Google pairing on the server cannot
-        // orphan the rows. Only a server given a shared state (the two servers) does this; the app's in-process and
-        // loopback hosts serve the live key and never touch the file.
-        if (options.SharedState is { } shared && identity is not null) identity = shared.AttachSpace(change => eventLog.AppendShared(change), identity);
-        // The records of sends that may not have gone, ordinary and scheduled, have this one writer.
-        ServerUnsettledSends? unsettled = null;
-        if (options.SharedState is { } unsettledRows && identity is not null)
-        {
-            unsettled = new ServerUnsettledSends(unsettledRows, log: log);
-            if (history is not null) unsettled.Watch(eventLog, history);
-            unsettled.Serve(journal);
-        }
-        // Files on their way to a send wait here, in memory only unless the server gives a folder: everything else this
-        // app keeps on disk is protected, and an in-process server has no reason to write a plaintext copy. A separate
-        // server process spills under a per-run key (UploadCipher).
-        var uploads = new UploadStore(folder: options.UploadFolder, log: log);
-        // With a whole history, the reads it can answer (pages, held messages, resolves, peeks, windows) and the
-        // changes it reads back go through it. Files and a first message go around the history's own ports, so they are
-        // read back into it.
-        var readBack = history is null ? null : new HistoryReadBack(media, media, directory, history);
-        // A server keeps and fires its clients' scheduled sends: the rows are its shared state's, filed under the key
-        // it serves, and a send goes through its one journal. Started below, once the services stand.
-        ServerScheduledSends? scheduled = null;
-        if (options.Scheduled is { } scheduledOptions && options.SharedState is { } rowsStore && identity is { } scheduledIdentity && unsettled is not null)
-        {
-            // Through the whole history, so a scheduled send is read back into the copy as one sent now is.
-            scheduled = new ServerScheduledSends(rowsStore,
-                history is null ? messaging : history, history is null ? messaging : history, messaging, scheduledIdentity, journal, unsettled, scheduledOptions, log,
-                scheduledOptions.Files is { } scheduledFiles ? new ScheduledFilePorts(scheduledFiles, uploads, readBack ?? (IAttachmentBackend)media, readBack ?? (IAttachmentBatchBackend)media) : null);
-            log("scheduled sends via=host");
-        }
-        // Hermes (protocol 31): its account as clients see it. A server takes the address and keys on its own page
-        // (CanConfigure false), as every account; an app running its own services takes them from its Settings. Repeats
-        // need the shared state, so only a server keeps them.
-        IHermesAccount? hermesAccount = options.Hermes is { } hermesBackend ? new ServerHermesAccount(hermesBackend, canConfigure: options.SharedState is null) : null;
-        ServerRepeats? repeats = null;
-        if (options.Hermes is { } prompts && options.SharedState is { } repeatRows && identity is not null)
-            repeats = new ServerRepeats(repeatRows, prompts, log: log);
-        var builder = new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory, messengerAccount,
-            instagramAccount, googleAccount, voiceAccounts, options.Typing, identity,
-            GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
-            UnarchivesChats: unarchivesChats, FiresScheduled: scheduled is not null,
-            ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true,
-            AdditionalScopes: () => accounts.Added.Select(account => account.Scope.ToString()).ToArray(),
-            Hermes: hermesAccount, Repeats: repeats is not null),
-            AttachmentBatchRules.ItemLimit);
-        var statePublisher = new StatePublisher(eventLog, builder.Build, write: log);
-        publisher = statePublisher;
+        // Nothing tells the server of a sign-in, so it follows the files the key is read from itself.
+        var tokens = options.ServerTokens;
+        IServerIdentity identity = new MultipleAccountIdentity(ServerIdentityPort.Over(tokens, options.Messenger, options.Instagram, options.VoiceAccounts, followsFiles: true), accounts);
+        var admin = new MultipleAccountAdmin(options.Admin, accounts, messaging.Health);
+        options.IncomingCards.Accounts = accounts;
+        var locks = options.AccountLocks;
+        var ports = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log),
+            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging),
+            Settings: messaging, Snoozes: options.Snoozes, Deletion: messaging, GroupManagement: directory, Media: media,
+            MessengerAccount: new LockedMessengerAccount(messengerAccount, () => locks(RestoreOnce.Messenger)),
+            InstagramAccount: new LockedInstagramAccount(instagramAccount, () => locks(RestoreOnce.Instagram)),
+            GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, Typing: new PrivateReadingServerTyping(options.Typing), ComposerActivity: options.Typing,
+            Diagnostics: options.Diagnostics,
+            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), locks, accounts),
+            KeptHistory: new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null,
+                options.Messenger.KnownChat, log, options.HelperCells), options.HelperCells, log),
+            MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
+            GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: admin, Backup: options.Backup,
+            RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn)
+        { RequiredProtocol = () => accounts.RequiresAccountProtocol ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
+        var server = Compose(new ServerCoreOptions(
+            new ServerConversations(messaging, messaging, messaging, messaging, messaging, messaging, messaging, messaging, media, media, directory, options.Typing),
+            ports, options.ProviderFeed, identity, options.SharedState, options.WholeHistory, options.JournalStore, options.IncomingUnarchive, options.Scheduled,
+            options.ConversationSyncStore, options.UploadFolder, options.SavedPhotos, options.Hermes,
+            parts => new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory, messengerAccount,
+                instagramAccount, googleAccount, voiceAccounts, options.Typing, parts.Identity,
+                GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
+                UnarchivesChats: true, FiresScheduled: true,
+                ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true,
+                AdditionalScopes: () => accounts.Added.Select(account => account.Scope.ToString()).ToArray(),
+                Hermes: parts.Hermes, Repeats: parts.Repeats),
+                AttachmentBatchRules.ItemLimit).Build,
+            options.Version, log));
+        var statePublisher = server.StatePublisher;
         accounts.Changed += () => statePublisher.Refresh();
-        if (hermesAccount is not null) hermesAccount.Changed += (_, _) => statePublisher.Refresh();
         statePublisher.Attach(messengerAccount, instagramAccount, googleAccount, voiceAccounts);
+        admin.Ended = server.Services.AccountEnded;
+        // A Voice number's is forgotten by its own sign-out, which waits for it before the same number can be signed in
+        // again and keeps what was scheduled after it began, so nobody tells AccountEnded of a number.
+        options.VoiceAccounts.Forget = key =>
+        {
+            var began = server.Scheduled.Now;
+            return () => server.ForgetAsync("voice", key, began);
+        };
+        // What the providers' catch-ups name goes into the log in the order they happen, ahead of the events that
+        // follow them.
+        var caughtUp = new BackendCaughtUp(accounts);
+        caughtUp.CaughtUp += notice => server.EventLog.AppendCaughtUp(notice);
+        server.caughtUp = caughtUp;
+        server.Tailnet = options.Tailnet;
+        return server;
+    }
+
+    /// <summary>
+    /// Assembles a server from its parts: the journal, the whole history over the providers' feed, the incoming
+    /// unarchive and the Marketplace label behind it, the event log, the shared state under its space key, the records
+    /// of unsettled sends, the uploads, the schedule, Hermes's repeats, the state, the typing hub and the saved photos'
+    /// originals, then starts them. It fills the ports those parts serve, over <see cref="ServerCoreOptions.Ports"/>:
+    /// chats, sync, sends, peeks, actions, history windows, the whole history, attachments and batches, mutations, a
+    /// first message, events, uploads, state, the typing feed, the shared state, the schedule, Hermes's account,
+    /// repeats, imports and an account's end.
+    /// </summary>
+    internal static ProtocolServer Compose(ServerCoreOptions core)
+    {
+        var log = core.Log;
+        var conversations = core.Conversations;
+        var shared = core.SharedState;
+        // The server's state, appended to the log whenever it changes, and put in the log ahead of the connection event
+        // that announced it. The publisher and the log refer to each other, so the hook is set through a local.
+        StatePublisher? publisher = null;
+        // Made ahead of the log: the incoming unarchive asks through it, as a client's chats.set would.
+        var journal = new OperationJournal(log: log, store: core.JournalStore);
+        // The whole history sees each event first, nearest the providers: the messages it names are in the copy before
+        // anything else reads them.
+        var history = new ConversationHistory(core.WholeHistory, conversations.Chats, conversations.Sender, conversations.Peek, conversations.Windows,
+            conversations.Actions, conversations.Mutations, log, conversations.Facts) { WalkDelay = core.HistoryWalkDelay ?? HistoryTimings.DefaultWalkDelay };
+        var source = history.Over(core.ProviderFeed);
+        // The incoming unarchive runs in the log's source, so it sees every provider event once however many clients
+        // read the log. The merges are a row of the shared state, read under the profile the store files the rows under
+        // once the identity below is attached to it; before that nothing can be told of the merges, and the unarchive
+        // then leaves the conversation (it throws).
+        var unarchive = core.IncomingUnarchive with { Merges = new SharedMergeMembership(shared), ArchivesHere = new SharedArchivesHere(shared) };
+        source = ServerIncomingUnarchive.Over(source, conversations.Settings, conversations.Sender, journal, unarchive, log);
+        log("incoming unarchive via=host");
+        // The Marketplace label: one labeller and one memory for every device, writing the shared book as a client would.
+        // Its lookups go through the history's, so a conversation the service says it doesn't have counts toward
+        // forgetting it there too.
+        source = ServerMarketplaceLabels.Over(source, history.Lookups, shared, unarchive.State, unarchive.Merges, log);
+        log("marketplace label via=host");
+        // Each message event has its history change beside it: twice the ring, so a phone that resumes reaches back as far
+        // as it would without them.
+        var eventLog = new EventLog(source, EventLog.DefaultCapacity * 2, EventLog.DefaultSubscriberQueue * 2, log: log) { BeforeSourceEvent = change => publisher?.Watch(change) };
+        history.Attach(eventLog);
+        // The shared state is filed under its space key (Server\space.protected), pinned at the first write, and that key
+        // is what the server serves as LocalKey from then on, so a later Google pairing cannot orphan the rows. Each commit
+        // goes into the log in rev order.
+        var identity = shared.AttachSpace(change => eventLog.AppendShared(change), core.Identity);
+        // The records of sends that may not have gone, ordinary and scheduled, have this one writer.
+        var unsettled = new ServerUnsettledSends(shared, log: log);
+        unsettled.Watch(eventLog, history);
+        unsettled.Serve(journal);
+        // Files on their way to a send spill under a per-run key (UploadCipher).
+        var uploads = new UploadStore(folder: core.UploadFolder, log: log);
+        // The reads the history can answer (pages, held messages, resolves, peeks, windows) and the changes it reads back
+        // go through it. Files and a first message go around the history's own ports, so they are read back into it.
+        var readBack = new HistoryReadBack(conversations.Attachments, conversations.Batches, conversations.FirstMessage, history);
+        // The server keeps and fires its clients' scheduled sends: the rows are its shared state's, filed under the key it
+        // serves, and a send goes through its one journal and the whole history, so it is read back into the copy as one
+        // sent now is. Started below, once the services stand.
+        var scheduled = new ServerScheduledSends(shared, history, history, conversations.Chats, identity, journal, unsettled, core.Scheduled, log,
+            core.Scheduled.Files is { } scheduledFiles ? new ScheduledFilePorts(scheduledFiles, uploads, readBack, readBack) : null);
+        log("scheduled sends via=host");
+        // Hermes (protocol 31): its account as clients see it. The server takes the address and keys on its own page, as
+        // it does every account. Its repeats are rows of the shared state.
+        IHermesAccount? hermesAccount = core.Hermes is { } hermesBackend ? new ServerHermesAccount(hermesBackend) : null;
+        var repeats = core.Hermes is { } prompts ? new ServerRepeats(shared, prompts, log: log) : null;
+        var statePublisher = new StatePublisher(eventLog, core.State(new ServerParts(identity, hermesAccount, repeats is not null)), write: log);
+        publisher = statePublisher;
+        if (hermesAccount is not null) hermesAccount.Changed += (_, _) => statePublisher.Refresh();
         var step = new StepClock(log);
         statePublisher.Start();
         step.Took("host.first_state");
         // A read marker and a typing start arrive with the client's private-reading admission as an argument, since the
         // gate's AsyncLocal cannot cross; the server applies it around the router, which still refuses what is
         // unadmitted.
-        var typingHub = new TypingHub(options.Typing, log);
-        // Made below, once the services exist; a sign-out tells it which account went.
-        ServerSavedPhotos? savedPhotos = null;
+        var typingHub = new TypingHub(conversations.Typing, log);
+        // The originals of its clients' saved photos, from the rows they write.
+        var savedPhotos = new ServerSavedPhotos(shared, core.SavedPhotos, log);
+        ProtocolServer? server = null;
         // chats.sync lists the rows as the history builds them, their last message from its copy, as chats.list does.
-        var multiAdmin = options.Admin is not null ? new MultipleAccountAdmin(options.Admin, accounts, messaging.Health) : null;
-        if (options.IncomingCards is IncomingCardRequester incomingCards) incomingCards.Accounts = accounts;
-        var services = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log), Chats: history is null ? messaging : history,
-            ConversationSync: new ConversationSync(history is null ? messaging : history, options.ConversationSyncStore, log), Sender: history is null ? messaging : history,
-            Peek: history is null ? messaging : history, Actions: history is null ? messaging : history, History: history is null ? messaging : history, WholeHistory: history,
-            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging), Settings: messaging,
-            Attachments: readBack ?? (IAttachmentBackend)media, Snoozes: options.Snoozes, Mutations: history is null ? messaging : history, Deletion: messaging,
-            GroupManagement: directory, FirstMessage: readBack ?? (IFirstMessageStarter)directory,
-            Events: eventLog, Media: media, AttachmentBatches: readBack ?? (IAttachmentBatchBackend)media, Uploads: uploads,
-            MessengerAccount: options.AccountLocks is { } locks ? new LockedMessengerAccount(messengerAccount, () => locks(RestoreOnce.Messenger)) : messengerAccount,
-            InstagramAccount: options.AccountLocks is { } instagramLocks ? new LockedInstagramAccount(instagramAccount, () => instagramLocks(RestoreOnce.Instagram)) : instagramAccount,
-            GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, State: statePublisher, Typing: new PrivateReadingServerTyping(options.Typing), TypingFeed: typingHub, ComposerActivity: options.Typing,
-            Diagnostics: options.Diagnostics,
-            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), options.AccountLocks, accounts), KeptHistory: options.HelperCells is { } cells ? new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null, options.Messenger.KnownChat, log, cells), cells, log) : options.KeptHistory,
-            MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
-            GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: multiAdmin ?? options.Admin, Backup: options.Backup, SharedState: options.SharedState, Scheduled: scheduled, HermesAccount: hermesAccount, Repeats: repeats, RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn,
-            AccountEnded: (account, key) => _ = Forget(account, key),
-            // A PC's choices taken into the shared state once: only a server with a shared state and an identity, and a
-            // key it adopts is put in its state.
-            Imports: options.SharedState is { } importing && identity is not null
-                ? new ServerStateImport(importing, uploads, () => Task.Run(() => statePublisher.Refresh()), log) : null);
-        services = services with { RequiredProtocol = () => accounts.RequiresAccountProtocol ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
-        if (multiAdmin is not null) multiAdmin.Ended = services.AccountEnded;
-        // What the server kept of an account that ended: of scheduled sends, those made before createdBefore when
-        // given. A Voice number's is forgotten by its own sign-out, which waits for it before the same number can be
-        // signed in again and keeps what was scheduled after it began, so nobody tells AccountEnded of a number.
-        Task Forget(string account, string? key, DateTimeOffset? createdBefore = null)
+        var services = core.Ports with
         {
-            savedPhotos?.Ended(account, key);
-            return Task.WhenAll(history?.Ended(account, key) ?? Task.CompletedTask, scheduled?.Ended(account, key, createdBefore) ?? Task.CompletedTask);
-        }
-        options.VoiceAccounts.Forget = key =>
-        {
-            var began = scheduled?.Now;
-            return () => Forget("voice", key, began);
+            Chats = history, ConversationSync = new ConversationSync(history, core.ConversationSyncStore, log), Sender = history, Peek = history, Actions = history,
+            History = history, WholeHistory = history, Attachments = readBack, Mutations = history, FirstMessage = readBack, Events = eventLog,
+            AttachmentBatches = readBack, Uploads = uploads, State = statePublisher, TypingFeed = typingHub, SharedState = shared, Scheduled = scheduled,
+            HermesAccount = hermesAccount, Repeats = repeats, AccountEnded = (account, key) => _ = server!.ForgetAsync(account, key),
+            // A PC's choices taken into the shared state once, and a key it adopts put in the server's state.
+            Imports = new ServerStateImport(shared, uploads, () => Task.Run(() => statePublisher.Refresh()), log),
         };
-        // Each commit to the shared state goes into the log in rev order, and the keys it may hold are judged under the
-        // profile the server files them under now: the one its clients take as theirs from the state
-        // (IdentityAccessTokens), which with an identity is the space's (attached above). Without an identity no single
-        // row is shared.
-        if (identity is null) options.SharedState?.Attach(change => eventLog.AppendShared(change), null);
-        // What the providers' catch-ups name goes into the log in the order they happen, ahead of the events that
-        // follow them.
-        var caughtUp = new BackendCaughtUp(accounts);
-        caughtUp.CaughtUp += notice => eventLog.AppendCaughtUp(notice);
-        // A server keeps its clients' saved photos' originals, from the rows they write.
-        savedPhotos = options.SharedState is { } sharedRows && options.SavedPhotos is { } kept ? new ServerSavedPhotos(sharedRows, kept, log) : null;
+        server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, repeats, savedPhotos, history, core.Hermes);
         step.Took("host.rest");
         // Loaded and started off this thread: a message found sending is carried as interrupted, one whose window
         // passed while the server was down is held, and the rest wait for their time. A start that fails is tried again
         // (ServerScheduledSends.StartWithRetryAsync); nothing is sent by a schedule that has not loaded.
-        if (scheduled is not null) _ = scheduled.StartWithRetryAsync();
+        _ = scheduled.StartWithRetryAsync();
         repeats?.Start();
-
         // The whole history is kept whether or not a client is connected: its store opens, and the providers' feed runs
         // from now on.
-        if (history is not null)
-        {
-            history.Start();
-            eventLog.Start();
-        }
+        history.Start();
+        eventLog.Start();
+        return server;
+    }
 
-        return new ProtocolServer(services, options.Version, eventLog, statePublisher, journal, uploads, typingHub, caughtUp, identity, scheduled, savedPhotos, history) { repeats = repeats, HermesSetup = options.Hermes, Tailnet = options.Tailnet };
+    /// <summary>What the server kept of an account that ended: of scheduled sends, those made before
+    /// <paramref name="createdBefore"/> when given.</summary>
+    internal Task ForgetAsync(string account, string? key, DateTimeOffset? createdBefore = null)
+    {
+        savedPhotos.Ended(account, key);
+        return Task.WhenAll(history.Ended(account, key), Scheduled.Ended(account, key, createdBefore));
     }
 
     /// <summary>Stops publishing state. A transport calls it before it closes its clients, and <see cref="Dispose"/>
@@ -379,14 +387,14 @@ internal sealed class ProtocolServer : IDisposable
     {
         // First: nothing starts sending once the server is closing. A message only waiting stays for the next start
         // (the engine's own Stop).
-        scheduled?.Dispose();
-        repeats?.Dispose();
-        savedPhotos?.Dispose();
-        caughtUp.Dispose();
+        Scheduled.Dispose();
+        Repeats?.Dispose();
+        savedPhotos.Dispose();
+        caughtUp?.Dispose();
         StatePublisher.Dispose();
         typingHub.Dispose();
         EventLog.Dispose();
-        history?.Dispose();
+        history.Dispose();
         uploads.Dispose();
         Journal.Dispose();
     }

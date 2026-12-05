@@ -59,7 +59,7 @@ internal sealed class GoogleSignInWindow : Window
     }
 
     /// <param name="collectProfileCookies">Also take every Google cookie this browser holds, for a server to seed a browser profile of its own from.
-    /// Only a sign-in that is handed to a server asks for it; the in-process app and the loopback never do.</param>
+    /// Only a sign-in that is handed to a server asks for it.</param>
     public static async Task<GoogleSignInResult> SignInAsync(Window owner, IProgress<string> progress, CancellationToken token, bool collectProfileCookies = false, GoogleSignInProfile? suppliedProfile = null)
     {
         token.ThrowIfCancellationRequested();

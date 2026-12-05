@@ -123,9 +123,8 @@ public sealed record ScheduledAnswer(string Status, string? Id = null, long Rev 
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TextLost = false);
 
 /// <summary>
-/// The server's schedule as the dispatcher serves it: the host's own, or a client's proxy. A host without one (the
-/// app's in-process host and the loopback, whose window keeps and fires its own schedule) leaves it null and the
-/// methods answer <c>not_supported</c>.
+/// The server's schedule as the dispatcher serves it: the host's own, or a client's proxy. A host without one leaves it
+/// null and the methods answer <c>not_supported</c>.
 /// </summary>
 public interface IScheduledCommands
 {

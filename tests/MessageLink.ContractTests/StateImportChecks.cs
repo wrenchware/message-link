@@ -382,7 +382,7 @@ internal static class StateImportChecks
 
     private static async Task VersionAndPortAsync()
     {
-        // A host with no import port (the app's in-process host and the loopback) answers as not supported.
+        // A host with no import port answers as not supported.
         using (var rig = new Rig(withImports: false))
         {
             using var protocol = rig.Start();

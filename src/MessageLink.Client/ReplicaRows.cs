@@ -11,8 +11,8 @@ namespace MessageLink.Client;
 /// <summary>
 /// Where the stores that were files draw from in a client of a server (<c>local</c> and <c>remote</c>): the rows of the
 /// replica once its server speaks <see cref="ProtocolVersion.SharedPreferences"/>, and otherwise the files (a server of
-/// an older version keeps no such rows, and nothing kept there is lost). The in-process app and the loopback never make
-/// one: they keep their files.
+/// an older version keeps no such rows, and nothing kept there is lost). The sample never makes one: it keeps its
+/// files.
 /// </summary>
 /// <remarks>
 /// Decided per call from the server view (<see cref="ServerView.RowsVersion"/>), which is the connection's version once

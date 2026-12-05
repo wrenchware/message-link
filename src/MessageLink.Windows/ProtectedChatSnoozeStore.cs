@@ -68,8 +68,8 @@ public sealed class ProtectedChatSnoozeStore : IChatSnoozes, IChatSnoozeFiles
         return snoozes;
     }
 
-    // For the server's one-time import (SharedChatSnoozes): what ListAsync reads, but deleting nothing (the files may be the in-process app's own, on a root
-    // a local server shares) and saying how many could not be read, so an import that missed one is tried again rather than recorded done.
+    // For the server's one-time import (SharedChatSnoozes): what ListAsync reads, but deleting nothing (the files may be an older version's app's own, on a root
+    // the PC's server shares) and saying how many could not be read, so an import that missed one is tried again rather than recorded done.
     public async Task<ChatSnoozeFiles> ReadAllAsync(CancellationToken cancellationToken = default)
     {
         if (!Directory.Exists(directory)) return new([], 0);

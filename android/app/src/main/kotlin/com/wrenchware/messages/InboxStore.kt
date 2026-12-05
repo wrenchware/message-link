@@ -176,14 +176,14 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
      * gone on coming back. Another opened, or another view, lets it go.
      */
     private var stayingInView by mutableStateOf<String?>(null)
-    /**
-     * The conversation New chat opened: first in the list below the pinned ones, and in All even when archived, until another is opened (the PC's promoted
-     * conversation, InboxOrder).
-     */
+    /** The list id of the conversation New chat opened: first in the list below the pinned ones until another is opened (the PC's promoted conversation). */
     private var promoted by mutableStateOf<String?>(null)
 
-    /** A conversation New chat opened, by any of its ids: first in the list until another is opened. */
-    fun promote(id: String) { promoted = id }
+    /**
+     * A conversation New chat opened, by any of its ids: first in the list until another is opened. Its row is named now, as the PC names it, so a member
+     * later taken out of a merge does not take the place from the merge.
+     */
+    fun promote(id: String) { promoted = listIdOf(id) ?: id }
     /** The PC's Services filter: null shows every service. */
     var service by mutableStateOf<Service?>(null)
     var query by mutableStateOf("")
@@ -924,7 +924,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         override fun hashCode() = (System.identityHashCode(chats) * 31 + view.hashCode()) * 31 + query.hashCode()
     }
 
-    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap(), promoted?.let { listIdOf(it) ?: it }) }
+    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap(), promoted) }
     private var named by mutableStateOf<Pair<Filter, List<Chat>>?>(null)
     // How long a search over more than 300 rows shows no conversations while they are matched again: from the filter changing,
     // a new list included, to the blank ending however it ends. A diary line every 20, and whatever is gathered when the search is cleared or the app
@@ -1058,8 +1058,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         // A move into or out of the archive still being asked shows as made (archive).
         val chats = if (filter.archiving.isEmpty()) filter.chats else filter.chats.map { chat -> filter.archiving[chat.id]?.let { chat.copy(archived = it) } ?: chat }
         val shown = chats.filter { chat ->
-            val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays ||
-                view == InboxView.All && chat.id == filter.promoted
+            val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays
             inView && (service == null || service in chat.services) && (q.isEmpty() || matcher.names(chat))
         }
         return com.wrenchware.messages.live.InboxOrder.of(shown, filter.promoted) { com.wrenchware.messages.live.InboxOrder.Place(it.id, it.pinned, it.pinRank, it.activity) }
@@ -1068,7 +1067,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
     /** The conversation is on screen: the server's history for it is read, and it is marked read. */
     fun opened(id: String) {
         stayingInView = if (view == InboxView.Unread) id else null
-        promoted?.let { was -> if ((listIdOf(was) ?: was) != (listIdOf(id) ?: id)) promoted = null }
+        if (promoted != null && promoted != (listIdOf(id) ?: id)) promoted = null
         live?.open(id)
         // Its notifications go: the conversation is on the screen now.
         com.wrenchware.messages.push.Notifications.read(getApplication(), id,

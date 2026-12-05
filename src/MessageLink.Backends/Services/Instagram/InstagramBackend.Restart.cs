@@ -31,13 +31,11 @@ internal sealed partial class InstagramBackend
     /// before the helper could be stopped (nothing stopped, nothing spent), or the fixed code it failed or was refused
     /// with.
     /// </summary>
-    internal async Task<string?> RestartAsync(bool force, string? through = null)
+    internal Task<string?> RestartAsync(bool force, string? through = null) =>
+        Helper.RestartHoldingAsync(Refusal, lease => RestartLockedAsync(force, through, lease));
+
+    private async Task<string?> RestartLockedAsync(bool force, string? through, HelperSlot.StartLease lease)
     {
-        if (Refusal() is { } refusal) return refusal;
-        // The start lock, held from before anything is sealed until the resume is done, as Messenger's and Google
-        // Messages' restarts hold theirs. Taken only at the resume, a start already holding it could finish first and
-        // put in a helper that the resume then closed, under a send begun on it after the seal.
-        if (!Helper.TryEnter()) return HelperSlot.Busy;
         var resumed = false;
         ReconnectExpected? expected = null;
         var shown = -1;
@@ -114,7 +112,7 @@ internal sealed partial class InstagramBackend
             // recovery, which stands aside for a start holding the lock, resumes once this lets it go, on its own
             // attempt and schedule (RecoverAsync).
             if (!resumed && current is not null && !Helper.IsCurrent(current)) handedBack = current;
-            LeaveAfterResume(shown);
+            LeaveAfterResume(shown, lease.Leave);
             if (expected is { } ours && !IsConnected) ReconnectEnded(ours);
         }
     }
@@ -126,36 +124,23 @@ internal sealed partial class InstagramBackend
         if (Helper.IsCurrent(sealedHelper)) await CloseCoreAsync();
     }
 
-    private string? Refusal()
-    {
-        if (!store.HasSession) return HelperSlot.NotSignedIn;
-        if (Helper.IsClosing) return HelperSlot.Closing;
-        // A start already under way: a sign-in, the launch restore, a Reconnect or a recovery.
-        if (Helper.Entered) return HelperSlot.Busy;
-        if (helper is null && reconnectComing) return HelperSlot.Reconnecting;
-        return null;
-    }
+    // A start already under way (a sign-in, the launch restore, a Reconnect or a recovery) holds the start lock.
+    private string? Refusal() => Helper.RefuseRestart(store.HasSession, recovering: helper is null && reconnectComing);
 
-    // The account's health beside its helper. A refusal kept across runs (HeldCode) still says why after a server
-    // restart, though nothing is tried again and so nothing is refused again.
-    internal AccountHealth Health
+    // The account's health beside its helper.
+    internal AccountHealth Health => HelperSlot.Health(IsConnected, HasSavedSession, SignInStop,
+        () => InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, null));
+
+    // Why only a new sign-in brings the account back, or null. A refusal kept across runs (HeldCode) still says why after
+    // a server restart, though nothing is tried again and so nothing is refused again; a saved session that can't be
+    // opened here is replaced only by a new sign-in.
+    private string? SignInStop() => RefusedWith() is { } code ? InstagramConnectionFailure.Settled(code) switch
     {
-        get
-        {
-            if (IsConnected) return AccountHealth.Connected;
-            if (!HasSavedSession) return AccountHealth.NotSetUp;
-            if (RefusedWith() is { } code) return AccountHealth.WaitsOnSignIn(InstagramConnectionFailure.Settled(code) switch
-            {
-                InstagramSettled.AccountCheck => AccountHealthReasons.AccountCheck,
-                InstagramSettled.Suspended => AccountHealthReasons.AccountSuspended,
-                _ when code.StartsWith("saved_session", StringComparison.Ordinal) => AccountHealthReasons.SessionUnreadable,
-                _ => AccountHealthReasons.SignedOut,
-            });
-            // A saved session that can't be opened here: only a new sign-in replaces it.
-            if (SavedSessionProblem is not null) return AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable);
-            return InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, null) ? AccountHealth.Reconnecting : AccountHealth.GaveUp;
-        }
-    }
+        InstagramSettled.AccountCheck => AccountHealthReasons.AccountCheck,
+        InstagramSettled.Suspended => AccountHealthReasons.AccountSuspended,
+        _ when code.StartsWith("saved_session", StringComparison.Ordinal) => AccountHealthReasons.SessionUnreadable,
+        _ => AccountHealthReasons.SignedOut,
+    } : SavedSessionProblem is not null ? AccountHealthReasons.SessionUnreadable : null;
 
     // What stopped the last connection, when only the user can change it: the poll's refusal, the realtime
     // connection's, or a start's.

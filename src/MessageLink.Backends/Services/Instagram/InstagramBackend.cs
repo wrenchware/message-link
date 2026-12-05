@@ -199,10 +199,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     }
 
     // Lets the start lock go after a resume made under it (shown is what it answered, -1 for none), and then says the
-    // list changed when it showed one: after, so a handler that reads the list is not held behind the lock.
-    private void LeaveAfterResume(int shown)
+    // list changed when it showed one: after, so a handler that reads the list is not held behind the lock. A restart
+    // lets it go through its lease.
+    private void LeaveAfterResume(int shown, Action? leave = null)
     {
-        Helper.Leave();
+        (leave ?? Helper.Leave)();
         if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 

@@ -29,15 +29,7 @@ internal sealed partial class MessengerBackend
     });
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
-    internal string? RestartRefusal()
-    {
-        if (!SessionSaved) return HelperSlot.NotSignedIn;
-        if (Helper.IsClosing) return HelperSlot.Closing;
-        // A connect already under way holds the lock for the whole sign-in.
-        if (Helper.Entered) return HelperSlot.Busy;
-        if (recovering || Helper.IsRestarting) return HelperSlot.Reconnecting;
-        return null;
-    }
+    internal string? RestartRefusal() => Helper.RefuseRestart(SessionSaved, recovering: recovering || Helper.IsRestarting);
 
     /// <summary>
     /// Stops the helper and connects again from the saved session. Null once reconnected, HelperRestarts.Busy when a
@@ -47,11 +39,11 @@ internal sealed partial class MessengerBackend
 
     // Automatic recovery names the exact helper that reported the stall. A user connect, sign-out or other recovery
     // superseding it wins, including when that happens while the saved session is being read.
-    private async Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null)
+    private Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null) =>
+        Helper.RestartHoldingAsync(() => RestartRefusal() ?? (Helper.Installed ? null : HelperStartFailure.Missing), lease => RestartLockedAsync(force, expected, through, lease));
+
+    private async Task<string?> RestartLockedAsync(bool force, HelperConnection? expected, string? through, HelperSlot.StartLease lease)
     {
-        if (RestartRefusal() is { } refusal) return refusal;
-        if (!Helper.Installed) return HelperStartFailure.Missing;
-        if (!Helper.TryEnter()) return HelperSlot.Busy;
         Dictionary<string, string>? cookies = null;
         string? code;
         try
@@ -81,7 +73,7 @@ internal sealed partial class MessengerBackend
             }, closeSealed: _ => CloseAsync());
         }
         catch (Exception failure) { return Failed(failure); }
-        finally { cookies?.Clear(); Helper.Leave(); }
+        finally { cookies?.Clear(); lease.Leave(); }
         // The new helper must be asked for the open page again; announcing only Connected would leave the old rows.
         if (code is null) AnnounceConnected();
         return code;

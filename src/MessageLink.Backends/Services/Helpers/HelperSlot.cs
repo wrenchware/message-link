@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Helpers;
 
@@ -35,8 +36,10 @@ internal enum HelperClosing
 /// One service's helper as its backend holds it: which helper is current, the lock a connect holds while it replaces
 /// one, the state that helper is in (<see cref="HelperState"/>) and whether the service is being put down
 /// (<see cref="HelperClosing"/>), how a helper comes to be running (started with its scope, its events adopted,
-/// greeted), and a restart's seal-then-replace. The backend supplies what only it knows: whether it may restart now, in
-/// its own words and order made from this slot's, and its restart, which reads its saved session and connects from it.
+/// greeted), and a restart's seal-then-replace. It owns the rules the services' restarts share: the order a restart is
+/// refused in (<see cref="RefuseRestart"/>), the start lock a restart holds (<see cref="RestartHoldingAsync"/>), and the
+/// order an account's health is asked in (<see cref="Health"/>). The backend supplies what only it knows: its own
+/// refusal steps, its restart, which reads its saved session and connects from it, and its account's facts.
 /// </summary>
 /// <remarks>
 /// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
@@ -100,6 +103,61 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         this.refusal = refusal;
         this.restart = restart;
     }
+
+    /// <summary>
+    /// Why a restart may not run now, in the order the services share: nothing saved to connect from
+    /// (<see cref="NotSignedIn"/>), the service being put down (<see cref="Closing"/>), the service's own sign-in step
+    /// (<paramref name="signIn"/>, its word), a start under way (<see cref="Busy"/>: the start lock held, or
+    /// <paramref name="starting"/> for a service that says so itself), then a recovery of its own under way
+    /// (<see cref="Reconnecting"/>). Null when it may run.
+    /// </summary>
+    public string? RefuseRestart(bool signedIn, string? signIn = null, bool? starting = null, bool recovering = false) =>
+        !signedIn ? NotSignedIn
+        : IsClosing ? Closing
+        : signIn is not null ? signIn
+        : (starting ?? Entered) ? Busy
+        : recovering ? Reconnecting
+        : null;
+
+    /// <summary>
+    /// A restart under the start lock: refused as <paramref name="refusal"/> answers, then the lock taken before anything
+    /// is sealed and held until <paramref name="restart"/> ends. Taken only at its connect instead, a start already
+    /// holding it could finish first and put in a helper that the restart then closed, under a send begun on it after
+    /// the seal. <see cref="Busy"/>, with nothing run, while a start holds it beyond <paramref name="patience"/>. A
+    /// restart whose connect takes the lock its own way lets it go early through the lease it is given.
+    /// </summary>
+    public async Task<string?> RestartHoldingAsync(Func<string?> refusal, Func<StartLease, Task<string?>> restart, TimeSpan patience = default)
+    {
+        if (refusal() is { } refused) return refused;
+        if (!await startLock.WaitAsync(patience)) return Busy;
+        var lease = new StartLease(this);
+        try { return await restart(lease); }
+        finally { lease.Leave(); }
+    }
+
+    /// <summary>The start lock as a restart holds it: let go once, early or as the restart ends.</summary>
+    internal sealed class StartLease(HelperSlot slot)
+    {
+        private int left;
+        public void Leave()
+        {
+            if (Interlocked.Exchange(ref left, 1) == 0) slot.Leave();
+        }
+    }
+
+    /// <summary>
+    /// An account's health beside its helper, asked in the order the services share: connected; nothing saved to
+    /// connect (not set up); stopped until the person signs in again, and why (<paramref name="waitsOnSignIn"/>, an
+    /// <see cref="AccountHealthReasons"/> word, or null); otherwise reconnecting while <paramref name="retrying"/> says
+    /// something will connect it again by itself, and gave up when nothing will. A later question is not asked once an
+    /// earlier one answers.
+    /// </summary>
+    public static AccountHealth Health(bool connected, bool saved, Func<string?> waitsOnSignIn, Func<bool> retrying) =>
+        connected ? AccountHealth.Connected
+        : !saved ? AccountHealth.NotSetUp
+        : waitsOnSignIn() is { } reason ? AccountHealth.WaitsOnSignIn(reason)
+        : retrying() ? AccountHealth.Reconnecting
+        : AccountHealth.GaveUp;
 
     // The lock a connect holds while it replaces the helper, and a restart while it decides to.
 

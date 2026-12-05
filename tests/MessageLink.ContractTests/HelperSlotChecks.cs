@@ -3,6 +3,7 @@ using System.Text.Json;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 
 // A service's helper slot (HelperSlot), checked once for every backend: a helper started with its scope, adopted and
 // greeted, and refused in the service's own words when its hello names another protocol, before anything else is asked
@@ -20,6 +21,9 @@ internal static class HelperSlotChecks
         await GreetsAsync();
         await EventsWhileCurrentAsync();
         await StatesAsync();
+        RefusalOrder();
+        Health();
+        await RestartHoldsTheLockAsync();
         await SealsAsync();
         await RollbackAsync();
         await ReplacesAsync();
@@ -138,6 +142,78 @@ internal static class HelperSlotChecks
         locked.Leave();
         Check(!locked.Entered);
         Console.WriteLine("PASS A helper slot is down until its current helper is marked ready, down again once it is let go, never ready for another helper, and closing is a latch beside that state");
+    }
+
+    // Why a restart may not run, in the order the services share: nothing saved, the slot closing, the service's own
+    // sign-in step, a start under way (the start lock, or the service's own word for one), then its recovery.
+    private static void RefusalOrder()
+    {
+        var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
+        Check(slot.RefuseRestart(signedIn: true) is null);
+        Check(slot.RefuseRestart(signedIn: true, recovering: true) == HelperSlot.Reconnecting);
+        Check(slot.TryEnter());
+        Check(slot.RefuseRestart(signedIn: true, recovering: true) == HelperSlot.Busy);
+        // A service that says itself whether a start is under way is answered by its word, not the lock's.
+        Check(slot.RefuseRestart(signedIn: true, starting: false) is null);
+        Check(slot.RefuseRestart(signedIn: true, signIn: "signing_in") == "signing_in");
+        slot.BeginClosing();
+        Check(slot.RefuseRestart(signedIn: true, signIn: "signing_in") == HelperSlot.Closing);
+        Check(slot.RefuseRestart(signedIn: false, signIn: "signing_in", recovering: true) == HelperSlot.NotSignedIn);
+        slot.Leave();
+        Check(slot.Reopen() && slot.RefuseRestart(signedIn: true, starting: true) == HelperSlot.Busy);
+        Console.WriteLine("PASS A restart is refused as not signed in, closing, the service's sign-in, busy and reconnecting, in that order");
+    }
+
+    // An account's health beside its helper, asked in the order the services share; a later question is not asked once
+    // an earlier one answers.
+    private static void Health()
+    {
+        static string Never() => throw new InvalidOperationException("asked after an earlier answer");
+        Check(HelperSlot.Health(connected: true, saved: false, Never, () => Never() is null) == AccountHealth.Connected);
+        Check(HelperSlot.Health(connected: false, saved: false, Never, () => Never() is null) == AccountHealth.NotSetUp);
+        Check(HelperSlot.Health(connected: false, saved: true, () => AccountHealthReasons.SignedOut, () => Never() is null)
+            == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut));
+        Check(HelperSlot.Health(connected: false, saved: true, () => null, () => true) == AccountHealth.Reconnecting);
+        Check(HelperSlot.Health(connected: false, saved: true, () => null, () => false) == AccountHealth.GaveUp);
+        Console.WriteLine("PASS An account's health is connected, not set up, waiting on a sign-in, reconnecting or gave up, asked in that order");
+    }
+
+    // A restart holds the start lock from before anything is sealed until it is done, so a start already holding it
+    // can't put in a helper the restart then closes; busy while a start holds it beyond the patience given.
+    private static async Task RestartHoldsTheLockAsync()
+    {
+        var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
+        var ran = 0;
+        Task<string?> Run(HelperSlot.StartLease _) { ran++; Check(slot.Entered); return Task.FromResult<string?>(null); }
+        Check(await slot.RestartHoldingAsync(() => HelperSlot.Closing, Run) == HelperSlot.Closing && ran == 0 && !slot.Entered);
+        Check(await slot.RestartHoldingAsync(() => null, Run) is null && ran == 1 && !slot.Entered);
+        Check(slot.TryEnter());
+        Check(await slot.RestartHoldingAsync(() => null, Run) == HelperSlot.Busy && ran == 1);
+        var waiting = slot.RestartHoldingAsync(() => null, Run, TimeSpan.FromSeconds(5));
+        await Task.Delay(30);
+        Check(!waiting.IsCompleted && ran == 1);
+        slot.Leave();
+        Check(await waiting is null && ran == 2 && !slot.Entered);
+        // A restart whose connect takes the lock its own way lets it go early, and only once.
+        Check(await slot.RestartHoldingAsync(() => null, async lease =>
+        {
+            lease.Leave();
+            lease.Leave();
+            Check(!slot.Entered);
+            await slot.EnterAsync();
+            slot.Leave();
+            return "connected_its_own_way";
+        }) == "connected_its_own_way" && !slot.Entered);
+        // A restart that throws lets it go too.
+        try
+        {
+            await slot.RestartHoldingAsync(() => null, _ => throw new InvalidOperationException("synthetic"));
+            Check(false, "the failure was swallowed");
+        }
+        catch (InvalidOperationException) { }
+        Check(!slot.Entered && slot.TryEnter() && !slot.TryEnter());
+        slot.Leave();
+        Console.WriteLine("PASS A restart takes the start lock before it starts, holds it until it ends or lets it go itself, and is busy behind a start");
     }
 
     private static async Task SealsAsync()

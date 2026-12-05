@@ -23,29 +23,26 @@ internal sealed partial class GoogleMessagesBackend
     });
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
-    internal string? RestartRefusal()
-    {
-        if (stopping) return HelperSlot.Closing;
-        if (!Files.SessionSaved) return HelperSlot.NotSignedIn;
-        // Pairing, a renewal, or the invisible refresh the window runs after a refusal.
-        if (signingIn || signIn.Held(DateTimeOffset.UtcNow)) return "signing_in";
-        if (signIn.PairingLost || signIn.SignInExpired || authenticationRequired) return "needs_sign_in";
-        // A connect already under way, which a restart would only queue behind.
-        if (attempt is not null) return HelperSlot.Busy;
-        return null;
-    }
+    internal string? RestartRefusal() =>
+        // Google alone asks whether it is shut down before whether anything is saved.
+        stopping ? HelperSlot.Closing
+        : Helper.RefuseRestart(Files.SessionSaved,
+            // Pairing, a renewal, or the invisible refresh the window runs after a refusal; then a pairing or sign-in
+            // Google no longer accepts.
+            signIn: signingIn || signIn.Held(DateTimeOffset.UtcNow) ? "signing_in"
+                : signIn.PairingLost || signIn.SignInExpired || authenticationRequired ? "needs_sign_in" : null,
+            // A connect already under way, which a restart would only queue behind. The start lock alone is no sign of
+            // one: Google's connect holds it only for its checks, and pairing, removal and stopping take it too.
+            starting: attempt is not null);
 
     /// <summary>
     /// Stops the helper and connects again from the saved pairing. Null once reconnected, HelperRestarts.Busy when a
     /// send began before the helper could be stopped (nothing was stopped), or the fixed code it failed with.
     /// </summary>
-    internal async Task<string?> RestartAsync(bool force, string? through = null)
-    {
-        if (RestartRefusal() is { } refusal) return refusal;
-        // Held for a whole connect; anything longer than a moment is one, and the restart stands aside for it.
-        if (!await Helper.TryEnterAsync(TimeSpan.FromSeconds(2))) return HelperSlot.Busy;
-        var held = true;
-        try
+    internal Task<string?> RestartAsync(bool force, string? through = null) =>
+        // Waits two seconds for the start lock: anything holding it longer is a connect, and the restart stands aside
+        // for it.
+        Helper.RestartHoldingAsync(RestartRefusal, async lease =>
         {
             if (RestartRefusal() is { } later && later != HelperSlot.Busy) return later;
             // The sealed helper is not closed here when the connect fails: the next connect replaces it, saving what it
@@ -54,8 +51,8 @@ internal sealed partial class GoogleMessagesBackend
             {
                 Typing.Forget();
                 GoogleMessagesLog.Write($"helper restart by=user forced={force}");
-                Helper.Leave();
-                held = false;
+                // The connect takes the lock itself.
+                lease.Leave();
                 // What a helper that stops by itself publishes; the realtime loop says Connected again once it sees the
                 // new one.
                 Publish(new(RealtimeKind.Disconnected));
@@ -67,9 +64,7 @@ internal sealed partial class GoogleMessagesBackend
                 }
                 catch (Exception failure) { return RestartCode(failure); }
             });
-        }
-        finally { if (held) Helper.Leave(); }
-    }
+        }, TimeSpan.FromSeconds(2));
 
     /// <summary>What a restart answers when Google refused the saved sign-in or the pairing: only signing in again
     /// helps.</summary>

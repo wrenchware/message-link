@@ -107,7 +107,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private readonly string path;
     private readonly string? carryFrom;
     private readonly IStateProtector protector;
-    private readonly ProtocolClient client;
+    private readonly IConnectionView connection;
     private readonly ISharedState remote;
     private readonly IAccessTokenStore tokens;
     private readonly Action<string>? log;
@@ -152,17 +152,18 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     /// <param name="carryFrom">The root's own <c>state.db</c>, from which the unsettled sends are copied when this
     /// replica is made; null copies nothing.</param>
-    /// <param name="remote">The server's shared state; the proxy over <paramref name="client"/> unless a test gives its
-    /// own.</param>
-    public ReplicatedStateStore(string path, IStateProtector protector, ProtocolClient client, IAccessTokenStore tokens, Action<string>? log = null, ISharedState? remote = null,
-        string? carryFrom = null)
+    /// <param name="connection">The connection as the replica follows it, which can ask the server nothing.</param>
+    /// <param name="remote">The server's shared state: every write the replica makes goes through it, and nothing
+    /// else.</param>
+    public ReplicatedStateStore(string path, IStateProtector protector, IConnectionView connection, ISharedState remote, IAccessTokenStore tokens,
+        Action<string>? log = null, string? carryFrom = null)
     {
-        this.path = path; this.protector = protector; this.client = client; this.tokens = tokens; this.log = log; this.carryFrom = carryFrom;
-        this.remote = remote ?? new SharedStateProxy(client);
+        this.path = path; this.protector = protector; this.connection = connection; this.remote = remote; this.tokens = tokens; this.log = log;
+        this.carryFrom = carryFrom;
         PrivateReading = new(this);
-        client.Connected += OnConnected;
-        client.SharedChanged += OnShared;
-        client.FeedResynced += OnResynced;
+        connection.Connected += OnConnected;
+        connection.SharedChanged += OnShared;
+        connection.FeedResynced += OnResynced;
         worker = Task.Run(RunAsync, CancellationToken.None);
         // The last server version, read ahead so Shares answers from it before a connection settles.
         _ = Task.Run(async () =>
@@ -170,7 +171,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             try { await KnownServerProtocolAsync(stop.Token).ConfigureAwait(false); } catch (Exception) { /* Shares answers 0 until a connection settles */ }
         });
         // Made after the client was already connected: what a connection would have started, now.
-        if (client.IsConnected) OnConnected(client, EventArgs.Empty);
+        if (connection.IsConnected) OnConnected(connection, EventArgs.Empty);
     }
 
     /// <summary>
@@ -258,8 +259,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             // In this order: OnConnected counts the connection before it marks it told, so a reader that sees it told
             // sees it counted too, and a connection the replica has just been told of reads as unsettled either way.
-            var connected = client.IsConnected ? client.Version : null;
-            var told = client.ConnectionNumber == Volatile.Read(ref connectionSeen);
+            var connected = connection.IsConnected ? connection.Version : null;
+            var told = connection.ConnectionNumber == Volatile.Read(ref connectionSeen);
             var settledAll = Volatile.Read(ref settled) == Volatile.Read(ref connections);
             return new(Connected: connected, KeepsNone: hostLacks, Told: told, Settled: settledAll, EverSettled: Volatile.Read(ref everSettled) != 0,
                 LastHeard: Math.Max(0, Volatile.Read(ref hostProtocol)));
@@ -800,7 +801,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         // A new connection: its version counts only once settled (ServerView). The count first: a reader that sees the
         // new connection number before connectionSeen has caught up sees an unsettled connection either way.
         Interlocked.Increment(ref connections);
-        Volatile.Write(ref connectionSeen, client.ConnectionNumber);
+        Volatile.Write(ref connectionSeen, connection.ConnectionNumber);
         KnowledgeChanged();
         // A compare-and-set row that gave up tries again, as many times again.
         losses.Clear();
@@ -829,7 +830,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         try { wake.Release(); } catch (ObjectDisposedException) { }
     }
 
-    private bool Available => !hostLacks && client.IsConnected;
+    private bool Available => !hostLacks && connection.IsConnected;
 
     // One worker, so the replica's changes from the server are applied in the order they came and no two syncs or
     // flushes overlap.
@@ -859,7 +860,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     {
         var number = Volatile.Read(ref connections);
         hostLacks = false;
-        if (!client.IsConnected) return;
+        if (!connection.IsConnected) return;
         log?.Invoke($"shared pending n={await PendingCountAsync(token).ConfigureAwait(false)}");
         Interlocked.Exchange(ref syncWanted, 1);
         Interlocked.Exchange(ref flushWanted, 1);
@@ -909,7 +910,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         var number = Volatile.Read(ref connections);
         // The version this connection speaks: a snapshot replaces only the rows of the categories it knows, and keeps
         // the rest (a newer category's rows, held here for a server that will take them) as they are.
-        var version = client.Version ?? ProtocolVersion.Current;
+        var version = connection.Version ?? ProtocolVersion.Current;
         try
         {
             var profile = await ProfileAsync(token).ConfigureAwait(false);
@@ -946,7 +947,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         catch (NotSupportedException)
         {
             hostLacks = true;
-            log?.Invoke($"shared state unavailable host_protocol={client.Version} reason=not_supported");
+            log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
             await SettleAsync(number, ProtocolVersion.Original, token).ConfigureAwait(false);
             return;
         }
@@ -1317,7 +1318,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             // A write of a category newer than this connection's version waits for a server that keeps it: sent now, it
             // would be refused, and a refused write gives way to the server's row (or to none), which would lose it.
             var profile = await ProfileAsync(token).ConfigureAwait(false);
-            var version = client.Version ?? ProtocolVersion.Current;
+            var version = connection.Version ?? ProtocolVersion.Current;
             // A compare-and-set row that gave up waits for the next connection.
             var next = await NextPendingAsync(key => (SharedCategories.SinceOf(key, profile) is not { } since || since <= version) && !parked.ContainsKey(key), token)
                 .ConfigureAwait(false);
@@ -1331,7 +1332,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             catch (NotSupportedException)
             {
                 hostLacks = true;
-                log?.Invoke($"shared state unavailable host_protocol={client.Version} reason=not_supported");
+                log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
                 await SettleAsync(Volatile.Read(ref connections), ProtocolVersion.Original, token).ConfigureAwait(false);
                 return;
             }
@@ -1645,7 +1646,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         var profile = await ProfileAsync(token).ConfigureAwait(false);
         // A key of a category newer than this connection stays noted for a server that knows it: this one would answer
         // it missing (it gives a connection only the categories its version knows), and the replica's row would go.
-        var version = client.Version ?? ProtocolVersion.Current;
+        var version = connection.Version ?? ProtocolVersion.Current;
         keys = [.. keys.Where(key => SharedCategories.SinceOf(key, profile) is not { } since || since <= version)];
         if (keys.Count == 0) return;
         foreach (var batch in keys.Chunk(SharedLimits.GetKeys))
@@ -2054,9 +2055,9 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     {
         if (disposed) return;
         disposed = true;
-        client.Connected -= OnConnected;
-        client.SharedChanged -= OnShared;
-        client.FeedResynced -= OnResynced;
+        connection.Connected -= OnConnected;
+        connection.SharedChanged -= OnShared;
+        connection.FeedResynced -= OnResynced;
         stop.Cancel();
         // What is pending stays on disk for the next run; a worker in the middle of a put is not waited for long.
         try { worker.Wait(TimeSpan.FromSeconds(2)); } catch (Exception) { }

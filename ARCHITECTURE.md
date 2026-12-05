@@ -110,7 +110,9 @@ The client composition: the replica of the server's shared rows (`ReplicatedStat
 server's event log. Enforced by `ProtocolEventChecks`.
 
 **Invariant:** the replica keeps nothing that leads to a send. A replica write that is sent again after a reconnect is
-a `state.put`, never a provider mutation. Not enforced: take care.
+a `state.put`, never a provider mutation. Enforced by its constructor, which takes only the connection's view
+(`IConnectionView`, which asks the server nothing) and `ISharedState`, and by `ProtocolSharedStateChecks`, which finds
+no field of the replica holding the protocol client or anything made over it.
 
 ### MessageLink.Backends
 

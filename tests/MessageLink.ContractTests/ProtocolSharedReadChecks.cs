@@ -761,7 +761,7 @@ internal static class ProtocolSharedReadChecks
         await Until(() => a.Shared.SourceWord == "rows" && !a.Reading.IsOn(ReadService.Messenger), "the settled connection's rows");
         // The count is taken before the connection number is, so a reader between the two sees an unsettled connection.
         var store = Clean("src/MessageLink.Client/ReplicatedStateStore.cs");
-        Check(Regex.IsMatch(store, "Interlocked\\.Increment\\(ref connections\\);\\s*Volatile\\.Write\\(ref connectionSeen, client\\.ConnectionNumber\\);"), "the count and the number are written in the wrong order");
+        Check(Regex.IsMatch(store, "Interlocked\\.Increment\\(ref connections\\);\\s*Volatile\\.Write\\(ref connectionSeen, connection\\.ConnectionNumber\\);"), "the count and the number are written in the wrong order");
         Console.WriteLine("PASS A connection that begins while the choice is being read is not overwritten with the last connection's rows (private until it settles), and the connection count is written before the number the replica compares it with");
     }
 

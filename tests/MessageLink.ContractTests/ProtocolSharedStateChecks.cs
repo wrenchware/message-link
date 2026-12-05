@@ -55,6 +55,7 @@ internal static class ProtocolSharedStateChecks
         RealData();
         await StorageAsync();
         Composition();
+        NoPathToMutations();
         await ServerAsync();
     }
 
@@ -1328,6 +1329,28 @@ internal static class ProtocolSharedStateChecks
     }
 
     // ---- Who registers what ----
+
+    // The replica reaches the server only through what it is given: the connection as it follows it, which asks nothing
+    // (IConnectionView), and the shared state, which writes rows (ISharedState). It takes nothing else of the protocol,
+    // and no field of it or of a type nested in it (its closures and state machines too) holds the client or anything
+    // made over it, so nothing it keeps leads to a provider's mutation.
+    private static void NoPathToMutations()
+    {
+        var replica = typeof(ReplicatedStateStore);
+        Check(replica.GetConstructors() is [var constructor] && constructor.GetParameters().Select(parameter => parameter.ParameterType)
+            .SequenceEqual([typeof(string), typeof(IStateProtector), typeof(IConnectionView), typeof(ISharedState), typeof(IAccessTokenStore), typeof(Action<string>), typeof(string)]),
+            "the replica's constructor takes more than the connection's view and the shared state");
+        static IEnumerable<Type> Within(Type type) => [type, .. type.GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).SelectMany(Within)];
+        static bool OverClient(Type type) => type == typeof(ProtocolClient) ||
+            type.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+                .Any(made => made.GetParameters().Any(parameter => parameter.ParameterType == typeof(ProtocolClient)));
+        var held = Within(replica).SelectMany(type => type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+            | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static)).ToArray();
+        Check(held.Length > 20, "the look at the replica's fields found " + held.Length);
+        var leading = held.Where(field => OverClient(field.FieldType)).Select(field => field.DeclaringType!.Name + "." + field.Name).ToArray();
+        Check(leading.Length == 0, "the replica holds the client or something made over it: " + string.Join(", ", leading));
+        Console.WriteLine($"PASS The replica is made from the connection's view and the shared state alone, and none of its {held.Length} fields holds the client or anything made over it");
+    }
 
     private static void Composition()
     {

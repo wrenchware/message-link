@@ -29,7 +29,7 @@ namespace MessageLink.Protocol;
 /// the loss are asked about with <c>ops.status</c> once the new connection is up, and the server's answers come out of
 /// <see cref="Reconciled"/>.</para>
 /// </remarks>
-public sealed class ProtocolClient : IDisposable, IOperationOutcomes
+public sealed class ProtocolClient : IDisposable, IOperationOutcomes, IConnectionView
 {
     public const string LostSentence = "The connection to the server was lost.";
     public const string FailedSentence = "The server could not complete that request.";

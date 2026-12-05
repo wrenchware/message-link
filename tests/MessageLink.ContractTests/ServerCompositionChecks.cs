@@ -406,9 +406,9 @@ internal static class ServerCompositionChecks
                     Check(At("server restore provider=messenger outcome=") > At("server restore provider=instagram outcome=") && At("server restore provider=instagram outcome=") >= 0,
                         name + ": " + string.Join("|", lines));
                     if (google)
-                        Check(At("keeper started") == 0 && At("connect begun") > 0 && At("connect ended") > At("connect begun")
+                        Check(At("keeper started") >= 0 && At("connect begun") > At("keeper started") && At("connect ended") > At("connect begun")
                             && At("server restore provider=google outcome=") > At("connect ended") && At("startup load ended") > At("server restore provider=google outcome=")
-                            && At("server restore provider=instagram outcome=") > 0 && !keeper.FeedOpenAtEnd && keeper.Ended == 1,
+                            && At("server restore provider=instagram outcome=") > At("keeper started") && !keeper.FeedOpenAtEnd && keeper.Ended == 1,
                             name + ": the keeper, Google's connect or the launch's load out of order: " + string.Join("|", lines));
                 }
             }

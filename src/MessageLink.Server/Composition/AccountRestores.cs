@@ -76,6 +76,9 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
         }
         // A stop ends the start's restore here, before the first accounts' keeper and steps.
         stop.ThrowIfCancellationRequested();
+        // What the added accounts show has changed with their restore (an added Google account's "Connected"), so the
+        // clients read their list again now rather than at their next refresh.
+        accounts.NotifyChanged();
     }
 
     /// <summary>One account's step. <paramref name="signIn"/> is the keeper the first Google Messages account's connect

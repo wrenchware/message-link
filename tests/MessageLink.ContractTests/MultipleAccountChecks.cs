@@ -265,8 +265,11 @@ internal static class MultipleAccountChecks
         // An added account's restore takes its lifecycle lock, as the first account's does, and runs once: a second
         // restore is answered from the first's slot without the lock. Nothing is saved here, so nothing connects.
         var lockedLine = $"server restore provider=messenger account={ProviderAccounts.Tag(heardAccount.Registration.Key)} outcome=not_saved";
+        // The clients are told the list changed once the added accounts' steps are done, after the last of them.
+        void Told() => restoreLog.Enqueue("changed");
         await heardAccount.Lifecycle.WaitAsync();
         Task restoring;
+        pool.Changed += Told;
         try
         {
             restoring = restores.RestoreAddedAsync(CancellationToken.None);
@@ -275,7 +278,9 @@ internal static class MultipleAccountChecks
             Check(!restoring.IsCompleted && !restoreLog.Contains(lockedLine), "an added account's restore went past its lifecycle lock");
         }
         finally { heardAccount.Lifecycle.Release(); }
-        await Within(restoring);
+        try { await Within(restoring); }
+        finally { pool.Changed -= Told; }
+        Check(restoreLog.Last() == "changed", "the clients were not told the added accounts' list changed after their restore: " + string.Join(" | ", restoreLog));
         Check(restoreLog.Contains(lockedLine) && pool.Added.All(account => restoreLog.Any(line => line.Contains($"account={ProviderAccounts.Tag(account.Registration.Key)} outcome=not_saved", StringComparison.Ordinal))),
             "an added account's restore was not logged: " + string.Join(" | ", restoreLog));
         await heardAccount.Lifecycle.WaitAsync();

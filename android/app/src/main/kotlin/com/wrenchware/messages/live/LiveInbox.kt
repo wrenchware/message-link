@@ -2479,7 +2479,7 @@ class LiveInbox(
             val me = profile!!
             // The merge's own row first: it may refuse (the merge is gone), and then nothing is written.
             if (isMerge(id)) setMergeFields(id, mapOf("SnoozedUntil" to (until?.let { JsonPrimitive(it.toString()) } ?: JsonNull)))
-            writer.set(PreferenceRows.snoozeKey(me, id), until?.let { PreferenceRows.snooze(me, id, it) })
+            writer.set(SharedKeys.Snooze.keyOf(me, id), until?.let { PreferenceRows.snooze(me, id, it) })
         }
     }
 

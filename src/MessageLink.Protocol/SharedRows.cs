@@ -15,9 +15,6 @@ public static class SharedRows
     // protocol's camelCase), so a row and a file hold the same text.
     private sealed record SnoozeEntry(int Version, string Profile, string ChatId, DateTimeOffset Until);
 
-    /// <summary>A snooze's key: <c>snooze:</c> and the digest its <c>ChatSnoozes-v1</c> file is named by.</summary>
-    public static string SnoozeKey(string profile, string chatId) => SharedCategories.KeyOf(profile, SharedCategories.Snooze, chatId);
-
     /// <summary>A chat preference's key: <c>chatpref:</c>, the digest its <c>ChatPreferences-v1</c> file is named by, a
     /// dot and the setting's name.</summary>
     public static string ChatPreferenceKey(string profile, string chatId, string setting) =>
@@ -26,11 +23,14 @@ public static class SharedRows
     /// <summary>A name's key: <c>name:</c> and the digest its <c>ContactNames-v1</c> file is named by.</summary>
     public static string ContactNameKey(string profile, string identity) => SharedCategories.KeyOf(profile, SharedCategories.ContactName, identity);
 
-    public static byte[] SnoozeValue(ChatSnooze snooze) => JsonSerializer.SerializeToUtf8Bytes(new SnoozeEntry(1, snooze.Profile, snooze.ChatId, snooze.Until));
+    /// <summary>The snoozes (<see cref="SharedCategories.Snooze"/>): each row under its conversation, in the snooze
+    /// files' own spelling, so a row reads back as its file did. A row that is not one this version reads (the store's
+    /// own rule: version 1, naming a conversation) decodes as null.</summary>
+    public static SharedRowCodec<ChatSnooze> Snoozes { get; } = new(SharedCategories.Snooze, snooze => snooze.ChatId, SnoozeValue, value => ReadSnooze(value));
 
-    /// <summary>The snooze a row holds, or null when it is not one this version reads (the store's own rule: version 1,
-    /// naming a conversation).</summary>
-    public static ChatSnooze? ReadSnooze(ReadOnlySpan<byte> value)
+    private static byte[] SnoozeValue(ChatSnooze snooze) => JsonSerializer.SerializeToUtf8Bytes(new SnoozeEntry(1, snooze.Profile, snooze.ChatId, snooze.Until));
+
+    private static ChatSnooze? ReadSnooze(ReadOnlySpan<byte> value)
     {
         try
         {

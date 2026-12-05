@@ -149,8 +149,8 @@ internal static class StateImportChecks
             new(SharedCategories.KeyOf(profile, "draft-owner", "marker"), Json("{\"Owner\":\"messenger:S\"}")),
             new(SharedCategories.KeyOf(profile, "avatar-v2", "chat:messenger:1"), Json("{\"Bytes\":\"AQID\"}")),
             new("saved:" + NotificationIdentity.Hash("messenger:S") + ":" + NotificationIdentity.Hash("[\"messenger:1\",\"m1\"]"), Json("{\"Version\":1,\"Text\":\"SAVED-SENTINEL\"}")),
-            new(SharedRows.SnoozeKey(profile, "messenger:1"),
-                Json(Encoding.UTF8.GetString(SharedRows.SnoozeValue(new ChatSnooze(profile, "messenger:1", new DateTimeOffset(2026, 10, 10, 8, 0, 0, TimeSpan.Zero)))))),
+            new(SharedCategories.Snooze.KeyOf(profile, "messenger:1"),
+                Json(Encoding.UTF8.GetString(SharedRows.Snoozes.Encode(new ChatSnooze(profile, "messenger:1", new DateTimeOffset(2026, 10, 10, 8, 0, 0, TimeSpan.Zero)))))),
         };
         for (var i = 1; i <= chats; i++)
         {

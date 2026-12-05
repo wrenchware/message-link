@@ -733,7 +733,7 @@ internal static class PushChecks
         public void ArchivedHere(string chatId, DateTimeOffset at) =>
             rows[SharedRows.ChatPreferenceKey(profile, chatId, "Archived")] = $$"""{"Version":1,"Value":true,"At":{{at.ToUnixTimeMilliseconds()}}}""";
         public void Snoozed(string chatId, DateTimeOffset until) =>
-            rows[SharedRows.SnoozeKey(profile, chatId)] = Encoding.UTF8.GetString(SharedRows.SnoozeValue(new ChatSnooze(profile, chatId, until)));
+            rows[SharedCategories.Snooze.KeyOf(profile, chatId)] = Encoding.UTF8.GetString(SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, until)));
         public void Merged(params MergedConversation[] merges) =>
             rows[SharedCategories.KeyOf(profile, SharedCategories.Merges, SharedCategories.MergesRow)] = JsonSerializer.Serialize(merges);
         public void Clear() => rows.Clear();

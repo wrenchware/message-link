@@ -183,7 +183,53 @@ public enum SharedConflictPolicy
 /// changes them only through the typed method that owns them (<c>scheduled.*</c>), which is the server's to carry out.
 /// This is what keeps a replicated row from being a way to make the server act.
 /// </param>
-public sealed record SharedCategory(string Category, string? Row, SharedConflictPolicy Policy, int Since, bool HostOwned = false);
+public sealed record SharedCategory(string Category, string? Row, SharedConflictPolicy Policy, int Since, bool HostOwned = false)
+{
+    /// <summary>What every key of the category starts with: its name and a colon.</summary>
+    public string Prefix => Category + ":";
+
+    /// <summary>Whether <paramref name="key"/> is under the category's prefix: a test of the key alone, which says
+    /// nothing of the profile or of a fixed row.</summary>
+    public bool Holds(string key) => key.StartsWith(Prefix, StringComparison.Ordinal);
+
+    /// <summary>The key of the row <paramref name="id"/> names under <paramref name="profile"/>
+    /// (<see cref="SharedCategories.KeyOf"/>).</summary>
+    public string KeyOf(string profile, string id) => SharedCategories.KeyOf(profile, Category, id);
+}
+
+/// <summary>
+/// A category's rows read and written as one type: the id a value is filed under, and how a value becomes its row's
+/// JSON and back. Bound once, beside the type, and taken by every reader and writer of the rows (the server's
+/// SharedSpaceView, a client's ReplicaCategory), so the two sides can never spell a row differently.
+/// </summary>
+/// <param name="idOf">A value's id, or null when the value is not one of the category's (what tells a profile's rows
+/// from the rest, since a key cannot be taken apart). Left out, the rows carry no id a reader can list them by.</param>
+/// <param name="encode">The value's JSON; System.Text.Json's default spelling when left out (PascalCase).</param>
+/// <param name="decode">A row's value, or null when it is not one this version reads; System.Text.Json's default when
+/// left out.</param>
+public sealed class SharedRowCodec<T>(SharedCategory category, Func<T, string?>? idOf = null, Func<T, byte[]>? encode = null, Func<byte[], T?>? decode = null)
+    where T : class
+{
+    public SharedCategory Category => category;
+
+    /// <summary>Whether the rows carry an id a reader can list them by.</summary>
+    public bool HasIds => idOf is not null;
+
+    public string? IdOf(T value) => (idOf ?? throw new InvalidOperationException("This category's rows carry no id."))(value);
+
+    public byte[] Encode(T value) => encode is null ? JsonSerializer.SerializeToUtf8Bytes(value) : encode(value);
+
+    public T? Decode(byte[] value)
+    {
+        if (decode is not null) return decode(value);
+        try { return JsonSerializer.Deserialize<T>(value); }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The key <paramref name="value"/>'s row has under <paramref name="profile"/>, or null when the value is
+    /// not one of the category's.</summary>
+    public string? KeyOf(string profile, T value) => IdOf(value) is { } id ? category.KeyOf(profile, id) : null;
+}
 
 /// <summary>
 /// The allowlist of shared keys (protocol 2 the quick replies, 3 the chat preferences, names, snoozes and pinned order,
@@ -202,8 +248,8 @@ public static class SharedCategories
     /// <summary>A name kept for a person or a group: <c>name:&lt;H(profile, identity)&gt;</c>.</summary>
     public const string ContactName = "name";
     /// <summary>A snooze: <c>snooze:&lt;H(profile, chat)&gt;</c>, whose value names its conversation (the reminder
-    /// fires with nothing else to go on).</summary>
-    public const string Snooze = "snooze";
+    /// fires with nothing else to go on). Its rows are <see cref="SharedRows.Snoozes"/>.</summary>
+    public static SharedCategory Snooze { get; } = new("snooze", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences);
     /// <summary>The merges: <c>merges:&lt;H(profile, "groups")&gt;</c>, one <c>MergedConversation[]</c>
     /// (MergedConversations).</summary>
     public const string Merges = "merges";
@@ -284,7 +330,7 @@ public static class SharedCategories
         // asked for. Each setting of a chat is its own key, so last writer wins per field.
         new(ChatPreference, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences),
         new(ContactName, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences),
-        new(Snooze, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences),
+        Snooze,
         // Each one row kept whole, because its parts depend on each other: a chat is in at most one merge, across
         // groups, and an assignment names a label of the same book. A write that lost to another device's is therefore
         // made again from the server's row, never written over it.

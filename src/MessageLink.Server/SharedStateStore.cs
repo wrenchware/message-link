@@ -165,8 +165,11 @@ public sealed class SharedStateStore : ISharedState
 
     /// <summary>One category of this space as the server's own features read and write it
     /// (<see cref="SharedSpaceView{T}"/>).</summary>
+    internal SharedSpaceView<T> View<T>(SharedRowCodec<T> rows) where T : class => new(this, rows);
+
+    // The categories whose rows are not bound to a codec yet: each goes as its category moves into the catalogue.
     internal SharedSpaceView<T> View<T>(string category, Func<T, string?>? idOf = null, Func<T, byte[]>? encode = null, Func<byte[], T?>? decode = null) where T : class =>
-        new(this, category, idOf, encode, decode);
+        new(this, new SharedRowCodec<T>(SharedCategories.All.First(entry => entry.Category == category), idOf, encode, decode));
 
     /// <summary>
     /// Rows the server held elsewhere before this store kept them (before protocol 3: its own <c>ChatSnoozes-v1</c>

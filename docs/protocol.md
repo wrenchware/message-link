@@ -1147,6 +1147,19 @@ and changes only through its own methods.
 | `repeat` | 31 | server | One repeating send in a Hermes thread. |
 | `refused` | 9 | server | A send that failed or whose outcome is unknown, until a client dismisses it. Named `outbox` on a connection below 35. An older version's app kept an `unsettled` row, which is not shared. |
 
+#### Row shapes
+
+A row's value is the JSON its category's own type writes, not the protocol's: member names are PascalCase, and a
+moment is an ISO 8601 string with its offset. A reader passes over a row it can't read and leaves it in place, since
+another device may read it. The tables below give each category's row as it is written today.
+
+| `snooze` row | Type | Meaning |
+| --- | --- | --- |
+| `Version` | integer | Always 1; a row of another version isn't read. |
+| `Profile` | string | The profile the row is filed under. |
+| `ChatId` | string | The conversation, which the key's digest can't give back. |
+| `Until` | string | When the reminder fires. A moment already past still counts until a client ends it. |
+
 `state.import` moves a PC's choices onto a server (protocol 11). The PC uploads a move bundle like a file, then names it.
 The import adds rows where the store holds nothing for a key, and never replaces one.
 

@@ -144,7 +144,7 @@ internal static class MlinkSessionChecks
         [
             new SharedWrite(SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.Muted)), on),
             new SharedWrite(SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread)), on),
-            new SharedWrite(SharedRows.SnoozeKey(Profile, Bea), JsonDocument.Parse(SharedRows.SnoozeValue(new ChatSnooze(Profile, Bea, until))).RootElement.Clone()),
+            new SharedWrite(SharedCategories.Snooze.KeyOf(Profile, Bea), JsonDocument.Parse(SharedRows.Snoozes.Encode(new ChatSnooze(Profile, Bea, until))).RootElement.Clone()),
         ]));
         await Until(() => session.Conversations.FirstOrDefault(c => c.Id == Bea) is { IsMuted: true, IsMarkedUnread: true, SnoozedUntil: not null },
             "another device's mute, mark and snooze reaching the list");
@@ -156,7 +156,7 @@ internal static class MlinkSessionChecks
     private static async Task ReadClearsRowsAsync(MlinkSession session, Host host)
     {
         var marked = SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread));
-        var snooze = SharedRows.SnoozeKey(Profile, Bea);
+        var snooze = SharedCategories.Snooze.KeyOf(Profile, Bea);
         await session.Console.SubmitAsync("/read Bea");
         await Until(async () =>
         {

@@ -51,7 +51,7 @@ internal static class ProtocolWire
     {
         [SharedCategories.Scheduled] = (typeof(ScheduledSend), RowUse.Read),
         [SharedCategories.Refused] = (typeof(SharedUnsettledSend), RowUse.Read),
-        [SharedCategories.Snooze] = (typeof(SharedRows).GetNestedType("SnoozeEntry", BindingFlags.NonPublic)!, RowUse.Both),
+        [SharedCategories.Snooze.Category] = (typeof(SharedRows).GetNestedType("SnoozeEntry", BindingFlags.NonPublic)!, RowUse.Both),
         [SharedCategories.Merges] = (typeof(MergedConversation[]), RowUse.Sent),
         // The saved messages: the clients write them, and the server reads them to keep their photos
         // (ServerSavedPhotos, SavedMessages.FromRow).
@@ -174,7 +174,7 @@ internal static class ProtocolWire
         {
             [SharedCategories.Scheduled] = JsonNode.Parse(Written("MessageLink.Server.ServerScheduledSends", scheduled)),
             [SharedCategories.Refused] = JsonNode.Parse(Written("MessageLink.Server.ServerUnsettledSends", refused)),
-            [SharedCategories.Snooze] = JsonNode.Parse(SharedRows.SnoozeValue(new ChatSnooze("profile-sample", "chat-sample", due))),
+            [SharedCategories.Snooze.Category] = JsonNode.Parse(SharedRows.Snoozes.Encode(new ChatSnooze("profile-sample", "chat-sample", due))),
             [SharedCategories.ContactName] = JsonNode.Parse(SharedRows.NameValue("Sample name")),
             [SharedCategories.Saved] = JsonNode.Parse((byte[])typeof(SavedMessages).GetMethod("Serialize", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [SavedSample()])!),
         };
@@ -197,7 +197,7 @@ internal static class ProtocolWire
         var bytes = System.Text.Encoding.UTF8.GetBytes(sample.ToJsonString());
         return category switch
         {
-            SharedCategories.Snooze => SharedRows.ReadSnooze(bytes) is not null,
+            _ when category == SharedCategories.Snooze.Category => SharedRows.Snoozes.Decode(bytes) is not null,
             SharedCategories.ContactName => SharedRows.ReadName(bytes) is not null,
             SharedCategories.Saved => sample["Value"] is { } value && SavedMessages.FromRow((string)SavedKey().Invoke(null,
                 [value["Scope"]?.GetValue<string>(), value["Chat"]?["Id"]?.GetValue<string>(), value["Message"]?["Id"]?.GetValue<string>()])!, bytes) is not null,
@@ -213,7 +213,7 @@ internal static class ProtocolWire
         const string Profile = "profile-sample";
         return new JsonObject
         {
-            [SharedCategories.Snooze] = SharedRows.SnoozeKey(Profile, "chat-sample"),
+            [SharedCategories.Snooze.Category] = SharedCategories.Snooze.KeyOf(Profile, "chat-sample"),
             [SharedCategories.ChatPreference] = SharedRows.ChatPreferenceKey(Profile, "chat-sample", "muted"),
             [SharedCategories.ContactName] = SharedRows.ContactNameKey(Profile, "person-sample"),
             [SharedCategories.Scheduled] = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "host:scheduled:sample"),
@@ -287,6 +287,13 @@ internal static class ProtocolWire
                 .Concat(holder.GetProperties(BindingFlags.Public | BindingFlags.Static).Where(property => property.GetIndexParameters().Length == 0).Select(property => (property.Name, Value: property.GetValue(null))));
             foreach (var (list, value) in lists.OrderBy(pair => pair.Name, StringComparer.Ordinal))
                 if (value is IEnumerable<string> strings) constants[list] = new JsonArray([.. strings.Select(word => (JsonNode)word!)]);
+                // A category's entry (SharedCategories): its name and its fixed row are words on the wire, named as the
+                // constants that held them were.
+                else if (value is SharedCategory entry)
+                {
+                    constants[list] = entry.Category;
+                    if (entry.Row is { } row) constants[list + "Row"] = row;
+                }
             words[shortName] = constants;
         }
         return new JsonObject

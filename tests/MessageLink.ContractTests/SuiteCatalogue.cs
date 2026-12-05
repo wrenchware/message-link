@@ -174,6 +174,7 @@ internal static class SuiteCatalogue
         Of(ProtocolSpaceKeyChecks.RunAsync, 0.3),
         Of(ReadingDefaultsChecks.RunAsync, 0.3),
         Of(ProtocolSharedPreferenceChecks.RunAsync, 1.4),
+        Of(ProtocolSharedCatalogChecks.RunAsync, 0.1),
         Of(ServerViewFixtureChecks.RunAsync, 9.1),
         Of(PrivateStateFileChecks.RunAsync, 2.4),
         Of(ProtocolSharedListChecks.RunAsync, 3.5),

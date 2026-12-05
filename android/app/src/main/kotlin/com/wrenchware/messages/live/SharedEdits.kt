@@ -368,9 +368,7 @@ object PreferenceRows {
         return JsonArray((if (pinned) listOf(chatId) + have else have).map(::JsonPrimitive))
     }
 
-    fun snoozeKey(profile: String, chatId: String) = SharedKeys.keyOf(profile, SharedKeys.Snooze, chatId)
-
-    /** Remind me later (SharedRows.SnoozeKey): a row naming the profile, the conversation and when; none deletes it. */
+    /** Remind me later (SharedKeys.Snooze, SharedRows.Snoozes): a row naming the profile, the conversation and when; none deletes it. */
     fun snooze(profile: String, chatId: String, until: Instant): JsonElement = buildJsonObject {
         put("Version", 1)
         put("Profile", profile)

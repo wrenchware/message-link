@@ -124,30 +124,21 @@ internal static class ProtocolSharedPreferenceChecks
         var added = SharedCategories.All.Where(category => category.Since == ProtocolVersion.SharedPreferences).ToList();
         Check(added.Count == 4 && added.All(category => category.Policy == SharedConflictPolicy.LastWriterWins)
             && added.Any(category => category is { Category: "preferences", Row: "pinned-order" })
-            && added.Count(category => category.Row is null && category.Category is SharedCategories.ChatPreference or SharedCategories.ContactName or SharedCategories.Snooze) == 3);
-        // Version 4 brought no category; version 5 the merges and labels (ProtocolSharedMergeChecks), version 6 the
-        // drafts (ProtocolSharedDraftChecks), version 7 the read-here marks and the private reading choice
-        // (ProtocolSharedReadChecks), version 8 the saved messages and the avatars (ProtocolSharedSavedChecks), version
-        // 9 the scheduled sends and the unsettled ones, the newest category (ServerScheduledChecks); versions 10, 11
-        // and 12 brought methods, not categories; version 10 brought no category, only the meaning of a rev of 0 in a
-        // scheduled cancel or edit; version 35 renamed one (outbox: to refused:) and brought none; version 37 brought
-        // fields of the scheduled rows, not a category; version 38 wrote their state and reason as names.
-        Check(SharedCategories.All.Max(category => category.Since) == ProtocolVersion.Hermes && SharedCategories.All.Where(category => category.Since == ProtocolVersion.Hermes).Single().Category == SharedCategories.Repeat && ProtocolVersion.Current == ProtocolVersion.ScheduledNames && ProtocolVersion.ScheduledNames == ProtocolVersion.ScheduledFiles + 1 && ProtocolVersion.ScheduledFiles == ProtocolVersion.RefusedRows + 2 && ProtocolVersion.RefusedRows == ProtocolVersion.HeldHistory + 2 && ProtocolVersion.HeldHistory == ProtocolVersion.HermesApprovals + 1 && ProtocolVersion.HermesApprovals == ProtocolVersion.Hermes + 1 && ProtocolVersion.Hermes == ProtocolVersion.MultipleAccounts + 1 && ProtocolVersion.MultipleAccounts == ProtocolVersion.PhoneContacts + 1 && ProtocolVersion.PhoneContacts == ProtocolVersion.JoinLinks + 2
-            && !SharedCategories.All.Any(category => category.Since == 4));
+            && added.Count(category => category.Row is null && (category.Category is SharedCategories.ChatPreference or SharedCategories.ContactName || category == SharedCategories.Snooze)) == 3);
         // The keys are the files' own digests, under a prefix: a row and the file it replaces name the same thing.
         var digest = NotificationIdentity.Hash(Profile + "\n" + "messenger:pin");
         Check(SharedRows.ChatPreferenceKey(Profile, "messenger:pin", nameof(ChatSetting.Pinned)) == "chatpref:" + digest + ".Pinned", "a preference's key is not its file's digest");
-        Check(SharedRows.SnoozeKey(Profile, "messenger:pin") == "snooze:" + digest && SharedRows.ContactNameKey(Profile, "messenger:pin") == "name:" + digest);
+        Check(SharedCategories.Snooze.KeyOf(Profile, "messenger:pin") == "snooze:" + digest && SharedRows.ContactNameKey(Profile, "messenger:pin") == "name:" + digest);
         var pinnedOrder = PrivateState.KeyOf(Profile, "preferences", "pinned-order");
         // Shared from version 3 only: a version 2 peer is never given these rows, and a client of one keeps them.
-        foreach (var key in new[] { SharedRows.ChatPreferenceKey(Profile, "c", "Muted"), SharedRows.SnoozeKey(Profile, "c"), SharedRows.ContactNameKey(Profile, "contact:x"), pinnedOrder })
+        foreach (var key in new[] { SharedRows.ChatPreferenceKey(Profile, "c", "Muted"), SharedCategories.Snooze.KeyOf(Profile, "c"), SharedRows.ContactNameKey(Profile, "contact:x"), pinnedOrder })
         {
             Check(SharedCategories.Match(key, Profile, protocol: 2) is null && SharedCategories.Match(key, Profile, protocol: 3) is not null, key[..10] + " is shared below version 3");
             Check(SharedCategories.SinceOf(key, Profile) == 3);
         }
         // The pinned order is the one row of its category under the profile; the others are every key in theirs (the
         // profile is inside the digest).
-        Check(SharedCategories.Match(pinnedOrder, NotificationIdentity.ProfileOf("google-direct:another")) is null && SharedCategories.Match(SharedRows.SnoozeKey("p", "c"), null) is not null);
+        Check(SharedCategories.Match(pinnedOrder, NotificationIdentity.ProfileOf("google-direct:another")) is null && SharedCategories.Match(SharedCategories.Snooze.KeyOf("p", "c"), null) is not null);
         Check(SharedCategories.SinceOf("cache:x", Profile) is null && SharedCategories.SinceOf(PrivateState.KeyOf(Profile, "preferences", "emoji-tone"), Profile) is null);
         Console.WriteLine("PASS Version 3 shares the chat preferences, names, snoozes and pinned order, keyed by the digests their files are named by, and none of them below version 3");
     }
@@ -305,8 +296,8 @@ internal static class ProtocolSharedPreferenceChecks
         var older = root.Sub(Path.Combine("older", SharedStateStore.FileName));
         var plain = new SharedStateStore(older, protector);
         plain.Attach(null, _ => Task.FromResult<string?>(Profile));
-        var written = SharedRows.SnoozeValue(new ChatSnooze(Profile, "messenger:two", SnoozeEnds.AddDays(3)));
-        await plain.PutAsync(new StatePutParams("op-before", [new SharedWrite(SharedRows.SnoozeKey(Profile, "messenger:two"), JsonSerializer.Deserialize<JsonElement>(written))]));
+        var written = SharedRows.Snoozes.Encode(new ChatSnooze(Profile, "messenger:two", SnoozeEnds.AddDays(3)));
+        await plain.PutAsync(new StatePutParams("op-before", [new SharedWrite(SharedCategories.Snooze.KeyOf(Profile, "messenger:two"), JsonSerializer.Deserialize<JsonElement>(written))]));
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = older, Pooling = false }.ToString()))
         {
             connection.Open();
@@ -460,7 +451,7 @@ internal static class ProtocolSharedPreferenceChecks
         var empty = new SharedStateStore(bare.Sub(Path.Combine("Server", SharedStateStore.FileName)), protector, lines.Add);
         var emptySnoozes = SharedChatSnoozes.Over(empty, new SealedChatSnoozeStore(bare.Sub("ChatSnoozes-v1"), protector));
         empty.AttachSpace(null, nobody);
-        var snoozeRow = new SharedWrite(SharedRows.SnoozeKey(Profile, "messenger:bare"), JsonSerializer.Deserialize<JsonElement>(SharedRows.SnoozeValue(new ChatSnooze(Profile, "messenger:bare", SnoozeEnds))));
+        var snoozeRow = new SharedWrite(SharedCategories.Snooze.KeyOf(Profile, "messenger:bare"), JsonSerializer.Deserialize<JsonElement>(SharedRows.Snoozes.Encode(new ChatSnooze(Profile, "messenger:bare", SnoozeEnds))));
         Check(await Catch(() => empty.PutAsync(new StatePutParams("op-bare", [snoozeRow]))) is BackendException { Failure: BackendFailure.Unavailable }, "a row was kept with no key");
         Check(await Catch(() => empty.SyncAsync(new StateSyncParams())) is BackendException { Failure: BackendFailure.Unavailable } && lines.Has("^shared put refused reason=no_key$"));
         await emptySnoozes.SetAsync(Profile, "messenger:bare", SnoozeEnds);

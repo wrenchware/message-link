@@ -43,7 +43,7 @@ internal static class SharedSpaceViewChecks
             (SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, SharedCategories.ScheduledLegacyRow), JsonSerializer.SerializeToUtf8Bytes(new[] { send })),
             (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, repeat.Id), JsonSerializer.SerializeToUtf8Bytes(repeat)),
             (SharedCategories.KeyOf(Profile, SharedCategories.Refused, outbox.OperationId), JsonSerializer.SerializeToUtf8Bytes(outbox)),
-            (SharedRows.SnoozeKey(Other, snooze.ChatId), SharedRows.SnoozeValue(snooze)),
+            (SharedCategories.Snooze.KeyOf(Other, snooze.ChatId), SharedRows.Snoozes.Encode(snooze)),
         ]);
         var scheduled = await store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null,
             ServerScheduledSends.RowValue, ScheduledRowJson.ReadSaved).FiledAsync();
@@ -56,7 +56,7 @@ internal static class SharedSpaceViewChecks
         Check(repeats is [{ Value: var readRepeat }] && readRepeat == repeat, "a repeat reads back as it was");
         var unsettled = await (await ServerUnsettledSends.Rows(store).FiledAsync())!.RowsAsync();
         Check(unsettled is [{ Value: var readOutbox }] && readOutbox == outbox, "an unsettled send reads back as it was");
-        var snoozes = store.View<ChatSnooze>(SharedCategories.Snooze, item => item.ChatId, SharedRows.SnoozeValue, value => SharedRows.ReadSnooze(value));
+        var snoozes = store.View(SharedRows.Snoozes);
         Check((await snoozes.Under(Other).ReadAsync(snooze.ChatId))?.Value == snooze && (await snoozes.EveryProfileAsync()).SequenceEqual([snooze]),
             "a snooze reads back under the profile its client gave");
 
@@ -67,7 +67,7 @@ internal static class SharedSpaceViewChecks
             "a write keeps the old key and bytes");
         var later = snooze with { Until = At.AddDays(3) };
         await snoozes.Under(Other).WriteAsync([(later.ChatId, later)]);
-        Check((await store.ReadLiveAsync(SharedRows.SnoozeKey(Other, later.ChatId)))!.SequenceEqual(SharedRows.SnoozeValue(later)), "a snooze keeps its file's bytes");
+        Check((await store.ReadLiveAsync(SharedCategories.Snooze.KeyOf(Other, later.ChatId)))!.SequenceEqual(SharedRows.Snoozes.Encode(later)), "a snooze keeps its file's bytes");
         // A delete of a row that is not there commits nothing.
         Check(await scheduled.WriteAsync([("none", null)]) == 0 && await scheduled.WriteAsync([(changed.Id, null)]) > 0 && (await scheduled.RowsAsync()).Count == 0,
             "a delete");

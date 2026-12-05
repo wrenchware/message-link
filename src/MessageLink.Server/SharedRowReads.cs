@@ -61,9 +61,9 @@ internal static class SharedRowReads
     {
         public async Task<DateTimeOffset?> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
         {
-            var key = SharedRows.SnoozeKey(profile, chatId);
+            var key = SharedCategories.Snooze.KeyOf(profile, chatId);
             return ValueOf(await SharedRowReads.GetAsync(shared, [key], cancellationToken).ConfigureAwait(false), key) is { } value &&
-                SharedRows.ReadSnooze(JsonSerializer.SerializeToUtf8Bytes(value)) is { } snooze ? snooze.Until : null;
+                SharedRows.Snoozes.Decode(JsonSerializer.SerializeToUtf8Bytes(value)) is { } snooze ? snooze.Until : null;
         }
 
         public Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default) =>

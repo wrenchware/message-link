@@ -230,7 +230,7 @@ internal sealed class SharedListChanges : IDisposable
         foreach (var key in burst.Keys)
         {
             if (Digest(key, SharedCategories.ChatPreference) is { } preference) chats.Add(preference[..Math.Max(0, preference.LastIndexOf('.'))]);
-            else if (Digest(key, SharedCategories.Snooze) is { } snooze) chats.Add(snooze);
+            else if (Digest(key, SharedCategories.Snooze.Category) is { } snooze) chats.Add(snooze);
             else if (Digest(key, SharedCategories.ContactName) is { } name) names.Add(name);
         }
         var pinnedOrder = burst.Keys.Contains(PrivateState.KeyOf(profile, "preferences", "pinned-order"), StringComparer.Ordinal);

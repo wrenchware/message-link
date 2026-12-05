@@ -1,0 +1,138 @@
+{
+  "note": "The shared categories as the PC and the server file them (SharedCategories.All, ProtocolSharedCatalogChecks); the phone's SharedKeys is held to this list.",
+  "categories": [
+    {
+      "category": "preferences",
+      "row": "quick-replies",
+      "since": 2,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "pinned-order",
+      "since": 3,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "chatpref",
+      "row": null,
+      "since": 3,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "name",
+      "row": null,
+      "since": 3,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "snooze",
+      "row": null,
+      "since": 3,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "merges",
+      "row": "groups",
+      "since": 5,
+      "policy": "compareAndSet",
+      "hostOwned": false
+    },
+    {
+      "category": "labels",
+      "row": "book",
+      "since": 5,
+      "policy": "compareAndSet",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "read-here",
+      "since": 7,
+      "policy": "compareAndSet",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "private-reading.google-messages",
+      "since": 7,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "private-reading.messenger",
+      "since": 7,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "private-reading.instagram",
+      "since": 7,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "preferences",
+      "row": "private-reading.google-voice",
+      "since": 7,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "draft",
+      "row": null,
+      "since": 6,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "draft-owner",
+      "row": null,
+      "since": 6,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "scheduled",
+      "row": null,
+      "since": 9,
+      "policy": "lastWriterWins",
+      "hostOwned": true
+    },
+    {
+      "category": "refused",
+      "row": null,
+      "since": 9,
+      "policy": "lastWriterWins",
+      "hostOwned": true
+    },
+    {
+      "category": "saved",
+      "row": null,
+      "since": 8,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "avatar-v2",
+      "row": null,
+      "since": 8,
+      "policy": "lastWriterWins",
+      "hostOwned": false
+    },
+    {
+      "category": "repeat",
+      "row": null,
+      "since": 31,
+      "policy": "lastWriterWins",
+      "hostOwned": true
+    }
+  ]
+}

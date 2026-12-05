@@ -31,7 +31,7 @@ class SharedKeysTest {
         }
         assertNotEquals(SharedKeys.keyOf(profile, SharedKeys.Draft, "messenger:sam"), SharedKeys.keyOf(profile + "\nowner:x", SharedKeys.Draft, "messenger:sam"))
         // Past what is kept, keys are still right.
-        repeat(3_000) { assertEquals(made("p", SharedKeys.Snooze, "chat$it"), SharedKeys.keyOf("p", SharedKeys.Snooze, "chat$it")) }
-        assertEquals(made("p", SharedKeys.Snooze, "chat1"), SharedKeys.keyOf("p", SharedKeys.Snooze, "chat1"))
+        repeat(3_000) { assertEquals(made("p", SharedKeys.Snooze.category, "chat$it"), SharedKeys.keyOf("p", SharedKeys.Snooze.category, "chat$it")) }
+        assertEquals(made("p", SharedKeys.Snooze.category, "chat1"), SharedKeys.keyOf("p", SharedKeys.Snooze.category, "chat1"))
     }
 }

@@ -773,7 +773,7 @@ class SampleServer(
             shared(SharedKeys.Merges, SharedKeys.MergesRow) to merges,
             shared(SharedKeys.Labels, SharedKeys.LabelsRow) to labels,
             DraftRows.key(profile, draftChat, MESSENGER_SCOPE)!! to DraftRows.value(draftText),
-            PreferenceRows.snoozeKey(profile, SampleWorld.SNOOZED) to PreferenceRows.snooze(profile, SampleWorld.SNOOZED, tomorrow),
+            SharedKeys.Snooze.keyOf(profile, SampleWorld.SNOOZED) to PreferenceRows.snooze(profile, SampleWorld.SNOOZED, tomorrow),
         ) + READ_OPENLY.map { shared(SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + it) to JsonPrimitive(false) })
         // Leo's birthday message, at eight tonight, or tomorrow once eight has passed.
         val (leo, birthday) = SampleWorld.SCHEDULED

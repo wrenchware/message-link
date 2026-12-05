@@ -8,6 +8,8 @@ import java.security.MessageDigest
  * another profile is another person's row, or a row from before a pairing changed, and is never read as this one.
  */
 object SharedKeys {
+    /** Remind me later: one row a conversation, {Version, Profile, ChatId, Until} (the PC's SharedRows.Snoozes). */
+    val Snooze = SharedCategory("snooze", since = 3)
     const val Merges = "merges"
     const val MergesRow = "groups"
     const val Labels = "labels"
@@ -19,7 +21,6 @@ object SharedKeys {
     const val Draft = "draft"
     const val ChatPreference = "chatpref"
     const val ContactName = "name"
-    const val Snooze = "snooze"
     /** A message kept to send later, one a row, written by the server alone (ServerScheduledSends). */
     const val Scheduled = "scheduled"
     /** A repeating prompt in a Hermes thread, one a row, written by the server alone (ServerRepeats; protocol 31). */
@@ -31,6 +32,30 @@ object SharedKeys {
 
     /** The private reading words, one a service (PrivateReading.cs). No row for one means it is read privately. */
     val PrivateReadingWords = listOf("google-messages", "messenger", "instagram", "google-voice")
+
+    /**
+     * Every kind of shared row, as the PC files them (SharedCategories.All). SharedCategoriesTest holds this list to
+     * tests/MessageLink.ContractTests/Fixtures/shared-categories.json, which the PC's harness writes from its own, so the phone keeps no category the
+     * server would refuse and misses none it hands over.
+     */
+    val all: List<SharedCategory> = listOf(
+        SharedCategory(Preferences, "quick-replies", since = 2),
+        SharedCategory(Preferences, PinnedOrderRow, since = 3),
+        SharedCategory(ChatPreference, since = 3),
+        SharedCategory(ContactName, since = 3),
+        Snooze,
+        SharedCategory(Merges, MergesRow, since = 5, compareAndSet = true),
+        SharedCategory(Labels, LabelsRow, since = 5, compareAndSet = true),
+        SharedCategory(Preferences, ReadHereRow, since = 7, compareAndSet = true),
+    ) + PrivateReadingWords.map { SharedCategory(Preferences, PrivateReadingRowPrefix + it, since = 7) } + listOf(
+        SharedCategory(Draft, since = 6),
+        SharedCategory("draft-owner", since = 6),
+        SharedCategory(Scheduled, since = 9, hostOwned = true),
+        SharedCategory(Refused, since = 9, hostOwned = true),
+        SharedCategory("saved", since = 8),
+        SharedCategory("avatar-v2", since = 8),
+        SharedCategory(Repeat, since = 31, hostOwned = true),
+    )
 
     fun profileOf(localKey: String?): String? = localKey?.takeIf { it.isNotBlank() }?.let { Hex.upper(sha256("desktop:127.0.0.1:23373\n$it")) }
 
@@ -80,4 +105,18 @@ object Hex {
         }
         return String(out)
     }
+}
+
+/**
+ * One kind of shared row (the PC's SharedCategory): its [category], which every key of it starts with, and the one [row] it names when it has a fixed one;
+ * the protocol that brought it; whether a write is made only over the row it was made from ([compareAndSet]); and whether the server alone writes it.
+ */
+data class SharedCategory(val category: String, val row: String? = null, val since: Int, val compareAndSet: Boolean = false, val hostOwned: Boolean = false) {
+    val prefix: String get() = "$category:"
+
+    /** Whether [key] is under the category's prefix: a test of the key alone, which says nothing of the profile or of a fixed row. */
+    fun holds(key: String) = key.startsWith(prefix)
+
+    /** The key of the row [id] names under [profile]. */
+    fun keyOf(profile: String, id: String) = SharedKeys.keyOf(profile, category, id)
 }

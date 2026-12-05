@@ -42,7 +42,7 @@ class ReadClearsTest {
     private val merge = "merged:00112233445566778899aabbccddeeff"
     private val mergesKey = SharedKeys.keyOf(me, SharedKeys.Merges, SharedKeys.MergesRow)
     private fun marked(id: String) = PreferenceRows.key(me, id, "MarkedUnread")
-    private fun snoozed(id: String) = PreferenceRows.snoozeKey(me, id)
+    private fun snoozed(id: String) = SharedKeys.Snooze.keyOf(me, id)
 
     private fun mergedRow(fields: Map<String, JsonElement>): JsonElement {
         val made = MergeEdits.create(null, merge, "Mom", listOf(momTexts, momMessenger).map(MergeEdits::snapshot))

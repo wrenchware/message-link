@@ -27,31 +27,13 @@ internal sealed record SharedSpaceRow<T>(string Id, T Value, long Rev, byte[] By
 internal sealed class SharedSpaceView<T> where T : class
 {
     private readonly SharedStateStore store;
-    private readonly string category;
-    private readonly Func<T, string?>? idOf;
-    private readonly Func<T, byte[]> encode;
-    private readonly Func<byte[], T?> decode;
+    private readonly SharedRowCodec<T> rows;
+    private string Prefix => rows.Category.Prefix;
 
-    /// <param name="idOf">A row's id from its value, or null when the value is not one of the category's: what tells
-    /// this profile's rows from the rest of the category (a key is a digest of the profile and the id, which cannot be
-    /// taken apart). Only <see cref="Filed.RowsAsync"/> needs it.</param>
-    /// <param name="encode">The value's JSON; System.Text.Json's default spelling when not given, which is what every
-    /// client reads.</param>
-    /// <param name="decode">A row's value, or null when it cannot be read; System.Text.Json's default when not
-    /// given.</param>
-    internal SharedSpaceView(SharedStateStore store, string category, Func<T, string?>? idOf, Func<T, byte[]>? encode, Func<byte[], T?>? decode)
+    internal SharedSpaceView(SharedStateStore store, SharedRowCodec<T> rows)
     {
         this.store = store;
-        this.category = category;
-        this.idOf = idOf;
-        this.encode = encode ?? (value => JsonSerializer.SerializeToUtf8Bytes(value));
-        this.decode = decode ?? Decode;
-    }
-
-    private static T? Decode(byte[] value)
-    {
-        try { return JsonSerializer.Deserialize<T>(value); }
-        catch (JsonException) { return null; }
+        this.rows = rows;
     }
 
     /// <summary>The category under the profile the space files the server's rows under now, or null while there is
@@ -65,7 +47,7 @@ internal sealed class SharedSpaceView<T> where T : class
 
     /// <summary>Every live row of the category whatever profile it is filed under, that can be read.</summary>
     public async Task<IReadOnlyList<T>> EveryProfileAsync(CancellationToken cancellationToken = default) =>
-        [.. (await store.LiveRowsAsync(category + ":", cancellationToken).ConfigureAwait(false)).Select(row => decode(row.Value)).OfType<T>()];
+        [.. (await store.LiveRowsAsync(Prefix, cancellationToken).ConfigureAwait(false)).Select(row => rows.Decode(row.Value)).OfType<T>()];
 
     /// <summary>
     /// A read-only <see cref="PrivateState"/> over the space, filed under the space's profile: for a reader written
@@ -81,19 +63,18 @@ internal sealed class SharedSpaceView<T> where T : class
         /// one (the schedule engine's).</summary>
         public string Profile => profile;
 
-        private string KeyOf(string id) => SharedCategories.KeyOf(profile, view.category, id);
+        private string KeyOf(string id) => view.rows.Category.KeyOf(profile, id);
 
         /// <summary>The value's JSON, as a write keeps it.</summary>
-        public byte[] Encode(T value) => view.encode(value);
+        public byte[] Encode(T value) => view.rows.Encode(value);
 
         /// <summary>Every live row of the category filed under this profile, by key order. A row that cannot be read,
         /// or that is another profile's, is passed over.</summary>
         public async Task<IReadOnlyList<SharedSpaceRow<T>>> RowsAsync(CancellationToken cancellationToken = default)
         {
-            var idOf = view.idOf ?? throw new InvalidOperationException("This category's rows carry no id.");
-            var rows = new List<SharedSpaceRow<T>>();
-            foreach (var (key, bytes, rev) in await view.store.LiveRowsWithRevAsync(view.category + ":", cancellationToken).ConfigureAwait(false))
-                if (view.decode(bytes) is { } value && idOf(value) is { } id && key == KeyOf(id)) rows.Add(new(id, value, rev, bytes));
+                        var rows = new List<SharedSpaceRow<T>>();
+            foreach (var (key, bytes, rev) in await view.store.LiveRowsWithRevAsync(view.Prefix, cancellationToken).ConfigureAwait(false))
+                if (view.rows.Decode(bytes) is { } value && view.rows.IdOf(value) is { } id && key == KeyOf(id)) rows.Add(new(id, value, rev, bytes));
             return rows;
         }
 
@@ -101,7 +82,7 @@ internal sealed class SharedSpaceView<T> where T : class
         public async Task<SharedSpaceRow<T>?> ReadAsync(string id, CancellationToken cancellationToken = default)
         {
             var (bytes, rev) = await view.store.LiveRowAsync(KeyOf(id), cancellationToken).ConfigureAwait(false);
-            return bytes is not null && view.decode(bytes) is { } value ? new(id, value, rev, bytes) : null;
+            return bytes is not null && view.rows.Decode(bytes) is { } value ? new(id, value, rev, bytes) : null;
         }
 
         /// <summary>The rev of one live row, or 0 when there is none: what a command's <c>ifRev</c> is held
@@ -115,7 +96,7 @@ internal sealed class SharedSpaceView<T> where T : class
         /// </summary>
         public Task<long> WriteAsync(IReadOnlyList<(string Id, T? Value)> writes, bool pin = false, IReadOnlyList<string>? retire = null,
             IReadOnlyList<string>? makes = null, CancellationToken cancellationToken = default, IReadOnlyList<long?>? ifRevs = null) =>
-            view.store.WriteOwnBatchAsync([.. writes.Select(write => (KeyOf(write.Id), write.Value is { } value ? view.encode(value) : null))], pin, retire, makes,
+            view.store.WriteOwnBatchAsync([.. writes.Select(write => (KeyOf(write.Id), write.Value is { } value ? view.rows.Encode(value) : null))], pin, retire, makes,
                 cancellationToken, filedUnder: profile, ifRevs: ifRevs);
 
         /// <summary>
@@ -127,7 +108,7 @@ internal sealed class SharedSpaceView<T> where T : class
         {
             try
             {
-                await view.store.WriteOwnBatchAsync([(KeyOf(id), view.encode(value))], pin: true, cancellationToken: cancellationToken, filedUnder: profile,
+                await view.store.WriteOwnBatchAsync([(KeyOf(id), view.rows.Encode(value))], pin: true, cancellationToken: cancellationToken, filedUnder: profile,
                     ifRevs: [ifRev], asClient: true).ConfigureAwait(false);
                 return true;
             }

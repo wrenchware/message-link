@@ -43,14 +43,14 @@ object ReadClears {
         val unsnooze = ArrayList<String>()
         fun own(chatId: String) {
             if (view.preference(chatId, MARKED_UNREAD)?.value == true) off += PreferenceRows.key(profile, chatId, MARKED_UNREAD)
-            if (view.snooze(chatId)?.isAfter(now) == true) unsnooze += PreferenceRows.snoozeKey(profile, chatId)
+            if (view.snooze(chatId)?.isAfter(now) == true) unsnooze += SharedKeys.Snooze.keyOf(profile, chatId)
         }
         if (merge == null) {
             own(id)
             return Plan(off, unsnooze, emptyMap())
         }
         // The merge's own reminder row goes whenever the merge names one, run out or not, as the merge's field is cleared with it.
-        if (merge.snoozedUntil != null || view.snooze(id) != null) unsnooze += PreferenceRows.snoozeKey(profile, id)
+        if (merge.snoozedUntil != null || view.snooze(id) != null) unsnooze += SharedKeys.Snooze.keyOf(profile, id)
         members.forEach(::own)
         return Plan(off, unsnooze, mergeFields(merge))
     }
@@ -82,8 +82,8 @@ object ReadClears {
         // A notification names the member a message came to; the list (and the car) shows its merge.
         val merge = merges.firstOrNull { it.id == chatId } ?: merges.firstOrNull { m -> MergeEdits.displayMembers(m, chats).any { it.id == chatId } }
         val members = merge?.let { MergeEdits.displayMembers(it, chats).map { member -> member.id } } ?: listOf(chatId)
-        val keys = members.flatMap { listOf(PreferenceRows.key(profile, it, MARKED_UNREAD), PreferenceRows.snoozeKey(profile, it)) } +
-            listOfNotNull(merge?.let { PreferenceRows.snoozeKey(profile, it.id) })
+        val keys = members.flatMap { listOf(PreferenceRows.key(profile, it, MARKED_UNREAD), SharedKeys.Snooze.keyOf(profile, it)) } +
+            listOfNotNull(merge?.let { SharedKeys.Snooze.keyOf(profile, it.id) })
         val rows = get(call, keys).mapValues { it.value.value!! }
         val plan = plan(SharedView(rows, profile), profile, merge?.id ?: chatId, merge, members, now)
         var cleared = 0

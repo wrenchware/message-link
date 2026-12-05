@@ -215,9 +215,9 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
     }
 
 
-    /** When "Remind me later" brings [chatId] back (SharedRows.SnoozeKey: {Version, Profile, ChatId, Until}); null when none is set. */
+    /** When "Remind me later" brings [chatId] back (SharedKeys.Snooze: {Version, Profile, ChatId, Until}); null when none is set. */
     fun snooze(chatId: String): Instant? {
-        val key = SharedKeys.keyOf(profile ?: return null, SharedKeys.Snooze, chatId)
+        val key = SharedKeys.Snooze.keyOf(profile ?: return null, chatId)
         val row = rows[key] as? kotlinx.serialization.json.JsonObject ?: return null
         val until = (row["Until"] as? kotlinx.serialization.json.JsonPrimitive)?.content ?: return null
         return runCatching { java.time.OffsetDateTime.parse(until).toInstant() }.getOrNull()

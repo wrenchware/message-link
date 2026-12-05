@@ -20,10 +20,7 @@ internal sealed class SharedChatSnoozes : IChatSnoozes
     public const string ImportName = "snoozes";
     private readonly SharedSpaceView<ChatSnooze> rows;
 
-    // Each row by its conversation, in the snooze files' own spelling (SharedRows), so a row reads back as its file
-    // did.
-    private SharedChatSnoozes(SharedStateStore store) =>
-        rows = store.View<ChatSnooze>(SharedCategories.Snooze, snooze => snooze.ChatId, SharedRows.SnoozeValue, value => SharedRows.ReadSnooze(value));
+    private SharedChatSnoozes(SharedStateStore store) => rows = store.View(SharedRows.Snoozes);
 
     /// <summary>The snoozes over <paramref name="store"/>, taking in once what <paramref name="files"/> (the server's
     /// own snooze store) held before.</summary>
@@ -34,7 +31,7 @@ internal sealed class SharedChatSnoozes : IChatSnoozes
         store.ImportOnce(ImportName, async cancellationToken =>
         {
             var read = await files.ReadAllAsync(cancellationToken).ConfigureAwait(false);
-            return new SharedStateStore.ImportRows([.. read.Snoozes.Select(snooze => (SharedRows.SnoozeKey(snooze.Profile, snooze.ChatId), SharedRows.SnoozeValue(snooze)))],
+            return new SharedStateStore.ImportRows([.. read.Snoozes.Select(snooze => (SharedCategories.Snooze.KeyOf(snooze.Profile, snooze.ChatId), SharedRows.Snoozes.Encode(snooze)))],
                 read.Unreadable);
         });
         return new SharedChatSnoozes(store);

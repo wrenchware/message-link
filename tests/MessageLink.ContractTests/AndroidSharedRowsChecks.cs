@@ -45,7 +45,7 @@ internal static class AndroidSharedRowsChecks
         Console.WriteLine("PASS Android rows: pin, timed mute, a service mute set aside, archive here and the pinned order read as the PC writes them");
 
         // Remind me later, through the PC's reader; a draft and the read-here marks.
-        Check(SharedRows.ReadSnooze(JsonSerializer.SerializeToUtf8Bytes(rows.GetProperty("snooze"))) is { Profile: "0A1B2C", ChatId: "google-direct:dad" } snooze &&
+        Check(SharedRows.Snoozes.Decode(JsonSerializer.SerializeToUtf8Bytes(rows.GetProperty("snooze"))) is { Profile: "0A1B2C", ChatId: "google-direct:dad" } snooze &&
             snooze.Until == new DateTimeOffset(2026, 10, 16, 16, 30, 0, TimeSpan.Zero), "reminder");
         Check(Read<Draft>("draft") is { Text: "Pick up milk", ReplyId: null, ReplyPreview: null }, "draft");
         Check(Read<Dictionary<string, DateTimeOffset>>("readHere") is { Count: 1 } marks &&

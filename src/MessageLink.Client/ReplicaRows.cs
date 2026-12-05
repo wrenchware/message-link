@@ -310,7 +310,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     public ReplicaChatSnoozes(ReplicaPreferenceSource source, IChatSnoozes host)
     {
         this.source = source; this.host = host;
-        rows = new(source.Replica, SharedCategories.Snooze);
+        rows = new(source.Replica, SharedCategories.Snooze.Category);
         // Another device's snooze, and the move between the server's store and the rows, reach the reminders
         // (NotificationSnoozeService, through ObservedChatSnoozes) as a snooze set here does: Windows keeps one only
         // while some store says so.
@@ -329,8 +329,8 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     public async Task<DateTimeOffset?> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
     {
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await host.GetAsync(profile, chatId, cancellationToken).ConfigureAwait(false);
-        return await rows.ReadAsync(SharedRows.SnoozeKey(profile, chatId), cancellationToken).ConfigureAwait(false) is { } value
-            && SharedRows.ReadSnooze(value) is { } snooze ? snooze.Until : null;
+        return await rows.ReadAsync(SharedCategories.Snooze.KeyOf(profile, chatId), cancellationToken).ConfigureAwait(false) is { } value
+            && SharedRows.Snoozes.Decode(value) is { } snooze ? snooze.Until : null;
     }
 
     public async Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default)
@@ -341,7 +341,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
             return;
         }
         // As the stores: a moment already past is still written, so its reminder is still owed; null ends it.
-        await rows.WriteAsync(SharedRows.SnoozeKey(profile, chatId), until is { } moment ? SharedRows.SnoozeValue(new ChatSnooze(profile, chatId, moment)) : null,
+        await rows.WriteAsync(SharedCategories.Snooze.KeyOf(profile, chatId), until is { } moment ? SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, moment)) : null,
             cancellationToken).ConfigureAwait(false);
     }
 
@@ -350,7 +350,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await host.ListAsync(cancellationToken).ConfigureAwait(false);
         // A row that cannot be read is passed over, as an unreadable file is; it is not removed, since another device
         // may read it.
-        return [.. (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => SharedRows.ReadSnooze(row.Value)).OfType<ChatSnooze>()];
+        return [.. (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => SharedRows.Snoozes.Decode(row.Value)).OfType<ChatSnooze>()];
     }
 
     public void Dispose()

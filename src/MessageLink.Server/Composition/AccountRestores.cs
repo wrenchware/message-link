@@ -14,8 +14,7 @@ namespace MessageLink.Server;
 /// sign-in, a helper restart and a removal), and is logged as words and counts, never a name. The first Google
 /// account's own step is <see cref="ComposedServer.RestoreGoogleAsync"/>, which holds its sign-in keeper's connect.
 /// </summary>
-internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce restores, IMessengerAccount firstMessenger,
-    IInstagramAccount firstInstagram, Action<string> log)
+internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce restores, Action<string> log)
 {
     /// <summary>Each added account in turn, each started (its Google keeper) just before its own step.</summary>
     public async Task RestoreAddedAsync(CancellationToken stop)
@@ -56,15 +55,14 @@ internal sealed class AccountRestores(ProviderAccounts accounts, RestoreOnce res
             }));
         if (account.Messenger is { } messenger)
         {
-            var port = key is null ? firstMessenger : new MessengerAccount(messenger);
+            var port = new MessengerAccount(messenger);
             return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, () => port.State is { Saved: true, Connected: false }, () => port.RestoreAsync(stopped), stop));
         }
         var backend = account.Instagram!;
-        var instagram = key is null ? firstInstagram : new InstagramAccountLifecycle(backend);
-        // An added account's own slot says whether it has a saved session: the port's state reads the first slot's
+        // Saved in the account's own slot, the first account's too: the port's state reads only the default place
         // (InstagramBackend.AnySavedSession).
-        Func<bool> restorable = key is null ? () => instagram.State is { Saved: true, Connected: false } : () => backend.HasSavedSession && !backend.IsConnected;
-        return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, restorable, () => instagram.RestoreAsync(stopped), stop));
+        var instagram = new InstagramAccountLifecycle(backend);
+        return StepAsync(logged, stop, () => UnderLockAsync(slot, account.Lifecycle, () => backend.HasSavedSession && !backend.IsConnected, () => instagram.RestoreAsync(stopped), stop));
     }
 
     /// <summary>One step of the restore, logged by <paramref name="provider"/>: nothing is started once the stop has

@@ -253,7 +253,7 @@ internal static class MultipleAccountChecks
         // restore is answered from the first's slot without the lock. Nothing is saved here, so nothing connects.
         var restoreLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var restores = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Messenger, MessageLink.Protocol.RestoreOnce.Instagram,
-            MessageLink.Protocol.RestoreOnce.Google]), new MessengerAccount(messenger), new InstagramAccountLifecycle(instagram), restoreLog.Enqueue);
+            MessageLink.Protocol.RestoreOnce.Google]), restoreLog.Enqueue);
         var lockedLine = $"server restore provider=messenger account={ProviderAccounts.Tag(heardAccount.Registration.Key)} outcome=not_saved";
         await heardAccount.Lifecycle.WaitAsync();
         Task restoring;
@@ -289,15 +289,29 @@ internal static class MultipleAccountChecks
         try
         {
             Check(instagramAccount.Instagram!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the added slot's alone");
-            var ownSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]),
-                new MessengerAccount(messenger), new InstagramAccountLifecycle(instagram), restoreLog.Enqueue);
+            var ownSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]), restoreLog.Enqueue);
             restoreLog.Clear();
             await Within(ownSlot.RestoreAsync(instagramAccount, CancellationToken.None));
             Check(restoreLog.Count == 1 && restoreLog.Single().StartsWith("server restore provider=instagram account=", StringComparison.Ordinal)
                 && !restoreLog.Single().EndsWith("outcome=not_saved", StringComparison.Ordinal), "an added Instagram account's own saved session was not restored: " + string.Join(" | ", restoreLog));
         }
         finally { File.Delete(instagramPointer); }
-        Console.WriteLine("PASS An added Instagram account is restored from its own slot's saved session");
+        // The first account the same way: from its own slot's saved session, by the same step.
+        var firstInstagram = pool.Live.Single(account => account.Slot.Key is null && account.Instagram is not null);
+        var firstPointer = firstInstagram.Instagram!.Slot.PathFor("Instagram", "active.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(firstPointer)!);
+        await File.WriteAllBytesAsync(firstPointer, [1, 2, 3]);
+        try
+        {
+            Check(firstInstagram.Instagram!.HasSavedSession && !InstagramBackend.AnySavedSession, "the fixture's saved session is not the first slot's alone");
+            var firstSlot = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Instagram]), restoreLog.Enqueue);
+            restoreLog.Clear();
+            await Within(firstSlot.RestoreAsync(firstInstagram, CancellationToken.None));
+            Check(restoreLog.Count == 1 && restoreLog.Single().StartsWith("server restore provider=instagram outcome=", StringComparison.Ordinal)
+                && !restoreLog.Single().EndsWith("outcome=not_saved", StringComparison.Ordinal), "the first Instagram account's own saved session was not restored: " + string.Join(" | ", restoreLog));
+        }
+        finally { File.Delete(firstPointer); }
+        Console.WriteLine("PASS The first and an added Instagram account are each restored from their own slot's saved session");
         // A restart of an added account asked while its lifecycle is held (a restore, a sign-in) is answered busy at
         // once, as the helper's own refusal answered it before the lock: waiting, it would stop the helper the restore
         // just started and sign in again. A free one goes through holding the lock. The first account's still waits.

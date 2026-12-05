@@ -139,8 +139,7 @@ internal static class ServerComposition
         // (the whole history's copies).
         admin.Ended = host.Services.AccountEnded;
         step.Took("host");
-        var restores = new AccountRestores(backends.Accounts, platform.Restores, services.GetRequiredService<IMessengerAccount>(),
-            services.GetRequiredService<IInstagramAccount>(), log);
+        var restores = new AccountRestores(backends.Accounts, platform.Restores, log);
         return new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, options, platform.Restores, restores);
     }
 
@@ -223,8 +222,7 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// counts only those (<see cref="RestoreLedger.StartAsync"/>); a start that restores only Google, or nothing, does
     /// not spend the hour.
     /// </summary>
-    public bool RestoresAccounts => services.GetRequiredService<ProviderAccounts>().Added.Any(a => a.Messenger?.SessionSaved == true || a.Instagram?.HasSavedSession == true)
-        || services.GetRequiredService<IMessengerAccount>().State.Saved || services.GetRequiredService<IInstagramAccount>().State.Saved;
+    public bool RestoresAccounts => services.GetRequiredService<ProviderAccounts>().Live.Any(a => a.Messenger?.SessionSaved == true || a.Instagram?.HasSavedSession == true);
 
     /// <summary>One provider's step of the restore, logged by the word <paramref name="provider"/>: nothing is started
     /// once the stop has begun.</summary>

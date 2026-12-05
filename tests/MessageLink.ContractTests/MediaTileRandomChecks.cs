@@ -139,7 +139,7 @@ internal static class MediaTileRandomChecks
             else if (choice < 43)
             {
                 action = "helper connected again";
-                rig.News.Forget(rig.Prefix);
+                rig.News.Forget();
             }
             // A recovery may ask again only for an idle tile that is not gone (gone needs no load); a layout pass only
             // for one that, besides, is neither not yet nor gone, has no wait running and shows nothing (a failure's

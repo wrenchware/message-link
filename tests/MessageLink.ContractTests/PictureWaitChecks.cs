@@ -62,11 +62,7 @@ internal static class PictureWaitChecks
         // A conversation read without saying which messages it held is heard, and names nothing.
         news.Read("google-direct:chat", null);
         Check(heard.Names.Count == 2 && heard.Names[1].Ids is null && !news.NamedBefore("google-direct:chat", ["m1"], news.Sequence), "unnamed read");
-        // A helper that connects again forgets what it was told: one provider's, or everyone's.
         news.Read("messenger:chat", ["m9"]);
-        news.Forget("instagram:");
-        var now = news.Sequence;
-        Check(!news.NamedBefore("instagram:chat", ["m1"], now) && news.NamedBefore("messenger:chat", ["m9"], now), "forget one provider");
         news.Forget();
         Check(!news.NamedBefore("messenger:chat", ["m9"], news.Sequence) && news.Count == 0, "forget all");
         // Bounded: the oldest names go first.
@@ -75,33 +71,51 @@ internal static class PictureWaitChecks
             news.NamedBefore("google-direct:many", ["4999"], news.Sequence), "bounded");
         // Each composition keeps its own: what one names, another has not heard.
         Check(!new MediaNews().NamedBefore("google-direct:many", ["4999"], long.MaxValue), "shared between compositions");
-        Console.WriteLine("PASS a picture's message counts as handed out only for reads begun after it was named, per conversation, until its helper connects again");
+        Console.WriteLine("PASS a picture's message counts as handed out only for reads begun after it was named, per conversation, until forgotten");
+        ServerFeed();
+    }
 
-        // What the window hears from its server: an applied batch names its conversations' messages once each, a
-        // receipt and Instagram's polled words name none (Instagram's only wakes a waiting picture), and a connection
-        // in the batch ends what came before it from that service.
-        news = new MediaNews();
-        heard = new HeardNews();
+    // What the window hears from its server, as the feed arrives and as its batches are applied.
+    private static void ServerFeed()
+    {
+        var news = new MediaNews();
+        var heard = new HeardNews();
         news.Listen(heard, null);
         RealtimeEvent Changed(string chat, params string[] ids) => new(RealtimeKind.MessageChanged, chat, ids);
-        news.Applied(new([
-            Changed("google-direct:a", "g1"), Changed("google-direct:a", "g2"), Changed("google-direct:old", "o1"),
-            new(RealtimeKind.MessageChanged, "google-direct:b", ["r1"], ReceiptOnly: true), Changed("instagram:c", "i1"),
-            Changed("messenger:d", "e1"), new(RealtimeKind.Connected, Scope: "google-direct:"), Changed("google-direct:a", "g3"),
-        ], false, new Dictionary<string, ChatSummary>()));
-        var at = news.Sequence;
-        Check(news.NamedBefore("google-direct:a", ["g3"], at) && !news.NamedBefore("google-direct:a", ["g1"], at) && !news.NamedBefore("google-direct:a", ["g2"], at)
-            && !news.NamedBefore("google-direct:old", ["o1"], at), "a connection in the batch kept the last session's names");
-        Check(news.NamedBefore("messenger:d", ["e1"], at) && !news.NamedBefore("google-direct:b", ["r1"], at) && !news.NamedBefore("instagram:c", ["i1"], at),
-            "a receipt or Instagram's words counted, or another service's names were dropped");
-        Check(heard.Names.Count == 3 && heard.Names.Count(name => name.Chat == "google-direct:a") == 1
-            && heard.Names.Single(name => name.Chat == "instagram:c").Ids is null, "each conversation was not heard once");
-        // A connection arriving, ahead of its batch, forgets that service's names and no other's.
-        var health = new ConnectionHealth();
-        news.Follow(health);
-        health.Observe(new RealtimeEvent(RealtimeKind.Connected, Scope: "messenger:"));
-        Check(!news.NamedBefore("messenger:d", ["e1"], news.Sequence) && news.NamedBefore("google-direct:a", ["g3"], news.Sequence), "a connection did not forget its own service alone");
-        Console.WriteLine("PASS the window counts an applied batch's messages as handed out once per conversation, never a receipt or Instagram's words, and forgets a service's names as its connection arrives");
+        bool Named(string chat, string id) => news.NamedBefore(chat, [id], news.Sequence);
+        var added = "messenger:account:" + new string('a', 32) + ":";
+        var arrived = new RealtimeEvent[]
+        {
+            Changed("google-direct:a", "g1"), Changed("google-direct:a", "g2"), new(RealtimeKind.MessageChanged, "google-direct:b", ["r1"], ReceiptOnly: true),
+            Changed("instagram:c", "i1"), Changed("messenger:d", "e1"), Changed(added + "e", "f1"),
+        };
+        foreach (var change in arrived) news.Observe(change);
+        // A message counts from its own event, before any batch is applied; a receipt and Instagram's polled words never do.
+        Check(Named("google-direct:a", "g1") && Named("messenger:d", "e1") && Named(added + "e", "f1"), "a message did not count as it arrived");
+        Check(!Named("google-direct:b", "r1") && !Named("instagram:c", "i1"), "a receipt or Instagram's words counted");
+        Check(heard.Names.Count == 0, "an arrival woke a picture before its batch was applied");
+
+        // Its account's helper disconnecting ends what it handed out, and no other account's.
+        news.Observe(new(RealtimeKind.Disconnected, Scope: "messenger:"));
+        Check(!Named("messenger:d", "e1") && Named(added + "e", "f1") && Named("google-direct:a", "g1"), "a disconnect did not forget its own account alone");
+        news.Observe(new(RealtimeKind.Connected, Scope: added));
+        Check(!Named(added + "e", "f1") && Named("google-direct:a", "g1"), "a connection did not forget its own account alone");
+
+        // The batch the old session's messages arrived in, applied after the helper had gone: it wakes the waiting pictures
+        // once per conversation, and brings back no name.
+        news.Observe(new(RealtimeKind.Connected, Scope: "google-direct:"));
+        news.Applied(new([.. arrived], false, new Dictionary<string, ChatSummary>()));
+        Check(!Named("google-direct:a", "g1") && !Named("google-direct:a", "g2"), "a batch applied after its helper connected again brought back the last session's names");
+        Check(heard.Names.Count == 4 && heard.Names.Single(name => name.Chat == "google-direct:a").Ids!.SequenceEqual(["g1", "g2"])
+            && heard.Names.Single(name => name.Chat == "instagram:c").Ids is null, "each conversation was not woken once");
+
+        // The window losing its server forgets nothing; a resync of the whole feed, as after a server restart, forgets all.
+        news.Observe(Changed("google-direct:a", "g3"));
+        news.Observe(new(RealtimeKind.Disconnected, ClientLink: true));
+        Check(Named("google-direct:a", "g3"), "losing the server forgot what its helpers handed out");
+        news.Observe(new(RealtimeKind.ResyncRequired));
+        Check(news.Count == 0, "a resync of the whole feed kept names it may have missed the end of");
+        Console.WriteLine("PASS the window counts a message as handed out from its own event, forgets an account's names as its helper's session ends or starts, and everything on a resync of the whole feed");
     }
 
     // The media viewer asks again for a "not yet" photo as the tile does, and logs one fixed line when it gives up.

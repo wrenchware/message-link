@@ -26,10 +26,17 @@ public sealed class MediaNews
     /// <summary>Taken when a picture's read begins, and given back to <see cref="NamedBefore"/> when it fails.</summary>
     public long Sequence { get { lock (gate) return sequence; } }
 
+    /// <summary>A conversation's messages handed out (a catch-up read), counted and heard at once.</summary>
     public void Read(string chatId, IEnumerable<string>? messageIds)
     {
         if (string.IsNullOrEmpty(chatId)) return;
         var ids = messageIds?.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray();
+        Record(chatId, ids);
+        Deliver(chatId, ids);
+    }
+
+    private void Record(string chatId, IReadOnlyList<string>? ids)
+    {
         lock (gate)
         {
             sequence++;
@@ -41,7 +48,6 @@ public sealed class MediaNews
             }
             while (named.Count > Limit && order.TryDequeue(out var oldest)) named.Remove(oldest);
         }
-        Deliver(chatId, ids);
     }
 
     /// <summary>Whether any of these messages had been handed out by the time a read that took <paramref name="before"/>
@@ -52,52 +58,84 @@ public sealed class MediaNews
             return messageIds.Any(id => named.TryGetValue(Key(chatId, id), out var at) && at <= before);
     }
 
-    /// <summary>A helper that connected again knows nothing it was told before: what it handed out under these
-    /// conversations (all of them for null) no longer counts.</summary>
-    public void Forget(string? chatPrefix = null)
+    /// <summary>Nothing handed out so far counts any more.</summary>
+    public void Forget()
     {
         lock (gate)
         {
             sequence++;
-            if (string.IsNullOrEmpty(chatPrefix)) { named.Clear(); order.Clear(); return; }
-            foreach (var key in named.Keys.Where(key => key.StartsWith(chatPrefix, StringComparison.Ordinal)).ToArray()) named.Remove(key);
+            named.Clear();
+            order.Clear();
+        }
+    }
+
+    // What one account's helper handed out no longer counts. By account: an added account's helper is a process of its
+    // own, and its restart says nothing about the first account's.
+    private void Forget(ConnectionScope scope)
+    {
+        lock (gate)
+        {
+            sequence++;
+            foreach (var key in named.Keys.Where(key => ConnectionScope.Of(key[..key.IndexOf('\n')]) == scope).ToArray()) named.Remove(key);
             var kept = order.Where(named.ContainsKey).ToArray();
             order.Clear();
             foreach (var key in kept) order.Enqueue(key);
         }
     }
 
-    /// <summary>
-    /// Follows the server's word that a service connected (<see cref="ConnectionHealth.Connected"/>, raised as the event
-    /// arrives, ahead of the batch it is applied in). The helper behind it runs on the server, so its new session is heard
-    /// of only that way: what the last one handed out stops counting at once, before the connection's resync is applied
-    /// and while a picture may already be reading.
-    /// </summary>
-    public void Follow(ConnectionHealth health) => health.Connected += scope => Forget(scope);
+    /// <summary>The server's feed, followed as each event arrives (<see cref="Observe"/>), ahead of the batch it is
+    /// applied in.</summary>
+    public IRealtimeFeed Watching(IRealtimeFeed feed) => new Watched(feed, this);
+
+    private sealed class Watched(IRealtimeFeed inner, MediaNews news) : IRealtimeFeed
+    {
+        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) =>
+            inner.RunAsync((change, token) => { news.Observe(change); return receive(change, token); }, cancellationToken);
+    }
 
     /// <summary>
-    /// The messages an applied batch announces as handed out. Instagram's announcements come from polling, and one it
-    /// could not read whole in time goes out with the list's words alone (InstagramBackend.CatchUp), so they only prompt a
-    /// waiting picture to ask again and never count towards calling one gone. A connection in the batch ends what came
-    /// before it from that service: those names were the last session's. Once per conversation per batch: every name
-    /// wakes every waiting picture, and a resync's batch names a hundred messages.
+    /// One event of the server's feed, as it arrives. The helpers run on the server, so a helper session's start and end
+    /// are heard only in this feed, and in its order: a message counts as handed out from its own event, never from the
+    /// batch it is later applied in, which can come after its helper has gone. Its account's helper disconnecting,
+    /// connecting or asking for a resync ends what it handed out, and so does a resync of the whole feed (the window
+    /// resubscribed and may have missed any of those, as after a server restart). The window losing its server is not
+    /// one: the server's helpers ran on, and a feed that cannot resume says so with a resync. Instagram's announcements
+    /// come from polling, and one it could not read whole in time goes out with the list's words alone
+    /// (InstagramBackend.CatchUp), so they never count towards calling a picture gone.
+    /// </summary>
+    public void Observe(RealtimeEvent change)
+    {
+        if (change is { Kind: RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.ResyncRequired, ClientLink: not true })
+        {
+            if (change.Scope is null) Forget();
+            else if (ConnectionScope.Parse(change.Scope) is { } scope) Forget(scope);
+        }
+        else if (Announced(change) is { } named && !ServiceTags.Instagram.Owns(named.Chat)) Record(named.Chat, named.Ids);
+    }
+
+    // The messages a change says were handed out: not a receipt, which only moves who has read them.
+    private static (string Chat, string[] Ids)? Announced(RealtimeEvent change) =>
+        change is { Kind: RealtimeKind.MessageChanged, ReceiptOnly: false, ChatId: { Length: > 0 } chat, Ids: { Count: > 0 } ids }
+            ? (chat, ids.Where(id => !string.IsNullOrEmpty(id)).Distinct(StringComparer.Ordinal).ToArray())
+            : null;
+
+    /// <summary>
+    /// Wakes the pictures waiting on an applied batch's messages (<see cref="Observe"/> counted them as they arrived), once
+    /// per conversation per batch: every name wakes every waiting picture, and a resync's batch names a hundred messages.
+    /// Instagram's announcements wake its conversation's pictures without naming a message.
     /// </summary>
     public void Applied(AppliedBatch batch)
     {
         var heard = new Dictionary<string, List<string>?>(StringComparer.Ordinal);
         foreach (var change in batch.Events)
         {
-            if (change.Kind == RealtimeKind.Connected && ServiceScopes.Scope(change.ChatId ?? change.Scope) is { } scope)
-            {
-                foreach (var chat in heard.Keys.Where(chat => chat.StartsWith(scope, StringComparison.Ordinal)).ToArray()) heard.Remove(chat);
-                continue;
-            }
-            if (change is not { Kind: RealtimeKind.MessageChanged, ReceiptOnly: false, ChatId: { } chatId, Ids: { Count: > 0 } ids }) continue;
-            if (ServiceTags.Instagram.Owns(chatId)) { heard.TryAdd(chatId, null); continue; }
-            if (!heard.TryGetValue(chatId, out var list) || list is null) heard[chatId] = list = [];
+            if (Announced(change) is not { } named) continue;
+            var (chat, ids) = named;
+            if (ServiceTags.Instagram.Owns(chat)) { heard.TryAdd(chat, null); continue; }
+            if (!heard.TryGetValue(chat, out var list) || list is null) heard[chat] = list = [];
             list.AddRange(ids);
         }
-        foreach (var (chat, ids) in heard) Read(chat, ids);
+        foreach (var (chat, ids) in heard) Deliver(chat, ids?.Distinct(StringComparer.Ordinal).ToArray());
     }
 
     /// <summary>How many messages are remembered as handed out; for the offline checks.</summary>

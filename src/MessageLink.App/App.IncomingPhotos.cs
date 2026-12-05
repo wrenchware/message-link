@@ -57,10 +57,10 @@ public partial class App
             });
         // What came while the app was closed: Instagram's and Google's catch-ups read it, Messenger delivers it as it
         // connects (and announces it, so it is only named here). Each is also the helper handing those messages out, which
-        // a picture waiting for exactly that hears (MediaNews). The helpers run on the server, so a new session of one is
-        // heard of only as its service's connection arriving (MediaNews.Follow).
+        // a picture waiting for exactly that hears (MediaNews). What the server's feed announces, and its helpers' sessions
+        // starting and ending, MediaNews follows as the feed arrives (the app's IRealtimeFeed); an applied batch wakes the
+        // pictures waiting on it.
         var news = Ports.MediaNews;
-        news.Follow(Ports.ConnectionHealth);
         if (provider.GetService<ICaughtUpFeed>() is { } caughtUp)
             caughtUp.CaughtUp += notice => { news.Read(notice.ChatId, notice.Ids); photos.OfferCaughtUp(notice.ChatId, notice.Ids, notice.Announced); };
         sync.BatchApplied += (_, batch) => { news.Applied(batch); photos.Offer(batch); };

@@ -93,10 +93,12 @@ public partial class App : Application
         // A search result further back than a conversation holds is shown in a window of history around it.
         collection.AddSingleton<IHistoryWindowReader>(sp => new MergedHistoryWindows(PortSet(sp).HistoryWindows,
             sp.GetRequiredService<MergedConversations>(), MessageLink.App.Services.AppLog.Write));
-        // Every network reports its changes into the same stream, so one sync loop updates the shared list.
-        collection.AddSingleton<IRealtimeFeed>(sp => new ConnectionHealthFeed(new SearchObservingRealtimeFeed(new NotificationRealtimeFeed(
+        // Every network reports its changes into the same stream, so one sync loop updates the shared list. Media news
+        // hears each event before connection health raises Connected, so a picture asked again on a connection is judged
+        // by the new session.
+        collection.AddSingleton<IRealtimeFeed>(sp => new ConnectionHealthFeed(Ports.MediaNews.Watching(new SearchObservingRealtimeFeed(new NotificationRealtimeFeed(
             PortSet(sp).Events, sp.GetRequiredService<NotificationObserver>()) { Log = MessageLink.App.Services.AppLog.Write },
-            sp.GetRequiredService<LocalSearchCatalog>()), Ports.ConnectionHealth));
+            sp.GetRequiredService<LocalSearchCatalog>())), Ports.ConnectionHealth));
         collection.AddSingleton<MessageLink.Presentation.Services.ComposerActivity>();
         // Private reading: every read marker and typing start the app sends passes PrivateReadingGate, which keeps them from
         // a service the user chose to read privately. The routers behind it refuse one that arrives any other way.

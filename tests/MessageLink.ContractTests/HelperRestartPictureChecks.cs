@@ -26,7 +26,11 @@ internal static class HelperRestartPictureChecks
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-restart-picture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        try { await NotYetAfterRestartAsync(root); }
+        try
+        {
+            await NotYetAfterRestartAsync(Path.Combine(root, "reconnected"));
+            await NotYetWhileReconnectingAsync(Path.Combine(root, "reconnecting"));
+        }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
@@ -60,6 +64,33 @@ internal static class HelperRestartPictureChecks
         await Until(() => tile.State.Kind == MediaTileKind.Gone, "the picture asked again once its message was handed out");
         Check(window.GoneRaised == 1, "gone was not raised once");
         Console.WriteLine("PASS Once the new helper session hands the message out, the same answer makes the picture gone");
+    }
+
+    // The picture asked between the helper stopping and the backend's own reconnect: the read starts the new helper
+    // itself (GoogleMessagesBackend.MediaCallAsync), and its answer can reach the window before any connection does.
+    private static async Task NotYetWhileReconnectingAsync(string root)
+    {
+        await using var server = await Server.StartAsync(root);
+        await using var window = await Window.StartAsync(server, Path.Combine(root, "window"));
+        await Until(() => server.Google.Helper.IsReady && window.Synced, "Google connected and the window following it");
+        server.Say(0, "chat", new { id = "restart-chat", title = "Someone", participants = Array.Empty<object>(), preview = "", at = DateTimeOffset.UtcNow, unread = true, group = false });
+        server.Say(0, "message", new { id = "restart-message", chatId = "restart-chat", sender = "p", text = "", at = DateTimeOffset.UtcNow, status = "INCOMING_COMPLETE" });
+        await Until(() => window.News.NamedBefore(Chat, [Message], window.News.Sequence), "the window hearing the message handed out");
+
+        // The backend's own reconnect waits well past the check; only the read starts the next helper.
+        server.Google.ReconnectPause = TimeSpan.FromMinutes(5);
+        var (connected, disconnected) = (window.Connections, window.Disconnections);
+        server.Helpers.Started[0].Kill();
+        await Until(() => window.Disconnections > disconnected, "the window hearing Google disconnected");
+
+        var tile = window.Tile(new MessageAttachment("photo.jpg", "img", "image/jpeg", 10, false, false, false, Id: "google-media:restart-photo"));
+        tile.Shown();
+        await Until(() => tile.State.Kind is MediaTileKind.NotYet or MediaTileKind.Gone, "the picture's answer");
+        Check(server.Helpers.Started.Count == 2 && server.Helpers.Started[1].Asked.Contains("ui.mediaRead") && window.Connections == connected,
+            "the read did not reach a helper it started itself before the window heard a connection");
+        Check(tile.State.Kind == MediaTileKind.NotYet && window.GoneRaised == 0,
+            $"a picture asked while its helper was reconnecting was called {tile.State.Kind} on the last session's word");
+        Console.WriteLine("PASS A picture asked while the server's Google helper reconnects, whose read starts the new helper, is not yet, not gone");
     }
 
     private static void Check(bool value, string what, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
@@ -106,6 +137,7 @@ internal static class HelperRestartPictureChecks
 
         public static async Task<Server> StartAsync(string root)
         {
+            Directory.CreateDirectory(root);
             var server = new Server(root);
             var session = server.Google.Files.SessionFile;
             Directory.CreateDirectory(Path.GetDirectoryName(session)!);
@@ -156,12 +188,25 @@ internal static class HelperRestartPictureChecks
         private readonly ChatListViewModel list;
         private readonly Loop loop = new();
         private readonly MediaProxy media;
-        private int connections, resyncs;
+        private int connections, disconnections, resyncs;
         public MediaNews News { get; } = new();
         public ConnectionHealth Health { get; } = new();
         private readonly List<string> lines = [];
         public int GoneRaised;
+        // Google's connections and disconnections the window has heard, once its media news has.
         public int Connections => Volatile.Read(ref connections);
+        public int Disconnections => Volatile.Read(ref disconnections);
+
+        private sealed class Counted(IRealtimeFeed inner, Window window) : IRealtimeFeed
+        {
+            public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) =>
+                inner.RunAsync((change, token) =>
+                {
+                    if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Connected) Interlocked.Increment(ref window.connections);
+                    if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Disconnected) Interlocked.Increment(ref window.disconnections);
+                    return receive(change, token);
+                }, cancellationToken);
+        }
         // The list has been read whole once: the window follows the server's feed.
         public bool Synced => Volatile.Read(ref resyncs) > 0;
 
@@ -189,10 +234,9 @@ internal static class HelperRestartPictureChecks
                 });
             // The list reads the server's conversations as they stand: this server keeps no whole history for a replica to follow.
             list = new ChatListViewModel(messaging, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks);
-            // The window's feed passes connection health first (App's IRealtimeFeed), and its media news follows both.
-            batcher = new FeedBatcher(new ConnectionHealthFeed(ports.Events, Health), list, composed.Outbox, loop, messaging, Note) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
-            Health.Connected += scope => { if (scope == ProviderScopes.Google) Interlocked.Increment(ref connections); };
-            News.Follow(Health);
+            // The window's feed passes its media news, then connection health (App's IRealtimeFeed); applied batches wake
+            // the waiting pictures (App.IncomingPhotos).
+            batcher = new FeedBatcher(new ConnectionHealthFeed(new Counted(News.Watching(ports.Events), this), Health), list, composed.Outbox, loop, messaging, Note) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
             batcher.BatchApplied += (_, batch) => News.Applied(batch);
             batcher.ListResynced += (_, _) => Interlocked.Increment(ref resyncs);
             link.State.StateChanged += (_, _) => batcher.ConnectionChanged();

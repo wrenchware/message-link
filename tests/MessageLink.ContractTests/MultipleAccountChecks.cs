@@ -351,6 +351,8 @@ internal static class MultipleAccountChecks
         Console.WriteLine("PASS Discovery preserves an original host's refusal until a saved additional account is available");
         await Refused(() => Task.FromResult(recovered.ByKey(abandoned.Key)));
         Console.WriteLine("PASS Startup publishes an accepted pending session without rewriting it and drops an abandoned pending slot");
+        await PublishRetriedAsync(recovered, recoveryRoot);
+        Console.WriteLine("PASS A saved new account whose publish failed is published when its sign-in ends again");
         await RemovedTypingAsync(pool, new MessageLink.App.Services.ConversationOwners(google, null!, messenger, idle.Voice, instagram));
 
         // Every account is one of the shutdown's own stops, the first named by its service and each added one also by its
@@ -565,6 +567,25 @@ internal static class MultipleAccountChecks
         Check(pool.Available.Any(account => account.Registration.Key == pending.Account.Registration.Key), "a refused second sign-in discarded the open one's new account");
         await pending.EndAsync();
         Check(pool.Available.Count == available, "an ended new sign-in with no session kept its account");
+    }
+
+    // A new account whose session was saved but whose publish failed (the registry held open, as a backup reading it
+    // does) is published by the next end: the Windows sign-in ends once on success and again in its cleanup.
+    private static async Task PublishRetriedAsync(ProviderAccounts accounts, string root)
+    {
+        var saved = await accounts.OpenSignInAsync("messenger", "new", opened => opened, default);
+        var savedKey = saved.Account.Registration.Key;
+        var session = Path.Combine(root, "ProviderAccounts", savedKey, "Messenger", "session.protected");
+        Directory.CreateDirectory(Path.GetDirectoryName(session)!);
+        await File.WriteAllBytesAsync(session, [1]);
+        using (new FileStream(Path.Combine(root, "ProviderAccounts", "registry.protected"), FileMode.Open, FileAccess.Read, FileShare.Read))
+            try { await saved.EndAsync(); throw new Exception("A publish over a held registry went through."); }
+            catch (Exception held) when (held is IOException or UnauthorizedAccessException) { }
+        Check(!accounts.Added.Any(account => account.Registration.Key == savedKey), "a failed publish published");
+        await saved.EndAsync();
+        Check(accounts.Added.Any(account => account.Registration.Key == savedKey), "a saved new account was not published by the end after a failed one");
+        await saved.EndAsync();
+        await accounts.RemoveAsync(savedKey);
     }
 
     // Opens a sign-in and ends it at once: the account it chose.

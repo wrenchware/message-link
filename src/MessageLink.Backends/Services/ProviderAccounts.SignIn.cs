@@ -33,7 +33,7 @@ internal sealed partial class ProviderAccounts
     /// <summary>One open sign-in on <see cref="Account"/>, from <see cref="OpenSignInAsync"/>.</summary>
     internal sealed class AccountSignIn(ProviderAccounts owner, Account account, IDisposable lease)
     {
-        private int ended;
+        private volatile bool finished;
 
         internal Account Account => account;
 
@@ -43,11 +43,18 @@ internal sealed partial class ProviderAccounts
             || owner.Available.Any(a => a.Registration.Key == account.Registration.Key && a.Registration.Service == account.Registration.Service);
 
         /// <summary>The sign-in has ended, however it ended: a new account whose session was saved is published and one
-        /// whose session wasn't is discarded, then the account is let go. Only the first call does anything.</summary>
+        /// whose session wasn't is discarded, then the account is let go. A call after one whose publish failed (the
+        /// registry could not be written) tries it again, so a host that ends on success and again in its cleanup does
+        /// not leave a saved session unpublished; after one that went through, a call does nothing.</summary>
         internal async Task EndAsync()
         {
-            if (Interlocked.Exchange(ref ended, 1) != 0) return;
-            try { await owner.FinishSignInAsync(account.Registration.Key); }
+            try
+            {
+                if (finished) return;
+                await owner.FinishSignInAsync(account.Registration.Key);
+                finished = true;
+            }
+            // The lease lets go once however often it is disposed.
             finally { lease.Dispose(); }
         }
     }

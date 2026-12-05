@@ -104,9 +104,8 @@
     <Compile Include="../../src/MessageLink.Server.Windows/ServerPipe.cs" Link="ServerPipe.cs" />
     <Compile Include="../../src/MessageLink.Server.Windows/ServerShutdown.cs" Link="ServerShutdown.cs" />
     <Compile Include="../../src/MessageLink.Server.Windows/OwnerWatch.cs" Link="OwnerWatch.cs" />
-    <!-- The Windows server's network, administration, logs and the PC backup's handover: plain C#, run here over a scratch root. -->
+    <!-- The Windows server's network, logs and the PC backup's handover: plain C#, run here over a scratch root. -->
     <Compile Include="../../src/MessageLink.Server.Windows/ServerNetwork.cs" Link="ServerNetwork.cs" />
-    <Compile Include="../../src/MessageLink.Server.Windows/WindowsServerAdmin.cs" Link="WindowsServerAdmin.cs" />
     <Compile Include="../../src/MessageLink.Server.Windows/ServerLogs.cs" Link="ServerLogs.cs" />
     <!-- The Linux host's keys, refusals, options and composition are plain C#, so they run here on Windows (LinuxServerChecks). -->
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerKeys.cs" Link="Linux/LinuxServerKeys.cs" />
@@ -114,7 +113,7 @@
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerOptions.cs" Link="Linux/LinuxServerOptions.cs" />
     <Compile Include="../../src/MessageLink.Server.Linux/SpaceReset.cs" Link="Linux/SpaceReset.cs" />
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerLogs.cs" Link="Linux/LinuxServerLogs.cs" />
-    <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerAdmin.cs" Link="Linux/LinuxServerAdmin.cs" />
+    <Compile Include="../../src/MessageLink.Server.Linux/ServerImage.cs" Link="Linux/ServerImage.cs" />
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.cs" Link="Linux/LinuxServerStartup.cs" />
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.Accounts.cs" Link="Linux/LinuxServerStartup.Accounts.cs" />
     <Compile Include="../../src/MessageLink.Server.Linux/LinuxServerStartup.Google.cs" Link="Linux/LinuxServerStartup.Google.cs" />

@@ -18,7 +18,8 @@ namespace MessageLink.Server;
 /// <param name="Photos">Google Voice's photo re-encoder.</param>
 /// <param name="GoogleBrowser">The browser Google's sign-in renewal runs in, or one that says it cannot.</param>
 /// <param name="HelperCells">What opens the cells Messenger's helper seals in its kept history.</param>
-/// <param name="Admin">The server's administration for its page, made once the backends exist.</param>
+/// <param name="Admin">What the server says of itself on its page, and where Messenger's device goes when that account
+/// is removed (<see cref="ServerAdmin"/>).</param>
 /// <param name="Feeds">Which providers' feeds beyond Messenger's, Instagram's and Hermes' the server runs.</param>
 /// <param name="Restores">The restore slots, from the start (a client's restore of a provider waits for the
 /// server's).</param>
@@ -29,7 +30,7 @@ namespace MessageLink.Server;
 /// made.</param>
 /// <param name="Log">Where the composition's words go.</param>
 internal sealed record ServerPlatform(IStateProtector Protector, IPhotoReencoder Photos, IGoogleBrowser GoogleBrowser, IHelperCellUnprotector HelperCells,
-    Func<ServerBackends, IComposedServerAdmin> Admin, ServerFeeds Feeds, RestoreOnce Restores, IChatSnoozeFiles Snoozes, IServerLogs Logs, string Version, Func<string?> BackupFolder,
+    ServerAdminHost Admin, ServerFeeds Feeds, RestoreOnce Restores, IChatSnoozeFiles Snoozes, IServerLogs Logs, string Version, Func<string?> BackupFolder,
     Action<string> Log)
 {
     /// <summary>The still for a video that came without one; none (Linux) leaves its play button, as the backends
@@ -61,13 +62,6 @@ internal sealed record ServerFeeds(bool Google, bool Voice)
 /// <summary>The server's own browser sign-ins: Google Messages, Google Voice and Messenger or Instagram, all through
 /// one window.</summary>
 internal sealed record RemoteSignIns(IRemoteSignInHost? Messages, IRemoteSignInHost? Voice, IRemoteCookieSignInHost? Meta);
-
-/// <summary>The server's administration as the composition holds it: told of an account removed on the page, so what
-/// the server kept of it goes too.</summary>
-internal interface IComposedServerAdmin : IServerAdmin
-{
-    Action<string, string?>? Ended { get; set; }
-}
 
 /// <summary>The composed backends, handed to the platform's parts that need them (its administration and the Linux
 /// image's ports).</summary>

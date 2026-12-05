@@ -84,7 +84,7 @@ internal static class ServerComposition
         // service (no row is private to a client).
         shared.GiveReadingDefaults();
         // Its status, its accounts and their removal, for its page and the server's owner (protocol 20).
-        var admin = platform.Admin(backends);
+        var admin = ServerAdmin.Over(backends, platform.Admin, platform.Feeds, log);
         var kept = platform.KeptHistory?.Invoke(backends);
         // The server's own backup: its data and identity, never a sign-in, into the folder chosen for it.
         var backup = new ServerBackupService(layout.BackupPaths, protector, platform.BackupFolder(), new BackendBackupMessenger(messenger, backends.Accounts), platform.Version, log);
@@ -193,7 +193,7 @@ internal static class ServerComposition
 /// counts, never a name (<see cref="AccountRestores"/>).
 /// </summary>
 internal sealed class ComposedServer(ServerLayout layout, ServiceProvider services, ProtocolServer host, GatedRealtimeFeed feed, IReadOnlyList<string> feedScopes,
-    ServerBackupService backup, SharedStateStore shared, IComposedServerAdmin admin, ProtocolServerOptions options, RestoreOnce restores, AccountRestores accounts) : IDisposable
+    ServerBackupService backup, SharedStateStore shared, ServerAdmin admin, ProtocolServerOptions options, RestoreOnce restores, AccountRestores accounts) : IDisposable
 {
     public ServerLayout Layout => layout;
     public ServiceProvider Services => services;
@@ -201,7 +201,7 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// <summary>The server's own backup, whose schedule the run starts beside the host.</summary>
     public ServerBackupService Backup => backup;
     public SharedStateStore Shared => shared;
-    public IComposedServerAdmin Admin => admin;
+    public ServerAdmin Admin => admin;
     /// <summary>What the server was made from, for the harness.</summary>
     internal ProtocolServerOptions Options => options;
     /// <summary>The providers' feeds, by scope.</summary>

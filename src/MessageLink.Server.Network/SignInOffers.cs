@@ -169,7 +169,7 @@ internal sealed class SignInOffers(SignInFacts facts)
         !removed ? "account_gone" : account.Provider == ServerAccountProviders.GoogleMessages ? "google_removed" : "account_removed";
 
     /// <summary>What removing it does, asked before it is done. <paramref name="desktop"/>: the Windows server, which
-    /// keeps Messenger's device where it is (WindowsServerAdmin).</summary>
+    /// keeps Messenger's device where it is (ServerAdminHost.Windows).</summary>
     public static string RemoveWarning(ServerAccount account, bool desktop)
     {
         var service = SignInService.Of(account.Provider).Name;

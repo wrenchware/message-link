@@ -1,7 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
 using MessageLink.App.Services;
-using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.Instagram;
 using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 using MessageLink.Server;
@@ -62,20 +60,18 @@ internal sealed partial class LinuxServerStartup : IDisposable
     internal static ServerPlatform Platform(string root, LinuxServerKeys keys, Action<string> log, bool restore, LinuxGoogle? withGoogle, string? backups, string version)
     {
         var protector = new FileKeyStateProtector(keys.StateKey);
+        var image = ServerImage.FromEnvironment(Environment.GetEnvironmentVariable);
         return new(protector,
             // Asked for only by Google Voice and the Google renewal. The re-encoder is the real one, ready for when
             // Voice runs here; the browser is the real one only when Google Messages runs (MESSAGES_GOOGLE=1,
             // LinuxGoogle), and otherwise says it cannot.
             new SkiaPhotoReencoder(), withGoogle is null ? new UnavailableGoogleBrowser() : withGoogle.KeeperBrowser, new HelperKeyFileCells(keys.HelperKey),
-            // The server's administration (protocol 20).
-            backends => new LinuxServerAdmin(new LinuxServerAdmin.Parts(version, ProcessStarted(), ServerImage.FromEnvironment(Environment.GetEnvironmentVariable),
-                () => withGoogle?.Sandbox?.Word, new MessengerAccount(backends.Messenger), () => MessengerKeyAsync(protector),
-                backends.Unavailable?.Instagram ?? new InstagramAccountLifecycle(backends.Instagram), backends.Unavailable?.Voice ?? backends.VoicePort,
-                withGoogle?.VoiceRuns == true, withGoogle is not null, () => GoogleSessionProfile.HasSavedSession, backends.GoogleConnected, backends.LoginGate,
-                keys.HelperFolder, TimeProvider.System, log, Path.Combine(Path.GetDirectoryName(MessengerBackend.SessionPath)!, "encrypted.on"),
-                () => backends.Google.OwnNumber, () => backends.Messenger.OwnName,
-                backends.Health, backends.Google.RemoveAsync,
-                withGoogle?.VoiceRuns == true ? backends.Voice.SavedNumberAsync : null)),
+            // What the server says of itself on its page (protocol 20), and Messenger's device set aside when that account
+            // is removed: it holds encrypted history that is never destroyed here, and moved out of the live root no
+            // later sign-in on the server can run the same device as a PC that may hold it.
+            new ServerAdminHost(ProcessStarted(), image.Channel, () => withGoogle?.Sandbox?.Word, image.Revision, image.Built,
+                new MessengerSetAside(() => MessengerKeyAsync(protector), keys.HelperFolder, TimeProvider.System,
+                    Path.Combine(Path.GetDirectoryName(MessengerBackend.SessionPath)!, "encrypted.on"))),
             // Messenger's and Instagram's feeds alone: Google's would connect a saved pairing the moment anyone
             // subscribed. Instagram's polls only while its helper is connected, at the "nobody looking" pace while no
             // client is (ServerClientState), as on Windows. With Google Messages its feed joins them, and Google

@@ -11,7 +11,7 @@ using static TestKit;
 
 // The server's administration (protocol 20): host.status and host.accounts for any paired device, host.removeAccount
 // refused to every device on a server's door (its page does it), devices.rename by the revoke's rule, and the Linux
-// server's port behind them (LinuxServerAdmin). Everything runs on scratch folders against fakes and a 127.0.0.1 host:
+// server's port behind them (ServerAdmin with the Linux image's words). Everything runs on scratch folders against fakes and a 127.0.0.1 host:
 // no account, no provider, no real data. Every removal here is synthetic.
 internal static partial class ServerAdminChecks
 {
@@ -30,6 +30,7 @@ internal static partial class ServerAdminChecks
         await RemoveMessengerAsync();
         await RemoveOthersAsync();
         await RemoveRefusedAsync();
+        await RemovalCasesAsync();
         await GoogleRemoveAsync();
         await RemoveWaitsForLoginAsync();
         await RemoveThroughProtocolAsync();
@@ -335,19 +336,22 @@ internal static partial class ServerAdminChecks
         };
         public string? Sandbox = ChromeSandboxWords.Active;
         public ServerImage Image = new("ghcr:google", "0123456789ab", null);
-        public LinuxServerAdmin Admin { get; }
+        public MessageLink.Server.ServerAdmin Admin { get; }
 
         public Rig()
         {
             Directory.CreateDirectory(Keys);
-            Admin = new LinuxServerAdmin(new LinuxServerAdmin.Parts("0.1.405", new DateTimeOffset(2026, 10, 13, 3, 0, 0, TimeSpan.Zero), Image, () => Sandbox, Messenger,
-                () => Task.FromResult<string?>(Key), Instagram, Voice, VoiceRuns, GoogleRuns, () => GooglePaired, () => GoogleConnected,
-                provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add, Health: HealthOf));
+            Admin = new(Parts(new DateTimeOffset(2026, 10, 13, 3, 0, 0, TimeSpan.Zero)));
         }
 
-        public LinuxServerAdmin With(Func<LinuxServerAdmin.Parts, LinuxServerAdmin.Parts> change) =>
-            new(change(new LinuxServerAdmin.Parts("0.1.405", DateTimeOffset.UnixEpoch, Image, () => Sandbox, Messenger, () => Task.FromResult<string?>(Key), Instagram, Voice, VoiceRuns, GoogleRuns,
-                () => GooglePaired, () => GoogleConnected, provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin, Keys, Clock, Lines.Add, Health: HealthOf)));
+        public MessageLink.Server.ServerAdmin With(Func<MessageLink.Server.ServerAdmin.Parts, MessageLink.Server.ServerAdmin.Parts> change) => new(change(Parts(DateTimeOffset.UnixEpoch)));
+
+        // The Linux image's: its image's words, and Messenger's device set aside under the keys folder.
+        public MessageLink.Server.ServerAdmin.Parts Parts(DateTimeOffset started) =>
+            new("0.1.405", new MessageLink.Server.ServerAdminHost(started, Image.Channel, () => Sandbox, Image.Revision, Image.Built,
+                    new MessageLink.Server.MessengerSetAside(() => Task.FromResult<string?>(Key), Keys, Clock)),
+                Messenger, Instagram, Voice, VoiceRuns, GoogleRuns, () => GooglePaired, provider => provider == ServerAccountProviders.Messenger ? MessengerLogin : InstagramLogin,
+                HealthOf, Lines.Add);
 
         // A Messenger device as the helper keeps it: e2ee.db and messages.db in accounts/<key>.
         public string Device(string key)

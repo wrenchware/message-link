@@ -1,10 +1,14 @@
 using MessageLink.Core.Services;
 using MessageLink.Protocol;
 
-// The Windows server's administration (WindowsServerAdmin) over the same fakes as the Linux one's: what it lists, and
-// that a removal is the account's own sign-out on this PC. Run from WindowsServerChecks.
+// The Windows server's administration (ServerAdmin with the PC's words) over the same fakes as the Linux one's: what it
+// lists, and that a removal is the account's own sign-out on this PC. Run from WindowsServerChecks.
 internal static partial class ServerAdminChecks
 {
+    // Each provider's lifecycle lock, free, for an administration whose lock nothing else takes.
+    private static readonly Dictionary<string, SemaphoreSlim> PcGates = [];
+    private static SemaphoreSlim PcGate(string provider) { lock (PcGates) return PcGates.TryGetValue(provider, out var gate) ? gate : PcGates[provider] = new(1, 1); }
+
     internal static async Task WindowsAdminAsync()
     {
         var lines = new List<string>();
@@ -14,15 +18,15 @@ internal static partial class ServerAdminChecks
         var paired = true;
         var googleState = GoogleState();
         var ended = new List<string>();
-        var admin = new MessageLink.Server.Windows.WindowsServerAdmin(new MessageLink.Server.Windows.WindowsServerAdmin.Parts("1.2.3", DateTimeOffset.UnixEpoch, messenger, instagram, voice,
-            () => paired, () => false, lines.Add, Health: scope => scope switch
+        var admin = new MessageLink.Server.ServerAdmin(new("1.2.3", MessageLink.Server.ServerAdminHost.Windows(DateTimeOffset.UnixEpoch), messenger, instagram, voice,
+            VoiceRuns: true, GoogleRuns: true, () => paired, PcGate, scope => scope switch
             {
                 ProviderScopes.Google => paired ? AccountHealth.OfGoogle(googleState.Link(false)) : AccountHealth.NotSetUp,
                 ProviderScopes.Messenger => messenger.State.Connected ? AccountHealth.Connected : messenger.State.Saved ? AccountHealth.Reconnecting : AccountHealth.NotSetUp,
                 ProviderScopes.Instagram => instagram.State.Connected ? AccountHealth.Connected : instagram.State.Saved ? AccountHealth.Reconnecting : AccountHealth.NotSetUp,
                 _ => voice.Accounts.Any(account => ProviderScopes.Voice(account.Key) == scope) ? AccountHealth.Connected : AccountHealth.GaveUp,
-            })) { Ended = (account, key) => ended.Add(account + ":" + key) };
-        Check((await admin.StatusAsync()) is { App: "1.2.3", Channel: MessageLink.Server.Windows.WindowsServerAdmin.Channel, ChromeSandbox: null, Protocol: ProtocolVersion.Current });
+            }, lines.Add)) { Ended = (account, key) => ended.Add(account + ":" + key) };
+        Check((await admin.StatusAsync()) is { App: "1.2.3", Channel: "windows", ChromeSandbox: null, Revision: null, Built: null, Protocol: ProtocolVersion.Current });
         var accounts = await admin.AccountsAsync();
         Check(accounts.Select(account => account.Provider + "/" + account.State + "/" + account.Removable).SequenceEqual([
             $"{ServerAccountProviders.GoogleMessages}/{ServerAccountStates.Paired}/False", $"{ServerAccountProviders.Messenger}/{ServerAccountStates.Connected}/True",

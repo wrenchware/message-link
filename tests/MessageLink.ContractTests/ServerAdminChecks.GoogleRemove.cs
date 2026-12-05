@@ -13,9 +13,9 @@ internal static partial class ServerAdminChecks
         var ended = new List<string>();
         var paired = true;
         var removals = 0;
-        var windows = new MessageLink.Server.Windows.WindowsServerAdmin(new MessageLink.Server.Windows.WindowsServerAdmin.Parts("1.2.3", DateTimeOffset.UnixEpoch,
-            new Messenger(), new Instagram(), new Voice(), () => paired, () => false, lines.Add,
-            Health: scope => scope == ProviderScopes.Google && paired ? AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable) : AccountHealth.NotSetUp,
+        var windows = new MessageLink.Server.ServerAdmin(new("1.2.3", MessageLink.Server.ServerAdminHost.Windows(DateTimeOffset.UnixEpoch),
+            new Messenger(), new Instagram(), new Voice(), VoiceRuns: true, GoogleRuns: true, () => paired, PcGate,
+            scope => scope == ProviderScopes.Google && paired ? AccountHealth.OfGoogle(GoogleLink.PhoneUnavailable) : AccountHealth.NotSetUp, lines.Add,
             GoogleRemove: _ => { removals++; paired = false; return Task.FromResult(GoogleMessagesBackend.Removal.NotConnected); }))
         { Ended = (account, key) => ended.Add(account + ":" + key) };
         Check((await windows.AccountsAsync()).Single() is { Provider: ServerAccountProviders.GoogleMessages, Removable: true }, "Google Messages is not offered for removal");

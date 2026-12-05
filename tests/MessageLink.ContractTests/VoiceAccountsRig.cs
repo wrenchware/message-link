@@ -24,7 +24,7 @@ internal sealed class VoiceAccountsRig : IAsyncDisposable
     public VoiceBrowser Browser { get; } = new();
     public GoogleVoiceAccounts Accounts { get; }
     public IGoogleVoiceAccounts Port { get; }
-    public MessageLink.Server.Windows.WindowsServerAdmin Admin { get; }
+    public MessageLink.Server.ServerAdmin Admin { get; }
     // What the host forgot of each number (GoogleVoiceAccounts.Forget), and anything the administration told it
     // besides, which for Voice is nothing.
     public List<string> Ended { get; } = [];
@@ -63,8 +63,9 @@ internal sealed class VoiceAccountsRig : IAsyncDisposable
         Accounts.Forget = key => async () => { if (Forgetting is { } held) await held(key); lock (Ended) Ended.Add("voice:" + key); };
         Port = new GoogleVoiceAccountsPort(Accounts);
         feed = new GoogleVoiceBackend(Accounts, null!).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, stop.Token);
-        Admin = new(new(App: "1.2.3", Started: DateTimeOffset.UnixEpoch, Messenger: null!, Instagram: null!, Voice: Port, GooglePaired: () => false,
-            GoogleConnected: () => false, Log: _ => { })) { Ended = (account, key) => { lock (Ended) Ended.Add("admin:" + account + ":" + key); } };
+        Admin = new(new(App: "1.2.3", Host: MessageLink.Server.ServerAdminHost.Windows(DateTimeOffset.UnixEpoch), Messenger: null!, Instagram: null!, Voice: Port,
+            VoiceRuns: true, GoogleRuns: true, GooglePaired: () => false, LoginGate: _ => throw new InvalidOperationException("no lifecycle lock for Voice"),
+            Health: _ => AccountHealth.NotSetUp, Log: _ => { })) { Ended = (account, key) => { lock (Ended) Ended.Add("admin:" + account + ":" + key); } };
     }
 
     private static Dictionary<string, string> Cookies(JsonElement data) => data.GetProperty("cookies").Deserialize<Dictionary<string, string>>()!;

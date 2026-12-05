@@ -52,9 +52,9 @@ internal sealed partial class WindowsServerStartup : IDisposable
             // Building it loads nothing: WebView2 starts only when something asks for a refresh, and nothing does until
             // the keeper starts, which only a restore does.
             new WebViewGoogleBrowser(sta), new MessengerSealedCells(),
-            // The PC's own server is administered as the Linux one is: its status, its accounts and their removal, for
-            // its page and the server's owner.
-            backends => WindowsServerAdmin.Over(backends, version, log),
+            // On its page the PC's server names itself windows, and removing Messenger there keeps the device where it
+            // is, so a later sign-in on this PC reuses it.
+            ServerAdminHost.Windows(DateTimeOffset.UtcNow),
             ServerFeeds.All,
             // The server restores its own accounts only with --restore. The slots exist from here, before the pipe
             // opens, so a client that asks for a restore ahead of the server's own begins waits for it (RestoreOnce).

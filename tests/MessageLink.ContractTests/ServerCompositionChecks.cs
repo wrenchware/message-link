@@ -215,12 +215,12 @@ internal static class ServerCompositionChecks
             var w = windows.Options;
             Check(FeedsAre(windows, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.VoicePrefix, ProviderScopes.Instagram, ProviderScopes.Hermes),
                 "the PC's feed: " + string.Join(",", windows.FeedScopes));
-            Check(w.Admin is WindowsServerAdmin && w.Version == Scratch.Version && w.HelperCells is MessengerSealedCells && w.KeptHistory is null && w.Unavailable is null
+            Check(ReferenceEquals(w.Admin, windows.Admin) && (await windows.Admin.StatusAsync()) is { Channel: "windows", Revision: null } && w.Version == Scratch.Version && w.HelperCells is MessengerSealedCells && w.KeptHistory is null && w.Unavailable is null
                 && w.RemoteSignIn is null && w.MetaRemoteSignIn is null && w.BrowserOutOfDate is null && windows.Restores.Owns(RestoreOnce.Google) && windows.Restores.Owns(RestoreOnce.Voice)
                 && windows.Services.GetService<IVideoFrameExtractor>() is not null && Holds(w.Logs!, ServerLogs.Paths(scratch.Windows).Values.First()), "the PC's parts");
             var l = linux.Composed.Options;
             Check(FeedsAre(linux.Composed, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), "the Linux feed: " + string.Join(",", linux.Composed.FeedScopes));
-            Check(l.Admin is LinuxServerAdmin && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
+            Check(ReferenceEquals(l.Admin, linux.Composed.Admin) && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
                 && l.RemoteSignIn is null && l.BrowserOutOfDate is null && linux.Composed.Restores.Owns(RestoreOnce.Messenger) && linux.Composed.Restores.Owns(RestoreOnce.Instagram) && !linux.Composed.Restores.Owns(RestoreOnce.Google)
                 && linux.Services.GetRequiredService<IPhotoReencoder>() is SkiaPhotoReencoder && linux.Services.GetRequiredService<IGoogleBrowser>() is UnavailableGoogleBrowser
                 && linux.Services.GetService<IVideoFrameExtractor>() is null
@@ -460,7 +460,7 @@ internal static class ServerCompositionChecks
             // protected ones. Its administration, helper cells, logs and layout are its own.
             var protector = new FileKeyStateProtector(keys!.StateKey);
             var platform = new ServerPlatform(protector, new SkiaPhotoReencoder(), new UnavailableGoogleBrowser(), new MessengerSealedCells(),
-                backends => WindowsServerAdmin.Over(backends, Version, Log), ServerFeeds.All, restore ? RestoreOnce.ForAll() : RestoreOnce.None,
+                ServerAdminHost.Windows(DateTimeOffset.UtcNow), ServerFeeds.All, restore ? RestoreOnce.ForAll() : RestoreOnce.None,
                 new SealedChatSnoozeStore(Path.Combine(Windows, SealedChatSnoozeStore.FolderName), protector), new ServerLogFiles(ServerLogs.Paths(Windows)), Version, () => null, Log)
             { VideoFrames = new NoFrames() };
             var windows = ServerComposition.Compose(ServerLayout.Windows(Windows), platform);

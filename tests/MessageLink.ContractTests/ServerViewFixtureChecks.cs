@@ -97,6 +97,9 @@ internal static class ServerViewFixtureChecks
             using var preferences = new ReplicaChatPreferences(new ReplicaPreferenceSource(replica), files);
             var shown = await preferences.GetAsync(Profile, Chat);
             Check(rows ? shown.Pinned && !shown.Muted : shown.Muted && !shown.Pinned, $"{name}: shown from the {(rows ? "files" : "rows")}");
+            // A draft, which came at 6, counts as shared only where the last server heard kept drafts: a composer then
+            // writes one made before that, which the first snapshot would otherwise drop.
+            Check(replica.Shares(SharedCategories.KeyOf(Profile, SharedCategories.Draft, Chat), Profile) == heard >= 6, $"{name}: a draft read as shared or not");
 
             IReadOnlyList<ReadService> saved = [];
             using var reading = new SharedPrivateReading(replica, new PrivateReading(PrivateReading.All), tokens, () => saved, services => saved = services);

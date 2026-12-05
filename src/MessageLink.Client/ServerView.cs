@@ -21,8 +21,9 @@ namespace MessageLink.Client;
 /// run's.</param>
 /// <param name="LastHeard">The version the server last settled on, as the replica keeps it for the next launch: 0
 /// before any is heard, or before it is read, and <see cref="NoneKept"/> for a server that keeps no shared state.
-/// Any other is a version of a server that keeps it: the replica's file moves one kept from a server older than every
-/// server a client meets now (<see cref="ProtocolVersion.OldestServer"/>) onto one of these.</param>
+/// Any other is a version of a server that keeps it, older than every server a client meets now
+/// (<see cref="ProtocolVersion.OldestServer"/>) only in a file last settled on such a server (the replica's file moves
+/// a 2 from then, which kept none of the preference rows, onto <see cref="NoneKept"/>).</param>
 internal readonly record struct ServerView(int? Connected, bool KeepsNone, bool Told, bool Settled, bool EverSettled, int LastHeard)
 {
     /// <summary>

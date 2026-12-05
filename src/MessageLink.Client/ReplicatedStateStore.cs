@@ -1953,20 +1953,20 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     }
 
     // A replica last settled on a server older than every server a client meets now (ProtocolVersion.OldestServer)
-    // keeps a version ServerView no longer tells apart, moved once a run onto one it reads the same way. The last
-    // version heard: from 3 that server kept the preference rows, which a launch drew from, so it becomes the oldest
-    // server's; 2 kept none of them, so a launch drew the files, as for a server that keeps no shared state. The
-    // highest version it has been on says only whether this device shared the private reading choice, which came at 7:
-    // the oldest server's if so, none if not. That one goes first, from the last version heard where a replica made
-    // before it was kept has none. Running again finds nothing.
+    // can keep a version ServerView reads another way now, moved once a run onto one it reads the same way. The last
+    // version heard: 2 kept none of the preference rows, so a launch drew the files, as for a server that keeps no
+    // shared state. From 3 that server kept them, as every server does now, and the version stays as it is: whether a
+    // row is kept (Shares) still goes by the categories it kept. The highest version it has been on says only whether
+    // this device shared the private reading choice, which came at 7: the oldest server's if so, none if not. That one
+    // goes first, from the last version heard where a replica made before it was kept has none. Running again finds
+    // nothing.
     private static void MoveOldVersions(SqliteConnection connection)
     {
         using var transaction = connection.BeginTransaction(deferred: false);
         (string, object) oldest = ("$oldest", ProtocolVersion.OldestServer), none = ("$none", ServerView.NoneKept);
         Execute(connection, transaction, "UPDATE meta SET peak_protocol = COALESCE(host_protocol, 0) WHERE peak_protocol IS NULL");
         Execute(connection, transaction, "UPDATE meta SET peak_protocol = CASE WHEN peak_protocol >= 7 THEN $oldest ELSE 0 END WHERE peak_protocol > $none AND peak_protocol < $oldest", oldest, none);
-        Execute(connection, transaction, "UPDATE meta SET host_protocol = CASE WHEN host_protocol >= 3 THEN $oldest ELSE $none END WHERE host_protocol > $none AND host_protocol < $oldest",
-            oldest, none);
+        Execute(connection, transaction, "UPDATE meta SET host_protocol = $none WHERE host_protocol = 2", none);
         transaction.Commit();
     }
 

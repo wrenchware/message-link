@@ -25,6 +25,10 @@ internal static class HelperErrorCodes
         "invalid_request",
         // Google Messages (connection_state.go, directory.go, actions.go, typing.go, deletemessage.go).
         "pairing_lost", "contacts_failed", "read_failed", "typing_failed", "delete_everyone_unsupported",
+        // Google Messages, why a read of one conversation failed (read_errors.go conversationReadReasons). The app treats
+        // each as history_failed and only logs the word.
+        "chat_not_returned", "chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
+        "history_unexpected_type", "no_server_response",
         // Messenger (directory.go, updatechat.go).
         "start_uncertain", "update_unconfirmed",
         // Instagram (readonly.go, chats.go, send.go, sendmedia.go, startchat.go, main.go).

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Backend;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -9,19 +10,6 @@ namespace MessageLink.App.Services.GoogleMessages;
 internal static class GoogleMessagesLog
 {
     private const long Limit = 2 << 20;
-    private static readonly HashSet<string> SafeReasons = new(StringComparer.Ordinal)
-    {
-        "access_denied", "media_unavailable", "pairing_required", "missing_cookies", "invalid_session",
-        "pair_start_failed", "pair_finish_failed", "connect_failed", "config_failed", "history_failed",
-        "unsupported_method", "authentication_required", "rate_limited", "remote_unavailable",
-        "phone_unavailable", "connection_closed", "network_unavailable", "unexpected_response", "wrong_account",
-        "login_required", "login_failed", "challenge_required", "checkpoint_required", "consent_required",
-        "session_expired", "session_already_started", "invalid_input", "not_connected", "send_failed",
-        "send_rejected", "unknown_chat", "unknown_message", "delete_failed", "delete_rejected",
-        "delete_unconfirmed", "chat_unavailable", "auth_required", "voice_unavailable", "unknown_method",
-        "request_cancelled", "update_failed", "pairing_lost", "read_failed", "contacts_failed", "typing_failed",
-        "delete_everyone_unsupported",
-    };
     private static readonly object Gate = new();
     private static readonly System.Collections.Concurrent.ConcurrentQueue<(DateTimeOffset At, string Line)> Pending = new();
     private static int draining;
@@ -229,7 +217,8 @@ internal static class GoogleMessagesLog
     {
         OperationCanceledException => "cancelled",
         System.ComponentModel.Win32Exception refused => "win32_" + refused.NativeErrorCode.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        InvalidOperationException { Message: var code } when SafeReasons.Contains(code) || GooglePairingFailure.IsCode(code) => code,
+        // The helpers' fixed codes are the only words that reach the file; any other message may be upstream text.
+        InvalidOperationException { Message: var code } when HelperErrorCodes.IsKnown(code) => code,
         BackendException backend => Reason(backend.Failure),
         _ => failure.GetType().Name,
     };

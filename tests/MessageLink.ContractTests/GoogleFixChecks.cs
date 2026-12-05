@@ -39,6 +39,18 @@ internal static class GoogleFixChecks
                      "pair_refused_3_32", "pair_no_devices", "pair_start_google_5" })
             Check(Crossed(code) == code);
         Check(Crossed("pair_x; private 12345678") == nameof(InvalidOperationException));
+        // Why a read of one conversation failed (read_errors.go) reaches the log as its own word, and the read fails
+        // exactly as history_failed does: same failure, same sentence, so naming the reason changes nothing a person
+        // sees and no retry.
+        var unnamed = GoogleReadFailure.Map(HelperErrorCodes.Sanitize("history_failed"));
+        foreach (var code in new[] { "chat_not_returned", "chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
+                     "history_unexpected_type", "remote_unavailable", "phone_unavailable", "connection_closed", "network_unavailable",
+                     "request_cancelled", "no_server_response", "history_failed" })
+        {
+            var named = GoogleReadFailure.Map(HelperErrorCodes.Sanitize(code));
+            Check(Crossed(code) == code && named.Failure == unnamed.Failure && named.Message == unnamed.Message &&
+                named.GetType() == unnamed.GetType() && named.Transient == unnamed.Transient);
+        }
         // Which description of the conversation a send or a reaction was checked against reaches the log as one of two
         // words (conversation_cache.go), and nothing else the answer holds does.
         static string Source(string json) => GoogleMessagesLog.Conversation(System.Text.Json.JsonDocument.Parse(json).RootElement);
@@ -55,7 +67,7 @@ internal static class GoogleFixChecks
         Check(GoogleReadFailure.Map(HelperErrorCodes.Sanitize("pairing_lost")).Failure == BackendFailure.AuthenticationRequired);
         // An attestation refusal crosses too, and says it cannot be retried rather than blaming a beta.
         Check(GooglePairingFailure.Message(HelperErrorCodes.Sanitize("pair_attestation_32"))?.Text.Contains("can't pass", StringComparison.Ordinal) == true);
-        Console.WriteLine("PASS Google pairing codes and pairing_lost cross the pipe into the log and the lost-pairing path; free text does not");
+        Console.WriteLine("PASS Google pairing codes, pairing_lost and why a conversation read failed cross the pipe into the log and their paths; free text does not");
     }
 
     // A group's list line names who wrote it, as Google does beside its words; the account's own and a one-to-one's

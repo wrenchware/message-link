@@ -157,8 +157,8 @@ func (a *adapter) actionCall(ctx context.Context, r request) (any, string) {
 		look = a.trustedConversation
 	}
 	c, source, err := look(ctx, p.ChatID)
-	if err != nil || c == nil || c.GetConversationID() != p.ChatID {
-		return nil, "history_failed"
+	if failure := conversationReadFailure(p.ChatID, c, err); failure != "" {
+		return nil, failure
 	}
 	if r.Method == "ui.chat" {
 		return mapChat(c), ""

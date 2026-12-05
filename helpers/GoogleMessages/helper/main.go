@@ -335,7 +335,7 @@ func (a *adapter) callContext(ctx context.Context, r request) (any, string) {
 		}
 		result, err := a.client.FetchMessages(ctx, p.ChatID, pageCount(p.Count), p.Cursor)
 		if err != nil {
-			return nil, "history_failed"
+			return nil, historyReadFailure(err)
 		}
 		if r.Method == "ui.archivePage" {
 			// Search indexing registers no media references, so background pages

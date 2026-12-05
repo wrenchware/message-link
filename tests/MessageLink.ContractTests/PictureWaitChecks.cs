@@ -1,6 +1,7 @@
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.Core.Backend;
+using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Storage;
@@ -39,39 +40,68 @@ internal static class PictureWaitChecks
         Console.WriteLine("PASS Google's catch-up names only its own conversation's messages after the boundary that hold a picture or a link");
     }
 
+    private sealed class HeardNews : IMediaNewsListener
+    {
+        public readonly List<(string Chat, IReadOnlyList<string>? Ids)> Names = [];
+        public void Heard(string chatId, IReadOnlyList<string>? messageIds) => Names.Add((chatId, messageIds));
+    }
+
     private static void HandedOut()
     {
-        MediaNews.Forget();
-        var heard = new List<(string Chat, IReadOnlyList<string>? Ids)>();
-        void Listen(string chat, IReadOnlyList<string>? ids) => heard.Add((chat, ids));
-        MediaNews.Arrived += Listen;
-        try
-        {
-            // A read that began before its message was handed out learns nothing from it; one that began after does.
-            var before = MediaNews.Sequence;
-            MediaNews.Read("instagram:chat", ["m1", "m1", ""]);
-            var after = MediaNews.Sequence;
-            Check(!MediaNews.NamedBefore("instagram:chat", ["m1"], before) && MediaNews.NamedBefore("instagram:chat", ["m1"], after), "named before");
-            Check(!MediaNews.NamedBefore("instagram:other", ["m1"], after) && !MediaNews.NamedBefore("instagram:chat", ["m2"], after), "named elsewhere");
-            Check(MediaNews.NamedBefore("instagram:chat", ["m2", "m1"], after), "any of a set");
-            Check(heard.Count == 1 && heard[0].Chat == "instagram:chat" && heard[0].Ids!.SequenceEqual(["m1"]), "arrival names each message once");
-            // A conversation read without saying which messages it held is heard, and names nothing.
-            MediaNews.Read("google-direct:chat", null);
-            Check(heard.Count == 2 && heard[1].Ids is null && !MediaNews.NamedBefore("google-direct:chat", ["m1"], MediaNews.Sequence), "unnamed read");
-            // A helper that connects again forgets what it was told: one provider's, or everyone's.
-            MediaNews.Read("messenger:chat", ["m9"]);
-            MediaNews.Forget("instagram:");
-            var now = MediaNews.Sequence;
-            Check(!MediaNews.NamedBefore("instagram:chat", ["m1"], now) && MediaNews.NamedBefore("messenger:chat", ["m9"], now), "forget one provider");
-            MediaNews.Forget();
-            Check(!MediaNews.NamedBefore("messenger:chat", ["m9"], MediaNews.Sequence) && MediaNews.Count == 0, "forget all");
-            // Bounded: the oldest names go first.
-            for (var index = 0; index < 5000; index++) MediaNews.Read("google-direct:many", [index.ToString()]);
-            Check(MediaNews.Count == 4096 && !MediaNews.NamedBefore("google-direct:many", ["0"], MediaNews.Sequence) &&
-                MediaNews.NamedBefore("google-direct:many", ["4999"], MediaNews.Sequence), "bounded");
-        }
-        finally { MediaNews.Arrived -= Listen; MediaNews.Forget(); }
+        var news = new MediaNews();
+        var heard = new HeardNews();
+        news.Listen(heard, null);
+        // A read that began before its message was handed out learns nothing from it; one that began after does.
+        var before = news.Sequence;
+        news.Read("instagram:chat", ["m1", "m1", ""]);
+        var after = news.Sequence;
+        Check(!news.NamedBefore("instagram:chat", ["m1"], before) && news.NamedBefore("instagram:chat", ["m1"], after), "named before");
+        Check(!news.NamedBefore("instagram:other", ["m1"], after) && !news.NamedBefore("instagram:chat", ["m2"], after), "named elsewhere");
+        Check(news.NamedBefore("instagram:chat", ["m2", "m1"], after), "any of a set");
+        Check(heard.Names.Count == 1 && heard.Names[0].Chat == "instagram:chat" && heard.Names[0].Ids!.SequenceEqual(["m1"]), "arrival names each message once");
+        // A conversation read without saying which messages it held is heard, and names nothing.
+        news.Read("google-direct:chat", null);
+        Check(heard.Names.Count == 2 && heard.Names[1].Ids is null && !news.NamedBefore("google-direct:chat", ["m1"], news.Sequence), "unnamed read");
+        // A helper that connects again forgets what it was told: one provider's, or everyone's.
+        news.Read("messenger:chat", ["m9"]);
+        news.Forget("instagram:");
+        var now = news.Sequence;
+        Check(!news.NamedBefore("instagram:chat", ["m1"], now) && news.NamedBefore("messenger:chat", ["m9"], now), "forget one provider");
+        news.Forget();
+        Check(!news.NamedBefore("messenger:chat", ["m9"], news.Sequence) && news.Count == 0, "forget all");
+        // Bounded: the oldest names go first.
+        for (var index = 0; index < 5000; index++) news.Read("google-direct:many", [index.ToString()]);
+        Check(news.Count == 4096 && !news.NamedBefore("google-direct:many", ["0"], news.Sequence) &&
+            news.NamedBefore("google-direct:many", ["4999"], news.Sequence), "bounded");
+        // Each composition keeps its own: what one names, another has not heard.
+        Check(!new MediaNews().NamedBefore("google-direct:many", ["4999"], long.MaxValue), "shared between compositions");
         Console.WriteLine("PASS a picture's message counts as handed out only for reads begun after it was named, per conversation, until its helper connects again");
+
+        // What the window hears from its server: an applied batch names its conversations' messages once each, a
+        // receipt and Instagram's polled words name none (Instagram's only wakes a waiting picture), and a connection
+        // in the batch ends what came before it from that service.
+        news = new MediaNews();
+        heard = new HeardNews();
+        news.Listen(heard, null);
+        RealtimeEvent Changed(string chat, params string[] ids) => new(RealtimeKind.MessageChanged, chat, ids);
+        news.Applied(new([
+            Changed("google-direct:a", "g1"), Changed("google-direct:a", "g2"), Changed("google-direct:old", "o1"),
+            new(RealtimeKind.MessageChanged, "google-direct:b", ["r1"], ReceiptOnly: true), Changed("instagram:c", "i1"),
+            Changed("messenger:d", "e1"), new(RealtimeKind.Connected, Scope: "google-direct:"), Changed("google-direct:a", "g3"),
+        ], false, new Dictionary<string, ChatSummary>()));
+        var at = news.Sequence;
+        Check(news.NamedBefore("google-direct:a", ["g3"], at) && !news.NamedBefore("google-direct:a", ["g1"], at) && !news.NamedBefore("google-direct:a", ["g2"], at)
+            && !news.NamedBefore("google-direct:old", ["o1"], at), "a connection in the batch kept the last session's names");
+        Check(news.NamedBefore("messenger:d", ["e1"], at) && !news.NamedBefore("google-direct:b", ["r1"], at) && !news.NamedBefore("instagram:c", ["i1"], at),
+            "a receipt or Instagram's words counted, or another service's names were dropped");
+        Check(heard.Names.Count == 3 && heard.Names.Count(name => name.Chat == "google-direct:a") == 1
+            && heard.Names.Single(name => name.Chat == "instagram:c").Ids is null, "each conversation was not heard once");
+        // A connection arriving, ahead of its batch, forgets that service's names and no other's.
+        var health = new ConnectionHealth();
+        news.Follow(health);
+        health.Observe(new RealtimeEvent(RealtimeKind.Connected, Scope: "messenger:"));
+        Check(!news.NamedBefore("messenger:d", ["e1"], news.Sequence) && news.NamedBefore("google-direct:a", ["g3"], news.Sequence), "a connection did not forget its own service alone");
+        Console.WriteLine("PASS the window counts an applied batch's messages as handed out once per conversation, never a receipt or Instagram's words, and forgets a service's names as its connection arrives");
     }
 
     // The media viewer asks again for a "not yet" photo as the tile does, and logs one fixed line when it gives up.

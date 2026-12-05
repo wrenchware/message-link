@@ -247,6 +247,7 @@ internal static class SuiteCatalogue
         Of(IncomingPhotoChecks.RunAsync, 0.2),
         Of(PictureWaitChecks.RunAsync, 2.1),
         Of(MediaTileChecks.RunAsync, 0.1),
+        Of(HelperRestartPictureChecks.RunAsync, 1.3),
         Of(VideoStillChecks.RunAsync, 0.5),
         Of(SessionEndChecks.RunAsync, 0.1),
         Of(StoreUpdateChecks.RunAsync, 0.8),

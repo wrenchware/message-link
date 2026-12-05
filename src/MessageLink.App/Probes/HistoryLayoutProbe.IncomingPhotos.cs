@@ -247,7 +247,7 @@ internal sealed partial class HistoryLayoutProbe
     {
         var root = ProbeRoot;
         var png = await InstagramCardLayoutProbeChecks.MakeImageAsync(800, 600);
-        MediaNews.Forget();
+        App.Ports.MediaNews.Forget();
         const string chat = "google-direct:synthetic-not-yet", message = "google-direct:synthetic-not-yet-message";
         var reader = new NotYetReader(png);
         var photo = new MessageAttachment("Synthetic", "img", "image/png", png.Length, false, false, false, "google-media:synthetic-not-yet",
@@ -266,7 +266,7 @@ internal sealed partial class HistoryLayoutProbe
         // first retry (3 s), so it is the reading that brought it.
         reader.Known = true;
         var read = System.Diagnostics.Stopwatch.StartNew();
-        MediaNews.Read(chat, [message]);
+        App.Ports.MediaNews.Read(chat, [message]);
         await WaitNotYetAsync(() => image.Source is BitmapImage, "the picture did not load after its conversation was read");
         root.UpdateLayout();
         Check(read.ElapsedMilliseconds < 2500 && !tile.ProbeNotYet && gone == 0 && !tile.ProbeStatusVisible &&
@@ -277,7 +277,7 @@ internal sealed partial class HistoryLayoutProbe
         // Asked after its message was handed out, "unavailable" is final: gone, naming its own service, no Retry, and the
         // one event a gallery takes a tile out for.
         const string lostMessage = "google-direct:synthetic-gone-message";
-        MediaNews.Read(chat, [lostMessage]);
+        App.Ports.MediaNews.Read(chat, [lostMessage]);
         var lost = new NotYetReader(png);
         var lostTile = new AttachmentImage(lost, photo with { Id = "google-media:synthetic-gone" }) { Origin = (chat, [lostMessage]) };
         var lostRaised = 0;
@@ -303,7 +303,7 @@ internal sealed partial class HistoryLayoutProbe
         Check(card.ProbeLinkPictureVisible && !card.ProbeStatusVisible && !card.ProbeRetryVisible && card.ProbePlayBadgeVisible,
             $"A reel card not handed out yet folded or flagged its picture: area={card.ProbeLinkPictureVisible} status={card.ProbeStatusVisible} retry={card.ProbeRetryVisible}.");
         cardReader.Known = true;
-        MediaNews.Read(cardChat, [cardMessage]);
+        App.Ports.MediaNews.Read(cardChat, [cardMessage]);
         var cardImage = PixelImages(card).Single();
         await WaitNotYetAsync(() => cardImage.Source is BitmapImage, "the reel card's picture did not load after its conversation was read");
         root.UpdateLayout();
@@ -311,7 +311,7 @@ internal sealed partial class HistoryLayoutProbe
             $"The reel card moved when its picture came: {waitingHeight:0} then {card.ActualHeight:0}.");
         await SaveRecoveryAsync((FrameworkElement)root.Children[0], "not-yet-reel.png");
         report.AppendLine("PASS a reel card not handed out yet keeps its picture area and fills it in place when its conversation is read");
-        MediaNews.Forget();
+        App.Ports.MediaNews.Forget();
         root.Children.Clear();
 
         void Show(AttachmentImage shown, double width = 480)

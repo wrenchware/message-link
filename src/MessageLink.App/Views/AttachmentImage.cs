@@ -123,7 +123,7 @@ public sealed class AttachmentImage : UserControl
         this.reader = reader;
         this.alwaysPlayBadge = alwaysPlayBadge;
         // A collage's tile is decoded for its own size, not the full preview's (AttachmentPreviews.Within).
-        tile = new MediaTile<BitmapImage>(attachment, FindOrigin, quietUnavailable,
+        tile = new MediaTile<BitmapImage>(attachment, FindOrigin, App.Ports.MediaNews, quietUnavailable,
             tileWidth is { } drawnWidth && tileHeight is { } drawnHeight ? PreviewCache.Within(drawnWidth, drawnHeight, cropToFill) : PreviewCache, TimeProvider.System,
             ProgressIndicator.Launched, MessageLink.App.Services.AppLog.Write);
         var reserved = MessageLink.Presentation.Services.ConversationReading.MediaSize(attachment.Width, attachment.Height);

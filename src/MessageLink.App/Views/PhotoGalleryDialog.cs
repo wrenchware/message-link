@@ -439,9 +439,9 @@ internal sealed partial class PhotoGalleryDialog
     private async Task LoadPageAsync(string? olderThan)
     {
         var page = await reader.GetMessagesAsync(targetChatId, olderThan, lifetime.Token);
-        // Read through the router, which says what its helper handed out (MediaNews) — for Google Messages and
-        // Instagram only: Messenger's "unavailable" can be an expired address being fetched again, which a page read
-        // proves nothing about, and naming it here as well would call such pictures gone and take them off the wall.
+        // A page names nothing as handed out (MediaNews): Messenger's "unavailable" can be an expired address being
+        // fetched again, which a page read proves nothing about, and named here such pictures would be called gone and
+        // taken off the wall. Its tiles wait as not yet until their messages are announced.
         foreach (var message in page.Items) messages[MessageIdentity.Key(message)] = message;
         var next = page.OldestCursor;
         hasMore = page.HasMore && next is not null && next != cursor;

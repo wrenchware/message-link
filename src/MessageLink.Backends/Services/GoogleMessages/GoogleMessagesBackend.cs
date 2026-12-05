@@ -176,9 +176,6 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             await owner.CallAsync("ui.chatList", new { count = 1 }, current.Token);
             Interlocked.Increment(ref connectionNumber);
             headsAtConnect.Clear(); freshFrom.Clear();
-            // A new helper session has handed nothing out yet (nothing is read before this): what the last one named
-            // says nothing about whether a picture is gone.
-            MessageLink.Presentation.Services.MediaNews.Forget(Models.Qualify(""));
             Helper.MarkReady(owner);
             authenticationRequired = false;
             renewalFailure = null;

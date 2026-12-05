@@ -5,8 +5,7 @@ using MessageLink.Presentation.Services;
 // The media tile without a window (MediaTile): what a picture in a conversation, a collage, a gallery or a link card
 // draws while it is asked for, waited for, not yet, gone, failed or drawn, and when it asks its service again. Run on
 // the synthetic interface thread over a scripted picture source that answers each load and account check when the check
-// says, and the real MediaNews under a conversation prefix of each check's own. Time moves only on the shared manual
-// clock.
+// says, and a MediaNews of each check's own. Time moves only on the shared manual clock.
 internal static class MediaTileChecks
 {
     private static readonly TimeSpan Second = TimeSpan.FromSeconds(1);
@@ -31,7 +30,7 @@ internal static class MediaTileChecks
     // fades in (it was not already decoded) with the status gone.
     private static async Task LoadsAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:a"));
         tile.Shown();
         var load = await rig.Source.StartAsync(1);
@@ -59,7 +58,7 @@ internal static class MediaTileChecks
     // account's.
     private static async Task RecentScopeAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var photo = Photo("google-media:held");
         rig.Source.Hold(photo, new Pic("held"));
         rig.Source.Recent = true;
@@ -108,7 +107,7 @@ internal static class MediaTileChecks
     // ignored.
     private static async Task SlowPathAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var photo = Photo("google-media:slow");
         rig.Source.Hold(photo, new Pic("slow"));
         var check = rig.Source.HoldScope();
@@ -135,7 +134,7 @@ internal static class MediaTileChecks
     // collage's tile, stay quiet throughout.
     private static async Task ConnectingAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("instagram-media:c"));
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Connecting());
@@ -192,7 +191,7 @@ internal static class MediaTileChecks
     // Inside the launch's first 5 s a connecting wait stays quiet on every try.
     private static async Task LaunchQuietAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("instagram-media:l"), launched: rig.Clock.GetUtcNow());
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Connecting());
@@ -211,7 +210,7 @@ internal static class MediaTileChecks
     // can't load with Retry (the cancellation writes no line).
     private static async Task FailuresAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var forbidden = rig.Tile(Photo("messenger-media:f"));
         forbidden.Shown();
         (await rig.Source.StartAsync(1)).Fail(new BackendException(BackendFailure.Forbidden, $"synthetic"));
@@ -237,7 +236,7 @@ internal static class MediaTileChecks
     // back.
     private static async Task NotYetAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:n"));
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Unavailable());
@@ -262,7 +261,7 @@ internal static class MediaTileChecks
         rig.Clock.Advance(TimeSpan.FromMinutes(5));
         await Settle();
         Check(rig.Source.Starts == 4, "no more tries by itself");
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         (await rig.Source.StartAsync(5)).Answer(new Pic("n"));
@@ -282,7 +281,7 @@ internal static class MediaTileChecks
             (await rig.Source.StartAsync(++start)).Fail(Unavailable());
         }
         await rig.Until(again, s => s.Kind == MediaTileKind.Dormant);
-        MediaNews.Read(rig.Chat, null);
+        rig.News.Read(rig.Chat, null);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         (await rig.Source.StartAsync(++start)).Fail(Unavailable());
@@ -296,21 +295,21 @@ internal static class MediaTileChecks
     // only its own message handed out again asks again.
     private static async Task GoneAsync()
     {
-        using var rig = new TileRig();
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        var rig = new TileRig();
+        rig.News.Read(rig.Chat, [rig.Message]);
         var tile = rig.Tile(Photo("messenger-media:g"));
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Unavailable());
         await rig.Until(tile, s => s is { Kind: MediaTileKind.Gone, StatusVisible: true, Glyph: MediaTileGlyph.Gone, Faint: true, RetryVisible: false, StatusText: "This photo is no longer stored by Messenger." });
         Check(rig.GoneRaised == 1 && rig.Log.Single().StartsWith("media failed provider=messenger reason=media_unavailable ms=", StringComparison.Ordinal), "gone once, one line");
-        MediaNews.Read(rig.Chat, ["someone-else"]);
-        MediaNews.Read(rig.Chat, null);
-        MediaNews.Read(rig.Chat + "-other", [rig.Message]);
+        rig.News.Read(rig.Chat, ["someone-else"]);
+        rig.News.Read(rig.Chat, null);
+        rig.News.Read(rig.Chat + "-other", [rig.Message]);
         await Settle();
         rig.Clock.Advance(Second);
         await Settle();
         Check(rig.Source.Starts == 1, "news naming none of its messages ignored");
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(399));
         await Settle();
@@ -322,7 +321,7 @@ internal static class MediaTileChecks
         again.Fail(Unavailable());
         await rig.Until(tile, s => s.Kind == MediaTileKind.Gone);
         Check(rig.GoneRaised == 1, "Gone at most once");
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         (await rig.Source.StartAsync(3)).Answer(new Pic("g"));
@@ -334,7 +333,7 @@ internal static class MediaTileChecks
     // Google Voice's answer, and that for an id no service claims, is gone at once.
     private static async Task FinalGoneAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var start = 0;
         foreach (var (id, words) in new[] { ("gvoice-media:v", "This photo is no longer stored by Google Voice."), ("elsewhere:u", "This photo is no longer available.") })
         {
@@ -352,8 +351,8 @@ internal static class MediaTileChecks
     // area open and its tooltip where it leads, and folds when dormant without being remembered.
     private static async Task LinkCardsAsync()
     {
-        using var rig = new TileRig();
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        var rig = new TileRig();
+        rig.News.Read(rig.Chat, [rig.Message]);
         var link = Link(rig.Unique("instagram-media:card"));
         var card = rig.Tile(link);
         Check(card.State is { LinkAreaOpen: true, Tooltip: "https://www.instagram.com/reel/abc/" }, "built open");
@@ -368,7 +367,7 @@ internal static class MediaTileChecks
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         await Settle();
         Check(rig.Source.Starts == 1 && rig.GoneRaised == 1, "asks nothing, raises nothing");
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         await rig.Source.StartAsync(3);
@@ -387,7 +386,7 @@ internal static class MediaTileChecks
         Check(rig.GoneRaised == raisedBefore + 1, "the first card raises Gone");
         var lostAgain = rig.Tile(lostLink);
         lostAgain.Shown();
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         // Both cards listen for the message, and each asks again.
@@ -429,7 +428,7 @@ internal static class MediaTileChecks
                 MediaTileKind.Gone or MediaTileKind.Dormant or MediaTileKind.Failed => LinkThumbnail.LinkSymbol,
                 _ => LinkThumbnail.Empty,
             }, $"square for {kind}");
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var start = 0;
 
         rig.Message = "thumbnail-unread";
@@ -449,7 +448,7 @@ internal static class MediaTileChecks
         }
         await rig.Until(notYet, s => s.Kind == MediaTileKind.Dormant);
         Check(Square(notYet) == LinkThumbnail.LinkSymbol, "the link symbol once dormant");
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         (await rig.Source.StartAsync(++start)).Answer(new Pic("thumb"));
@@ -471,7 +470,7 @@ internal static class MediaTileChecks
         Check(Square(connecting) == LinkThumbnail.LinkSymbol, "the link symbol after five waits");
 
         rig.Message = "thumbnail-read";
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         var gone = rig.Tile(Link(rig.Unique("instagram-media:thumb-gone")));
         gone.Shown();
         (await rig.Source.StartAsync(++start)).Fail(Unavailable());
@@ -486,7 +485,7 @@ internal static class MediaTileChecks
     // to wake it, and that answer, after the message was handed out, is gone.
     private static async Task NewsDuringLoadAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         rig.Message = "late-message";
         var tile = rig.Tile(Photo("google-media:late"));
         tile.Shown();
@@ -501,7 +500,7 @@ internal static class MediaTileChecks
         }
         rig.Clock.Advance(TimeSpan.FromSeconds(30));
         var last = await rig.Source.StartAsync(++start);
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         Check(rig.Source.Starts == start, "news during a read asks nothing while it runs");
         last.Fail(Unavailable());
@@ -516,11 +515,11 @@ internal static class MediaTileChecks
 
         // A gone picture asking again (its message handed out anew) keeps news that comes during that read too; a read
         // naming none during it is not kept.
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         var refetch = await rig.Source.StartAsync(++start);
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         // Its message named during the read, the answer is no evidence either way (not yet, its tries spent: dormant)
         // until the read after it.
@@ -528,7 +527,7 @@ internal static class MediaTileChecks
         await rig.Until(tile, s => s.Kind == MediaTileKind.Dormant);
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         var kept = await rig.Source.StartAsync(++start);
-        MediaNews.Read(rig.Chat, null);
+        rig.News.Read(rig.Chat, null);
         await Settle();
         kept.Fail(Unavailable());
         await rig.Until(tile, s => s.Kind == MediaTileKind.Gone);
@@ -542,8 +541,8 @@ internal static class MediaTileChecks
     // opens.
     private static async Task KnownMissingDecodedAsync()
     {
-        using var rig = new TileRig();
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        var rig = new TileRig();
+        rig.News.Read(rig.Chat, [rig.Message]);
         var link = Link(rig.Unique("instagram-media:back"));
         var first = rig.Tile(link);
         first.Shown();
@@ -563,18 +562,18 @@ internal static class MediaTileChecks
     // during a load is ignored.
     private static async Task NewsAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:news"));
         tile.Shown();
         var load = await rig.Source.StartAsync(1);
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         load.Fail(Unavailable());
         await rig.Until(tile, s => s.Kind == MediaTileKind.NotYet);
         rig.Clock.Advance(Second);
         await Settle();
         Check(rig.Source.Starts == 1, "news during a load ignored (and named after the read began: not yet)");
-        MediaNews.Read(rig.Chat, null);
+        rig.News.Read(rig.Chat, null);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         (await rig.Source.StartAsync(2)).Fail(Unavailable());
@@ -587,7 +586,7 @@ internal static class MediaTileChecks
         (await rig.Source.StartAsync(3)).Fail(Unavailable());
         await rig.Until(other, s => s.Kind == MediaTileKind.NotYet);
         rig.Clock.Advance(TimeSpan.FromSeconds(2));
-        MediaNews.Read(rig.Chat, ["fresh"]);
+        rig.News.Read(rig.Chat, ["fresh"]);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         var asked = await rig.Source.StartAsync(4);
@@ -602,7 +601,7 @@ internal static class MediaTileChecks
     // A provider's recovery asks again only for a shown tile that ended without a picture and isn't loading.
     private static async Task RecoveryAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var failed = rig.Tile(Photo("google-media:r1"));
         failed.Shown();
         (await rig.Source.StartAsync(1)).Fail(new FormatException("synthetic"));
@@ -632,7 +631,7 @@ internal static class MediaTileChecks
     // giving way in place.
     private static async Task PendingAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var preview = Photo("google-media:p") with { Availability = "preview" };
         var tile = rig.Tile(preview);
         tile.Shown();
@@ -669,7 +668,7 @@ internal static class MediaTileChecks
     // with no load.
     private static async Task OwnPixelsAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var sent = Photo("local:sent");
         var tile = rig.Tile(sent);
         tile.Shown();
@@ -699,7 +698,7 @@ internal static class MediaTileChecks
     // afterwards applies nothing. What it says stays.
     private static async Task HiddenAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:h"));
         tile.Shown();
         var load = await rig.Source.StartAsync(1);
@@ -723,7 +722,7 @@ internal static class MediaTileChecks
         (await rig.Source.StartAsync(3)).Fail(Unavailable());
         await rig.Until(waiting, s => s.Kind == MediaTileKind.NotYet);
         waiting.Hidden();
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         rig.Clock.Advance(TimeSpan.FromMinutes(1));
         await Settle();
         Check(rig.Source.Starts == 3 && rig.Clock.Pending == 0, "no wait survives, news ignored while hidden");
@@ -740,11 +739,11 @@ internal static class MediaTileChecks
     // A gallery's tile is told its message after it is made; the evidence is read from it at the failure.
     private static async Task GalleryOriginAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var origin = ((string Chat, IReadOnlyList<string> Messages)?)null;
-        var tile = new MediaTile<Pic>(Photo("google-media:gal"), () => origin, false, rig.Source, rig.Clock, rig.Clock.GetUtcNow().AddMinutes(-1), rig.Log.Add);
+        var tile = new MediaTile<Pic>(Photo("google-media:gal"), () => origin, rig.News, false, rig.Source, rig.Clock, rig.Clock.GetUtcNow().AddMinutes(-1), rig.Log.Add);
         tile.Gone += (_, _) => rig.GoneRaised++;
-        MediaNews.Read(rig.Chat, ["gallery-message"]);
+        rig.News.Read(rig.Chat, ["gallery-message"]);
         origin = (rig.Chat, ["gallery-message"]);
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Unavailable());
@@ -759,8 +758,8 @@ internal static class MediaTileChecks
     {
         // A fresh tile's status starts present (drawing nothing), so laid out while its first account check runs it
         // asks nothing.
-        using (var fresh = new TileRig())
         {
+            var fresh = new TileRig();
             var first = fresh.Tile(Photo("google-media:e0"));
             var hold = fresh.Source.HoldScope();
             first.Shown();
@@ -770,7 +769,7 @@ internal static class MediaTileChecks
             hold.SetResult();
             await fresh.Source.StartAsync(1);
         }
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:e"));
         tile.LaidOutEmpty();
         tile.Shown();
@@ -807,7 +806,7 @@ internal static class MediaTileChecks
     // state, and the phone finishing its download asks again.
     private static async Task UpdatesAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:u"));
         tile.Update(Photo("google-media:u0"));
         await Settle();
@@ -844,7 +843,7 @@ internal static class MediaTileChecks
     // decide: it neither takes the newer picture away nor asks again. A hidden tile's check ending does nothing at all.
     private static async Task StaleShowAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var photo = Photo("google-media:stale");
         rig.Source.Hold(photo, new Pic("old"));
         rig.Source.Recent = true;
@@ -880,7 +879,7 @@ internal static class MediaTileChecks
     // A held copy drawn for a tile that had waited ends its episode: media recovered, once.
     private static async Task HeldRecoveredAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var photo = Photo("google-media:held-again");
         var tile = rig.Tile(photo);
         tile.Shown();
@@ -900,14 +899,14 @@ internal static class MediaTileChecks
     // accepted, replaces a not-yet tile's wait, which leaves nothing on the clock.
     private static async Task NewsWhileListeningAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         var tile = rig.Tile(Photo("google-media:listening"));
         tile.Shown();
         (await rig.Source.StartAsync(1)).Fail(Unavailable());
         await rig.Until(tile, s => s.Kind == MediaTileKind.NotYet);
         rig.Clock.Advance(TimeSpan.FromSeconds(3));
         var again = await rig.Source.StartAsync(2);
-        MediaNews.Read(rig.Chat, [rig.Message]);
+        rig.News.Read(rig.Chat, [rig.Message]);
         await Settle();
         Check(rig.Source.Starts == 2, "nothing asked during its load");
         again.Fail(Unavailable());
@@ -924,7 +923,7 @@ internal static class MediaTileChecks
         unread.Shown();
         (await rig.Source.StartAsync(4)).Fail(Unavailable());
         await rig.Until(unread, s => s.Kind == MediaTileKind.NotYet);
-        MediaNews.Read(rig.Chat, null);
+        rig.News.Read(rig.Chat, null);
         await Settle();
         rig.Clock.Advance(TimeSpan.FromMilliseconds(400));
         var asked = await rig.Source.StartAsync(5);
@@ -937,7 +936,7 @@ internal static class MediaTileChecks
     // The slow-load delay ending just before Hidden cancels the load (a shared decode still running) turns no ring on.
     private static async Task SpinnerAfterHiddenAsync()
     {
-        using var rig = new TileRig();
+        var rig = new TileRig();
         rig.Source.ObserveCancellation = false;
         var tile = rig.Tile(Photo("google-media:spin"));
         tile.Shown();
@@ -957,26 +956,21 @@ internal static class MediaTileChecks
     private static async Task ListenersWeakAsync(UiThread ui)
     {
         var rig = new TileRig();
-        try
+        var held = await ui.Run(async () =>
         {
-            var held = await ui.Run(async () =>
-            {
-                var tile = rig.Tile(Photo("gvoice-media:weak"));
-                tile.Shown();
-                (await rig.Source.StartAsync(1)).Fail(Unavailable());
-                await rig.Until(tile, s => s.Kind == MediaTileKind.Gone);
-                // Its slow-load wait ends, so nothing on the clock refers to it.
-                rig.Clock.Advance(TimeSpan.FromSeconds(1));
-                return new WeakReference(tile);
-            });
-            var during = MediaNews.Listeners;
-            Check(during >= 1, "listening while gone");
-            await ui.Drain();
-            rig.Source.Loads.Clear();
-            for (var at = 0; at < 5 && held.IsAlive; at++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
-            Check(!held.IsAlive && MediaNews.Listeners < during, "collected, and no longer listening");
-        }
-        finally { rig.Dispose(); }
+            var tile = rig.Tile(Photo("gvoice-media:weak"));
+            tile.Shown();
+            (await rig.Source.StartAsync(1)).Fail(Unavailable());
+            await rig.Until(tile, s => s.Kind == MediaTileKind.Gone);
+            // Its slow-load wait ends, so nothing on the clock refers to it.
+            rig.Clock.Advance(TimeSpan.FromSeconds(1));
+            return new WeakReference(tile);
+        });
+        Check(rig.News.Listeners == 1, "listening while gone");
+        await ui.Drain();
+        rig.Source.Loads.Clear();
+        for (var at = 0; at < 5 && held.IsAlive; at++) { GC.Collect(); GC.WaitForPendingFinalizers(); }
+        Check(!held.IsAlive && rig.News.Listeners == 0, "collected, and no longer listening");
         Console.WriteLine("PASS Media tile: a gone tile listening for its message is collected once nothing draws it");
     }
 
@@ -995,12 +989,14 @@ internal static class MediaTileChecks
 
 internal sealed record Pic(string Name);
 
-// One check's tiles, source, clock and log, under a conversation prefix of its own that MediaNews forgets at the end.
-internal sealed class TileRig : IDisposable
+// One check's tiles, source, clock, log and media news, under a conversation prefix of its own (link pictures known missing
+// are remembered across tiles by id: MissingLinkPictures).
+internal sealed class TileRig
 {
     private static int made;
     public readonly ManualClock Clock = new();
-    public readonly ScriptedPictures Source = new();
+    public readonly MediaNews News = new();
+    public readonly ScriptedPictures Source;
     public readonly List<string> Log = [];
     public readonly List<(string? Name, bool Decoded)> Drawn = [];
     public readonly string Prefix;
@@ -1008,14 +1004,18 @@ internal sealed class TileRig : IDisposable
     public string Message = "photo-message";
     public int GoneRaised, Folded;
 
-    public TileRig(string? prefix = null) => Prefix = prefix ?? $"tilecheck-{Interlocked.Increment(ref made)}:";
+    public TileRig(string? prefix = null)
+    {
+        Prefix = prefix ?? $"tilecheck-{Interlocked.Increment(ref made)}:";
+        Source = new(News);
+    }
 
     public string Unique(string id) => id + "-" + Prefix.TrimEnd(':');
 
     public MediaTile<Pic> Tile(MessageAttachment attachment, bool quiet = false, DateTimeOffset? launched = null)
     {
         var message = Message;
-        var tile = new MediaTile<Pic>(attachment, () => (Chat, [message]), quiet, Source, Clock, launched ?? Clock.GetUtcNow().AddMinutes(-1), Log.Add);
+        var tile = new MediaTile<Pic>(attachment, () => (Chat, [message]), News, quiet, Source, Clock, launched ?? Clock.GetUtcNow().AddMinutes(-1), Log.Add);
         tile.PictureChanged += (picture, decoded) => Drawn.Add((picture?.Name, decoded));
         tile.Gone += (_, _) => GoneRaised++;
         tile.LinkFolded += (_, _) => Folded++;
@@ -1040,13 +1040,11 @@ internal sealed class TileRig : IDisposable
         }
         finally { tile.Changed -= Look; }
     }
-
-    public void Dispose() => MediaNews.Forget(Prefix);
 }
 
 // The decoded-picture cache as a check scripts it: held copies by identity, every load counted and answered when the
 // check says, and the account check completed at once or when the check says.
-internal sealed class ScriptedPictures : IPictureSource<Pic>
+internal sealed class ScriptedPictures(MediaNews news) : IPictureSource<Pic>
 {
     private readonly record struct Key(string? Id, string? Source, string? Availability, double? Width, double? Height);
     private static Key Identity(MessageAttachment a) => new(a.Id, a.SourceUrl, a.Availability, a.Width, a.Height);
@@ -1084,7 +1082,7 @@ internal sealed class ScriptedPictures : IPictureSource<Pic>
 
     public Task<Pic> LoadAsync(MessageAttachment attachment, CancellationToken token)
     {
-        var load = new ScriptedPictureLoad(attachment, token, MediaNews.Sequence);
+        var load = new ScriptedPictureLoad(attachment, token, news.Sequence);
         Loads.Add(load);
         Starts++;
         OnStart?.Invoke(load);
@@ -1115,7 +1113,7 @@ internal sealed class ScriptedPictureLoad(MessageAttachment attachment, Cancella
     private readonly TaskCompletionSource<Pic> answer = new();
     public MessageAttachment Attachment { get; } = attachment;
     public CancellationToken Token { get; } = token;
-    // MediaNews.Sequence when it began, which the tile took too.
+    // The media news' Sequence when it began, which the tile took too.
     public long Sequence { get; } = sequence;
     public Task<Pic> Task => answer.Task;
     public bool Answered => answer.Task.IsCompleted;

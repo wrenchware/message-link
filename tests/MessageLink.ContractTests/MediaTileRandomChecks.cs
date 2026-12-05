@@ -30,7 +30,7 @@ internal static class MediaTileRandomChecks
     private static async Task<(int Loads, string Kind)> RunSeedAsync(int seed)
     {
         var random = new Random(seed);
-        using var rig = new TileRig($"tilerandom-{seed}:");
+        var rig = new TileRig($"tilerandom-{seed}:");
         var kinds = new[] { "google", "messenger", "instagram", "voice", "link", "collage" };
         var kind = kinds[random.Next(kinds.Length)];
         var attachment = kind switch
@@ -134,12 +134,12 @@ internal static class MediaTileRandomChecks
                 var listening = Idle() && (tile.NotYet || tile.IsGone);
                 if (watched && shown && CurrentLoad() && tile.Picture is null && named is not null && named.Contains(rig.Message)) heard = true;
                 if (listening && (named is null ? tile.NotYet : named.Contains(rig.Message))) wait = rig.Clock.GetUtcNow() + TimeSpan.FromMilliseconds(400);
-                MediaNews.Read(rig.Chat, named);
+                rig.News.Read(rig.Chat, named);
             }
             else if (choice < 43)
             {
                 action = "helper connected again";
-                MediaNews.Forget(rig.Prefix);
+                rig.News.Forget(rig.Prefix);
             }
             // A recovery may ask again only for an idle tile that is not gone (gone needs no load); a layout pass only
             // for one that, besides, is neither not yet nor gone, has no wait running and shows nothing (a failure's
@@ -179,7 +179,7 @@ internal static class MediaTileRandomChecks
                         {
                             Answer.Picture => () => { connectTries = 0; notYetTries = 0; },
                             Answer.Connecting or Answer.SignIn => () => { if (connectTries < connectDelays.Length) wait = rig.Clock.GetUtcNow() + TimeSpan.FromSeconds(connectDelays[connectTries++]); },
-                            Answer.Unavailable when MediaAnswers.MayNotKnowYet(tile.Attachment.Id) && !MediaNews.NamedBefore(rig.Chat, [rig.Message], load.Sequence) =>
+                            Answer.Unavailable when MediaAnswers.MayNotKnowYet(tile.Attachment.Id) && !rig.News.NamedBefore(rig.Chat, [rig.Message], load.Sequence) =>
                                 () => { if (notYetTries < notYetDelays.Length) wait = rig.Clock.GetUtcNow() + TimeSpan.FromSeconds(notYetDelays[notYetTries++]); if (latched) wait = rig.Clock.GetUtcNow() + TimeSpan.FromMilliseconds(400); },
                             Answer.Unavailable when latched => () => wait = rig.Clock.GetUtcNow() + TimeSpan.FromMilliseconds(400),
                             _ => null,
@@ -231,7 +231,7 @@ internal static class MediaTileRandomChecks
             {
                 if (answered is null || answer != Answer.Unavailable) Fail("gone without an unavailable answer");
                 var final = !MediaAnswers.MayNotKnowYet(tile.Attachment.Id);
-                if (!final && !MediaNews.NamedBefore(rig.Chat, [rig.Message], answered!.Sequence)) Fail("gone without its message handed out first");
+                if (!final && !rig.News.NamedBefore(rig.Chat, [rig.Message], answered!.Sequence)) Fail("gone without its message handed out first");
             }
             goneBefore = rig.GoneRaised;
         }

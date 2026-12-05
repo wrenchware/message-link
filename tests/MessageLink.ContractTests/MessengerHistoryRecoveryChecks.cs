@@ -159,7 +159,6 @@ internal static class MessengerHistoryRecoveryChecks
         Check(announceBody.Contains("RealtimeKind.Connected", StringComparison.Ordinal));
         Check(announceBody.Contains("RealtimeKind.ChatChanged", StringComparison.Ordinal));
         Check(announceBody.Contains("chats.Select(chat => Models.Qualify(chat.Id)).ToArray()", StringComparison.Ordinal));
-        Check(backend.Contains("MediaNews.Forget(Models.Qualify(\"\"))", StringComparison.Ordinal));
         Check(backend.Contains("if (Helper.IsClosing || !Helper.IsCurrent(started)) throw new OperationCanceledException", StringComparison.Ordinal));
         Check(backend.Contains("if (!Helper.IsClosing && Helper.MarkReady(started))", StringComparison.Ordinal));
         Check(restart.Contains("reason=history_stalled forced=false", StringComparison.Ordinal));

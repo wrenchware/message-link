@@ -56,7 +56,7 @@ internal sealed class AnimatedAttachment : Grid
         if (!plays) return;
         mimeType = attachment.MimeType;
         Children.Add(view);
-        tile = new MediaTile<IRandomAccessStream>(attachment, () => AttachmentImage.RowOrigin(DataContext), false,
+        tile = new MediaTile<IRandomAccessStream>(attachment, () => AttachmentImage.RowOrigin(DataContext), App.Ports.MediaNews, false,
             new ClipDownloads(App.Ports.AttachmentBackend), TimeProvider.System, ProgressIndicator.Launched,
             MessageLink.App.Services.AppLog.Write);
         tile.PictureChanged += (clip, _) => { if (clip is null) StopPlayer(); else Play(clip); };

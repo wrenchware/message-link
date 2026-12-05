@@ -228,8 +228,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             // is a helper to put down, so nothing is said to Facebook for an account the server has held.
             if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             StillOpen();
-            // A new helper session has handed nothing out yet: what the last one named does not say a picture is gone.
-            MessageLink.Presentation.Services.MediaNews.Forget(Models.Qualify(""));
             (catchUpUntil, catchUpLeft) = (DateTimeOffset.UtcNow + CatchUpWindow, CatchUpMessages);
             _ = NoteCatchUpAsync(started);
             // Nothing is readable in Messenger until this whole sequence finishes: an unconnected backend answers a

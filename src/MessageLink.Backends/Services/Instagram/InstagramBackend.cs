@@ -324,8 +324,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // word to the service.
             if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
             if (Helper.IsClosing) throw new OperationCanceledException("Instagram is closing.");
-            // A new helper session has handed nothing out yet: what the last one named does not say a picture is gone.
-            MessageLink.Presentation.Services.MediaNews.Forget(Slot.Ids.Qualify("instagram:"));
             await Helper.GreetAsync(started, cancellationToken);
             var helloMs = clock.ElapsedMilliseconds;
             var signedIn = await started.CallAsync("login", login, cancellationToken);

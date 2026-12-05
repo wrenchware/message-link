@@ -168,6 +168,8 @@ internal sealed class WindowPorts(Func<ServiceProvider?> container, Func<MainWin
     public IProviderConnectionState? ProviderConnectionsIfAny => Container?.GetService<ClientPorts>()?.Connections;
     // Where the startup indicator and Connection health hear each network connect and fail (ConnectionHealthFeed); the one instance for the run.
     public ConnectionHealth ConnectionHealth { get; } = new();
+    // What the server's helpers have handed out as this window heard it, which every picture tile reads; the one instance for the run (App.IncomingPhotos).
+    public MediaNews MediaNews { get; } = new();
 
     // Whether Google Messages is paired, from the server's identity (its pushed state). The sample's says no; a synthetic probe, which has none, is not paired.
     public bool GooglePaired => ServerIdentity is { } identity && identity.GooglePaired;

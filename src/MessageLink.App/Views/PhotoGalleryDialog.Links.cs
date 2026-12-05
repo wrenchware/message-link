@@ -213,7 +213,7 @@ internal sealed partial class PhotoGalleryDialog
         var glyph = (FontIcon)layout.FindName("ThumbnailGlyph");
         frame.Visibility = Visibility.Visible;
         AutomationProperties.SetAccessibilityView(frame, Microsoft.UI.Xaml.Automation.Peers.AccessibilityView.Raw);
-        var tile = new MediaTile<BitmapImage>(preview, () => (message.ChatId, [message.Id]), false, AttachmentPreviews.For(Media),
+        var tile = new MediaTile<BitmapImage>(preview, () => (message.ChatId, [message.Id]), App.Ports.MediaNews, false, AttachmentPreviews.For(Media),
             TimeProvider.System, ProgressIndicator.Launched, MessageLink.App.Services.AppLog.Write);
         void Draw()
         {

@@ -56,6 +56,8 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     private static readonly TimeSpan SlowLoad = TimeSpan.FromMilliseconds(300);
 
     private readonly Func<(string Chat, IReadOnlyList<string> Messages)?> origin;
+    // What the window has heard handed out, and when: the window's one for its run, or a check's own.
+    private readonly MediaNews news;
     private readonly bool quietUnavailable;
     private readonly IPictureSource<TPicture> source;
     private readonly TimeProvider clock;
@@ -111,12 +113,13 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
 
     /// <param name="origin">The conversation and messages the picture belongs to, asked each time it is needed: the row's, or a
     /// gallery's, which may be set after the tile is made.</param>
+    /// <param name="news">What has been handed out, which tells not yet from gone.</param>
     /// <param name="quietUnavailable">A collage's tiles say nothing while their service connects.</param>
     /// <param name="launched">The process start, for the launch's quiet (<see cref="ProgressIndicator.StartupQuiet"/>).</param>
-    public MediaTile(MessageAttachment attachment, Func<(string Chat, IReadOnlyList<string> Messages)?> origin, bool quietUnavailable,
+    public MediaTile(MessageAttachment attachment, Func<(string Chat, IReadOnlyList<string> Messages)?> origin, MediaNews news, bool quietUnavailable,
         IPictureSource<TPicture> source, TimeProvider clock, DateTimeOffset launched, Action<string> log)
     {
-        this.attachment = attachment; this.origin = origin; this.quietUnavailable = quietUnavailable;
+        this.attachment = attachment; this.origin = origin; this.news = news; this.quietUnavailable = quietUnavailable;
         this.source = source; this.clock = clock; this.launched = launched; this.log = log;
         hasLinkArea = IsLinkCard && HasPreview;
         linkAreaOpen = hasLinkArea;
@@ -277,7 +280,7 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     }
 
     // Whether this picture's message had been handed out by its provider before the current read began.
-    private bool HandedOut() => origin() is { } at && MediaNews.NamedBefore(at.Chat, at.Messages, loadSequence);
+    private bool HandedOut() => origin() is { } at && news.NamedBefore(at.Chat, at.Messages, loadSequence);
 
     // Tiles waiting for their message to be handed out, or gone until it is handed out again, hear about it (MediaNews holds
     // them weakly: a tile that is never drawn again is not kept alive by having listened).
@@ -285,21 +288,21 @@ public sealed class MediaTile<TPicture> : IMediaNewsListener where TPicture : cl
     {
         if (watched) return;
         watched = true;
-        MediaNews.Listen(this, context);
+        news.Listen(this, context);
     }
 
     private void Unwatch()
     {
         if (!watched) return;
         watched = false;
-        MediaNews.Unlisten(this);
+        news.Unlisten(this);
     }
 
     private async Task LoadAsync()
     {
         if (!HasPreview) return;
         var began = clock.GetTimestamp();
-        loadSequence = MediaNews.Sequence;
+        loadSequence = news.Sequence;
         gone = false; heardDuringLoad = false;
         CancelWaiting();
         loading?.Cancel();

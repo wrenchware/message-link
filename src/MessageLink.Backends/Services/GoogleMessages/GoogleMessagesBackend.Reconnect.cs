@@ -238,11 +238,14 @@ internal sealed partial class GoogleMessagesBackend
         catch (Exception) { return "failed"; }
     }
 
+    // The least the realtime loop waits before it connects again; the offline checks shorten it.
+    internal TimeSpan ReconnectPause { get; set; } = TimeSpan.FromSeconds(3);
+
     // When the realtime loop may try again: at once after a success or a sign-in, after the pause after a failure.
     private TimeSpan NextAttemptDelay()
     {
         var wait = retryAfter - DateTimeOffset.UtcNow;
-        return wait > TimeSpan.FromSeconds(3) ? wait : TimeSpan.FromSeconds(3);
+        return wait > ReconnectPause ? wait : ReconnectPause;
     }
 }
 

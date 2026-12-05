@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- The status bar's icon for a notification: a speech bubble, one colour, as Android draws it. -->
+<!-- The status bar's icon for a notification: the launcher's two speech bubbles in one colour, a gap between them
+     because Android draws only the shape. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"
@@ -7,5 +8,8 @@
     android:viewportHeight="24">
     <path
         android:fillColor="#FFFFFFFF"
-        android:pathData="M20,2H4c-1.1,0 -2,0.9 -2,2v18l4,-4h14c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2z" />
+        android:pathData="M5,2.5H13A3,3 0 0 1 16,5.5V7.5H12A4.5,4.5 0 0 0 7.5,12V13H6.8L3.6,16.4V13.3A3,3 0 0 1 2,10.6V5.5A3,3 0 0 1 5,2.5Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,9H19A3,3 0 0 1 22,12V16.2A3,3 0 0 1 20.6,18.7L21.2,21.8L17.4,19H12A3,3 0 0 1 9,16V12A3,3 0 0 1 12,9Z" />
 </vector>

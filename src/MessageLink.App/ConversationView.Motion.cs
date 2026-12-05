@@ -1,5 +1,7 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Imaging;
 using MessageLink.App.Views;
 
 namespace MessageLink.App;
@@ -92,78 +94,84 @@ public sealed partial class ConversationView
     private bool revealPending;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? revealTimer;
     private readonly System.Diagnostics.Stopwatch switchClock = new();
-    // Fade-through: the conversation being left fades out over FadeOutTime, while the next one's reads run, and the next
-    // fades in once it is in place, so the two never overlap (a crossfade of two histories reads as a flicker). A history
-    // with nothing to show yet is revealed with its loading state after RevealLimit. A copy saved on this device, which
-    // may be missing recent messages, waits up to StaleCopyGrace for the current history, so that's what fades in; a
-    // current copy is shown as soon as it is in place.
+    // Fade-through: a picture of the conversation being left fades out over PictureFade while the live list behind it is
+    // emptied and the next one put in place, and the next fades in after the picture has gone, so the two never overlap (a
+    // crossfade of two histories reads as a flicker). A history with nothing to show yet is revealed with its loading
+    // state after RevealLimit. A copy saved on this device, which may be missing recent messages, waits up to
+    // StaleCopyGrace for the current history, so that's what fades in; a current copy is shown as soon as it is in place.
     // The scroll revision of a render whose positioning pass is queued and has not run; 0 when none is.
     private long positioningQueued;
-    private static readonly TimeSpan FadeOutTime = TimeSpan.FromMilliseconds(120), RevealLimit = TimeSpan.FromMilliseconds(700),
+    private static readonly TimeSpan PictureFade = TimeSpan.FromMilliseconds(120), RevealLimit = TimeSpan.FromMilliseconds(700),
         StaleCopyGrace = TimeSpan.FromMilliseconds(450), SearchRevealBound = TimeSpan.FromMilliseconds(2500), RevealSlide = TimeSpan.FromMilliseconds(110);
 
-    // The live list fading out before a switch empties it; null when none is. fadeWaiters counts the openings and jumps
-    // awaiting it that have neither gone ahead (BeginConversationSwitch) nor given up (KeepConversation); fadedOut is
-    // whether the list was left faded by one and not yet covered or brought back.
-    private Task? fadingOut;
-    private int fadeWaiters;
-    private bool fadedOut;
-
-    // The history on screen fades out while the next one is read. The title doesn't: the new one is known the moment the
+    // A picture of the history on screen, taken while the next one's reads run, stands in for it once the switch goes ahead
+    // (BeginConversationSwitch) and fades out while the live list behind it changes. Nothing the open changes on the way,
+    // in the rows or the list's layout, shows through it. The title has none: the new one is known the moment the
     // conversation is chosen and shows at once, which is what tells the click landed while the history is still hidden.
-    // Fading it through with the history makes every switch read as slow. A fade already running is joined. Every caller
-    // either goes on to BeginConversationSwitch or gives up with KeepConversation.
-    internal Task FadeOutConversationAsync()
+    // Fading it through with the history makes every switch read as slow. Null when there is nothing to picture, while a
+    // switch is already hidden, with animation effects off, or when the list can't be rendered.
+    internal async Task<ImageSource?> PictureConversationAsync()
     {
-        // While a switch is already hidden there's nothing on screen to fade, and with animation effects off nothing fades.
-        if (!Motion.Enabled || closed || revealPending || History.Messages.Count == 0) return Task.CompletedTask;
-        fadeWaiters++;
-        if (fadingOut is { } running) return running;
-        if (fadedOut) return Task.CompletedTask;
-        fadedOut = true;
-        var faded = new TaskCompletionSource();
-        Motion.FadeOut(MessageList, FadeOutTime.TotalMilliseconds, () => { fadingOut = null; faded.TrySetResult(); });
-        return fadingOut = faded.Task;
-    }
-
-    // An opening or a jump that faded the history out and then gave up: once nothing else waits on the fade and no switch
-    // has covered the list, the conversation still open fades back in where it was.
-    internal void KeepConversation()
-    {
-        if (fadeWaiters > 0) fadeWaiters--;
-        if (fadeWaiters > 0 || revealPending || !fadedOut || closed) return;
-        fadedOut = false;
-        // Animation effects turned off while it was faded: FadeIn would leave it transparent.
-        if (Motion.Enabled) Motion.FadeIn(MessageList, 150);
-        else Motion.ResetOpacity(MessageList);
+        if (!Motion.Enabled || closed || revealPending || History.Messages.Count == 0) return null;
+        if (MessageList.ActualWidth < 1 || MessageList.ActualHeight < 1) return null;
+        try
+        {
+            var bitmap = new RenderTargetBitmap();
+            await bitmap.RenderAsync(MessageList);
+            return closed ? null : bitmap;
+        }
+        catch (Exception) { return null; }
     }
 
     // Hiding the history while the next one is put in place is not an animation, whatever fades it afterwards.
     // A newly realised list refines its extent for several frames and is scrolled to the end on each of them; with
     // animation effects off nothing else covers that, and switching conversations would show the rows being redrawn
-    // and the view jumping down to catch up. The fades stay behind Motion.Enabled (they are decoration), but the list
-    // is hidden until it has settled either way.
-    internal void BeginConversationSwitch()
+    // and the view jumping down to catch up. The picture and the fades stay behind Motion.Enabled (they are
+    // decoration), but the list is hidden until it has settled either way.
+    internal void BeginConversationSwitch() => BeginConversationSwitch(null);
+    internal void BeginConversationSwitch(ImageSource? picture)
     {
         if (closed) return;
         layoutWatch?.Covered();
         StopLatestReveal();
         latestRevealClock.Reset();
         revealPending = true;
-        fadeWaiters = 0; fadedOut = false;
         Motion.SetOpacity(MessageList, 0);
+        FadeOutPicture(picture);
         revealTimer ??= OwnTimer((_, _) => ShowConversation(), RevealLimit);
         switchClock.Restart();
         revealTimer.Stop(); revealTimer.Interval = RevealLimit; revealTimer.Start();
+    }
+
+    private void FadeOutPicture(ImageSource? picture)
+    {
+        if (picture is null) return;
+        var target = ConversationSnapshot;
+        Motion.ResetOpacity(target);
+        target.Width = MessageList.ActualWidth;
+        target.Height = MessageList.ActualHeight;
+        target.Source = picture;
+        target.Visibility = Visibility.Visible;
+        Motion.FadeOut(target, PictureFade.TotalMilliseconds, () =>
+        {
+            // A newer picture may have replaced this one meanwhile.
+            if (!ReferenceEquals(target.Source, picture)) return;
+            target.Visibility = Visibility.Collapsed;
+            target.Source = null;
+        });
     }
 
     // Called once the new history is at its final scroll position; a no-op unless a switch is waiting.
     private void RevealConversation()
     {
         if (!revealPending || closed) return;
-        if (History.IsShowingStaleHistory && StaleCopyGrace - switchClock.Elapsed is var wait && wait > TimeSpan.Zero)
+        // The new history waits for the picture to fade so the two never overlap; with no picture there is nothing to keep
+        // apart, and waiting would only be blank time.
+        var wait = ConversationSnapshot.Visibility == Visibility.Visible ? PictureFade - switchClock.Elapsed : TimeSpan.Zero;
+        if (History.IsShowingStaleHistory && StaleCopyGrace - switchClock.Elapsed > wait) wait = StaleCopyGrace - switchClock.Elapsed;
+        if (wait > TimeSpan.Zero)
         {
-            // The timer shows it when the wait ends; the current history's render may show it sooner.
+            // The timer shows it when the wait ends; for a stale copy, the current history's render may show it sooner.
             revealTimer!.Stop(); revealTimer.Interval = wait; revealTimer.Start();
             return;
         }
@@ -206,6 +214,10 @@ public sealed partial class ConversationView
         }
         StopLatestReveal();
         latestRevealClock.Stop();
+        // Shown before the picture has faded (the reader's own scroll, a limit running out): the picture goes at once
+        // rather than the two histories showing together.
+        ConversationSnapshot.Visibility = Visibility.Collapsed;
+        ConversationSnapshot.Source = null;
         revealPending = false;
 #if DEBUG
         ProbeRevealedAt = System.Diagnostics.Stopwatch.GetTimestamp();

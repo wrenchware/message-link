@@ -82,11 +82,12 @@ internal sealed partial class HistoryLayoutProbe
                     var started = Stopwatch.GetTimestamp();
                     var cpu = Environment.CpuUsage.TotalTime;
                     // As MainWindow.OpenSelectedAsync switches.
+                    Microsoft.UI.Xaml.Media.ImageSource? picture = null;
                     var open = history.OpenAsync(chat, async () =>
                     {
-                        await view.FadeOutConversationAsync();
+                        picture = await view.PictureConversationAsync();
                         return true;
-                    }, view.BeginConversationSwitch);
+                    }, () => view.BeginConversationSwitch(picture));
                     var clock = Stopwatch.StartNew();
                     while ((view.ProbeRevealedAt == revealedBefore || view.ProbeHistoryHidden) && clock.ElapsedMilliseconds < 5000) await Task.Delay(5);
                     var revealMs = view.ProbeRevealedAt == revealedBefore ? -1 : (long)Stopwatch.GetElapsedTime(started, view.ProbeRevealedAt).TotalMilliseconds;

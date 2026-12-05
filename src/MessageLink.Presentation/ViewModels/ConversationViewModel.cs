@@ -234,13 +234,13 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     partial void OnOlderLoadFailedChanged(bool value) => OnPropertyChanged(nameof(ShowFilteredLoadMore));
     partial void OnHasConversationChanged(bool value) { RefreshCommand.NotifyCanExecuteChanged(); OnPropertyChanged(nameof(ShowInitialLoading)); }
 
-    // Counts openings asked for, so one asked for while an earlier one waits (its merges, the fade of what it replaces) is
-    // the one that opens.
+    // Counts openings asked for, so one asked for while an earlier one waits (its merges, its picture of what it replaces)
+    // is the one that opens.
     private long openings;
     /// <summary>Openings asked for so far: a caller that waits before opening sees whether a newer one was asked for meanwhile.</summary>
     public long Openings => openings;
 
-    // The opening waiting on the fade of the conversation it replaces: its reads' cancellation, the conversation it opens (a
+    // The opening waiting on its picture of the conversation it replaces: its reads' cancellation, the conversation it opens (a
     // display id), whether news of it came meanwhile (NoteWaiting), and the last shared change to it. Only one waits: a
     // newer opening or leaving gives it up.
     private sealed class WaitingOpening(CancellationTokenSource reads, string chatId)
@@ -274,7 +274,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
 
     /// <summary>
     /// Opens a conversation. Every read it needs starts here, before anything on screen changes; <paramref name="beforeShowing"/>,
-    /// when given, runs while they do (the window fading out the conversation being left) and answers whether to go on.
+    /// when given, runs while they do (the window's picture of the conversation being left) and answers whether to go on.
     /// Given up there, or by a newer opening meanwhile, the conversation on screen is left exactly as it was and the reads are
     /// cancelled. <paramref name="showing"/> runs once it is sure to go ahead, before the conversation on screen changes
     /// (the window covers its history there): this view model alone decides whether an opening is still the current one.
@@ -452,7 +452,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     {
         IsShowingSavedHistory = IsShowingStaleHistory = false;
         cardsKept = 0;
-        // What is held now: a batch can drop the copy while the last conversation fades out.
+        // What is held now: a batch can drop the copy while the picture of the last conversation is taken.
         if (reads.Warm is not null && cache.Peek(chat.Id) is null) reads = BeginReads(chat, false, token);
         var refresh = reads.Refresh;
         var snapshot = reads.Warm is null ? null : cache.Peek(chat.Id);
@@ -1107,7 +1107,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     // Leaves the conversation, keeping the history cache other windows share and this view's send confirmations.
     public void Deselect()
     {
-        // An opening still waiting on its fade is given up too.
+        // An opening still waiting on its picture is given up too.
         generation++; openings++; GiveUpWaitingOpening(); CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; Details.Close(); openedFrom = null; ActiveChatId = null; IsShowingSavedHistory = IsShowingStaleHistory = false; DrawEverything(); needsRecovery = false; awaitingProviderRefresh = false;
         mergedRecoveryExpired = false; mergedRecoveryWarning = null;
         ResetSourceFilter(); ClearRouteNotice();

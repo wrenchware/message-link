@@ -286,16 +286,16 @@ public sealed partial class ConversationView : UserControl
         Views.MessageBubble? found = null;
         try
         {
-            // Covered from the start, after what was there fades out, as a switch from the list is: a result in the
+            // Covered from the start, behind a picture of what was there, as a switch from the list is: a result in the
             // conversation already open has no switch of its own, and one elsewhere would otherwise blank the old one at once.
             if (hit.Message is not null && !revealPending)
             {
                 var openings = History.Openings;
-                await FadeOutConversationAsync();
+                var picture = await PictureConversationAsync();
                 if (closed) return false;
-                // A conversation chosen during the fade is the one that opens.
-                if (History.Openings != openings) { KeepConversation(); return false; }
-                BeginConversationSwitch();
+                // A conversation chosen while the picture was taken is the one that opens.
+                if (History.Openings != openings) return false;
+                BeginConversationSwitch(picture);
             }
             var reached = await History.OpenSearchResultAsync(hit);
             if (closed || !History.ContainsChat(hit.Chat.Id)) return false;
@@ -308,6 +308,8 @@ public sealed partial class ConversationView : UserControl
                 layoutWatch?.Note("search jump", cause: true);
                 CentreOn(row);
                 found = await SettleOnAsync(row, () => closed || !History.ContainsChat(hit.Chat.Id) || userScrolls != scrolls);
+                // Another conversation chosen while it settled is the one open now; the window must not select this one again.
+                if (closed || !History.ContainsChat(hit.Chat.Id)) return false;
             }
             // No message to go to, or one out of reach (its notice says why): the conversation opens at its newest message.
             else followLatest = true;

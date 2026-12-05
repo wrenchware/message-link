@@ -395,17 +395,18 @@ public sealed partial class MainWindow : Window
         SelectionOpening?.Invoke(open);
         await open;
     }
-    // The reads start at the click and the conversation being left fades out while they run. The history is covered only
-    // once the view model says this opening is still the current one: an older one finishing its fade late would cover
-    // what a newer one showed.
-    private Task OpenSelectedAsync(ChatItemViewModel chat) => History.OpenAsync(chat.Chat, async () =>
+    // The reads start at the click and the picture of the conversation being left is taken while they run, not a frame or
+    // more in front of them. The history is covered only once the view model says this opening is still the current one:
+    // an older one finishing its picture late would cover what a newer one showed.
+    private Task OpenSelectedAsync(ChatItemViewModel chat)
     {
-        await Conversation.FadeOutConversationAsync();
-        if (ChatList.SelectedItem == chat) return true;
-        // Another chat was selected during the fade, or the one still open was chosen again.
-        Conversation.KeepConversation();
-        return false;
-    }, Conversation.BeginConversationSwitch);
+        ImageSource? picture = null;
+        return History.OpenAsync(chat.Chat, async () =>
+        {
+            picture = await Conversation.PictureConversationAsync();
+            return ChatList.SelectedItem == chat; // Another chat was selected while the picture was taken.
+        }, () => Conversation.BeginConversationSwitch(picture));
+    }
     private void SetScope(InboxScope scope)
     {
         Chats.Scope = scope;

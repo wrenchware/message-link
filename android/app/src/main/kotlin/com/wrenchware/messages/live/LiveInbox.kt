@@ -2543,7 +2543,7 @@ class LiveInbox(
 
     /** Merges [ids] (2 to 8 conversations, none merged) into one, titled [title] or by the first; their labels move to it. */
     fun merge(ids: List<String>, title: String) = scope.launch {
-        val chats = ids.mapNotNull { summaries[it] }
+        val chats = ids.mapNotNull { summaries[it] ?: savedGoogle?.rows?.get(it) }
         if (chats.size != ids.size || chats.any { !MergeEdits.canMerge(it) }) { noticeFlow.tryEmit(CANNOT_MERGE); return@launch }
         val mergeId = "merged:" + UUID.randomUUID().toString().replace("-", "")
         writeShared {
@@ -2553,12 +2553,12 @@ class LiveInbox(
                 MergeEdits.create(it, mergeId, title, chats.map(MergeEdits::snapshot))
             }
             writer.change(labelsKey()!!) { LabelEdits.merge(it, mergeId, ids) }
-        }
+        }.let { made -> if (made) list(chats) }
     }
 
     /** Adds [ids] to merge [mergeId]; their labels move to it. */
     fun addToMerge(mergeId: String, ids: List<String>) = scope.launch {
-        val chats = ids.mapNotNull { summaries[it] }
+        val chats = ids.mapNotNull { summaries[it] ?: savedGoogle?.rows?.get(it) }
         if (chats.size != ids.size || chats.any { !MergeEdits.canMerge(it) }) { noticeFlow.tryEmit(CANNOT_MERGE); return@launch }
         val shown = shownOn(mergeId)
         val addedShown = shown(chats.filter { !MergeEdits.isCall(it) && !it.isReadOnly })
@@ -2567,7 +2567,16 @@ class LiveInbox(
             val handBack = { labelsKey()?.let { key -> writer.change(key) { row -> ids.fold(row) { book, added -> LabelEdits.copy(book, mergeId, added) } } } }
             writer.change(mergesKey()!!, dropped = { handBack() }) { MergeEdits.add(it, mergeId, chats.map(MergeEdits::snapshot), Instant.now(), shown, addedShown) }
             writer.change(labelsKey()!!) { LabelEdits.merge(it, mergeId, ids) }
-        }
+        }.let { made -> if (made) list(chats) }
+    }
+
+    // A saved Google conversation merged from the picker may never have been in the list: it is listed now, as the PC keeps it (IncludeMergeChoices),
+    // so an unmerge brings its row back. Listing it reads nothing.
+    private fun list(chats: List<ChatSummary>) {
+        val unlisted = chats.filter { it.id !in summaries }
+        if (unlisted.isEmpty()) return
+        unlisted.forEach { summaries.changedHere(it.id, it) }
+        publish("merge")
     }
 
     /** Takes [memberId] out of merge [mergeId] (two must stay); it keeps copies of the merge's labels. */
@@ -2597,26 +2606,47 @@ class LiveInbox(
     /** The conversations listed on their own whose Google Voice person a merge holds: the PC refuses to merge them elsewhere (MergeEdits.VOICE_MERGED). */
     suspend fun mergedVoiceHistories(): Set<String> = withContext(confined) { MergeEdits.mergedVoiceHistories(shared().merges, summaries.values) }
 
-    suspend fun mergeOptions(id: String): List<MergeOption> = withContext(confined) {
+    /** The server's saved Google Messages rows as last read for the picker, and when they were read (System.nanoTime). */
+    private class Saved(val rows: Map<String, ChatSummary>, val at: Long)
+    @Volatile private var savedGoogle: Saved? = null
+
+    // One read of the server's memory per picker, as the PC's GoogleMessagesAccountProxy.KnownConversations reads it: no page of Google's is asked for. A copy
+    // younger than ten seconds answers again while the picker redraws for a conversation that came or went. Without one, the loaded rows are offered alone.
+    private suspend fun savedGoogleRows(): Collection<ChatSummary> {
+        savedGoogle?.takeIf { System.nanoTime() - it.at < java.util.concurrent.TimeUnit.SECONDS.toNanos(10) }?.let { return it.rows.values }
+        return try {
+            val rows = session.read(Methods.AccountsGoogleKnownConversations, null, ListSerializer(ChatSummary.serializer()))
+            savedGoogle = Saved(rows.associateBy { it.id }, System.nanoTime())
+            rows
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            log("live merge saved google failed type=${e.javaClass.simpleName}")
+            savedGoogle?.rows?.values ?: emptyList()
+        }
+    }
+
+    suspend fun mergeOptions(id: String): MergeChoices = withContext(confined) {
+        val saved = savedGoogleRows()
         val view = shared()
         val anchor = view.merges.firstOrNull { it.id == id }?.let { MergeEdits.displayMembers(it, summaries) }
             ?: listOfNotNull(summaries[id])
         val merged = view.merges.flatMap { it.members }.map { it.id }.toSet() + MergeEdits.mergedVoiceHistories(view.merges, summaries.values)
-        val candidates = MergeSuggestions.candidates(anchor, summaries.values, merged)
+        val candidates = MergeSuggestions.candidates(anchor, summaries.values, merged, saved)
         val hints = MergeSuggestions.find(anchor, candidates)
         log("live merge suggestions candidates=${candidates.size} offered=${hints.size} phone=${hints.count { it.kind == MergeMatch.SamePhone }} name=${hints.count { it.kind == MergeMatch.SameName }} similar=${hints.count { it.kind == MergeMatch.SimilarName }}")
         val reasons = hints.associate { it.chat.id to it.kind.reason }
         val rank = hints.mapIndexed { index, hint -> hint.chat.id to index }.toMap()
         val drawn = published.value.associateBy { it.id }
-        candidates.sortedWith(compareBy<ChatSummary> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.title.lowercase(java.util.Locale.ROOT) })
+        MergeChoices(anchor, candidates.sortedWith(compareBy<ChatSummary> { rank[it.id] ?: Int.MAX_VALUE }.thenBy { it.title.lowercase(java.util.Locale.ROOT) })
             .mapNotNull { summary ->
                 val chat = drawn[summary.id] ?: memberOf(summary)?.let { member -> Chat(
                     summary.id, summary.title, peopleOf(summary), listOf(member), messages = listOfNotNull(summary.preview?.let { messageOf(it, summary) }), canMerge = true,
                     archived = archivedOf(summary, view), searchNames = MergeSuggestions.others(summary).flatMap { listOfNotNull(it.displayName, it.username) },
                     searchPhones = MergeSuggestions.others(summary).mapNotNull { it.phone },
                 ) } ?: return@mapNotNull null
-                MergeOption(chat, reasons[summary.id], MergeSuggestions.phonesDiffer(anchor + summary))
-            }
+                MergeOption(chat, summary, reasons[summary.id])
+            })
     }
 
 

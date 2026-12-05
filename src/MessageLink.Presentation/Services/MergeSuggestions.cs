@@ -75,17 +75,20 @@ public static partial class MergeSuggestions
         $"name={offered.Count(s => s.Kind == MergeMatchKind.SameName)} similar={offered.Count(s => s.Kind == MergeMatchKind.SimilarName)}";
 
     /// <summary>
-    /// Whether the conversations being linked carry different phone numbers: at least two of them carry a number the
-    /// service gave for the other person, and some pair of those shares none. Only a caution, never a refusal; short codes
-    /// and the user's own number never count, and Messenger and Instagram carry no number, so they never raise it.
+    /// Whether the merge picker cautions that the chosen conversations have different phone numbers: something in
+    /// <paramref name="chosen"/> carries a number the service gave for the other person, and another conversation in
+    /// <paramref name="merge"/> or <paramref name="chosen"/> carries numbers it shares none of. <paramref name="merge"/>
+    /// is what is together already: the starting conversation, or the members of the merged conversation being added
+    /// to. Pairs within it never count, so a merge the user made across two numbers does not caution against every
+    /// addition. Only a caution, never a refusal; short codes and the user's own number never count, and Messenger and
+    /// Instagram carry no number, so they never raise it. The phone's MergeSuggestions.phonesCaution is held to the same
+    /// cases.
     /// </summary>
-    public static bool PhonesDiffer(IEnumerable<ChatSummary> chats)
+    public static bool PhonesCaution(IEnumerable<ChatSummary> merge, IEnumerable<ChatSummary> chosen)
     {
-        var numbered = chats.DistinctBy(c => c.Id).Select(Phones).Where(phones => phones.Length > 0).ToArray();
-        for (var i = 0; i < numbered.Length; i++)
-            for (var j = i + 1; j < numbered.Length; j++)
-                if (!numbered[i].Any(numbered[j].Contains)) return true;
-        return false;
+        var all = merge.Concat(chosen).DistinctBy(c => c.Id).Select(c => (c.Id, Phones: Phones(c))).Where(c => c.Phones.Length > 0).ToArray();
+        var newcomers = chosen.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        return all.Any(mine => newcomers.Contains(mine.Id) && all.Any(other => other.Id != mine.Id && !mine.Phones.Any(other.Phones.Contains)));
     }
 
     private static (MergeMatchKind Kind, int Score) Score(string[] a, string[] b)

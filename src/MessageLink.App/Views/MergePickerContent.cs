@@ -219,19 +219,17 @@ internal sealed class MergePickerContent : StackPanel, IDisposable
         if (TitleBox is not null) TitleBox.IsEnabled = !JoinChosen;
         SelectionChanged?.Invoke(this, EventArgs.Empty);
     }
-    // Something chosen carries a number another conversation here does not share. Only a choice raises it, so nothing
-    // shows before a box is checked, and a merged conversation the user already made across two numbers does not caution
-    // against every addition, a Messenger chat with no number among them. Joining a merged conversation, what is new to it
-    // is the starting conversation and any plain ones chosen, held against its members.
+    // Only a choice raises it, so nothing shows before a box is checked (MergeSuggestions.PhonesCaution owns the rule).
+    // Joining a merged conversation, what is new to it is the starting conversation and any plain ones chosen, held
+    // against its members.
     private void UpdateCaution()
     {
         var selected = Selected;
         var plain = selected.Where(c => !joins.ContainsKey(c.Id)).ToArray();
-        var joining = plain.Length != selected.Count;
-        var expanded = selected.SelectMany(c => joins.TryGetValue(c.Id, out var target) ? target.Members : (IEnumerable<ChatSummary>)new[] { c });
-        var newcomers = joining ? anchors.Concat(plain).DistinctBy(c => c.Id).ToArray() : plain;
-        var all = anchors.Concat(expanded).DistinctBy(c => c.Id).ToArray();
-        var shown = newcomers.Any(chosen => all.Any(other => other.Id != chosen.Id && MergeSuggestions.PhonesDiffer([chosen, other])));
+        var joined = selected.Where(c => joins.ContainsKey(c.Id)).SelectMany(c => joins[c.Id].Members).ToArray();
+        var shown = plain.Length == selected.Count
+            ? MergeSuggestions.PhonesCaution(anchors, plain)
+            : MergeSuggestions.PhonesCaution(joined, anchors.Concat(plain));
         if (shown == CautionShown) return;
         CautionShown = shown;
         hint.Opacity = shown ? 0 : HintOpacity;

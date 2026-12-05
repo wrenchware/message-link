@@ -4,7 +4,10 @@ import com.wrenchware.messages.model.Chat
 import com.wrenchware.messages.protocol.ChatSummary
 
 enum class MergeMatch(val reason: String) { SamePhone("Same phone number"), SameName("Same name"), SimilarName("Similar name") }
-data class MergeOption(val chat: Chat, val reason: String? = null, val differentNumbers: Boolean = false)
+/** A conversation the merge picker offers: as the list draws it, the server's row it was made from (for [MergeSuggestions.phonesCaution]), and why it is suggested. */
+data class MergeOption(val chat: Chat, val summary: ChatSummary, val reason: String? = null)
+/** What the merge picker offers for one conversation: what is together already ([merge], held against what is chosen), and the options. */
+data class MergeChoices(val merge: List<ChatSummary>, val options: List<MergeOption>)
 
 /**
  * Hints only, from already known rows; never select a hint for the user. The rule's cases are the table in
@@ -14,8 +17,13 @@ object MergeSuggestions {
     data class Suggestion(val chat: ChatSummary, val kind: MergeMatch, val score: Int)
     private val honorifics = setOf("mr", "mrs", "ms", "dr", "jr", "sr", "ii", "iii")
 
-    fun candidates(anchor: List<ChatSummary>, loaded: Collection<ChatSummary>, merged: Set<String>): List<ChatSummary> = loaded
-        .distinctBy { it.id }.filter { c -> anchor.none { it.id == c.id } && MergeEdits.canMerge(c) && c.id !in merged &&
+    /**
+     * What the picker offers: the rows the inbox has, then the server's saved Google Messages rows ([saved], accounts.google.knownConversations, which can be
+     * older than the loaded list). A loaded row is the current copy of one also saved; offering a saved row never opens its history, starts a conversation or
+     * marks it read.
+     */
+    fun candidates(anchor: List<ChatSummary>, loaded: Collection<ChatSummary>, merged: Set<String>, saved: Collection<ChatSummary> = emptyList()): List<ChatSummary> =
+        (loaded + saved).distinctBy { it.id }.filter { c -> anchor.none { it.id == c.id } && MergeEdits.canMerge(c) && c.id !in merged &&
             anchor.none { MergeEdits.sameVoicePerson(it, c) || MergeEdits.sameVoicePerson(c, it) } }
         .groupBy { c -> if (MergeEdits.isCall(c)) "calls:${c.accountId}\n" + c.participants.filter { it.isSelf != true }.map { it.id }.sorted().joinToString("\n") else c.id }
         .values.map { rows -> rows.maxBy { it.lastActivity ?: java.time.Instant.EPOCH } }
@@ -32,9 +40,16 @@ object MergeSuggestions {
         }.sortedWith(compareByDescending<Suggestion> { it.score }.thenByDescending { it.chat.lastActivity }.thenBy { it.chat.id }).take(5)
     }
 
-    fun phonesDiffer(chats: List<ChatSummary>): Boolean {
-        val numbered = chats.distinctBy { it.id }.map(::phones).filter { it.isNotEmpty() }
-        return numbered.indices.any { i -> numbered.drop(i + 1).any { b -> numbered[i].none { it in b } } }
+    /**
+     * Whether the picker cautions that the chosen conversations have different phone numbers: something in [chosen] carries a number the service gave, and
+     * another conversation in [merge] or [chosen] carries numbers it shares none of. [merge] is what is together already (the starting conversation, or the
+     * merge being added to); pairs within it never count, so a merge made across two numbers does not caution against every addition. The PC's
+     * MergeSuggestions.PhonesCaution owns the same rule.
+     */
+    fun phonesCaution(merge: List<ChatSummary>, chosen: List<ChatSummary>): Boolean {
+        val newcomers = chosen.map { it.id }.toSet()
+        val numbered = (merge + chosen).distinctBy { it.id }.map { it.id to phones(it) }.filter { it.second.isNotEmpty() }
+        return numbered.any { (id, mine) -> id in newcomers && numbered.any { (other, theirs) -> other != id && mine.none { it in theirs } } }
     }
 
     fun phoneKey(value: String?): String? = value?.filter(Char::isDigit)?.takeIf { it.length >= 7 }?.takeLast(10)

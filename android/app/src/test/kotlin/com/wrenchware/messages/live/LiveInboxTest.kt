@@ -220,7 +220,7 @@ class LiveInboxTest {
         inbox.start()
         val before = inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
         val unread = before.associate { it.id to it.unread }
-        val options = inbox.mergeOptions("messenger:sam")
+        val options = inbox.mergeOptions("messenger:sam").options
         assertTrue(options.any { it.chat.id == "google-direct:landlord" && it.chat.archived })
         assertTrue(options.none { it.chat.id == "messenger:sam" || it.chat.group || it.chat.merged || it.chat.id == "google-direct:maya" })
         assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
@@ -229,6 +229,33 @@ class LiveInboxTest {
         assertTrue(found.hits.isEmpty())
         assertNotNull(found.warning)
         assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
+        inbox.close()
+    }
+
+    /**
+     * Sam's Google Messages conversation from years ago is past the list, kept only among the server's saved Google conversations
+     * (accounts.google.knownConversations). The merge picker offers and suggests it, as the PC's does; offering it lists, opens and reads nothing, and
+     * merging it keeps every unread count and lists it inside the merge.
+     */
+    @Test fun mergePickerOffersSavedGoogleConversationsPastTheList() = runBlocking {
+        val inbox = LiveInbox(scope, joined(), "0.1-test")
+        inbox.start()
+        val before = inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
+        fun carried(list: List<Chat>) = list.any { chat -> chat.id == "google-direct:sam-old" || chat.members.any { it.chatId == "google-direct:sam-old" } }
+        assertFalse("the list does not carry it", carried(before))
+        val unread = before.associate { it.id to it.unread }
+        val choices = inbox.mergeOptions("messenger:sam")
+        val saved = choices.options.single { it.chat.id == "google-direct:sam-old" }
+        assertEquals("Same name", saved.reason)
+        assertTrue(saved.chat.archived)
+        assertEquals(listOf("messenger:sam"), choices.merge.map { it.id })
+        assertFalse("offering it lists nothing", carried(inbox.chats.value))
+        assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
+        inbox.merge(listOf("messenger:sam", "google-direct:sam-old"), "Sam Okafor")
+        val after = inbox.until("merged with the saved conversation") { list ->
+            list.any { chat -> chat.merged && chat.members.map { it.chatId }.toSet() == setOf("messenger:sam", "google-direct:sam-old") }
+        }
+        assertEquals(unread - "messenger:sam", after.filter { it.id in unread && it.id != "messenger:sam" }.associate { it.id to it.unread })
         inbox.close()
     }
 

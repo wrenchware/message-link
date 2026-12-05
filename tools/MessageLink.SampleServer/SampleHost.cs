@@ -88,7 +88,7 @@ internal sealed class SampleHost : IAsyncDisposable
         var server = ProtocolServer.Compose(new ServerCoreOptions(
             new ServerConversations(provider, provider, Peek: null, Windows: null, provider, provider, provider, provider, provider, provider, provider, provider),
             new ProtocolServices(Backend: provider, Contacts: provider, FrequentContacts: provider, Groups: provider, ReadState: provider, Settings: provider,
-                Deletion: provider, Media: provider, Typing: provider)
+                Deletion: provider, Media: provider, Typing: provider, GoogleAccount: new SampleGoogleAccount(world, GoogleState))
             { RequiredProtocol = () => options.MultipleAccounts ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum },
             provider, new FixedIdentity(LocalKey, world), shared, new MessageLink.Storage.HistoryDatabase(Data("history.db"), protector), new RunJournal(),
             new ServerUnarchive(new PrivateState(new MessageLink.Storage.SqlitePrivateStateStore(Data("Server", "state.db"), protector), () => shared.ProfileAsync())),
@@ -151,6 +151,8 @@ internal sealed class SampleHost : IAsyncDisposable
         }
     }
 
+    private static readonly GoogleMessagesAccountState GoogleState = new(false, false, false, false, null, null, false);
+
     // What the four accounts look like to a client: all connected, nothing to sign in, and the identity its shared rows are filed under. Hermes, when the
     // sample runs it, as a server shows it: its scope, its profiles (never a key, and set up on the page rather than from a client) and repeats kept here.
     private static ServerState SampleState(ServerIdentity identity, MessageLink.App.Services.Hermes.HermesBackend? hermes, bool repeats) => new(
@@ -163,7 +165,7 @@ internal sealed class SampleHost : IAsyncDisposable
         ],
         new MessengerAccountState(true, true, true, MessengerEncryption.Ready),
         new InstagramAccountState(true, true, SampleWorld.InstagramAccount, "sample.person"),
-        new GoogleMessagesAccountState(false, false, false, false, null, null, false),
+        GoogleState,
         [new GoogleVoiceAccountState(SampleWorld.VoiceKey, "+15550100100", "connected", 4, true)],
         [SampleWorld.VoiceKey],
         new ServerLimits(MaxFirstMessageLength: 1000, GroupNameMaximum: 100, BatchItemLimit: 10, FiresScheduled: true, Repeats: repeats),

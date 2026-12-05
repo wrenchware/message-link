@@ -150,6 +150,17 @@ internal static class UniversalSearchChecks
         for (var i = 0; i < 5000; i++) index.Set("replace", "word" + i);
         Check(index.Query("word4999").SequenceEqual(["replace"]) && index.Query("word100").Count == 0);
         Pass("repeated edits compact dead word postings without reviving old text");
+
+        // Names split into words as the phone splits them (merge-suggestion-cases.json's tokens): a vowel sign stays inside
+        // its word, styled letters and Roman numerals are words, and a capital Greek name ends in ς as typed.
+        var names = new TextSearchIndex();
+        foreach (var (id, name) in new[] { ("devanagari", "राहुल शर्मा"), ("other", "रमेश हलवाई"), ("styled", "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧"), ("greek", "ΝΙΚΟΣ ΠΑΠΑΣ"), ("numeral", "Louis Ⅻ") })
+            names.Set(id, name);
+        Check(names.Query("राहुल").SequenceEqual(["devanagari"]) && names.Query("𝐀𝐥𝐞𝐱").SequenceEqual(["styled"]) &&
+            names.Query("Νίκος Παπάς").SequenceEqual(["greek"]) && names.Query("ⅻ").SequenceEqual(["numeral"]));
+        Check(MessageSearch.WordsMatch("ΝΙΚΟΣ ΠΑΠΑΣ", "παπάς") && MessageSearch.WordsMatch("𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧", "𝐌𝐨𝐫") &&
+            MessageSearch.WordsMatch("Louis Ⅻ", "Ⅻ") && !MessageSearch.WordsMatch("रमेश हलवाई", "राहुल"));
+        Pass("Devanagari, styled-letter, Greek and Roman-numeral names are found by their own words");
         Console.WriteLine($"{count} universal search checks passed.");
         void Pass(string text) { count++; Console.WriteLine("PASS Universal search: " + text); }
     }

@@ -482,6 +482,8 @@ object Methods {
      * says outbox because these rows were outbox: rows before protocol 35.
      */
     const val RefusedDismiss = "outbox.dismiss"
+    /** Google Messages' conversations the server keeps, older and archived ones beyond its list included; read from its memory, never from Google. */
+    const val AccountsGoogleKnownConversations = "accounts.google.knownConversations"
     const val HermesNewConversation = "accounts.hermes.newConversation"
     const val HermesAnswerApproval = "accounts.hermes.answerApproval"
     const val RepeatsCreate = "repeats.create"

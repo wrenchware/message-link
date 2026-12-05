@@ -464,13 +464,16 @@ fun ManageLabelsSheet(store: InboxStore, onDismiss: () -> Unit) {
 private fun MergePage(store: InboxStore, chat: Chat, refused: Set<String>, back: () -> Unit, done: () -> Unit) {
     val room = 8 - chat.members.size
     var options by remember(chat.id) { mutableStateOf<List<com.wrenchware.messages.live.MergeOption>>(emptyList()) }
+    var together by remember(chat.id) { mutableStateOf<List<com.wrenchware.messages.protocol.ChatSummary>>(emptyList()) }
     var loading by remember(chat.id) { mutableStateOf(true) }
     var query by remember(chat.id) { mutableStateOf("") }
     val chosen = remember(chat.id) { mutableStateListOf<String>() }
     // Worked out again when conversations come or go, not on every change to the list (each message, read and typing note).
     val listed by remember { androidx.compose.runtime.derivedStateOf { store.chats.mapTo(HashSet()) { it.id } } }
     LaunchedEffect(chat.id, listed) {
-        options = store.mergeOptions(chat.id).filter { it.chat.id !in refused }
+        val choices = store.mergeOptions(chat.id)
+        together = choices.merge
+        options = choices.options.filter { it.chat.id !in refused }
         val available = options.map { it.chat.id }.toSet()
         chosen.removeAll { it !in available }
         loading = false
@@ -495,7 +498,11 @@ private fun MergePage(store: InboxStore, chat: Chat, refused: Set<String>, back:
         )
         OutlinedTextField(query, { query = it }, label = { Text("Find a conversation") }, singleLine = true,
             modifier = Modifier.fillMaxWidth().padding(horizontal = Grid.margin * 1.5f).testTag("merge.search"))
-        if (options.any { it.chat.id in chosen && it.differentNumbers }) Text(
+        // Every choice held against what is together already and the other choices, as the PC's picker cautions (MergeSuggestions.phonesCaution).
+        val caution = remember(options, together, chosen.toList()) {
+            com.wrenchware.messages.live.MergeSuggestions.phonesCaution(together, options.filter { it.chat.id in chosen }.map { it.summary })
+        }
+        if (caution) Text(
             "These conversations have different phone numbers. Check they belong to the same person before merging.",
             style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error,
             modifier = Modifier.padding(horizontal = Grid.margin * 1.5f, vertical = 8.dp).testTag("merge.numbers"),

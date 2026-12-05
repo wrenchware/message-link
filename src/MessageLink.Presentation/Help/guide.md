@@ -550,6 +550,7 @@ Open it with **Search messages…** (More options or Commands), <kbd>Ctrl+F</kbd
 - **Search in**: Conversations (name or network), Conversation participants, Messages in all conversations, or Messages in the current conversation.
 - **Filters** for message searches: **Person**, **Service**, **Content** (everything, photos, videos, links, files, audio, calls or voicemail), and **From** / **Through** dates. With a filter set, leave the words empty to browse: all photos from last month, say.
 - Words match the **start** of words, ignoring capitals and accents, and every word must match: "rest caf" finds "Café restaurant". There's no special syntax.
+- Any alphabet works, including styled letters such as 𝐀𝐥𝐞𝐱 and numerals such as Ⅻ. A name in Greek capitals matches the same name in lowercase.
 - Results show the service, sender, date and the matching words, with the selected message beside the list. **Open result** opens it at that message. 30 results at a time, up to 500.
 
 ### What search covers {#search-coverage}

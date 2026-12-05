@@ -1467,7 +1467,8 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
     /** The conversations whose Google Voice history a merge holds already, which no other merge may take (as on the PC). */
     suspend fun mergedVoiceHistories(): Set<String> = live?.mergedVoiceHistories() ?: emptySet()
 
-    suspend fun mergeOptions(id: String): List<com.wrenchware.messages.live.MergeOption> = live?.mergeOptions(id).orEmpty()
+    suspend fun mergeOptions(id: String): com.wrenchware.messages.live.MergeChoices =
+        live?.mergeOptions(id) ?: com.wrenchware.messages.live.MergeChoices(emptyList(), emptyList())
 
     /** Adds or takes away the person's own [emoji]; with [removeOnly] (the Reactions sheet) it is only ever taken away (LiveInbox.react). */
     fun react(chatId: String, messageId: String, emoji: String, removeOnly: Boolean = false) {

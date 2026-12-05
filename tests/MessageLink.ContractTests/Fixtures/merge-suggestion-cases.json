@@ -1,5 +1,5 @@
 {
-  "about": "The merge picker's suggestions, held by the PC's MergeSuggestionChecks and the phone's MergeSuggestionsTest. Each case runs the picker's own steps: candidates from anchor, loaded rows and merged ids, compared in any order, then suggestions from those candidates, compared in order. A chat lists its counterpart as one person named by its title unless it gives people; minutes put its last activity after 2026-09-20 12:00 UTC, and without them it has none.",
+  "about": "The merge picker's suggestions, held by the PC's MergeSuggestionChecks and the phone's MergeSuggestionsTest. Each case runs the picker's own steps: candidates from anchor, loaded rows, the server's saved Google Messages rows and merged ids, compared in any order, then suggestions from those candidates, compared in order. A chat lists its counterpart as one person named by its title unless it gives people; minutes put its last activity after 2026-09-20 12:00 UTC, and without them it has none. Tokens are the words a name splits into, the same words search finds. Cautions say whether conversations chosen for a merge, held against what is merged already and each other, have different phone numbers.",
   "cases": [
     {
       "name": "accents fold away",
@@ -324,6 +324,46 @@
           { "id": "gvoice:voice3:c3", "kind": "SimilarName", "score": 80 }
         ]
       }
+    },
+    {
+      "name": "a Devanagari first name keeps its vowel signs inside one word",
+      "anchor": [{ "id": "google-direct:w1", "network": "Google Messages", "title": "राहुल" }],
+      "loaded": [{ "id": "messenger:w2", "title": "राहुल शर्मा" }],
+      "expect": { "candidates": ["messenger:w2"], "suggestions": [{ "id": "messenger:w2", "kind": "SimilarName", "score": 55 }] }
+    },
+    {
+      "name": "a name in styled letters is words",
+      "anchor": [{ "id": "instagram:w3", "network": "Instagram", "title": "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧" }],
+      "loaded": [{ "id": "messenger:w4", "title": "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧" }],
+      "expect": { "candidates": ["messenger:w4"], "suggestions": [{ "id": "messenger:w4", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "a Greek name in capitals ends in a final sigma",
+      "anchor": [{ "id": "google-direct:w5", "network": "Google Messages", "title": "ΝΙΚΟΣ ΠΑΠΑΣ" }],
+      "loaded": [{ "id": "messenger:w6", "title": "Νίκος Παπάς" }],
+      "expect": { "candidates": ["messenger:w6"], "suggestions": [{ "id": "messenger:w6", "kind": "SameName", "score": 90 }] }
+    },
+    {
+      "name": "a Roman numeral is a word of the name",
+      "anchor": [{ "id": "messenger:w7", "title": "Louis Ⅻ" }],
+      "loaded": [{ "id": "instagram:w8", "network": "Instagram", "title": "Louis" }],
+      "expect": { "candidates": ["instagram:w8"], "suggestions": [{ "id": "instagram:w8", "kind": "SimilarName", "score": 55 }] }
+    },
+    {
+      "name": "a saved Google conversation beyond the loaded list, old and archived",
+      "anchor": [{ "id": "messenger:g1", "title": "Jim Sample" }],
+      "saved": [{ "id": "google-direct:g2", "network": "Google Messages", "title": "James Sample", "archived": true, "minutes": -5256000 }],
+      "expect": { "candidates": ["google-direct:g2"], "suggestions": [{ "id": "google-direct:g2", "kind": "SimilarName", "score": 80 }] }
+    },
+    {
+      "name": "a loaded copy of a saved Google conversation is the current one",
+      "anchor": [{ "id": "messenger:g1", "title": "Jim Sample" }],
+      "loaded": [{ "id": "google-direct:g2", "network": "Google Messages", "title": "Jim Sample", "minutes": 0 }],
+      "saved": [
+        { "id": "google-direct:g2", "network": "Google Messages", "title": "James Sample", "archived": true, "minutes": -5256000 },
+        { "id": "google-direct:g3", "network": "Google Messages", "title": "Older Sample", "archived": true, "minutes": -5256000 }
+      ],
+      "expect": { "candidates": ["google-direct:g2", "google-direct:g3"], "suggestions": [{ "id": "google-direct:g2", "kind": "SameName", "score": 90 }] }
     }
   ],
   "tokens": [
@@ -334,53 +374,91 @@
     { "name": "+1 (555) 010-0100", "expect": [] },
     { "name": "José O’Brien", "expect": ["jose", "o", "brien"] },
     { "name": "Zoë Ångström", "expect": ["zoe", "angstrom"] },
-    { "name": "", "expect": [] }
+    { "name": "", "expect": [] },
+    { "name": "राहुल शर्मा", "expect": ["रहल", "शरम"] },
+    { "name": "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧", "expect": ["𝐀𝐥𝐞𝐱", "𝐌𝐨𝐫𝐠𝐚𝐧"] },
+    { "name": "ΟΔΥΣΣΕΑΣ Σ. ΠΑΠΑΣ", "expect": ["οδυσσεας", "σ", "παπας"] },
+    { "name": "Louis Ⅻ, Alex²", "expect": ["louis", "ⅻ", "alex²"] }
   ],
-  "phonesDiffer": [
-    { "name": "two numbers", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+  "cautions": [
+    { "name": "two numbers", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p2", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p2", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
     ], "expect": true },
-    { "name": "one number written two ways", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "one number written two ways", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p3", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p3", "name": "Synthetic person", "phone": "5550101234" }] }
     ], "expect": false },
-    { "name": "a service without numbers", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "a service without numbers", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "messenger:p4", "title": "Synthetic person" },
       { "id": "instagram:p5", "network": "Instagram", "title": "Synthetic person", "people": [{ "id": "p5", "name": "Synthetic person" }] }
     ], "expect": false },
-    { "name": "a conversation that lists nobody", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "a conversation that lists nobody", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "gvoice:p11", "network": "Google Voice", "title": "Synthetic person", "people": [] }
     ], "expect": false },
-    { "name": "a third conversation with another number", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "a third conversation with another number", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "gvoice:p6", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p6", "name": "Synthetic person", "phone": "15550101234" }] },
       { "id": "google-direct:p2", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p2", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
     ], "expect": true },
-    { "name": "a short code", "chats": [
+    { "name": "two chosen with different numbers, starting from one without", "merge": [
+      { "id": "messenger:p12", "title": "Synthetic person" }
+    ], "chosen": [
       { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p13", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p13", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "expect": true },
+    { "name": "a merge across two numbers takes one without a number", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p13", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p13", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "chosen": [
+      { "id": "instagram:p5", "network": "Instagram", "title": "Synthetic person", "people": [{ "id": "p5", "name": "Synthetic person" }] }
+    ], "expect": false },
+    { "name": "a merge across two numbers takes one with a third", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p13", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p13", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "chosen": [
+      { "id": "google-direct:p14", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p14", "name": "Synthetic person", "phone": "(555) 010-7777" }] }
+    ], "expect": true },
+    { "name": "a merge across two numbers takes one with a number it holds", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p13", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p13", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "chosen": [
+      { "id": "gvoice:p6", "network": "Google Voice", "title": "Synthetic person", "people": [{ "id": "p6", "name": "Synthetic person", "phone": "15550101234" }] }
+    ], "expect": true },
+    { "name": "a short code", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p7", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p7", "name": "Synthetic person", "phone": "55501" }] }
     ], "expect": false },
-    { "name": "two short codes", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "two short codes", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p8", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p8", "name": "Synthetic person", "phone": "22395" }] },
       { "id": "google-direct:p9", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p9", "name": "Synthetic person", "phone": "86753" }] }
     ], "expect": false },
-    { "name": "the user's own number", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+    { "name": "the user's own number", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p10", "network": "Google Messages", "title": "Synthetic person", "people": [
         { "id": "me", "name": "Me", "self": true, "phone": "(555) 010-9999" },
         { "id": "them", "name": "Synthetic person", "phone": "555-010-1234" }
       ] }
     ], "expect": false },
-    { "name": "one conversation", "chats": [
-      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
-    ], "expect": false },
-    { "name": "none", "chats": [], "expect": false },
-    { "name": "the same conversation twice", "chats": [
+    { "name": "nothing chosen", "merge": [
       { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "google-direct:p2", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p2", "name": "Synthetic person", "phone": "(555) 010-4321" }] }
+    ], "chosen": [], "expect": false },
+    { "name": "none", "merge": [], "chosen": [], "expect": false },
+    { "name": "the same conversation twice", "merge": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
+    ], "chosen": [
       { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] }
     ], "expect": false }
   ],

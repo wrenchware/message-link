@@ -29,8 +29,8 @@ internal static class MergeSuggestionChecks
             var name = item.GetProperty("name").GetString()!;
             var anchor = Chats(item, "anchor");
             var merged = item.TryGetProperty("merged", out var held) ? held.EnumerateArray().Select(id => id.GetString()!).ToHashSet(StringComparer.Ordinal) : [];
-            // The picker's own steps (MainWindow.MergeCandidates, then Find).
-            var candidates = MergeSuggestions.Candidates(anchor, Chats(item, "loaded"), merged);
+            // The picker's own steps (MainWindow.MergeCandidates, then Find), Google's saved rows being KnownGoogleConversations.
+            var candidates = MergeSuggestions.Candidates(anchor, Chats(item, "loaded"), merged, Chats(item, "saved"));
             var expect = item.GetProperty("expect");
             var ids = expect.GetProperty("candidates").EnumerateArray().Select(id => id.GetString()!).Order(StringComparer.Ordinal);
             Check(candidates.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(ids), $"\"{name}\" offered {string.Join(", ", candidates.Select(c => c.Id))}");
@@ -39,7 +39,7 @@ internal static class MergeSuggestionChecks
                 .Select(s => $"{s.GetProperty("id").GetString()} {s.GetProperty("kind").GetString()} {s.GetProperty("score").GetInt32()}");
             Check(found.SequenceEqual(wanted), $"\"{name}\" suggested {string.Join(", ", found)}");
         }
-        Console.WriteLine($"PASS Merge suggestions: {cases.Length} cases of names, numbers, candidates and order (the phone holds the same table)");
+        Console.WriteLine($"PASS Merge suggestions: {cases.Length} cases of names, numbers, candidates, saved Google rows and order (the phone holds the same table)");
 
         var tokens = root.GetProperty("tokens").EnumerateArray().ToArray();
         foreach (var item in tokens)
@@ -48,13 +48,13 @@ internal static class MergeSuggestionChecks
             var words = MergeSuggestions.Tokens(name);
             Check(words.SequenceEqual(item.GetProperty("expect").EnumerateArray().Select(w => w.GetString()!)), $"\"{name}\" gave {string.Join(" ", words)}");
         }
-        var differ = root.GetProperty("phonesDiffer").EnumerateArray().ToArray();
-        foreach (var item in differ)
-            Check(MergeSuggestions.PhonesDiffer(Chats(item, "chats")) == item.GetProperty("expect").GetBoolean(), $"\"{item.GetProperty("name").GetString()}\" numbers");
+        var cautions = root.GetProperty("cautions").EnumerateArray().ToArray();
+        foreach (var item in cautions)
+            Check(MergeSuggestions.PhonesCaution(Chats(item, "merge"), Chats(item, "chosen")) == item.GetProperty("expect").GetBoolean(), $"\"{item.GetProperty("name").GetString()}\" numbers");
         var families = root.GetProperty("givenNames").EnumerateArray().Select(f => f.EnumerateArray().Select(n => n.GetString()!).ToArray()).ToArray();
         Check(families.Length == MergeSuggestions.Families.Length && families.Zip(MergeSuggestions.Families).All(pair => pair.First.SequenceEqual(pair.Second)),
             "the nicknames are the table's");
-        Console.WriteLine($"PASS Merge suggestions: {tokens.Length} names as words, {differ.Length} cautions about different numbers and {families.Length} nickname families as in the table");
+        Console.WriteLine($"PASS Merge suggestions: {tokens.Length} names as words, {cautions.Length} cautions about different numbers and {families.Length} nickname families as in the table");
     }
 
     private static async Task ThePcsOwnAsync()
@@ -68,18 +68,6 @@ internal static class MergeSuggestionChecks
         var voiceCall = voiceText with { Id = "gvoice:account:x6", Preview = Message("gvoice:account:x6", "call") with { CallKind = "missed", Type = "system" } };
         Check(MergeSuggestions.Find([anchor, voiceText], [voiceCall, twin]).Select(s => s.Chat.Id).SequenceEqual([twin.Id]));
         Console.WriteLine("PASS Merge suggestions asked directly leave out groups, spam, merged conversations, the anchor and its Voice calls");
-
-        // The PC also offers Google's saved conversations beyond the loaded list (KnownGoogleConversations); the phone has
-        // none, so the table leaves them out. A loaded row is the current copy of one also saved.
-        var sample = Chat("messenger:sample", "Messenger", "Jim Sample");
-        var old = Chat("google-direct:old", "Google Messages", "James Sample") with { LastActivity = At.AddYears(-10), IsArchived = true };
-        var latest = old with { Title = "Jim Sample", LastActivity = At, IsArchived = false };
-        var older = old with { Id = "google-direct:older", Title = "Older Sample" };
-        var eligible = MergeSuggestions.Candidates([sample], [latest], new HashSet<string>(), [old, older]);
-        Check(eligible.Count == 2 && eligible.Single(c => c.Id == old.Id) == latest && eligible.Contains(older), "a loaded copy wins over a saved one");
-        var savedOnly = MergeSuggestions.Candidates([sample], [], new HashSet<string>(), [old]);
-        Check(savedOnly.SequenceEqual([old]) && MergeSuggestions.Find([sample], savedOnly).Single() is { Kind: MergeMatchKind.SimilarName, Score: 80 }, "a saved row alone");
-        Console.WriteLine("PASS Merge candidates include Google's saved conversations, old and archived ones too, and prefer the loaded copy");
 
         var store = new Store();
         var merges = new MergedConversations(new PrivateState(store, new Tokens()));

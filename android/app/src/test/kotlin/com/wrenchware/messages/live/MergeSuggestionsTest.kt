@@ -35,8 +35,8 @@ class MergeSuggestionsTest {
             val name = case.getValue("name").jsonPrimitive.content
             val anchor = chats(case, "anchor")
             val merged = case["merged"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet() ?: emptySet()
-            // The picker's own steps (LiveInbox.mergeOptions).
-            val candidates = MergeSuggestions.candidates(anchor, chats(case, "loaded"), merged)
+            // The picker's own steps (LiveInbox.mergeOptions), Google's saved rows being accounts.google.knownConversations.
+            val candidates = MergeSuggestions.candidates(anchor, chats(case, "loaded"), merged, chats(case, "saved"))
             val expect = case.getValue("expect").jsonObject
             assertEquals(name, expect.getValue("candidates").jsonArray.map { it.jsonPrimitive.content }.sorted(), candidates.map { it.id }.sorted())
             assertEquals(name, expect.getValue("suggestions").jsonArray.map { it.jsonObject }.map {
@@ -51,8 +51,9 @@ class MergeSuggestionsTest {
             val name = case.getValue("name").jsonPrimitive.content
             assertEquals(name, case.getValue("expect").jsonArray.map { it.jsonPrimitive.content }, MergeSuggestions.tokens(name))
         }
-        for (case in table.getValue("phonesDiffer").jsonArray.map { it.jsonObject })
-            assertEquals(case.getValue("name").jsonPrimitive.content, case.getValue("expect").jsonPrimitive.boolean, MergeSuggestions.phonesDiffer(chats(case, "chats")))
+        for (case in table.getValue("cautions").jsonArray.map { it.jsonObject })
+            assertEquals(case.getValue("name").jsonPrimitive.content, case.getValue("expect").jsonPrimitive.boolean,
+                MergeSuggestions.phonesCaution(chats(case, "merge"), chats(case, "chosen")))
     }
 
     @Test

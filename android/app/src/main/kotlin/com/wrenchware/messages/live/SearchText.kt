@@ -3,15 +3,46 @@ package com.wrenchware.messages.live
 import com.wrenchware.messages.model.Body
 import com.wrenchware.messages.model.Chat
 import java.text.Normalizer
-import java.util.Locale
 
 /** The PC's word-prefix rule: every word, in any order, ignoring case and accents. */
 object SearchText {
-    private val marks = Regex("\\p{M}+")
-    private val separators = Regex("[^\\p{L}\\p{N}]+")
-    fun words(text: String?): List<String> = Normalizer.normalize(text.orEmpty(), Normalizer.Form.NFD)
-        .replace(marks, "").lowercase(Locale.ROOT)
-        .split(separators).filter { it.length in 1..64 }
+    /**
+     * The words of [text], as the PC's TextSearchIndex.Words splits them, held to merge-suggestion-cases.json's tokens: accents and every other combining
+     * mark dropped, letters and numbers of any plane kept whole, each lowered on its own, and a word's last Σ after a letter lowered to ς. Lowering code
+     * point by code point rather than with String.lowercase keeps the phone and this desktop JVM alike: each places a final ς by its own rule.
+     */
+    fun words(text: String?): List<String> {
+        val source = Normalizer.normalize(text.orEmpty(), Normalizer.Form.NFD)
+        val words = ArrayList<String>()
+        val word = StringBuilder()
+        var lettered = false
+        var finalSigma = -1
+        fun end() {
+            if (finalSigma >= 0) word.setCharAt(finalSigma, 'ς')
+            if (word.length in 1..64) words += word.toString()
+            word.setLength(0); lettered = false; finalSigma = -1
+        }
+        var at = 0
+        while (at < source.length) {
+            val point = source.codePointAt(at)
+            at += Character.charCount(point)
+            when (Character.getType(point).toByte()) {
+                Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> {}
+                Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER, Character.OTHER_LETTER -> {
+                    finalSigma = if (point == 0x3A3 && lettered) word.length else -1
+                    word.appendCodePoint(Character.toLowerCase(point))
+                    lettered = true
+                }
+                Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> {
+                    finalSigma = -1
+                    word.appendCodePoint(Character.toLowerCase(point))
+                }
+                else -> end()
+            }
+        }
+        end()
+        return words
+    }
 
     fun matches(query: String, texts: Iterable<String?>): Boolean {
         return Matcher(query).matches(texts)

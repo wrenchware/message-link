@@ -25,6 +25,8 @@ internal sealed class SampleWorld
 
     private readonly object gate = new();
     private readonly Dictionary<string, Chat> chats = new(StringComparer.Ordinal);
+    // Google conversations the server keeps that its list no longer carries (KnownGoogle).
+    private readonly List<Chat> savedGoogle = [];
     private readonly TimeProvider clock;
     private int next;
 
@@ -139,6 +141,15 @@ internal sealed class SampleWorld
     public IReadOnlyList<ChatSummary> Summaries()
     {
         lock (gate) return chats.Values.Select(Summary).OrderByDescending(chat => chat.LastActivity).ToArray();
+    }
+
+    /// <summary>
+    /// Google Messages' conversations as the server keeps them (accounts.google.knownConversations): those listed, and Sam's
+    /// from years ago, which a real server's archive holds past its list.
+    /// </summary>
+    public IReadOnlyList<ChatSummary> KnownGoogle()
+    {
+        lock (gate) return chats.Values.Where(chat => chat.Network == GoogleNetwork).Concat(savedGoogle).Select(Summary).ToArray();
     }
 
     public ChatSummary? Summary(string chatId)
@@ -483,6 +494,13 @@ internal sealed class SampleWorld
         var landlord = Make(Google("landlord"), GoogleAccount, GoogleNetwork, Landlord.Name, [Landlord], k => Google("person:" + k), "SMS");
         Say(landlord, Landlord, Ago(days: 40), "Deposit is on its way back to you.");
         landlord.Archived = true;
+
+        // Sam texted from a phone number years ago: archived and past the list, kept only among the server's saved Google
+        // conversations. It has no messages, so every message made after it keeps its id.
+        var oldSam = Make(Google("sam-old"), GoogleAccount, GoogleNetwork, Sam.Name, [Sam], k => Google("person:" + k + "-old"), "SMS");
+        oldSam.Archived = true;
+        chats.Remove(oldSam.Id);
+        savedGoogle.Add(oldSam);
 
         // Older history for one conversation, so paging back has something to read.
         var older = Ago(days: 30);

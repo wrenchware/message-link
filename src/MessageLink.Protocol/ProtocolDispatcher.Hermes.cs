@@ -15,16 +15,16 @@ public sealed partial class ProtocolDispatcher
             AccountMutation<IHermesAccount, HermesConfigureParams, Done>(s => s.HermesAccount, async (port, p, ct) =>
             {
                 try { await port.ConfigureAsync(p.Address, p.Profiles ?? [], ct).ConfigureAwait(false); }
-                catch (ArgumentException refused)
+                catch (RefusedException refused)
                 {
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Message));
+                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Sentence));
                 }
                 return new Done();
             }));
         routes[ProtocolMethods.AccountsHermesNewConversation] = AccountMutation<IHermesAccount, HermesChatParams, Done>(s => s.HermesAccount,
             async (port, p, ct) =>
             {
-                if (!HermesIds.Owns(p.ChatId)) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "That isn't a Hermes conversation."));
+                if (!HermesIds.Owns(p.ChatId)) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That isn't a Hermes conversation."));
                 await port.NewConversationAsync(p.ChatId, ct).ConfigureAwait(false);
                 return new Done();
             });
@@ -32,11 +32,11 @@ public sealed partial class ProtocolDispatcher
             s => s.HermesAccount, async (port, p, ct) =>
             {
                 if (!HermesIds.Owns(p.ChatId) || HermesIds.ProfileOf(p.MessageId) != HermesIds.ProfileOf(p.ChatId))
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "That isn't a Hermes conversation."));
+                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That isn't a Hermes conversation."));
                 try { return new HermesApprovalAnswer(await port.AnswerApprovalAsync(p.ChatId, p.MessageId, p.Approve, ct).ConfigureAwait(false)); }
-                catch (ArgumentException refused)
+                catch (RefusedException refused)
                 {
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Message));
+                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Sentence));
                 }
             });
         routes[ProtocolMethods.RepeatsCreate] = Mutation<IRepeatCommands, RepeatCreateParams, RepeatAnswer>(s => s.Repeats, (port, p, ct) => port.CreateAsync(p, ct));
@@ -60,7 +60,7 @@ public sealed partial class ProtocolDispatcher
             Prepare = (connection, services, request) =>
             {
                 if (connection.negotiated < ProtocolVersion.Hermes && request.HasParams && HermesIds.Owns(chat(ReadParams<TParams>(request))))
-                    throw new SendException(false, HermesNeedsUpdate);
+                    throw new SendException(false, Sentence.Of(HermesNeedsUpdate));
                 return prepare(connection, services, request);
             },
         };

@@ -993,7 +993,7 @@ public sealed class SharedStateStore : ISharedState
     private ProtocolException Refused(string method, string reason)
     {
         log?.Invoke($"shared {method} refused reason={reason}");
-        return new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The server does not keep that."));
+        return new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The server does not keep that."));
     }
 
     // At most once an hour, under the gate: answers past their week (or past the count), and tombstones past their 90

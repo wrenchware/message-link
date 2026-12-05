@@ -14,7 +14,7 @@ internal sealed partial class SampleProvider
 
     private static bool Herm(string? id) => HermesIds.Owns(id);
     private HermesBackend H => Hermes ?? throw Missing();
-    private static BackendException Refused(string what) => new(BackendFailure.Unsupported, $"Hermes in Message Link cannot {what}.");
+    private static BackendException Refused(Sentence what) => new(BackendFailure.Unsupported, $"Hermes in Message Link cannot {what}.");
 
     /// <summary>Serves Hermes's threads beside the sample's own; its typing (Hermes at work, with what it is doing) joins the sample's.</summary>
     public void Attach(HermesBackend hermes, CancellationToken stop)

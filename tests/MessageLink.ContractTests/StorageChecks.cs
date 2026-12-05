@@ -341,8 +341,8 @@ internal static class StorageChecks
     private sealed class Sender : IMessageSender
     {
         public int Sends; public Func<Task>? OnSend;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
-        public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; if (OnSend is not null) await OnSend(); throw new SendException(true, "simulated uncertainty"); }
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
+        public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; if (OnSend is not null) await OnSend(); throw new SendException(true, $"simulated uncertainty"); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
     private sealed class OfflineReader(ChatSummary chat) : IChatReader
@@ -351,6 +351,6 @@ internal static class StorageChecks
             Task.FromResult(new Page<ChatSummary>([chat], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(chat);
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "Messenger is reconnecting.");
+            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, $"Messenger is reconnecting.");
     }
 }

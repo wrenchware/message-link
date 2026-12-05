@@ -260,7 +260,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         {
             InstagramLog.Write($"instagram resume refused code={spent} automatic=False");
             throw new BackendException(BackendFailure.RateLimited,
-                "Instagram was reconnected 3 times without staying connected for 2 minutes. To protect the account, it is not reconnected again until Message Link is restarted.");
+                $"Instagram was reconnected 3 times without staying connected for 2 minutes. To protect the account, it is not reconnected again until Message Link is restarted.");
         }
     }
 
@@ -339,7 +339,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             var session = await started.CallAsync("session", null, cancellationToken);
             if (ValidateAccount is { } verified) await verified(session.GetProperty("accountKey").GetString(), cancellationToken);
             identity = new InstagramIdentity(session.GetProperty("accountKey").GetString()
-                ?? throw new BackendException(BackendFailure.InvalidResponse, "Instagram did not say which account this is."), Slot.Ids);
+                ?? throw new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is."), Slot.Ids);
             if (previousAccount != identity.AccountKey) previous = [];
             await SaveSessionAsync(started, session, "login");
             await started.CallAsync("connect", null, cancellationToken);
@@ -572,7 +572,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         return known.Map(chats.FirstOrDefault(chat => chat.Id == native)
             ?? throw (IsConnected
-                ? new BackendException(BackendFailure.Unavailable, "That Instagram conversation is not loaded.")
+                ? new BackendException(BackendFailure.Unavailable, $"That Instagram conversation is not loaded.")
                 : NotConnected("read")));
     }
 
@@ -591,7 +591,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         async Task<InstagramMessagePage> AskAsync(CancellationToken token)
         {
             if (!askedReads.TryTake(DateTimeOffset.UtcNow, olderThan is null ? "newest" : "older"))
-                throw new BackendException(BackendFailure.RateLimited, "Instagram conversations were read too often. Try again in a minute.");
+                throw new BackendException(BackendFailure.RateLimited, $"Instagram conversations were read too often. Try again in a minute.");
             var result = await started.CallAsync("ui.messages",
                 new { chatId = known.NativeChat(chatId), olderThan = olderThan is null ? null : known.NativeChat(olderThan), count = 20 }, token);
             return result.Deserialize<InstagramMessagePage>(Json) ?? new([], false, null);
@@ -953,9 +953,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         var permission = await GetSendPermissionAsync(chatId, cancellationToken);
         if (!permission.Allowed) return permission;
-        if (file.Length <= 0) return new(false, "That file is empty.");
-        if (file.Length > MaxAttachmentBytes) return new(false, "Instagram will not take a file that large.");
-        return new(true, "");
+        if (file.Length <= 0) return new(false, $"That file is empty.");
+        if (file.Length > MaxAttachmentBytes) return new(false, $"Instagram will not take a file that large.");
+        return new(true, $"");
     }
 
     /// <summary>Instagram carries no caption with a file; a message alongside it is a separate message.</summary>
@@ -982,7 +982,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 (method, parameters, token) => started.CallAsync(method, parameters, token), source, MediaChunk,
                 new { chatId = native, name = file.Name, mime = file.MimeType, voice = file.IsVoiceNote }, cancellationToken);
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-            if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the file. Check the conversation before sending it again.");
+            if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the file. Check the conversation before sending it again.");
             chatsReadAt = DateTimeOffset.MinValue;
             Typing.EndedBySend(started, chatId, native);
             return new(chatId, known.Message(id));
@@ -1047,9 +1047,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// <summary>Whether a message can be sent to this conversation.</summary>
     public async Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (identity is not { } known) return Reconnecting(out var pending) ? pending : new(false, "Instagram is not connected. Sign in to Instagram in Settings.");
+        if (identity is not { } known) return Reconnecting(out var pending) ? pending : new(false, $"Instagram is not connected. Sign in to Instagram in Settings.");
         // A session Instagram refused is not reconnecting, whatever is still running: only signing in again helps.
-        if (!IsConnected) return refused is null && Reconnecting(out var resuming) ? resuming : new(false, "Instagram is not connected. Sign in to Instagram in Settings.");
+        if (!IsConnected) return refused is null && Reconnecting(out var resuming) ? resuming : new(false, $"Instagram is not connected. Sign in to Instagram in Settings.");
         var native = known.NativeChat(chatId);
         var chat = chats.FirstOrDefault(item => item.Id == native);
         // A message request or a spam thread is not somewhere to reply from: answering one accepts it, which is a
@@ -1059,12 +1059,12 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (chat is not null && chat.Folder != "inbox")
             return new(false, chat.Folder switch
             {
-                "spam" => "This Instagram conversation is filed as spam.",
-                "pending" => "This is an Instagram message request.",
-                _ => "Instagram hasn't said whether this conversation is a message request, so it can't be answered here yet.",
+                "spam" => Sentence.Of("This Instagram conversation is filed as spam."),
+                "pending" => Sentence.Of("This is an Instagram message request."),
+                _ => Sentence.Of("Instagram hasn't said whether this conversation is a message request, so it can't be answered here yet."),
             });
-        if (chat?.ReadOnly == true) return new(false, "Instagram does not allow replies in this conversation.");
-        return new(true, "", MaxTextLength);
+        if (chat?.ReadOnly == true) return new(false, $"Instagram does not allow replies in this conversation.");
+        return new(true, $"", MaxTextLength);
     }
 
     // A helper still starting, or a saved session about to reconnect, is worth waiting for rather than telling the user
@@ -1073,7 +1073,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // message typed there until the user happened to press Reconnect.
     private bool Reconnecting(out SendPermission permission)
     {
-        permission = new(false, "Instagram is reconnecting.", null, Pending: true);
+        permission = new(false, $"Instagram is reconnecting.", null, Pending: true);
         return helper is not null || reconnectComing && !Helper.IsClosing;
     }
 
@@ -1081,7 +1081,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // bytes, counted the same way here (TextLimit) so an over-long one is refused in words that say so, whichever
     // client sent it.
     internal const int MaxTextLength = 8192;
-    private static SendException TooLong() => new(false, "That's longer than Instagram allows.");
+    private static SendException TooLong() => new(false, $"That's longer than Instagram allows.");
 
     public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
     {
@@ -1098,7 +1098,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception failure) { throw InstagramRefusal.Send(failure); }
         finally { Announced(chatId); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-        if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the message. Check the conversation before sending it again.");
+        if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the message. Check the conversation before sending it again.");
         chatsReadAt = DateTimeOffset.MinValue;
         Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
@@ -1150,7 +1150,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception failure) { throw InstagramRefusal.Send(failure); }
         finally { Announced(chatId); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-        if (string.IsNullOrEmpty(id)) throw new SendException(true, "Instagram did not confirm the reply. Check the conversation before sending it again.");
+        if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the reply. Check the conversation before sending it again.");
         chatsReadAt = DateTimeOffset.MinValue;
         Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
@@ -1168,7 +1168,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// <summary>Takes back a message, which removes it for everyone. Instagram has no "delete for me".</summary>
     public async Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
     {
-        if (!forEveryone) throw Refused("Instagram removes a message for everyone or not at all.");
+        if (!forEveryone) throw Refused($"Instagram removes a message for everyone or not at all.");
         await MutateAsync(chatId, "ui.deleteMessage", InstagramRefusal.MessageChange.Unsend, chat => new { chatId = chat, messageId = Native(chatId, messageId) }, cancellationToken);
         // Instagram says nothing of an unsend but that the conversation moved, and that alone leaves the message drawn
         // until the conversation is opened again. It is gone, so it is said so, as Messenger's helper does, and
@@ -1210,7 +1210,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (copy is not null) return copy;
         var page = await ReadMessagesAsync(chatId, null, cancellationToken);
         return page.Items.FirstOrDefault(message => message.Id == messageId)
-            ?? throw new BackendException(BackendFailure.Unavailable, "That Instagram message is not loaded.");
+            ?? throw new BackendException(BackendFailure.Unavailable, $"That Instagram message is not loaded.");
     }
 
     // Memory only, for a display-only caller: what ResolveMessageAsync would answer without reading the conversation,
@@ -1258,7 +1258,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // "other".
             var code = failure is InvalidOperationException ? failure.Message : "other";
             InstagramLog.Write(InstagramLog.MarkReadFailed(read.Thread, code));
-            throw Refused("Instagram did not take this read.");
+            throw Refused($"Instagram did not take this read.");
         }
         finally { Announced(chatId); }
         ReadMarks.Took(read);
@@ -1285,7 +1285,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     /// Says plainly that Instagram here can only read. Every mutation the app offers other providers comes through
     /// this, so a refusal is one sentence the user can act on rather than a failure that looks like a fault.
     /// </summary>
-    public static BackendException Refused(string message) => new(BackendFailure.Unsupported, message);
+    public static BackendException Refused(Sentence message) => new(BackendFailure.Unsupported, message);
 
     // Asked before Instagram has connected. While a reconnect is coming (InstagramWaiting) that is NotReady, a waiting
     // failure: a conversation waits it out quietly and reads again on Connected, and a picture shows it is waiting and
@@ -1293,9 +1293,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private BackendException NotConnected(string kind = "other")
     {
         if (!InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, RefusedWith()))
-            return new(BackendFailure.AuthenticationRequired, "Instagram is not connected. Sign in to Instagram in Settings.");
+            return new(BackendFailure.AuthenticationRequired, $"Instagram is not connected. Sign in to Instagram in Settings.");
         if (waits.Answered(kind) is { } first) InstagramLog.Write(first);
-        return new(BackendFailure.NotReady, "Instagram is reconnecting.");
+        return new(BackendFailure.NotReady, $"Instagram is reconnecting.");
     }
     private readonly InstagramWaitTally waits = new();
     private void WaitEnded(string then)

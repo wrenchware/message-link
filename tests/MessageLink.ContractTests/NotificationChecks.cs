@@ -100,7 +100,7 @@ internal static class NotificationChecks
             await Test(unknown ? "Uncertain inline reply does not retain text or retry" : "Rejected inline reply does not retain text or retry", async () =>
             {
                 var fixture = await Fixture.CreateAsync();
-                fixture.Backend.BeforeSend = () => throw new SendException(unknown, "Fixture");
+                fixture.Backend.BeforeSend = () => throw new SendException(unknown, $"Fixture");
                 await fixture.Router.HandleAsync(fixture.Id, "reply", "saved reply");
                 await fixture.Router.HandleAsync(fixture.Id, "reply", "duplicate");
                 Check(fixture.Backend.Sends == 1 && fixture.Store.Record is { ReplyText: null } record &&
@@ -109,7 +109,7 @@ internal static class NotificationChecks
         await Test("An inline reply that went with no receipt to read is accepted, never not sent", async () =>
         {
             var fixture = await Fixture.CreateAsync();
-            fixture.Backend.BeforeSend = () => throw new SendException(false, "Fixture") { Done = true };
+            fixture.Backend.BeforeSend = () => throw new SendException(false, $"Fixture") { Done = true };
             var asked = 0;
             fixture.Router.KeepNotSentWords = (_, _) => { asked++; return Task.FromResult(true); };
             await fixture.Router.HandleAsync(fixture.Id, "reply", "saved reply");
@@ -121,7 +121,7 @@ internal static class NotificationChecks
             foreach (var (unknown, kept) in new[] { (false, true), (false, false), (true, true) })
             {
                 var fixture = await Fixture.CreateAsync();
-                fixture.Backend.BeforeSend = () => throw new SendException(unknown, "Fixture");
+                fixture.Backend.BeforeSend = () => throw new SendException(unknown, $"Fixture");
                 var asked = new List<(string, string)>();
                 var router = fixture.Router;
                 router.KeepNotSentWords = (chatId, words) => { asked.Add((chatId, words)); return Task.FromResult(kept); };
@@ -692,7 +692,7 @@ internal static class NotificationChecks
         {
             if (!Down) return inner.GetChatAsync(chatId, cancellationToken);
             Interlocked.Increment(ref failures);
-            return Task.FromException<ChatSummary>(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "The connection to the server was lost."));
+            return Task.FromException<ChatSummary>(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"The connection to the server was lost."));
         }
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => inner.GetChatsAsync(olderThan, cancellationToken);
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
@@ -763,7 +763,7 @@ internal static class NotificationChecks
         public Dictionary<(string Chat, string Message), ChatMessage> Messages = [];
         public ChatSummary Chat = new("c", "a", "Chat", "Network", "single", null, 1, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
         public ChatMessage Message = new("m", "c", "s", "Sender", DateTimeOffset.UtcNow, "1", "Text", "text", false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) { PermissionChecks++; return Task.FromResult(new SendPermission(true, "")); }
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) { PermissionChecks++; return Task.FromResult(new SendPermission(true, $"")); }
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; BeforeSend?.Invoke(); return Task.FromResult(new SendReceipt(chatId, "pending")); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         { BeforeResolve?.Invoke(); return Task.FromResult(Messages.GetValueOrDefault((chatId, messageId)) ?? Message); }

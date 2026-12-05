@@ -103,8 +103,8 @@ internal static class SendCasesChecks
             switch (send.State)
             {
                 case "sending": break;
-                case "unknown": answer.SetException(new SendException(true, "Synthetic uncertain answer")); break;
-                case "refused": answer.SetException(new SendException(false, "Synthetic refusal")); break;
+                case "unknown": answer.SetException(new SendException(true, $"Synthetic uncertain answer")); break;
+                case "refused": answer.SetException(new SendException(false, $"Synthetic refusal")); break;
                 // A receipt that names nothing is accepted all the same (SendAnswer).
                 default: answer.SetResult(new SendReceipt(Chat, send.Receipt ?? "")); break;
             }
@@ -177,9 +177,9 @@ internal static class SendCasesChecks
             var answer = item switch
             {
                 { Receipt: { } receipt } => SendAnswer.Of(Chat, new SendReceipt(receipt.ChatId, receipt.PendingMessageId, receipt.PendingMessageIds)),
-                { Error: { } error } => SendAnswer.Of(ProtocolErrors.OfMutation(new ProtocolError(error.Code, "Synthetic refusal", OutcomeUnknown: error.OutcomeUnknown, Done: error.Done))),
+                { Error: { } error } => SendAnswer.Of(ProtocolErrors.OfMutation(new ProtocolError(error.Code, $"Synthetic refusal", OutcomeUnknown: error.OutcomeUnknown, Done: error.Done))),
                 { Unreadable: true } => SendAnswer.Of(Chat, (SendReceipt?)null),
-                _ => SendAnswer.Of(new SendException(true, "Synthetic lost answer")),
+                _ => SendAnswer.Of(new SendException(true, $"Synthetic lost answer")),
             };
             Check(answer.Kind.ToString().ToLowerInvariant() == item.Reads, $"answer \"{item.Name}\" reads {answer.Kind}, the table says {item.Reads}");
         }
@@ -208,7 +208,7 @@ internal static class SendCasesChecks
     {
         // What the conversation holds once the copies have come: a lookup finds a copy by its id or the receipt id it carries.
         public IReadOnlyList<ChatMessage> Copies { get; set; } = [];
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Copies.FirstOrDefault(copy => copy.ChatId == chatId && (copy.Id == messageId || copy.PendingId == messageId)) is { } found

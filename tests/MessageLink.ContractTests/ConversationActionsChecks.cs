@@ -130,9 +130,9 @@ internal static class ConversationActionsChecks
         // Refused, unknown by the service's word, or an answer lost: put back, said, asked once.
         foreach (var (failure, outcome, words) in new (Exception, ConsoleActionOutcome, string)[]
         {
-            (new BackendException(BackendFailure.Forbidden, "Google Messages refused."), ConsoleActionOutcome.Refused, "Google Messages refused."),
-            (new SendException(false, "Not archived."), ConsoleActionOutcome.Refused, "Not archived."),
-            (new SendException(true, "Maybe archived."), ConsoleActionOutcome.Unknown, "Maybe archived."),
+            (new BackendException(BackendFailure.Forbidden, $"Google Messages refused."), ConsoleActionOutcome.Refused, "Google Messages refused."),
+            (new SendException(false, $"Not archived."), ConsoleActionOutcome.Refused, "Not archived."),
+            (new SendException(true, $"Maybe archived."), ConsoleActionOutcome.Unknown, "Maybe archived."),
             (new TimeoutException(), ConsoleActionOutcome.Unknown, ConversationActions.ArchiveUnknownWords),
         })
         {
@@ -195,8 +195,8 @@ internal static class ConversationActionsChecks
         // Refused or unknown: the list keeps it, asked once.
         foreach (var (failure, outcome, words) in new (Exception, ConsoleActionOutcome, string)[]
         {
-            (new BackendException(BackendFailure.Unsupported, "Not here."), ConsoleActionOutcome.Refused, "Not here."),
-            (new SendException(true, "Check Messenger."), ConsoleActionOutcome.Unknown, "Check Messenger."),
+            (new BackendException(BackendFailure.Unsupported, $"Not here."), ConsoleActionOutcome.Refused, "Not here."),
+            (new SendException(true, $"Check Messenger."), ConsoleActionOutcome.Unknown, "Check Messenger."),
             (new IOException(), ConsoleActionOutcome.Unknown, ConversationActions.DeleteUnknownWords),
         })
         {
@@ -248,7 +248,7 @@ internal static class ConversationActionsChecks
         Check(result.Outcome == ConsoleActionOutcome.Unknown && result.Message == ConversationActions.BlockUnknownWords && service.Trace.SequenceEqual(["set Spam=True"]));
         result = await Actions(service, sides).SetSpamAsync(voice, false);
         Check(result.Outcome == ConsoleActionOutcome.Unknown && result.Message == ConversationActions.NotSpamUnknownWords);
-        service = new Service { Answer = (_, _, _) => throw new BackendException(BackendFailure.Forbidden, "Google refused.") };
+        service = new Service { Answer = (_, _, _) => throw new BackendException(BackendFailure.Forbidden, $"Google refused.") };
         result = await Actions(service, new Sides { Trace = service.Trace }).SetSpamAsync(gina, true);
         Check(result == new ConsoleActionResult(ConsoleActionOutcome.Refused, "Google refused.") && service.Trace.Count == 1);
         Console.WriteLine("PASS Conversation actions: block and not spam only where offered, shown as the service answered, asked once");

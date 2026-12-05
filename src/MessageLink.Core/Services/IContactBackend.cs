@@ -49,7 +49,10 @@ public interface IContactBackend
 /// Instagram is the case this exists for. It has no call that creates an empty conversation; the thread comes into
 /// being when the first message lands in it. A provider that can open one without sending never raises this.
 /// </remarks>
-public sealed class FirstMessageRequiredException(string message) : Exception(message);
+public sealed class FirstMessageRequiredException(Sentence message) : Exception(message.Text)
+{
+    public Sentence Sentence { get; } = message;
+}
 
 /// <summary>
 /// A provider that can start a conversation by sending its first message, for the providers that cannot start one

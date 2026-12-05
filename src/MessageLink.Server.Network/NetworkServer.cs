@@ -843,7 +843,7 @@ internal sealed partial class NetworkServer : IAsyncDisposable
     private sealed class DeviceView(DeviceRegistry devices, string current, JoinRequests joins, Action<string> log)
         : IPairedDevices
     {
-        private MessageLink.Core.Backend.BackendException OnPage(string what, string sentence)
+        private MessageLink.Core.Backend.BackendException OnPage(string what, MessageLink.Core.Services.Sentence sentence)
         {
             log($"server {what} refused reason=on_page");
             return new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Forbidden, sentence);
@@ -852,29 +852,29 @@ internal sealed partial class NetworkServer : IAsyncDisposable
         private const string AddOnPage = "New devices are added on the server's page.";
         private const string AnswerOnPage = "Requests to join are answered on the server's page.";
 
-        public Task<JoinLinkIssued> JoinLinkAsync(string? address, CancellationToken cancellationToken = default) => throw OnPage("pairing", AddOnPage);
+        public Task<JoinLinkIssued> JoinLinkAsync(string? address, CancellationToken cancellationToken = default) => throw OnPage("pairing", MessageLink.Core.Services.Sentence.Of(AddOnPage));
 
         public Task<IReadOnlyList<JoinRequest>> JoinRequestsAsync(CancellationToken cancellationToken = default) => Task.FromResult(joins.Waiting());
 
-        public Task<JoinApproved> ApproveJoinAsync(string id, CancellationToken cancellationToken = default) => throw OnPage("join approve", AnswerOnPage);
+        public Task<JoinApproved> ApproveJoinAsync(string id, CancellationToken cancellationToken = default) => throw OnPage("join approve", MessageLink.Core.Services.Sentence.Of(AnswerOnPage));
 
-        public Task<JoinDenied> DenyJoinAsync(string id, CancellationToken cancellationToken = default) => throw OnPage("join deny", AnswerOnPage);
+        public Task<JoinDenied> DenyJoinAsync(string id, CancellationToken cancellationToken = default) => throw OnPage("join deny", MessageLink.Core.Services.Sentence.Of(AnswerOnPage));
 
         public Task<IReadOnlyList<PairedDevice>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult(devices.List(current));
 
         public async Task<DeviceRevoked> RevokeAsync(string id, CancellationToken cancellationToken = default)
         {
-            if (!string.Equals(id, current, StringComparison.Ordinal)) throw OnPage("device revoke", "Other devices are removed on the server's page.");
+            if (!string.Equals(id, current, StringComparison.Ordinal)) throw OnPage("device revoke", $"Other devices are removed on the server's page.");
             return new(await devices.RevokeAsync(id).ConfigureAwait(false));
         }
 
         // The same rule as a revoke. No such device answers false with the name asked for, cleaned.
         public async Task<DeviceRenamed> RenameAsync(string id, string name, CancellationToken cancellationToken = default)
         {
-            if (!string.Equals(id, current, StringComparison.Ordinal)) throw OnPage("device rename", "Other devices are renamed on the server's page.");
+            if (!string.Equals(id, current, StringComparison.Ordinal)) throw OnPage("device rename", $"Other devices are renamed on the server's page.");
             return await devices.RenameAsync(id, name).ConfigureAwait(false) is { } kept ? new(true, kept) : new(false, DeviceRegistry.CleanName(name));
         }
 
-        public Task<PairingCodeIssued> PairNewAsync(CancellationToken cancellationToken = default) => throw OnPage("pairing", AddOnPage);
+        public Task<PairingCodeIssued> PairNewAsync(CancellationToken cancellationToken = default) => throw OnPage("pairing", MessageLink.Core.Services.Sentence.Of(AddOnPage));
     }
 }

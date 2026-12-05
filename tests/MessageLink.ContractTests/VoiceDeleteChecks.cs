@@ -15,12 +15,12 @@ internal static class VoiceDeleteChecks
         foreach (var unknown in new[] { "delete_failed", "voice_unavailable", "Helper request failed.", "", "send_failed" })
             Check(GoogleVoiceModels.DeleteOutcomeUnknown(unknown));
         Check(GoogleVoiceModels.ExplainDelete("delete_rejected") == "Google Voice didn't delete this conversation.");
-        Check(GoogleVoiceModels.ExplainDelete("auth_required").EndsWith("The conversation wasn't deleted.", StringComparison.Ordinal));
+        Check(GoogleVoiceModels.ExplainDelete("auth_required").Text.EndsWith("The conversation wasn't deleted.", StringComparison.Ordinal));
         Check(GoogleVoiceModels.ExplainDelete("delete_failed") == "Google Voice didn't confirm the delete. Check Google Voice before trying again.");
         Check(GoogleVoiceModels.ExplainDelete("anything else") == GoogleVoiceModels.ExplainDelete("delete_failed"));
         // Each certain answer says nothing was deleted; the unknown one never says it was or was not.
         foreach (var certain in new[] { "auth_required", "login_required", "not_connected", "request_cancelled", "unknown_method" })
-            Check(GoogleVoiceModels.ExplainDelete(certain).Contains("deleted", StringComparison.Ordinal));
+            Check(GoogleVoiceModels.ExplainDelete(certain).Text.Contains("deleted", StringComparison.Ordinal));
         Console.WriteLine("PASS Google Voice delete: only a refusal or a request that never left is certain; anything else is unknown");
 
         // On success the summary and messages go before the deletion is announced, and a read that began earlier cannot

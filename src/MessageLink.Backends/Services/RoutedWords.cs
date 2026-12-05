@@ -12,5 +12,5 @@ internal static class RoutedWords
     internal const string OpensWithoutSending = "That service opens a conversation without sending anything; start it and type in the composer.";
     // Changing an existing group is Messenger's alone. Instagram's helper has no confirmed call for it, Google
     // Messages' and Voice's none, so their conversations never offer it.
-    internal static SendException NotMessengerGroup() => new(false, MessageLink.App.Services.Messenger.MessengerGroupChanges.OtherService);
+    internal static SendException NotMessengerGroup() => new(false, Sentence.Of(MessageLink.App.Services.Messenger.MessengerGroupChanges.OtherService));
 }

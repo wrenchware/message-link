@@ -56,7 +56,7 @@ public sealed partial class MessageBubble
             // once the server reports it.
             failure = exception switch
             {
-                MessageLink.Protocol.ProtocolException { Error.Message: { Length: > 0 } said } => said,
+                MessageLink.Protocol.ProtocolException { Error.Message.Text: { Length: > 0 } said } => said,
                 ArgumentException { Message: { Length: > 0 } refused } => refused,
                 _ => "Couldn't send your answer. Try again.",
             };

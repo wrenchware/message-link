@@ -4,6 +4,7 @@ using MessageLink.App.Services.GoogleVoice;
 using MessageLink.Core.Backend;
 using System.Collections.Concurrent;
 using Windows.Foundation;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App;
 
@@ -11,7 +12,7 @@ namespace MessageLink.App;
 // that means signed in, and the cookies it reads back.
 internal sealed record GoogleRecoveryTarget(string Service, string Url, Func<string?, bool> AllowNavigation, Func<string?, bool> IsDone,
     string[] CookieUrls, Func<string, string, string, string?> ReadCookie, Func<IReadOnlyDictionary<string, string>, bool> IsComplete,
-    string FailureMessage);
+    Sentence FailureMessage);
 
 // A deliberately non-interactive recovery path for a profile created by a Google sign-in window (Voice's or Google Messages').
 // The message-only HWND is documented by WebView2 as an invisible controller host: no XAML Window is created, activated,
@@ -21,14 +22,14 @@ internal static class GoogleBrowserRecovery
     public static readonly GoogleRecoveryTarget Voice = new(GoogleSignInProfile.VoiceService, GoogleVoiceSignInRules.VoiceUrl,
         GoogleVoiceSignInRules.IsRecoveryNavigation, GoogleVoiceSignInRules.IsVoicePage,
         [GoogleVoiceSignInRules.VoiceUrl, GoogleVoiceSignInRules.ApiUrl], GoogleVoiceSignInRules.ReadCookie, GoogleVoiceSignInRules.IsComplete,
-        "Google Voice couldn't refresh its sign-in. Try again later.");
+        $"Google Voice couldn't refresh its sign-in. Try again later.");
 
     // Messages for web's configuration address, never the web app itself: loading that could start a pairing of its own
     // or take over as the active session. It is the address the sign-in window already ends on.
     public static readonly GoogleRecoveryTarget Messages = new(GoogleSignInProfile.MessagesService, GoogleSignInRules.RecoveryUrl,
         GoogleSignInRules.IsRecoveryNavigation, GoogleSignInRules.IsCompletionUrl, [GoogleSignInRules.RecoveryUrl],
         GoogleSignInRules.ReadCookie, cookies => GoogleSignInRules.RequiredCookies.All(cookies.ContainsKey),
-        "Google Messages sign-in refresh could not start. Try again later.");
+        $"Google Messages sign-in refresh could not start. Try again later.");
 
     private static readonly SemaphoreSlim gate = new(1, 1);
     private static readonly ConcurrentDictionary<string, Task> deferredCleanups = new(StringComparer.Ordinal);

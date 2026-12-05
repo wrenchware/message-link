@@ -200,24 +200,24 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             if (still?.Invoke() == false) return null;
             var (address, profiles) = build(settings);
             var parsed = HermesClient.ParseBase(address);
-            if (profiles.Count > 0 && parsed is null) throw new ArgumentException("Enter the address of Hermes's API server, such as http://192.168.1.20:8642.");
-            if (profiles.Count > MaxProfiles) throw new ArgumentException($"Hermes can have up to {MaxProfiles} profiles here.");
+            if (profiles.Count > 0 && parsed is null) throw new RefusedException($"Enter the address of Hermes's API server, such as http://192.168.1.20:8642.");
+            if (profiles.Count > MaxProfiles) throw new RefusedException($"Hermes can have up to {MaxProfiles} profiles here.");
             List<HermesProfileSetting> kept = [];
             foreach (var input in profiles)
             {
                 var name = input.Name.Trim().ToLowerInvariant();
-                if (!HermesClient.ValidProfile(name)) throw new ArgumentException("A profile name uses lowercase letters, numbers, hyphens and underscores, as in Hermes.");
-                if (kept.Any(p => p.Name == name)) throw new ArgumentException("Each profile can be added once.");
+                if (!HermesClient.ValidProfile(name)) throw new RefusedException($"A profile name uses lowercase letters, numbers, hyphens and underscores, as in Hermes.");
+                if (kept.Any(p => p.Name == name)) throw new RefusedException($"Each profile can be added once.");
                 var key = input.Key?.Trim() is { Length: > 0 } typed ? typed : settings.Profiles.FirstOrDefault(p => p.Name == name)?.Key;
-                if (string.IsNullOrEmpty(key)) throw new ArgumentException("Enter the API key for each profile.");
-                if (key.Any(char.IsControl) || key.Length > 512) throw new ArgumentException("That API key can't be used.");
+                if (string.IsNullOrEmpty(key)) throw new RefusedException($"Enter the API key for each profile.");
+                if (key.Any(char.IsControl) || key.Length > 512) throw new RefusedException($"That API key can't be used.");
                 // Like the key, a name of null keeps the saved one (the app's settings card and older clients send
                 // none) and a blank one clears it. The default name typed out is kept as no name, so the field shows
                 // blank again and the thread follows the default.
                 var title = input.Title is null ? settings.Profiles.FirstOrDefault(p => p.Name == name)?.Title
                     : input.Title.Trim() is { Length: > 0 } named && named != DefaultTitle(name) ? named : null;
                 if (title is not null && (title.Any(char.IsControl) || title.Length > MaxTitleLength))
-                    throw new ArgumentException($"A conversation name can have up to {MaxTitleLength} characters, on one line.");
+                    throw new RefusedException($"A conversation name can have up to {MaxTitleLength} characters, on one line.");
                 kept.Add(new(name, key, title));
             }
             var next = settings with { Address = parsed?.ToString(), Profiles = kept };
@@ -328,7 +328,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             {
                 var at = -1;
                 for (var i = 0; i < all.Count; i++) if (all[i].Id == olderThan) { at = i; break; }
-                if (at < 0) throw new BackendException(BackendFailure.InvalidResponse, "That page position is no longer valid.");
+                if (at < 0) throw new BackendException(BackendFailure.InvalidResponse, $"That page position is no longer valid.");
                 end = at;
             }
             var start = Math.Max(0, end - PageSize);
@@ -342,7 +342,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var profile = Profile(chatId);
         await LoadAsync().ConfigureAwait(false);
         return await threads.HoldAsync(book => book.Thread(profile).Messages.FirstOrDefault(m => m.Id == messageId) is { } found ? Map(profile, found)
-            : throw new BackendException(BackendFailure.Unavailable, "That message isn't in this conversation."), cancellationToken).ConfigureAwait(false);
+            : throw new BackendException(BackendFailure.Unavailable, $"That message isn't in this conversation."), cancellationToken).ConfigureAwait(false);
     }
 
     public ChatMessage? PeekMessage(string chatId, string messageId)
@@ -414,15 +414,15 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private SendPermission Permission(string chatId)
     {
         var profile = HermesIds.ProfileOf(chatId);
-        if (profile is null || !Has(profile)) return new(false, "This Hermes profile isn't set up. Add it in Settings.");
+        if (profile is null || !Has(profile)) return new(false, $"This Hermes profile isn't set up. Add it in Settings.");
         // Its saved file is there but couldn't be read: a send would start the thread over on top of it. Read again on
         // the next try.
-        if (threads.Unreadable(profile)) return new(false, "This conversation's history couldn't be opened. Try again later.", MaxTextLength);
+        if (threads.Unreadable(profile)) return new(false, $"This conversation's history couldn't be opened. Try again later.", MaxTextLength);
         return Word(profile) switch
         {
-            "key_rejected" => new(false, "Hermes rejected this profile's API key. Change it in Settings.", MaxTextLength),
-            "no_profile" => new(false, "Hermes doesn't have this profile at its address. Check it in Settings.", MaxTextLength),
-            _ => new(true, "", MaxTextLength),
+            "key_rejected" => new(false, $"Hermes rejected this profile's API key. Change it in Settings.", MaxTextLength),
+            "no_profile" => new(false, $"Hermes doesn't have this profile at its address. Check it in Settings.", MaxTextLength),
+            _ => new(true, $"", MaxTextLength),
         };
     }
 
@@ -442,9 +442,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         await ReadHeldThreadAsync(profile, cancellationToken).ConfigureAwait(false);
         var permission = Permission(chatId);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
-        if (text is not null && !TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That message is too long for Hermes.");
+        if (text is not null && !TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, $"That message is too long for Hermes.");
         var setting = settings.Profiles.First(p => p.Name == profile);
-        var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, "Hermes isn't set up. Add its address in Settings.");
+        var address = HermesClient.ParseBase(settings.Address) ?? throw new SendException(false, $"Hermes isn't set up. Add its address in Settings.");
         if (sending.Count > 0) await EnsureFilesAsync(cancellationToken).ConfigureAwait(false);
         // Kept only once every check has passed and nothing left can be cancelled before the message names them. A file
         // the message never ends up naming (no room for the next one, the save failing, Hermes refusing before the send
@@ -453,7 +453,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         var kept = new List<HermesStoredFile>();
         foreach (var file in sending)
         {
-            if (await keeping.AddAsync(file.Name, file.MimeType, false, file.Bytes).ConfigureAwait(false) is not { } record) throw new SendException(false, NoRoom);
+            if (await keeping.AddAsync(file.Name, file.MimeType, false, file.Bytes).ConfigureAwait(false) is not { } record) throw new SendException(false, Sentence.Of(NoRoom));
             kept.Add(new(record.Id, record.MimeType, record.Size, Name: record.Name));
         }
         // Not cancelled once files are kept: only the message naming them lists them.
@@ -486,7 +486,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         {
             // Taken out with its files.
             await threads.ChangeAsync(profile, thread => thread with { Messages = [.. thread.Messages.Where(m => m.Id != outgoing.Id)] }).ConfigureAwait(false);
-            throw new SendException(false, HermesTurn.Sentence(refused.Failure));
+            throw new SendException(false, HermesTurn.SentenceOf(refused.Failure));
         }
         return new(chatId, outgoing.Id);
     }
@@ -559,7 +559,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     private async Task EnsureFilesAsync(CancellationToken cancellationToken)
     {
-        if (!await threads.FilesReadyAsync(cancellationToken).ConfigureAwait(false)) throw new SendException(false, "Hermes files can't be kept right now. Try again later.");
+        if (!await threads.FilesReadyAsync(cancellationToken).ConfigureAwait(false)) throw new SendException(false, $"Hermes files can't be kept right now. Try again later.");
     }
 
     /// <summary>How a conversation draws a file: a picture the apps can show as a tile (the types and size Hermes takes
@@ -589,9 +589,9 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     // A voice message stays out: on Android a refused recording is lost.
     private SendPermission? FilePermission(string profile, string mimeType, long length, bool voiceNote)
     {
-        if (voiceNote) return new(false, "Hermes can't take voice messages.");
-        if (length > AgentReportRules.MaxFileBytes) return new(false, "That file is too large for Hermes.");
-        if (AttachmentKind(AgentReportRules.FileType(mimeType), length) != "img" && !access.State.Any(s => s.Profile == profile && s.On)) return new(false, NeedsReports);
+        if (voiceNote) return new(false, $"Hermes can't take voice messages.");
+        if (length > AgentReportRules.MaxFileBytes) return new(false, $"That file is too large for Hermes.");
+        if (AttachmentKind(AgentReportRules.FileType(mimeType), length) != "img" && !access.State.Any(s => s.Profile == profile && s.On)) return new(false, Sentence.Of(NeedsReports));
         return null;
     }
 
@@ -610,7 +610,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
             int read;
             while ((read = await source.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
-                if (copy.Length + read > AgentReportRules.MaxFileBytes) throw new SendException(false, "That file is too large for Hermes.");
+                if (copy.Length + read > AgentReportRules.MaxFileBytes) throw new SendException(false, $"That file is too large for Hermes.");
                 copy.Write(buffer, 0, read);
             }
             bytes = copy.ToArray();
@@ -631,8 +631,8 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
 
     public async Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default)
     {
-        var id = MediaId(attachment) ?? throw new BackendException(BackendFailure.Unsupported, "This file isn't Hermes's.");
-        return await threads.ReadFileAsync(id).ConfigureAwait(false) ?? throw new BackendException(BackendFailure.Unavailable, "This file is no longer kept.");
+        var id = MediaId(attachment) ?? throw new BackendException(BackendFailure.Unsupported, $"This file isn't Hermes's.");
+        return await threads.ReadFileAsync(id).ConfigureAwait(false) ?? throw new BackendException(BackendFailure.Unavailable, $"This file is no longer kept.");
     }
 
     public static bool OwnsMedia(MessageAttachment attachment) => MediaId(attachment) is not null;
@@ -814,11 +814,11 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private string Title(string profile) => settings.Profiles.FirstOrDefault(p => p.Name == profile)?.Title ?? DefaultTitle(profile);
 
     private static string Profile(string chatId) => HermesIds.ProfileOf(chatId) is { } profile && HermesClient.ValidProfile(profile) ? profile
-        : throw new BackendException(BackendFailure.Unsupported, "That isn't a Hermes conversation.");
+        : throw new BackendException(BackendFailure.Unsupported, $"That isn't a Hermes conversation.");
 
     private ChatSummary Summary(HermesThreadCommit.Book book, string profile)
     {
-        if (!Has(profile)) throw new BackendException(BackendFailure.Unavailable, "This Hermes profile isn't set up.");
+        if (!Has(profile)) throw new BackendException(BackendFailure.Unavailable, $"This Hermes profile isn't set up.");
         var thread = book.Thread(profile);
         var title = Title(profile);
         var last = thread.Messages.LastOrDefault();

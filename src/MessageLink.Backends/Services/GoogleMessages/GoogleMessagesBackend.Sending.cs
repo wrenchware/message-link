@@ -21,18 +21,18 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         // (conversation_cache.go). Trusting it for that minute saves a lookup before every send, measured at
         // about 250 ms of a 628 ms median send.
         var native = Models.Native(chatId);
-        if (!chats.ContainsKey(native) && !await SavedChatsReadAsync(cancellationToken)) return new(false, "Google Messages is still starting. Try again in a moment.");
-        if (GoneFromList(chatId)) return new(false, GoneFromListWords);
+        if (!chats.ContainsKey(native) && !await SavedChatsReadAsync(cancellationToken)) return new(false, $"Google Messages is still starting. Try again in a moment.");
+        if (GoneFromList(chatId)) return new(false, Sentence.Of(GoneFromListWords));
         if (connected && (chats.TryGetValue(native, out var known) ? known : archive.Chat(native)) is { ReadOnly: false, OutgoingId.Length: > 0 })
-            return WithDefaultSmsCaution(new(true, "", 65536));
+            return WithDefaultSmsCaution(new(true, $"", 65536));
         for (var attempt = 0; ; attempt++)
         {
             try
             {
                 await ConnectAsync(cancellationToken);
-                if (GoneFromList(chatId)) return new(false, GoneFromListWords);
+                if (GoneFromList(chatId)) return new(false, Sentence.Of(GoneFromListWords));
                 var result = await ReadAsync("ui.sendPermission", new { chatId = Models.Native(chatId) }, cancellationToken);
-                return WithDefaultSmsCaution(result.Deserialize<SendPermission>(Json) ?? new(false,"Couldn't verify Google Messages send permission."));
+                return WithDefaultSmsCaution(result.Deserialize<SendPermission>(Json) ?? new(false,$"Couldn't verify Google Messages send permission."));
             }
             catch (BackendException ex) when (ex.Failure == BackendFailure.Unavailable && attempt < 2)
             { await Task.Delay(TimeSpan.FromSeconds(attempt + 1), cancellationToken); }
@@ -42,7 +42,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         => SendTextCoreAsync(chatId,text,null,cancellationToken);
     private async Task<SendReceipt> SendTextCoreAsync(string chatId, string text, string? replyTo, CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(text) || !TextLimit.Fits(text,TextLimit.Default)) throw new SendException(false,"Enter a message within the text limit.");
+        if (string.IsNullOrWhiteSpace(text) || !TextLimit.Fits(text,TextLimit.Default)) throw new SendException(false,$"Enter a message within the text limit.");
         await ThrowIfRenumberedAsync();
         // All validation and connection work happens before the one and only send attempt.
         var began = System.Diagnostics.Stopwatch.GetTimestamp();
@@ -67,7 +67,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             if (connection is null)
             {
                 GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=not_sent reason=no_helper");
-                throw new SendException(false, "Not sent. Google Messages is reconnecting; send it again in a moment.");
+                throw new SendException(false, $"Not sent. Google Messages is reconnecting; send it again in a moment.");
             }
             try { result = await connection.CallAsync("ui.sendText",new { chatId = Models.Native(chatId), text, replyTo = replyTo is null ? null : Models.Native(replyTo) },timeout.Token); }
             catch (InvalidOperationException refused)
@@ -77,11 +77,11 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                 else if (refused.Message == "pairing_lost") MarkPairingLost("send");
                 throw new SendException(false, refused.Message switch
                 {
-                    "authentication_required" when signIn.Held(DateTimeOffset.UtcNow) => "Not sent. Google Messages is renewing its sign-in; send it again in a moment.",
-                    "authentication_required" or "pairing_lost" or "pairing_required" or "access_denied" or "rate_limited" => "Not sent. " + GoogleReadFailure.Map(refused.Message).Message,
-                    "send_rejected" => "Not sent. Google refused the message before it reached your phone. Send it again in a moment.",
+                    "authentication_required" when signIn.Held(DateTimeOffset.UtcNow) => Sentence.Of("Not sent. Google Messages is renewing its sign-in; send it again in a moment."),
+                    "authentication_required" or "pairing_lost" or "pairing_required" or "access_denied" or "rate_limited" => Sentence.Of("Not sent. ") + GoogleReadFailure.Map(refused.Message).Sentence,
+                    "send_rejected" => Sentence.Of("Not sent. Google refused the message before it reached your phone. Send it again in a moment."),
                     // That wording ("the connection will retry automatically") promises a resend nothing makes.
-                    _ => "Not sent. Google Messages couldn't reach your phone. Send it again when your phone is online.",
+                    _ => Sentence.Of("Not sent. Google Messages couldn't reach your phone. Send it again when your phone is online."),
                 });
             }
             // Durations only: the check, then waiting for the helper plus Google accepting the send.
@@ -93,15 +93,14 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                 // The phone refusing because Google Messages is not its default SMS app says so, and is remembered.
                 var notDefault = NotDefaultSmsRefusal(result);
                 GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=rejected{(notDefault is null ? "" : " reason=" + GoogleDefaultSmsApp.RefusalCode)}{RefusalStatus(result)}{GoogleMessagesLog.Conversation(result)}");
-                throw new SendException(false,notDefault ?? (result.TryGetProperty("reason",out var why) && why.GetString() is { Length: > 0 } reason
-                    ? reason : "Google Messages rejected the message. Check the conversation before trying again."));
+                throw new SendException(false, notDefault ?? GoogleSendRefusal.Of(result.TryGetProperty("reason", out var why) ? why.GetString() : null));
             }
             // An error after the request may or may not have reached the phone: say so rather than wait on a clock for
             // an echo that, for a request the relay dropped, never comes (send.go).
             if (result.GetProperty("outcome").GetString() == "unknown")
             {
                 GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown{SendErrorClass(result)} ms={(int)System.Diagnostics.Stopwatch.GetElapsedTime(checkedAt).TotalMilliseconds}{GoogleMessagesLog.Conversation(result)}");
-                throw new SendException(true,"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically.");
+                throw new SendException(true,$"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically.");
             }
             var pendingId = result.GetProperty("pendingId").GetString();
             if (string.IsNullOrWhiteSpace(pendingId)) throw new IOException("Missing transaction identity.");
@@ -109,7 +108,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             return new(chatId,PendingPrefix+pendingId);
         }
         catch (SendException) { throw; }
-        catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={GoogleMessagesLog.Reason(failure)}"); throw new SendException(true,"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={GoogleMessagesLog.Reason(failure)}"); throw new SendException(true,$"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
     }
     // The helper's class for an error after the request (phone_unavailable while it stays pending), from the fixed
     // codes only. Google's own word for a refusal (send.go): FAILURE_ and a number, nothing else written.
@@ -130,7 +129,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         // Re-read while it is pending, including when a status event was missed.
         if (message is null || Models.Map(message, chats[nativeChat]).Delivery.SendState == "PENDING")
         { await FetchMessagePageAsync(chatId,null,StatusPageSize,token); message = Find(); }
-        if (message is null) throw new BackendException(BackendFailure.Unavailable,"Waiting for the phone to confirm this message.");
+        if (message is null) throw new BackendException(BackendFailure.Unavailable,$"Waiting for the phone to confirm this message.");
         return Models.Map(message,chats[nativeChat]);
     }
 }

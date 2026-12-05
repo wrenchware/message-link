@@ -105,7 +105,7 @@ internal static partial class SampleConversations
         // The welcome's sample says it sends nothing, so a reaction is refused in words rather than shown as if it went somewhere.
         public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
         {
-            if (SampleMode.Active) return Task.FromException(new SendException(false, ReactionNotSent));
+            if (SampleMode.Active) return Task.FromException(new SendException(false, Sentence.Of(ReactionNotSent)));
             myReactions[messageId] = remove ? "" : reaction;
             return Task.CompletedTask;
         }
@@ -383,7 +383,7 @@ internal static partial class SampleConversations
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-shell-navigation");
         // The composer says why it cannot send: the welcome's sample in plain words, the development preview and the probe in their own.
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new SendPermission(StoreShots, StoreShots ? "" : SampleMode.Active ? NothingSent : "Synthetic preview"));
+            Task.FromResult(new SendPermission(StoreShots, StoreShots ? Sentence.Of("") : SampleMode.Active ? Sentence.Of(NothingSent) : Sentence.Of("Synthetic preview")));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; return Refused<SendReceipt>(); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Refused<ChatMessage>();
         public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(false);
@@ -396,7 +396,7 @@ internal static partial class SampleConversations
         // A send the composer let through anyway (none should) is refused in the sample's words: a failure a person can read, never an
         // exception's. The probe keeps its own words, which it counts on.
         private static Task<T> Refused<T>() => Task.FromException<T>(SampleMode.Active
-            ? new SendException(false, NothingSent) : new InvalidOperationException("The shell probe cannot send."));
+            ? new SendException(false, Sentence.Of(NothingSent)) : new InvalidOperationException("The shell probe cannot send."));
     }
 
     // New chat in the sample: invented people at 555-01xx numbers, so the pane can be tried without any account. Google Messages and Voice
@@ -420,13 +420,15 @@ internal static partial class SampleConversations
                     ? new ContactPerson(accountId, person.Phone, person.Name, null, person.Phone, null, false)
                     : new ContactPerson(accountId, "sample-" + person.Name, person.Name, person.Name.Replace(' ', '.').ToLowerInvariant(), null, null, false))]);
         public Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default) =>
-            Task.FromException<ChatSummary>(new SendException(false, $"Sample conversations: no {NetworkOf(contact.AccountId)} chat is started with {contact.Name}, and nothing is sent."));
+            Task.FromException<ChatSummary>(new SendException(false, ServiceTags.All.FirstOrDefault(tag => tag.Name == NetworkOf(contact.AccountId)) is { } service
+                ? (Sentence)$"Sample conversations: no {service} chat is started with {contact}, and nothing is sent."
+                : (Sentence)$"Sample conversations: no  chat is started with {contact}, and nothing is sent."));
         public ChatSummary? FindDirectChat(ContactPerson contact) => null;
         public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(NetworkOf(accountId) == "Google Voice" ? new GroupOptions(false, "Google Voice group texts can't be started from New chat yet.")
-                : new GroupOptions(true, "Start the chat, or add more people for a group.", Maximum: 20));
+            Task.FromResult(NetworkOf(accountId) == "Google Voice" ? new GroupOptions(false, $"Google Voice group texts can't be started from New chat yet.")
+                : new GroupOptions(true, $"Start the chat, or add more people for a group.", Maximum: 20));
         public Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default) =>
-            Task.FromException<ChatSummary>(new SendException(false, "Sample conversations: no group is created, and nothing is sent."));
+            Task.FromException<ChatSummary>(new SendException(false, $"Sample conversations: no group is created, and nothing is sent."));
         // A sample group's name and people are never changed.
         public int GroupNameMaximum => 100;
         public int AddMaximum => 20;

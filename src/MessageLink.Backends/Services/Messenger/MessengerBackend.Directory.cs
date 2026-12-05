@@ -17,7 +17,7 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
     public async Task<IReadOnlyList<ContactPerson>> FindContactsAsync(string accountId, string query, CancellationToken cancellationToken = default)
     {
         if (accountId != Models.Account || helper is not { } started)
-            throw new BackendException(BackendFailure.Unavailable, "Connect Messenger in Settings first.");
+            throw new BackendException(BackendFailure.Unavailable, $"Connect Messenger in Settings first.");
         if (string.IsNullOrWhiteSpace(query) || query.Length > 1000) return [];
         // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for
         // whoever asks: see PacedDirectorySearch. Answers are kept per connection (a new sign-in is a new helper), so a
@@ -36,7 +36,7 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
             catch (Exception ex) when (ex is not BackendException)
             {
                 _ = ex;
-                throw new BackendException(BackendFailure.Unavailable, "Messenger contact search could not complete. Try again.");
+                throw new BackendException(BackendFailure.Unavailable, $"Messenger contact search could not complete. Try again.");
             }
         }, cancellationToken);
     }
@@ -66,9 +66,9 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
     public async Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
     {
         if (contact.AccountId != Models.Account || contact.CannotMessage || contact.IsSelf || string.IsNullOrWhiteSpace(contact.Id))
-            throw new SendException(false, "Choose a Messenger contact you can message.");
+            throw new SendException(false, $"Choose a Messenger contact you can message.");
         if (FindDirectChat(contact) is { } existing) return existing;
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings first.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings first.");
         try
         {
             var result = await started.CallAsync("ui.startDirect", new { personId = MessengerGroupChanges.NativePerson(contact.Id) }, cancellationToken);
@@ -83,9 +83,9 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         {
             throw new SendException(ex.Message is not "start_rejected", ex.Message switch
             {
-                "start_rejected" => "Messenger would not start that conversation.",
-                "start_unavailable" => "Messenger started the conversation but hasn't finished setting it up. Refresh chats, then try again.",
-                _ => "Messenger may have started the conversation. Refresh chats before trying again."
+                "start_rejected" => Sentence.Of("Messenger would not start that conversation."),
+                "start_unavailable" => Sentence.Of("Messenger started the conversation but hasn't finished setting it up. Refresh chats, then try again."),
+                _ => Sentence.Of("Messenger may have started the conversation. Refresh chats before trying again.")
             });
         }
         // The helper refuses these before asking Facebook anything, so nothing was made: a plain failure. Reported as
@@ -93,13 +93,13 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         catch (InvalidOperationException ex) when (ex.Message is "invalid_input" or "login_required" or "not_connected")
         {
             throw new SendException(false, ex.Message is "invalid_input"
-                ? "Messenger couldn't start a conversation with that person."
-                : "Messenger isn't connected right now. Try again in a moment.");
+                ? Sentence.Of("Messenger couldn't start a conversation with that person.")
+                : Sentence.Of("Messenger isn't connected right now. Try again in a moment."));
         }
         catch (Exception ex) when (ex is not SendException)
         {
             _ = ex;
-            throw new SendException(true, "The result is unknown. Refresh chats before trying again.");
+            throw new SendException(true, $"The result is unknown. Refresh chats before trying again.");
         }
     }
 }

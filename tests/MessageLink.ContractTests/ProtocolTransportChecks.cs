@@ -82,7 +82,7 @@ internal static class ProtocolTransportChecks
         { await M(ProtocolMethods.ChatsSet, $"{chatId}|{setting}|{value}", ct); return ChatOf(chatId, setting + ":" + value); }
         public async Task DeleteChatAsync(string chatId, CancellationToken ct = default) { await M(ProtocolMethods.ChatsDelete, chatId, ct); }
 
-        public async Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken ct = default) { await E(ProtocolMethods.ChatsSendPermission, ct); return new(true, "send:" + chatId, 160, true, "caution"); }
+        public async Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken ct = default) { await E(ProtocolMethods.ChatsSendPermission, ct); return new(true, TestSentence.Of("send:" + chatId), 160, true, "caution"); }
         public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken ct = default)
         { await M(ProtocolMethods.MessagesSend, $"{chatId}|{text}", ct); return new SendReceipt(chatId, "pending:" + text, ["p-1"]); }
         public async Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken ct = default) { await E(ProtocolMethods.MessagesResolve, ct); return MessageOf(chatId, messageId); }
@@ -145,7 +145,7 @@ internal static class ProtocolTransportChecks
         public async Task<IReadOnlyList<ContactPerson>?> GetFrequentContactsAsync(string accountId, CancellationToken ct = default)
         { await E(ProtocolMethods.ContactsFrequent, ct); return Miss ? null : [ProtocolChecks.Person(true) with { AccountId = accountId }]; }
 
-        public async Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken ct = default) { await E(ProtocolMethods.GroupsOptions, ct); return new(true, "group:" + accountId, 2, 20, true, true, 1, 50); }
+        public async Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken ct = default) { await E(ProtocolMethods.GroupsOptions, ct); return new(true, TestSentence.Of("group:" + accountId), 2, 20, true, true, 1, 50); }
         public async Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken ct = default)
         { await M(ProtocolMethods.GroupsCreate, $"{accountId}|{Json(people)}|{title}", ct); return ChatOf("group", title); }
         public int GroupNameMaximum => S("GroupNameMaximum", 77);
@@ -167,8 +167,8 @@ internal static class ProtocolTransportChecks
         { await E(ProtocolMethods.SearchQuery, ct); return new([new SearchHit(ChatOf("hit", request.Query), MessageOf("hit", cursor ?? "start")), new SearchHit(ProtocolChecks.Chat(false), null)], cursor is null, cursor, "n"); }
 
         public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken ct = default, bool inline = false) { D("ReadImageAsync"); return Task.FromResult(new byte[] { 1, 2, 3 }); }
-        public async Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken ct = default) { await E(ProtocolMethods.ChatsAttachmentPermission, ct); return new(true, "files:" + chatId, null, false, null); }
-        public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken ct = default) { D("GetFilePermissionAsync"); return Task.FromResult(new SendPermission(true, "file")); }
+        public async Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken ct = default) { await E(ProtocolMethods.ChatsAttachmentPermission, ct); return new(true, TestSentence.Of("files:" + chatId), null, false, null); }
+        public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken ct = default) { D("GetFilePermissionAsync"); return Task.FromResult(new SendPermission(true, $"file")); }
         public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken ct = default) { D("GetCaptionSupportAsync"); return Task.FromResult(new AttachmentCaptionSupport(true, 10)); }
         public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken ct = default, string? caption = null) { D("SendAsync"); return Task.FromResult(new SendReceipt(chatId, "file")); }
         public bool CanSave(MessageAttachment attachment) => S("CanSave", attachment.Id == "att-1");
@@ -269,7 +269,7 @@ internal static class ProtocolTransportChecks
 
     // One call per catalogue method, written against the ports only, so the same line runs on the fake and on the
     // proxy.
-    private static readonly Dictionary<string, Func<ProtocolServices, Task<object?>>> Cases = new()
+    internal static readonly Dictionary<string, Func<ProtocolServices, Task<object?>>> Cases = new()
     {
         [ProtocolMethods.BackendDiscover] = async p => await p.Backend!.DiscoverAsync(),
         [ProtocolMethods.AccountsList] = async p => await p.Backend!.GetAccountsAsync(),
@@ -385,10 +385,10 @@ internal static class ProtocolTransportChecks
         var thrown = new List<Exception>();
         foreach (var failure in failures)
             foreach (var transient in new[] { false, true })
-                thrown.Add(new BackendException(failure, "Safe words for " + failure) { Transient = transient });
-        thrown.Add(new SendException(false, "Not sent."));
-        thrown.Add(new SendException(true, "May have been sent."));
-        thrown.Add(new FirstMessageRequiredException("Say something first."));
+                thrown.Add(new BackendException(failure, TestSentence.Of("Safe words for " + failure)) { Transient = transient });
+        thrown.Add(new SendException(false, $"Not sent."));
+        thrown.Add(new SendException(true, $"May have been sent."));
+        thrown.Add(new FirstMessageRequiredException($"Say something first."));
         thrown.Add(new NotSupportedException("secret-not-supported"));
         thrown.Add(new OperationCanceledException("secret-cancel"));
         thrown.Add(new InvalidOperationException("secret-detail C:\\Users\\someone\\AppData"));
@@ -409,7 +409,7 @@ internal static class ProtocolTransportChecks
             }
         }
         // A display-only peek treats a failed connection as a miss rather than an error, as the direct peek does.
-        wired.Fake.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.Unavailable, "Down."));
+        wired.Fake.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.Unavailable, $"Down."));
         Check(await Within(Cases[ProtocolMethods.MessagesPeek](wired.Proxied)) is null && await Within(Cases[ProtocolMethods.MessagesPeekWhole](wired.Proxied)) is null);
         Console.WriteLine($"PASS {seen} (method x exception) pairs re-throw what a direct call would: backend failures with their flags, send outcomes, first-message, not-supported and cancelled; anything else becomes a fixed InvalidResponse");
 
@@ -566,7 +566,7 @@ internal static class ProtocolTransportChecks
 
         var unknown = await AskAsync(raw, "u1", "nothing.here");
         Check(unknown is { Id: "u1", Error: { Code: ProtocolErrorCodes.UnknownMethod } });
-        Check(!unknown.Error!.Message.Contains("nothing.here"), "the unknown method name is not echoed");
+        Check(!unknown.Error!.Message.Text.Contains("nothing.here"), "the unknown method name is not echoed");
 
         foreach (var bad in new[] { "{}", "{\"chatId\":5}", "{\"chatId\":null}", "{\"chatId\":{\"a\":1}}", "{\"other\":\"x\"}" })
         {
@@ -598,7 +598,7 @@ internal static class ProtocolTransportChecks
         Check((await AskAsync(raw, "after", ProtocolMethods.AccountsList)).Error is null);
 
         // A response or event from a client means nothing here.
-        await raw.SendAsync(new ResponseFrame("x", default, new ProtocolError("internal", "m")));
+        await raw.SendAsync(new ResponseFrame("x", default, new ProtocolError($"internal", $"m")));
         await raw.SendAsync(new EventFrame(1, "e", "chatChanged"));
         Check(await raw.SilentAsync());
 

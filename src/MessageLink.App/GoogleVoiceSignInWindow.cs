@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.Core.Backend;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App;
 
@@ -83,7 +84,7 @@ internal sealed class GoogleVoiceSignInWindow : Window
         // Closed after Google turned the sign-in away: that is what happened, not a change of mind.
         catch (OperationCanceledException) when (window.rejected && !token.IsCancellationRequested)
         {
-            throw new BackendException(BackendFailure.AuthenticationRequired, GoogleSignInNotices.Rejected);
+            throw new BackendException(BackendFailure.AuthenticationRequired, Sentence.Of(GoogleSignInNotices.Rejected));
         }
         catch (OperationCanceledException) { throw; }
         catch (BackendException) { throw; }
@@ -91,7 +92,7 @@ internal sealed class GoogleVoiceSignInWindow : Window
         {
             // Never surface browser exceptions: navigation URLs can contain account details.
             throw new BackendException(BackendFailure.Unavailable,
-                "The Google Voice sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
+                $"The Google Voice sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
         }
         finally
         {
@@ -143,7 +144,7 @@ internal sealed class GoogleVoiceSignInWindow : Window
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.NavigationCompleted += NavigationCompleted;
         core.ProcessFailed += (_, _) => completion.TrySetException(new BackendException(BackendFailure.Unavailable,
-            "The Google Voice sign-in window stopped responding. Try again."));
+            $"The Google Voice sign-in window stopped responding. Try again."));
     }
 
     // Google's "Couldn't sign you in" page: said in the window, where the person is looking, and again once it closes.
@@ -189,7 +190,7 @@ internal sealed class GoogleVoiceSignInWindow : Window
         catch (Exception)
         {
             completion.TrySetException(new BackendException(BackendFailure.AuthenticationRequired,
-                "Couldn't finish Google Voice sign-in. Try again."));
+                $"Couldn't finish Google Voice sign-in. Try again."));
         }
         finally { result?.Clear(); collecting = false; }
     }

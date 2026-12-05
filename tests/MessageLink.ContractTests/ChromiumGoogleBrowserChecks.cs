@@ -537,7 +537,7 @@ internal static class ChromiumGoogleBrowserChecks
         public Task SignInAsync(IReadOnlyDictionary<string, string> cookies, IProgress<string> pairingEmoji, CancellationToken cancellationToken, bool asNewDevice = false)
         {
             SignIns++;
-            return Refuse ? Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, "refused")) : Task.CompletedTask;
+            return Refuse ? Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, $"refused")) : Task.CompletedTask;
         }
         public GoogleSimChip? SimFor(string? chatId) => null;
         public Task SetHistoryIndexingAsync(bool enabled, CancellationToken cancellationToken = default) => Task.CompletedTask;

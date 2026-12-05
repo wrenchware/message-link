@@ -59,22 +59,22 @@ internal interface IConversationService
     Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default);
     Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default);
     Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
-        => Task.FromException(Cannot(Tag, "edit a message"));
+        => Task.FromException(Cannot(Tag, $"edit a message"));
     Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
-        => Task.FromException(Cannot(Tag, "remove a message"));
+        => Task.FromException(Cannot(Tag, $"remove a message"));
     Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         => Task.FromResult(new MessageActionOptions(false, [], []));
     Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default)
-        => Task.FromException<SendReceipt>(Cannot(Tag, "reply to a message"));
+        => Task.FromException<SendReceipt>(Cannot(Tag, $"reply to a message"));
     Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
-        => Task.FromException(Cannot(Tag, "react to a message"));
+        => Task.FromException(Cannot(Tag, $"react to a message"));
     /// <summary>The conversation described without offering to change it, where the service's own archive is not an
     /// operation this build performs.</summary>
     async Task<ChatSettings> GetSettingsAsync(string chatId, CancellationToken cancellationToken = default)
         => new(await GetChatAsync(chatId, cancellationToken).ConfigureAwait(false), false);
     Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
-        => Task.FromException<ChatSummary>(Cannot(Tag, "change what a conversation is"));
-    Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromException(Cannot(Tag, "delete a conversation"));
+        => Task.FromException<ChatSummary>(Cannot(Tag, $"change what a conversation is"));
+    Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromException(Cannot(Tag, $"delete a conversation"));
 
     // ---- directory (DirectoryRouter), by account id; groups by conversation id ----
     Task<ContactOptions> GetContactOptionsAsync(string accountId, CancellationToken cancellationToken = default);
@@ -82,7 +82,7 @@ internal interface IConversationService
     Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default);
     /// <summary>Instagram alone cannot open a conversation without sending into it.</summary>
     Task<ChatSummary> StartDirectWithMessageAsync(ContactPerson contact, string text, CancellationToken cancellationToken = default)
-        => throw new SendException(false, RoutedWords.OpensWithoutSending);
+        => throw new SendException(false, Sentence.Of(RoutedWords.OpensWithoutSending));
     /// <summary>Who this account writes to most, where the service keeps such a ranking; unknown is nothing.</summary>
     Task<IReadOnlyList<ContactPerson>?> GetFrequentContactsAsync(string accountId, CancellationToken cancellationToken = default)
         => Task.FromResult<IReadOnlyList<ContactPerson>?>(null);
@@ -100,7 +100,7 @@ internal interface IConversationService
     void NoteComposerActivity(string? chatId) { }
 
     /// <summary>A refusal in the words services share: "Hermes in Message Link cannot edit a message."</summary>
-    static BackendException Cannot(ServiceTag tag, string what) => new(BackendFailure.Unsupported, $"{tag.Name} in Message Link cannot {what}.");
+    static BackendException Cannot(ServiceTag tag, Sentence what) => new(BackendFailure.Unsupported, $"{tag} in Message Link cannot {what}.");
 }
 
 /// <summary>

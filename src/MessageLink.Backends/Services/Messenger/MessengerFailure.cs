@@ -1,3 +1,5 @@
+using MessageLink.Core.Services;
+
 namespace MessageLink.App.Services.Messenger;
 
 internal static class MessengerFailure
@@ -7,17 +9,17 @@ internal static class MessengerFailure
         // The helper refused an edit before asking Facebook: the conversation does not take one.
         or "read_only");
 
-    public static string Explain(string code) => code switch
+    public static Sentence Explain(string code) => code switch
     {
-        "send_rejected" => "Facebook refused the message.",
-        "upload_failed" => "Messenger could not upload that attachment, so it was not sent.",
-        "not_connected" or "login_required" => "Messenger is not connected. Reconnect it in Settings.",
-        "invalid_input" => "That message cannot be sent to Messenger.",
-        "reply_unavailable" => "That message is no longer loaded, so it cannot be quoted.",
-        "reaction_unavailable" => "That message is no longer available for a reaction.",
-        "e2ee_off" => "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to reply to it here.",
-        "e2ee_offline" => "The encrypted connection is not up, so this message was not sent. It will work once Messenger reconnects.",
-        _ => "Messenger did not confirm the message.",
+        "send_rejected" => Sentence.Of("Facebook refused the message."),
+        "upload_failed" => Sentence.Of("Messenger could not upload that attachment, so it was not sent."),
+        "not_connected" or "login_required" => Sentence.Of("Messenger is not connected. Reconnect it in Settings."),
+        "invalid_input" => Sentence.Of("That message cannot be sent to Messenger."),
+        "reply_unavailable" => Sentence.Of("That message is no longer loaded, so it cannot be quoted."),
+        "reaction_unavailable" => Sentence.Of("That message is no longer available for a reaction."),
+        "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to reply to it here."),
+        "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so this message was not sent. It will work once Messenger reconnects."),
+        _ => Sentence.Of("Messenger did not confirm the message."),
     };
 
     // Deleting a conversation. delete_failed is the request itself erroring, so whether Facebook deleted it is not
@@ -26,13 +28,13 @@ internal static class MessengerFailure
     public static bool IsDeleteUnknown(string code) => code is not ("delete_rejected" or "chat_unavailable" or "not_connected"
         or "login_required" or "invalid_input");
 
-    public static string ExplainDelete(string code) => code switch
+    public static Sentence ExplainDelete(string code) => code switch
     {
-        "delete_rejected" => "Facebook refused to delete this conversation.",
-        "delete_unconfirmed" => "Messenger did not confirm deletion, so the conversation was kept. Check Messenger before trying again.",
-        "chat_unavailable" => "That conversation is no longer loaded.",
-        "not_connected" or "login_required" => "Messenger is not connected. Reconnect it in Settings.",
-        _ => "The delete outcome is unknown. Check Messenger before trying again.",
+        "delete_rejected" => Sentence.Of("Facebook refused to delete this conversation."),
+        "delete_unconfirmed" => Sentence.Of("Messenger did not confirm deletion, so the conversation was kept. Check Messenger before trying again."),
+        "chat_unavailable" => Sentence.Of("That conversation is no longer loaded."),
+        "not_connected" or "login_required" => Sentence.Of("Messenger is not connected. Reconnect it in Settings."),
+        _ => Sentence.Of("The delete outcome is unknown. Check Messenger before trying again."),
     };
 
     // Archiving or bringing back a conversation. The helper moves its copy when Messenger states the new folder or
@@ -42,13 +44,13 @@ internal static class MessengerFailure
     public static bool IsUpdateUnknown(string code) => code is not ("update_rejected" or "chat_unavailable" or "not_connected"
         or "login_required" or "invalid_input");
 
-    public static string ExplainUpdate(string code) => code switch
+    public static Sentence ExplainUpdate(string code) => code switch
     {
-        "update_rejected" or "chat_unavailable" => "Messenger would not change that conversation.",
-        "update_unconfirmed" => "Messenger didn't confirm the move, so the conversation stays where it was here. Check Messenger before trying again.",
-        "not_connected" or "login_required" => "Messenger is not connected. Reconnect it in Settings.",
-        "invalid_input" => "That change can't be made to this conversation.",
-        _ => "The archive result is unknown. Refresh chats before trying again.",
+        "update_rejected" or "chat_unavailable" => Sentence.Of("Messenger would not change that conversation."),
+        "update_unconfirmed" => Sentence.Of("Messenger didn't confirm the move, so the conversation stays where it was here. Check Messenger before trying again."),
+        "not_connected" or "login_required" => Sentence.Of("Messenger is not connected. Reconnect it in Settings."),
+        "invalid_input" => Sentence.Of("That change can't be made to this conversation."),
+        _ => Sentence.Of("The archive result is unknown. Refresh chats before trying again."),
     };
 
     // A connect with the saved session found none on this disk (signed out, or removed from a server, meanwhile). Its

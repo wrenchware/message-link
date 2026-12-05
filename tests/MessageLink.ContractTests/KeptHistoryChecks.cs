@@ -310,7 +310,7 @@ internal static class KeptHistoryChecks
             Resolves++;
             return Task.FromResult(Rows[chatId].Single(m => m.Id == messageId));
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             ValueTask.FromResult(Whole.GetValueOrDefault(MessageIdentity.Key(chatId, messageId)) ?? Partial.GetValueOrDefault(MessageIdentity.Key(chatId, messageId)));

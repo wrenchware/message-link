@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -39,29 +40,44 @@ internal static class GooglePairingFailure
     private static readonly System.Text.RegularExpressions.Regex Shape = new("^pair_[a-z_]+?(_[0-9]{1,4}){0,2}$");
     public static bool IsCode(string code) => code.Length <= 40 && Shape.IsMatch(code);
 
-    public static string? Message(string code) => code switch
+    public static Sentence? Message(string code) => code switch
     {
-        "pair_no_devices" => "No phone answered for this Google account. Open Google Messages on your phone, check it uses this account, and try again.",
-        "pair_phone_not_responding" => "Your phone didn't answer. Open Google Messages on it, keep it open, and try again.",
-        "pair_multiple_devices" => "More than one phone uses this Google account in Google Messages. Open Google Messages on the one you want, keep it open, and try again.",
-        "pair_no_permission" => "Google didn't allow pairing for this account. Check that Google Messages on your phone uses it.",
-        "pair_wrong_emoji" => "The emoji tapped on your phone didn't match. Try again and tap the one shown here.",
-        "pair_cancelled" => "Pairing was canceled on your phone.",
-        "pair_timeout" => "Your phone didn't confirm in time. Try again, and tap the emoji when Google Messages asks.",
+        "pair_no_devices" => Sentence.Of("No phone answered for this Google account. Open Google Messages on your phone, check it uses this account, and try again."),
+        "pair_phone_not_responding" => Sentence.Of("Your phone didn't answer. Open Google Messages on it, keep it open, and try again."),
+        "pair_multiple_devices" => Sentence.Of("More than one phone uses this Google account in Google Messages. Open Google Messages on the one you want, keep it open, and try again."),
+        "pair_no_permission" => Sentence.Of("Google didn't allow pairing for this account. Check that Google Messages on your phone uses it."),
+        "pair_wrong_emoji" => Sentence.Of("The emoji tapped on your phone didn't match. Try again and tap the one shown here."),
+        "pair_cancelled" => Sentence.Of("Pairing was canceled on your phone."),
+        "pair_timeout" => Sentence.Of("Your phone didn't confirm in time. Try again, and tap the emoji when Google Messages asks."),
         // Client attestation (codes 32, 33, 35): the phone's Google Messages checks the pairing app in a way this app cannot
         // pass yet (https://github.com/mautrix/gmessages/issues/91). Retrying cannot help, and nothing here is the user's doing. The library reports
         // these as an unknown error, which would read as "did not finish connecting... try again".
-        _ when code.StartsWith("pair_attestation_", StringComparison.Ordinal) =>
-            $"Google Messages on your phone now asks for a check Message Link can't pass (code {code[(code.LastIndexOf('_') + 1)..]}), so a new pairing can't finish.",
+        _ when code.StartsWith("pair_attestation_", StringComparison.Ordinal) && Numbers(code[(code.LastIndexOf('_') + 1)..]) is { } number =>
+            (Sentence)$"Google Messages on your phone now asks for a check Message Link can't pass (code {number}), so a new pairing can't finish.",
         // The phone's own timeouts (codes 2, 3 and 6): the emoji step ran out or arrived late.
-        _ when code.StartsWith("pair_refused_", StringComparison.Ordinal) =>
-            $"Your phone didn't finish pairing in time (code {code["pair_refused_".Length..].Replace('_', '/')}). Keep Google Messages open on your phone, tap the emoji when it asks, and try again.",
-        _ when code.StartsWith("pair_failed_code_", StringComparison.Ordinal) =>
-            $"Google Messages on your phone refused this pairing (code {code["pair_failed_code_".Length..]}). Check that your phone runs the regular version of Google Messages, then try again.",
-        _ when code.StartsWith("pair_start_google_", StringComparison.Ordinal) || code.StartsWith("pair_finish_google_", StringComparison.Ordinal) =>
-            $"Google refused the pairing (error {code[(code.LastIndexOf('_') + 1)..]}). Try again in a few minutes.",
+        _ when code.StartsWith("pair_refused_", StringComparison.Ordinal) && Numbers(code["pair_refused_".Length..]) is { } numbers =>
+            (Sentence)$"Your phone didn't finish pairing in time (code {numbers}). Keep Google Messages open on your phone, tap the emoji when it asks, and try again.",
+        _ when code.StartsWith("pair_failed_code_", StringComparison.Ordinal) && Numbers(code["pair_failed_code_".Length..]) is { } number =>
+            (Sentence)$"Google Messages on your phone refused this pairing (code {number}). Check that your phone runs the regular version of Google Messages, then try again.",
+        _ when (code.StartsWith("pair_start_google_", StringComparison.Ordinal) || code.StartsWith("pair_finish_google_", StringComparison.Ordinal))
+            && Numbers(code[(code.LastIndexOf('_') + 1)..]) is { } number =>
+            (Sentence)$"Google refused the pairing (error {number}). Try again in a few minutes.",
         _ => null,
     };
+
+    // The numbers a code ends with, as a sentence shows them ("2/3"); null when anything else is there, so only digits
+    // from the code reach the words.
+    private static Sentence? Numbers(string rest)
+    {
+        Sentence? said = null;
+        foreach (var part in rest.Split('_'))
+        {
+            if (part.Length is 0 or > 4 || !part.All(char.IsAsciiDigit)) return null;
+            var number = int.Parse(part, System.Globalization.CultureInfo.InvariantCulture);
+            said = said is null ? (Sentence)$"{number}" : (Sentence)$"{said}/{number}";
+        }
+        return said;
+    }
 }
 
 // Which phone device and Google account a saved pairing belongs to, and so which device this computer's local state

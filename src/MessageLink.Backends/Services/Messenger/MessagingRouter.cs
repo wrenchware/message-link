@@ -46,7 +46,7 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
         var empty = new Page<ChatSummary>([], false, null, null);
         var first = olderThan is null;
         var combined = first ? null : CombinedChatCursor.IsCombined(olderThan)
-            ? CombinedChatCursor.Decode(olderThan) ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.InvalidResponse, "That list position is no longer valid. Refresh chats.")
+            ? CombinedChatCursor.Decode(olderThan) ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.InvalidResponse, $"That list position is no longer valid. Refresh chats.")
             : new CombinedChatCursor(olderThan, new Dictionary<string, string>());
         var googleCursor = combined?.Google;
         var readGoogle = expected && (first || googleCursor is not null);
@@ -99,10 +99,10 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     public async Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
     {
         var owner = Owner(chatId);
-        var offer = await OfferedAsync(owner, chatId, messageId, offer => offer.CanEdit, EditRefusal, cancellationToken).ConfigureAwait(false);
+        var offer = await OfferedAsync(owner, chatId, messageId, offer => offer.CanEdit, Sentence.Of(EditRefusal), cancellationToken).ConfigureAwait(false);
         // The words mlink's /edit says, for a client that does not hold the edit to the offer's length itself.
         if (offer is not null && !offer.EditFits(text))
-            throw new SendException(false, $"That's longer than {owner.Tag.Name} allows.");
+            throw new SendException(false, $"That's longer than {owner.Tag} allows.");
         await owner.EditAsync(chatId, messageId, originalText, text, cancellationToken).ConfigureAwait(false);
     }
 
@@ -110,7 +110,7 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     {
         var owner = Owner(chatId);
         await OfferedAsync(owner, chatId, messageId, offer => forEveryone ? offer.CanDeleteForEveryone : offer.CanDeleteForMe,
-            forEveryone ? UnsendRefusal : RemoveRefusal, cancellationToken).ConfigureAwait(false);
+            forEveryone ? Sentence.Of(UnsendRefusal) : Sentence.Of(RemoveRefusal), cancellationToken).ConfigureAwait(false);
         await owner.DeleteAsync(chatId, messageId, forEveryone, cancellationToken).ConfigureAwait(false);
     }
 
@@ -122,17 +122,17 @@ internal sealed partial class MessagingRouter(ConversationOwners owners, Message
     // reach the journal as a change whose outcome is unknown. Null for a service that changes no sent message, which
     // refuses in its own words.
     private async Task<MessageActionOptions?> OfferedAsync(IConversationService owner, string chatId, string messageId, Func<MessageActionOptions, bool> allows,
-        string refusal, CancellationToken cancellationToken)
+        Sentence refusal, CancellationToken cancellationToken)
     {
         if (!owners.ServiceOf(chatId).ChangesSentMessages) return null;
         MessageActionOptions offer;
         try { offer = await owner.GetOptionsAsync(chatId, messageId, cancellationToken).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new SendException(false, "The request was canceled."); }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested) { throw new SendException(false, $"The request was canceled."); }
         catch (Exception) { throw new SendException(false, refusal); }
         if (!allows(offer)) throw new SendException(false, refusal);
         // Asked of the service only from here: a cancellation that came while the offer was read has still asked
         // nothing.
-        if (cancellationToken.IsCancellationRequested) throw new SendException(false, "The request was canceled.");
+        if (cancellationToken.IsCancellationRequested) throw new SendException(false, $"The request was canceled.");
         return offer;
     }
 

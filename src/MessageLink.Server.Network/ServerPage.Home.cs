@@ -107,7 +107,7 @@ internal sealed partial class ServerPage
         "files_delete_failed" => "The server couldn't delete some of the files. Try again.",
         "files_limit" => "Saved.",
         _ when done.StartsWith(AccountRefusedDone, StringComparison.Ordinal) && MessageLink.App.Services.AccountRefusedException.FromWord(done[AccountRefusedDone.Length..]) is { } refusal
-            => MessageLink.App.Services.AccountRefusedException.Sentence(refusal),
+            => MessageLink.App.Services.AccountRefusedException.SentenceOf(refusal),
         _ => TailnetNotice(done),
     };
 

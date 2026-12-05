@@ -114,7 +114,7 @@ internal static class RemoteSignInChecks
             lock (SignIns) SignIns.Add((new Dictionary<string, string>(cookies, StringComparer.Ordinal), asNewDevice));
             pairingEmoji.Report("🙂");
             if (Hold is { } hold) await hold.Task.WaitAsync(cancellationToken);
-            if (Refuse) throw new BackendException(BackendFailure.AuthenticationRequired, "refused");
+            if (Refuse) throw new BackendException(BackendFailure.AuthenticationRequired, $"refused");
         }
         public GoogleSimChip? SimFor(string? chatId) => null;
         public Task SetHistoryIndexingAsync(bool enabled, CancellationToken cancellationToken = default) => Task.CompletedTask;

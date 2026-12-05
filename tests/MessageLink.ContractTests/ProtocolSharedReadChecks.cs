@@ -1580,7 +1580,7 @@ internal static class ProtocolSharedReadChecks
         public async Task<StatePutResult> PutAsync(StatePutParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default)
         {
             if (!request.Writes.Any(write => write.Key == ReadHereKey)) return await inner.PutAsync(request, protocol, cancellationToken);
-            if (Fail) throw new BackendException(BackendFailure.Unavailable, "The host cannot take it now.");
+            if (Fail) throw new BackendException(BackendFailure.Unavailable, $"The host cannot take it now.");
             if (Volatile.Read(ref hold) is { } held) await held.Task.WaitAsync(cancellationToken);
             var result = await inner.PutAsync(request, protocol, cancellationToken);
             Interlocked.Exchange(ref Answered, null)?.Invoke();

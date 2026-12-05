@@ -38,7 +38,7 @@ internal sealed partial class GoogleMessagesBackend
     {
         if (!GoneFromList(chatId)) return;
         GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=not_sent reason=not_listed");
-        throw new SendException(false, GoneFromListWords);
+        throw new SendException(false, Sentence.Of(GoneFromListWords));
     }
 
     // Right after a restart the saved rows may not be here yet, and without them a conversation hidden before the

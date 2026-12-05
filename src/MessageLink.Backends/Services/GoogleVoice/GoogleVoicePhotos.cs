@@ -16,7 +16,7 @@ internal static partial class GoogleVoicePhotos
 
     public static async Task<(byte[] Bytes, string MimeType)> PrepareAsync(AttachmentFile file, IPhotoReencoder reencoder, CancellationToken cancellationToken)
     {
-        if (Refusal(file) is { } reason) throw new InvalidOperationException(reason);
+        if (Refusal(file) is { } reason) throw new SendException(false, reason);
         byte[] original;
         await using (var stream = await file.OpenRead(cancellationToken))
         using (var copy = new MemoryStream())
@@ -39,14 +39,14 @@ internal static partial class GoogleVoicePhotos
             // animation rather than going with whatever it carries.
             GoogleVoiceLog.Write($"voice photo metadata stripped=no kind={mime[6..]} reencoding=yes");
         }
-        else if (mime == "image/gif") throw new InvalidOperationException("Google Voice sends GIFs up to 2 MB.");
+        else if (mime == "image/gif") throw new SendException(false, $"Google Voice sends GIFs up to 2 MB.");
         IDecodedPhoto? decoded;
         try { decoded = await reencoder.DecodeAsync(original, 64_000_000, cancellationToken); }
         // A TIFF is never sent as it is, and the Linux server's decoder (Skia) cannot read one at all, so say what to
         // do rather than that it failed.
         catch (Exception failure) when (mime == "image/tiff" && failure is not OperationCanceledException)
-        { throw new InvalidOperationException(TiffUnreadable); }
-        using var photo = decoded ?? throw new InvalidOperationException("That photo is too large to prepare.");
+        { throw new SendException(false, Sentence.Of(TiffUnreadable)); }
+        using var photo = decoded ?? throw new SendException(false, $"That photo is too large to prepare.");
         var longEdge = Math.Max(photo.Width, photo.Height);
         foreach (var edge in LongEdges.Prepend(longEdge).Where(edge => edge <= longEdge).Distinct())
         {
@@ -56,6 +56,6 @@ internal static partial class GoogleVoicePhotos
             GoogleVoiceLog.Write($"voice photo reencoded metadata=none scaled={(edge < longEdge ? "yes" : "no")}");
             return (jpeg, "image/jpeg");
         }
-        throw new InvalidOperationException("That photo could not be made small enough for Google Voice.");
+        throw new SendException(false, $"That photo could not be made small enough for Google Voice.");
     }
 }

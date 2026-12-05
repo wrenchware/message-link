@@ -78,7 +78,7 @@ internal static class VideoStillChecks
     private static async Task TransientAsync()
     {
         using var world = new World();
-        foreach (Exception failure in new Exception[] { new BackendException(BackendFailure.NotReady, "not connected"), new IOException("network"), new TimeoutException() })
+        foreach (Exception failure in new Exception[] { new BackendException(BackendFailure.NotReady, $"not connected"), new IOException("network"), new TimeoutException() })
         {
             try { await world.Stills.ReadAsync(Google, _ => throw failure, CancellationToken.None); throw new InvalidOperationException("expected a failure"); }
             catch (Exception caught) when (caught == failure) { }
@@ -143,7 +143,7 @@ internal static class VideoStillChecks
         // Over the provider's size limit is permanent too.
         using (var world = new World())
         {
-            await ExpectUnavailableAsync(() => world.Stills.ReadAsync(Google, _ => throw new BackendException(BackendFailure.Unsupported, "too big"), CancellationToken.None));
+            await ExpectUnavailableAsync(() => world.Stills.ReadAsync(Google, _ => throw new BackendException(BackendFailure.Unsupported, $"too big"), CancellationToken.None));
             Check(world.Extractions == 0 && world.Log.Single().Contains("source=none"), "unsupported size is none");
         }
         // A voice video's lines say so, and never the clip.

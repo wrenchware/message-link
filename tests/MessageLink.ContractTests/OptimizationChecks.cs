@@ -87,7 +87,7 @@ internal static class OptimizationChecks
             guarded.Permission = decision.Task;
             var recheck = draft.RefreshPermissionAsync();
             Check(draft.IsChecking && draft.IsLive && guarded.Sends == 0, "Reconnect waits for a fresh permission before resuming a queued send");
-            decision.SetResult(new(false, "Synthetic refusal"));
+            decision.SetResult(new(false, $"Synthetic refusal"));
             await recheck;
             Check(guarded.Sends == 0 && draft.Text.Length > 0, "A refusal keeps the draft without submitting it");
         }
@@ -178,7 +178,7 @@ internal static class OptimizationChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chat(chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default)
-        { Permissions.AddOrUpdate(chatId, 1, (_, count) => count + 1); return Permission ?? Task.FromResult(new SendPermission(IsConnected(chatId), "synthetic")); }
+        { Permissions.AddOrUpdate(chatId, 1, (_, count) => count + 1); return Permission ?? Task.FromResult(new SendPermission(IsConnected(chatId), $"synthetic")); }
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Sends++; throw new Exception("No submission is permitted in this fixture"); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new Exception("No pending messages");

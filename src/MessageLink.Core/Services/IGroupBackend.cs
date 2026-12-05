@@ -2,17 +2,17 @@ using MessageLink.Core.Messaging;
 
 namespace MessageLink.Core.Services;
 
-public sealed record GroupOptions(bool Allowed, string Reason, int Minimum = 2, int Maximum = 250,
+public sealed record GroupOptions(bool Allowed, Sentence Reason, int Minimum = 2, int Maximum = 250,
     bool NameAllowed = false, bool NameRequired = false, int NameMinimum = 0, int NameMaximum = 1000)
 {
-    public string? Validate(IReadOnlyList<ContactPerson> people, string accountId, string title)
+    public Sentence? Validate(IReadOnlyList<ContactPerson> people, string accountId, string title)
     {
         if (!Allowed) return Reason;
         if (people.Count < Minimum || people.Count > Maximum) return $"Select {Minimum}–{Maximum} participants.";
         if (people.Any(p => p.AccountId != accountId || p.CannotMessage || p.IsSelf || string.IsNullOrWhiteSpace(p.Id)) || people.Select(p => p.Id).Distinct().Count() != people.Count)
-            return "Choose different people you can message from this account.";
-        if (!NameAllowed && title.Length > 0) return "This service doesn't let you name a group when you create it.";
-        if (NameRequired && string.IsNullOrWhiteSpace(title)) return "Enter a group name.";
+            return $"Choose different people you can message from this account.";
+        if (!NameAllowed && title.Length > 0) return $"This service doesn't let you name a group when you create it.";
+        if (NameRequired && string.IsNullOrWhiteSpace(title)) return $"Enter a group name.";
         if (title.Length > 0 && (title.Length < NameMinimum || title.Length > NameMaximum)) return $"Group names must be {NameMinimum}–{NameMaximum} characters.";
         return null;
     }

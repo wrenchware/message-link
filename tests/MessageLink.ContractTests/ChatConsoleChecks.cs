@@ -483,30 +483,30 @@ internal static partial class ChatConsoleChecks
         Check(Choice().EndsWith(" · their newest message in the list", StringComparison.Ordinal));
 
         // A pending permission queues nothing and says so; a refusal says why; a text too long is not sent.
-        env.Sender.Permission = _ => new SendPermission(false, "Connecting", Pending: true);
+        env.Sender.Permission = _ => new SendPermission(false, $"Connecting", Pending: true);
         await session.SubmitAsync("not yet");
-        env.Sender.Permission = _ => new SendPermission(false, "This conversation is read-only.");
+        env.Sender.Permission = _ => new SendPermission(false, $"This conversation is read-only.");
         await session.SubmitAsync("still no");
-        env.Sender.Permission = _ => new SendPermission(true, "", MaxTextLength: 5);
+        env.Sender.Permission = _ => new SendPermission(true, $"", MaxTextLength: 5);
         await session.SubmitAsync("far too long");
         // In UTF-8 bytes: two emoji are 4 UTF-16 units and 8 bytes.
-        env.Sender.Permission = _ => new SendPermission(true, "", MaxTextLength: 7);
+        env.Sender.Permission = _ => new SendPermission(true, $"", MaxTextLength: 7);
         await session.SubmitAsync("😀😀");
         Check(env.Sender.Sends == 1 && env.Outbox.ForChat(bob.Id).Count == 0);
         var bodies = Bodies(session);
         Check(bodies.Contains("Not sent: Messenger is still connecting. Nothing was queued.") && bodies.Contains("Not sent: This conversation is read-only.") &&
             bodies.Count(body => body == "Not sent: that's longer than Messenger allows.") == 2);
-        env.Sender.Permission = _ => new SendPermission(true, "");
+        env.Sender.Permission = _ => new SendPermission(true, $"");
 
         // An unknown outcome is said once and never resent.
-        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(true, "The helper stopped."));
+        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(true, $"The helper stopped."));
         await session.SubmitAsync("maybe");
         await Until(() => Lines(session).Any(l => l.Line.Body == "You → Bob: maybe" && l.SendState == ConsoleSendState.Unknown));
         // Fixed: a second unknown-outcome note that should not be printed has no event to wait for, only time for it to appear.
         await Task.Delay(300);
         Check(env.Sender.Sends == 2 && Bodies(session).Count(b => b == "Outcome unknown. Check the conversation (/msgs) before sending again.") == 1);
         // A refusal says so, and Up brings the text back.
-        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(false, "Refused by the network"));
+        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(false, $"Refused by the network"));
         await session.SubmitAsync("refuse me");
         await Until(() => Lines(session).Any(l => l.Line.Body == "You → Bob: refuse me" && l.SendState == ConsoleSendState.NotSent));
         Check(Bodies(session).Contains("Not sent: Refused by the network. Press Up to get the text back.") && session.HistoryUp("") == "refuse me");
@@ -810,7 +810,7 @@ internal static partial class ChatConsoleChecks
         await session.SubmitAsync("/SENTINEL-TEXT");
         await session.SubmitAsync("/events SENTINEL-TEXT");
         await session.SubmitAsync("/status"); await session.SubmitAsync("/exit"); await session.SubmitAsync("/help"); await session.SubmitAsync("/clear");
-        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(true, "SENTINEL-TEXT"));
+        env.Sender.Next = _ => Task.FromException<SendReceipt>(new SendException(true, $"SENTINEL-TEXT"));
         await session.SubmitAsync("/w SENTINEL-NAME SENTINEL-TEXT");
         await Until(() => Lines(session).Any(l => l.SendState == ConsoleSendState.Unknown));
         string[] logs;
@@ -1107,7 +1107,7 @@ internal static partial class ChatConsoleChecks
     {
         public int Sends, Permissions, Resolves;
         public readonly List<string> SentTo = [];
-        public Func<string, SendPermission> Permission { get; set; } = _ => new SendPermission(true, "");
+        public Func<string, SendPermission> Permission { get; set; } = _ => new SendPermission(true, $"");
         public Func<string, Task<SendReceipt>> Next { get; set; } = chatId => Task.FromResult(new SendReceipt(chatId, "pending"));
         // A permission check that has not answered yet, as Google's does while it asks the helper.
         public Func<string, Task>? Hold { get; set; }

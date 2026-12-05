@@ -194,7 +194,7 @@ internal sealed partial class GoogleMessagesBackend
                 result = await connection.CallAsync(method, parameters, timeout.Token, skipIfBusy: true);
             }
             catch (InvalidOperationException ex) { throw GoogleReadFailure.Map(ex.Message); }
-            catch (Exception ex) when (ex is not BackendException) { throw new BackendException(BackendFailure.Unavailable, "Couldn't search Google Messages history just now. Try again."); }
+            catch (Exception ex) when (ex is not BackendException) { throw new BackendException(BackendFailure.Unavailable, $"Couldn't search Google Messages history just now. Try again."); }
             if (result.ValueKind == JsonValueKind.Object && result.TryGetProperty("skipped", out var skipped) && skipped.ValueKind == JsonValueKind.True)
             { await Task.Delay(TimeSpan.FromSeconds(1), token); continue; }
             return result;

@@ -57,7 +57,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     private GoogleVoiceAccount AccountFor(string key) =>
         accounts.Accounts.FirstOrDefault(account => account.Key == key && account.IsConnected)
         ?? throw new BackendException(accounts.Accounts.Any(account => account.Key == key) ? BackendFailure.NotReady : BackendFailure.Unavailable,
-            "This Google Voice account isn't connected. Check Google Voice in Settings.");
+            $"This Google Voice account isn't connected. Check Google Voice in Settings.");
 
     // One account's first page, read once for every caller that missed the cache meanwhile (GoogleVoiceChatReads). The
     // helper finishes a list read even when its caller gives up (ui.chats is not a cancellable read), so the shared
@@ -194,12 +194,12 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             if (result.Deserialize<VoiceChat>(Json) is { } found && GoogleVoiceModels.Map(holder.Key, found, holder.Number) is { } mapped && mapped.Id == chatId)
                 return chats.GetOrAdd(chatId, mapped);
         }
-        throw new BackendException(BackendFailure.Unavailable, "That Google Voice conversation isn't among the recent ones yet.");
+        throw new BackendException(BackendFailure.Unavailable, $"That Google Voice conversation isn't among the recent ones yet.");
     }
 
     public async Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, $"Not a Google Voice conversation.");
         var account = AccountFor(key);
         var result = await account.CallAsync("ui.messages", new { chatId = native, count = PageSize, before = olderThan ?? "" }, cancellationToken);
         var page = result.Deserialize<VoicePage>(Json) ?? new VoicePage([], null);
@@ -212,13 +212,13 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 
     public async Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken)
     {
-        var accountId = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, "Not a Google Voice conversation.");
+        var accountId = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, $"Not a Google Voice conversation.");
         _ = AccountFor(accountId.Key);
         if (messages.TryGetValue(messageId, out var known) && known.ChatId == chatId) return known;
         var page = await GetMessagesAsync(chatId, null, cancellationToken);
         // Concurrent history reads can churn the cache; this authoritative page still resolves the lookup.
         return page.Items.FirstOrDefault(message => message.Id == messageId && message.ChatId == chatId) is { } found ? found
-            : throw new BackendException(BackendFailure.Unavailable, "That Google Voice message isn't in the recent history.");
+            : throw new BackendException(BackendFailure.Unavailable, $"That Google Voice message isn't in the recent history.");
     }
 
     // The cache half of ResolveMessageAsync alone: a miss reads no history.
@@ -233,7 +233,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 
     public async Task MarkReadAsync(string chatId, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new BackendException(BackendFailure.InvalidResponse, $"Not a Google Voice conversation.");
         var account = AccountFor(key);
         try
         {
@@ -266,14 +266,14 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 
     public Task<SendPermission> GetSendPermissionAsync(string chatId)
     {
-        if (GoogleVoiceModels.Parse(chatId) is not { } id) return Task.FromResult(new SendPermission(false, "Not a Google Voice conversation."));
+        if (GoogleVoiceModels.Parse(chatId) is not { } id) return Task.FromResult(new SendPermission(false, $"Not a Google Voice conversation."));
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == id.Key);
         return Task.FromResult(account switch
         {
-            null => new SendPermission(false, "Sign in to this Google Voice account in Settings to send messages."),
-            _ when CallHistoryOnly(chatId) => new SendPermission(false, CallHistoryReason),
-            { IsConnected: false } => new SendPermission(false, "Connecting to Google Voice…", Pending: true),
-            _ => new SendPermission(true, "", MaxTextLength),
+            null => new SendPermission(false, $"Sign in to this Google Voice account in Settings to send messages."),
+            _ when CallHistoryOnly(chatId) => new SendPermission(false, Sentence.Of(CallHistoryReason)),
+            { IsConnected: false } => new SendPermission(false, $"Connecting to Google Voice…", Pending: true),
+            _ => new SendPermission(true, $"", MaxTextLength),
         });
     }
 
@@ -285,11 +285,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // libgv's own retries for sends). The text is never logged.
     public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
-        if (CallHistoryOnly(chatId)) throw new SendException(false, CallHistoryReason);
-        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That's longer than Google Voice allows.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
+        if (CallHistoryOnly(chatId)) throw new SendException(false, Sentence.Of(CallHistoryReason));
+        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, $"That's longer than Google Voice allows.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
-            ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
+            ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         GoogleVoiceLog.Write($"send account={GoogleVoiceLog.Tag(key)} length={text.Length}");
         JsonElement result;
         try { result = await account.CallAsync("ui.sendText", new { chatId = native, text }, cancellationToken); }
@@ -319,18 +319,18 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     private readonly SemaphoreSlim uploads = new(1, 1);
     public async Task<SendReceipt> SendPhotoAsync(string chatId, AttachmentFile file, string? caption, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
         var permission = await GetPhotoPermissionAsync(chatId, file);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
-        if (caption is not null && !TextLimit.Fits(caption, MaxTextLength)) throw new SendException(false, "That caption is longer than Google Voice allows.");
+        if (caption is not null && !TextLimit.Fits(caption, MaxTextLength)) throw new SendException(false, $"That caption is longer than Google Voice allows.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
-            ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
+            ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         byte[] bytes;
         string mime;
         try { (bytes, mime) = await GoogleVoicePhotos.PrepareAsync(file, photos, cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException refusal) { throw new SendException(false, refusal.Message); }
-        catch (Exception) { throw new SendException(false, "That photo couldn't be prepared for Google Voice. It wasn't sent."); }
+        catch (SendException) { throw; }
+        catch (Exception) { throw new SendException(false, $"That photo couldn't be prepared for Google Voice. It wasn't sent."); }
         await uploads.WaitAsync(cancellationToken);
         var submitted = false;
         try
@@ -360,7 +360,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         }
         catch (Exception)
         {
-            throw new SendException(submitted, submitted ? ExplainSend("") : "That photo couldn't be handed to Google Voice. It wasn't sent.");
+            throw new SendException(submitted, submitted ? ExplainSend("") : Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."));
         }
         finally { uploads.Release(); }
     }
@@ -368,33 +368,33 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // Only these answers mean the text certainly did not leave; anything else may have reached Google.
     internal static bool SendOutcomeUnknown(string code) => code is not ("send_rejected" or "auth_required" or "invalid_input" or "login_required");
 
-    internal static string ExplainSend(string code) => code switch
+    internal static Sentence ExplainSend(string code) => code switch
     {
-        "send_rejected" => "Google Voice didn't accept this message.",
-        "auth_required" => "Google Voice needs you to sign in again in Settings. The message wasn't sent.",
-        "invalid_input" => "This message can't be sent with Google Voice.",
-        "login_required" => "Google Voice isn't connected. The message wasn't sent.",
-        _ => "Google Voice didn't confirm the message. Check the conversation before sending it again.",
+        "send_rejected" => Sentence.Of("Google Voice didn't accept this message."),
+        "auth_required" => Sentence.Of("Google Voice needs you to sign in again in Settings. The message wasn't sent."),
+        "invalid_input" => Sentence.Of("This message can't be sent with Google Voice."),
+        "login_required" => Sentence.Of("Google Voice isn't connected. The message wasn't sent."),
+        _ => Sentence.Of("Google Voice didn't confirm the message. Check the conversation before sending it again."),
     };
 
     // Archiving changes only this account, with the thread-attributes request that marks a conversation read.
     public async Task<ChatSummary> SetArchivedAsync(string chatId, bool archived, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
-            ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
+            ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         try { await account.CallAsync("ui.updateChat", new { chatId = native, archived }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
         catch (InvalidOperationException failure) when (failure.Message is "update_failed" or "auth_required" or "invalid_input" or "login_required")
         {
             GoogleVoiceLog.Write($"archive refused reason={failure.Message}");
             throw new SendException(false, failure.Message == "auth_required"
-                ? "Google Voice needs you to sign in again in Settings." : "Google Voice would not change that conversation.");
+                ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : Sentence.Of("Google Voice would not change that conversation."));
         }
         catch (Exception failure)
         {
             GoogleVoiceLog.Write($"archive unknown reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(true, "The archive result is unknown. Refresh chats before trying again.");
+            throw new SendException(true, $"The archive result is unknown. Refresh chats before trying again.");
         }
         GoogleVoiceLog.Write($"archive account={GoogleVoiceLog.Tag(key)} archived={archived}");
         var chat = await GetChatAsync(chatId, cancellationToken);
@@ -405,21 +405,21 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // Removing spam changes only this account. The app deliberately does not expose the inverse operation.
     public async Task<ChatSummary> RemoveSpamAsync(string chatId, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
-            ?? throw new SendException(false, "Google Voice isn't connected. Check Google Voice in Settings.");
+            ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         try { await account.CallAsync("ui.updateChat", new { chatId = native, spam = false }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
         catch (InvalidOperationException failure) when (failure.Message is "update_failed" or "auth_required" or "invalid_input" or "login_required")
         {
             GoogleVoiceLog.Write($"not spam refused reason={failure.Message}");
             throw new SendException(false, failure.Message == "auth_required"
-                ? "Google Voice needs you to sign in again in Settings." : "Google Voice would not remove that conversation from spam.");
+                ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : Sentence.Of("Google Voice would not remove that conversation from spam."));
         }
         catch (Exception failure)
         {
             GoogleVoiceLog.Write($"not spam unknown reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(true, "The Not spam result is unknown. Refresh chats before trying again.");
+            throw new SendException(true, $"The Not spam result is unknown. Refresh chats before trying again.");
         }
         GoogleVoiceLog.Write($"not spam account={GoogleVoiceLog.Tag(key)} accepted");
         var chat = await GetChatAsync(chatId, cancellationToken);
@@ -433,7 +433,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // deletion is announced, so nothing reading in reaction to it finds the old summary.
     public async Task DeleteChatAsync(string chatId, CancellationToken cancellationToken)
     {
-        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, "Not a Google Voice conversation.");
+        var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
             ?? throw new SendException(false, GoogleVoiceModels.ExplainDelete("not_connected"));
         GoogleVoiceLog.Write($"delete account={GoogleVoiceLog.Tag(key)}");
@@ -460,7 +460,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     }
 
     // What Google Voice itself cannot do, and what is not built here yet, refused by name.
-    public static Exception Refused(string reason) => new SendException(false, reason);
+    public static Exception Refused(Sentence reason) => new SendException(false, reason);
 
     public bool CanSave(MessageAttachment attachment) =>
         GoogleVoiceModels.ParseMedia(attachment.Id) is { } media && accounts.Accounts.Any(account => account.Key == media.Key && account.IsConnected);
@@ -474,7 +474,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 
     public async Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken)
     {
-        var (key, id) = GoogleVoiceModels.ParseMedia(attachment.Id) ?? throw new BackendException(BackendFailure.InvalidResponse, "Not a Google Voice attachment.");
+        var (key, id) = GoogleVoiceModels.ParseMedia(attachment.Id) ?? throw new BackendException(BackendFailure.InvalidResponse, $"Not a Google Voice attachment.");
         var account = AccountFor(key);
         var offset = 0;
         var size = -1;

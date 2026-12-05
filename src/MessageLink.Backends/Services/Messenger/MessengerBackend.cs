@@ -672,7 +672,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // history.
     public async Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to delete conversations.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to delete conversations.");
         try
         {
             await started.CallAsync("ui.deleteChat", new { chatId = Models.Native(chatId) }, cancellationToken);
@@ -780,9 +780,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         var known = chats.FirstOrDefault(chat => chat.Id == native)
             // While Messenger is still connecting, a conversation missing from the known list is not yet a reason to
             // send the user to Settings: its readiness event reads the list and the conversation again.
-            ?? throw (refused ? new MessageLink.Core.Backend.NoSuchChatException(notLoaded)
-                : IsConnected ? new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, notLoaded)
-                : NotConnected(notLoaded));
+            ?? throw (refused ? new MessageLink.Core.Backend.NoSuchChatException(Sentence.Of(notLoaded))
+                : IsConnected ? new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, Sentence.Of(notLoaded))
+                : NotConnected(Sentence.Of(notLoaded)));
         return Models.Map(known);
     }
 
@@ -793,12 +793,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         // Disconnected is not an authoritative empty conversation. Returning an empty page here lets the shared
         // history cache replace a valid saved snapshot with nothing during a startup reconnect failure.
         if (!IsConnected || helper is not { } started)
-            throw NotConnected("Connect Messenger in Settings to load this conversation.");
+            throw NotConnected($"Connect Messenger in Settings to load this conversation.");
         var result = await started.CallAsync("ui.messagePage",
             new { chatId = Models.Native(chatId), count = PageSize, before = olderThan ?? "" }, cancellationToken);
         var providerPage = result.Deserialize<MessengerMessagePage>(Json)
             ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable,
-                "Messenger sent back something Message Link couldn't read. Refresh and try again.");
+                $"Messenger sent back something Message Link couldn't read. Refresh and try again.");
         var messages = providerPage.Messages ?? [];
         // The helper reports a restored page as refreshing only until its first background refresh finishes, judged by
         // what it has done rather than by who has read the page.
@@ -820,7 +820,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default)
     {
         if (!IsConnected || helper is not { } started)
-            throw NotConnected("Connect Messenger in Settings to load this conversation.");
+            throw NotConnected($"Connect Messenger in Settings to load this conversation.");
         var result = await started.CallAsync("ui.messageWindow", new
         {
             chatId = Models.Native(chatId),
@@ -830,7 +830,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }, cancellationToken);
         var window = result.Deserialize<MessengerMessageWindow>(Json)
             ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable,
-                "Messenger sent back something Message Link couldn't read. Refresh and try again.");
+                $"Messenger sent back something Message Link couldn't read. Refresh and try again.");
         var messages = window.Messages ?? [];
         MessengerLog.Write($"history window chat={MessengerLog.Tag(chatId)} older={older} newer={newer} returned={messages.Length} " +
             $"more_older={window.MoreOlder} more_newer={window.MoreNewer}");
@@ -887,15 +887,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // A helper still starting, or a saved session that is about to reconnect, is worth waiting for: its readiness event
     // repairs what failed. Signed out, stopped for a sign-in, closing, or given up (its Health, the one rule for it), the
     // user has to act instead.
-    private MessageLink.Core.Backend.BackendException NotConnected(string message) =>
+    private MessageLink.Core.Backend.BackendException NotConnected(Sentence message) =>
         helper is not null || !Helper.IsClosing && Health.State == AccountHealthState.Reconnecting
-            ? new(MessageLink.Core.Backend.BackendFailure.NotReady, "Messenger is reconnecting.")
+            ? new(MessageLink.Core.Backend.BackendFailure.NotReady, $"Messenger is reconnecting.")
             : new(MessageLink.Core.Backend.BackendFailure.Unavailable, message);
 
     public async Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default)
     {
         if (!IsConnected || helper is not { } started)
-            throw NotConnected("Connect Messenger in Settings to load this media.");
+            throw NotConnected($"Connect Messenger in Settings to load this media.");
         var id = Models.NativeMedia(attachment);
         var offset = 0;
         var size = -1;
@@ -924,7 +924,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private async Task<SendReceipt> SendTextCoreAsync(string chatId, string text, string? replyTo, CancellationToken cancellationToken)
     {
         MessengerLog.Write($"send chat={MessengerLog.Tag(chatId)} length={text.Length} reply={replyTo is not null} connected={helper is not null} {MessageLink.Presentation.Services.TypingPings.Shared.Field(chatId)}");
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to send messages.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send messages.");
         ThrowIfRestarting();
         JsonElement result;
         try
@@ -942,12 +942,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"send refused: {MessengerFailure.Code(failure)}");
             throw new SendException(MessengerFailure.IsUnknown(failure.Message), MessengerFailure.Explain(failure.Message));
         }
-        catch (Exception) { MessengerLog.Write("send failed in transport"); throw new SendException(true, "Messenger did not confirm the message."); }
+        catch (Exception) { MessengerLog.Write("send failed in transport"); throw new SendException(true, $"Messenger did not confirm the message."); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id))
         {
             MessengerLog.Write("send returned no message id");
-            throw new SendException(true, "Messenger did not confirm the message.");
+            throw new SendException(true, $"Messenger did not confirm the message.");
         }
         MessengerLog.Write($"send accepted message={MessengerLog.Tag(id)}");
         return new(chatId, Models.Qualify(id));
@@ -1020,8 +1020,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Nothing is ever retried: an edit or an unsend whose outcome is unknown stays unknown, the same rule sending has.
     public async Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
     {
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to edit messages.");
-        if (string.IsNullOrWhiteSpace(text)) throw new SendException(false, "An edited message still needs words.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to edit messages.");
+        if (string.IsNullOrWhiteSpace(text)) throw new SendException(false, $"An edited message still needs words.");
         try
         {
             await started.CallAsync("ui.editMessage", new
@@ -1040,7 +1040,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
     {
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to remove messages.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to remove messages.");
         try
         {
             await started.CallAsync("ui.deleteMessage", new
@@ -1057,15 +1057,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
     }
 
-    private static string MutationReason(string code, bool edit) => code switch
+    private static Sentence MutationReason(string code, bool edit) => code switch
     {
-        "read_only" => MessagingRouter.EditRefusal,
-        "not_yours" => edit ?"Only your own messages can be edited." : "Only your own messages can be taken back for everyone.",
-        "message_unavailable" => "That message is no longer loaded.",
-        "edit_rejected" => "Facebook refused the edit. It may be too old to change.",
-        "delete_me_only_unsupported" => "An end-to-end encrypted conversation has no way to hide a message from you alone. It can only be taken back for everyone.",
-        "e2ee_off" => "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to change messages in it.",
-        "e2ee_offline" => "The encrypted connection is not up, so nothing was changed. It will work once Messenger reconnects.",
+        "read_only" => Sentence.Of(MessagingRouter.EditRefusal),
+        "not_yours" => edit ?Sentence.Of("Only your own messages can be edited.") : Sentence.Of("Only your own messages can be taken back for everyone."),
+        "message_unavailable" => Sentence.Of("That message is no longer loaded."),
+        "edit_rejected" => Sentence.Of("Facebook refused the edit. It may be too old to change."),
+        "delete_me_only_unsupported" => Sentence.Of("An end-to-end encrypted conversation has no way to hide a message from you alone. It can only be taken back for everyone."),
+        "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to change messages in it."),
+        "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so nothing was changed. It will work once Messenger reconnects."),
         _ => MessengerFailure.Explain(code),
     };
 
@@ -1075,7 +1075,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
     {
         ReactionKey.EnsureAddable(reaction, remove);
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to react to messages.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to react to messages.");
         JsonElement result;
         try
         {
@@ -1093,14 +1093,14 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"react refused: {MessengerFailure.Code(failure)}");
             throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
             {
-                "react_rejected" => "Facebook refused the reaction.",
-                "reaction_unavailable" => "That message is no longer loaded, so it cannot be reacted to.",
+                "react_rejected" => Sentence.Of("Facebook refused the reaction."),
+                "reaction_unavailable" => Sentence.Of("That message is no longer loaded, so it cannot be reacted to."),
                 _ => MessengerFailure.Explain(failure.Message),
             });
         }
-        catch (Exception) { throw new SendException(true, "Messenger did not confirm the reaction."); }
+        catch (Exception) { throw new SendException(true, $"Messenger did not confirm the reaction."); }
         if (!result.TryGetProperty("outcome", out var outcome) || outcome.GetString() != "accepted")
-            throw new SendException(true, "Reaction outcome is unknown. Check the message before trying again.");
+            throw new SendException(true, $"Reaction outcome is unknown. Check the message before trying again.");
         MessengerLog.Write($"react chat={MessengerLog.Tag(chatId)} remove={remove}");
     }
 
@@ -1108,11 +1108,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public async Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
     {
         if (helper is not { } started)
-            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "Messenger is not connected.");
+            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"Messenger is not connected.");
         var result = await started.CallAsync("ui.message",
             new { chatId = Models.Native(chatId), id = Models.Native(messageId) }, cancellationToken);
         var message = result.Deserialize<MessengerMessage>(Json)
-            ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "That message is not loaded.");
+            ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"That message is not loaded.");
         MessengerLog.Write($"resolved chat={MessengerLog.Tag(chatId)} message={MessengerLog.Tag(messageId)}");
         return Models.Map(message);
     }
@@ -1147,19 +1147,19 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     {
         // A restart in progress (Connection health): the composer waits for the new helper rather than sending to the
         // old.
-        if (Helper.IsRestarting) return Task.FromResult(new SendPermission(false, "Messenger is reconnecting…", Pending: true));
+        if (Helper.IsRestarting) return Task.FromResult(new SendPermission(false, $"Messenger is reconnecting…", Pending: true));
         if (helper is null)
-            return Task.FromResult(NotConnected("").Failure == MessageLink.Core.Backend.BackendFailure.NotReady
-                ? new SendPermission(false, "Waiting for Messenger to connect…", Pending: true)
-                : new SendPermission(false, "Connect Messenger in Settings to send messages."));
+            return Task.FromResult(NotConnected($"").Failure == MessageLink.Core.Backend.BackendFailure.NotReady
+                ? new SendPermission(false, $"Waiting for Messenger to connect…", Pending: true)
+                : new SendPermission(false, $"Connect Messenger in Settings to send messages."));
         var native = Models.Native(chatId);
         var known = chats.FirstOrDefault(chat => chat.Id == native);
         var permission = known switch
         {
             { Encrypted: true, ReadOnly: true } => new SendPermission(false,
-                "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to read and reply to it here."),
-            { ReadOnly: true } => new SendPermission(false, "This Messenger conversation cannot be replied to."),
-            _ => new SendPermission(true, "Messenger"),
+                $"This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to read and reply to it here."),
+            { ReadOnly: true } => new SendPermission(false, $"This Messenger conversation cannot be replied to."),
+            _ => new SendPermission(true, $"Messenger"),
         };
         MessengerLog.Write($"permission chat={MessengerLog.Tag(chatId)} known={known is not null} allowed={permission.Allowed}");
         return Task.FromResult(permission);
@@ -1173,13 +1173,13 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private SendPermission FilePermission(string chatId)
     {
-        if (helper is null) return new(false, "Connect Messenger in Settings to send files.");
+        if (helper is null) return new(false, $"Connect Messenger in Settings to send files.");
         var known = chats.FirstOrDefault(chat => chat.Id == Models.Native(chatId));
         // An encrypted conversation this computer is not registered for cannot be replied to at all, in words or files.
         if (known is { Encrypted: true, ReadOnly: true }) return new(false,
-            "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it.");
-        if (known is { ReadOnly: true }) return new(false, "This Messenger conversation cannot be replied to.");
-        return new(true, "Messenger");
+            $"This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it.");
+        if (known is { ReadOnly: true }) return new(false, $"This Messenger conversation cannot be replied to.");
+        return new(true, $"Messenger");
     }
 
     public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default)
@@ -1199,13 +1199,13 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     public async Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
     {
-        if (!CanSendBatch(chatId, files)) throw new SendException(false, "Messenger can group two to ten still photos at a time.");
+        if (!CanSendBatch(chatId, files)) throw new SendException(false, $"Messenger can group two to ten still photos at a time.");
         foreach (var file in files)
         {
             var permission = await GetFilePermissionAsync(chatId, file, cancellationToken);
             if (!permission.Allowed) throw new SendException(false, permission.Reason);
         }
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to send photos.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send photos.");
         ThrowIfRestarting();
         await transfers.WaitAsync(cancellationToken).ConfigureAwait(false);
         var submitted = false;
@@ -1242,15 +1242,15 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 files = files.Select(file => new { name = Path.GetFileName(file.Name), mime = file.MimeType }).ToArray(),
             }, cancellationToken).ConfigureAwait(false);
             var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
-            if (outcome != "accepted") throw new SendException(true, "Messenger did not confirm the photo set. Check the conversation before sending it again.");
+            if (outcome != "accepted") throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-            if (string.IsNullOrEmpty(id)) throw new SendException(true, "Messenger did not confirm the photo set. Check the conversation before sending it again.");
+            if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
             MessengerLog.Write($"sendMediaBatch accepted message={MessengerLog.Tag(id)} count={files.Count}");
             var ids = result.TryGetProperty("ids", out var batchIds) && batchIds.ValueKind == JsonValueKind.Array
                 ? batchIds.EnumerateArray().Select(value => value.GetString()).OfType<string>()
                     .Where(value => !string.IsNullOrWhiteSpace(value)).Select(Models.Qualify).ToArray() : null;
             if (ids is not null && (ids.Length != files.Count || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length))
-                throw new SendException(true, "Messenger did not confirm every photo in the set. Check the conversation before sending it again.");
+                throw new SendException(true, $"Messenger did not confirm every photo in the set. Check the conversation before sending it again.");
             return new(chatId, Models.Qualify(id), ids);
         }
         catch (SendException) { throw; }
@@ -1260,18 +1260,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)}");
             throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
             {
-                "e2ee_off" => "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send photos to it.",
-                "e2ee_offline" => "The encrypted connection is not up, so the photos were not sent. They will work once Messenger reconnects.",
-                "upload_failed" => "Messenger could not upload the photo set. Nothing was sent.",
-                "send_rejected" => "Facebook refused the photo set. Its size or image kinds may not be allowed.",
+                "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send photos to it."),
+                "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the photos were not sent. They will work once Messenger reconnects."),
+                "upload_failed" => Sentence.Of("Messenger could not upload the photo set. Nothing was sent."),
+                "send_rejected" => Sentence.Of("Facebook refused the photo set. Its size or image kinds may not be allowed."),
                 _ => MessengerFailure.Explain(failure.Message),
             });
         }
         catch (Exception)
         {
             throw new SendException(submitted, submitted
-                ? "The photo set's outcome is unknown. Check the conversation before sending it again."
-                : "The photo set was not sent. Check the files and connection, then try again.");
+                ? Sentence.Of("The photo set's outcome is unknown. Check the conversation before sending it again.")
+                : Sentence.Of("The photo set was not sent. Check the files and connection, then try again."));
         }
         finally
         {
@@ -1287,8 +1287,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         var permission = await GetFilePermissionAsync(chatId, file, cancellationToken);
         if (!permission.Allowed) throw new SendException(false, permission.Reason);
         if (!string.IsNullOrWhiteSpace(caption) && !(await GetCaptionSupportAsync(chatId, file, cancellationToken)).Supported)
-            throw new SendException(false, "Send the text as a separate message: Facebook doesn't show captions in encrypted conversations.");
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings to send files.");
+            throw new SendException(false, $"Send the text as a separate message: Facebook doesn't show captions in encrypted conversations.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send files.");
         ThrowIfRestarting();
         await transfers.WaitAsync(cancellationToken);
         // Until the bytes are all across, nothing has been sent and saying so is safe. After that the outcome is
@@ -1325,10 +1325,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             }, cancellationToken);
             var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
             if (outcome != "accepted")
-                throw new SendException(true, "Messenger did not confirm the file. Check the conversation before sending it again.");
+                throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
             if (string.IsNullOrEmpty(id))
-                throw new SendException(true, "Messenger did not confirm the file. Check the conversation before sending it again.");
+                throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
             MessengerLog.Write($"sendMedia accepted message={MessengerLog.Tag(id)}");
             return new(chatId, Models.Qualify(id));
         }
@@ -1339,18 +1339,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)}");
             throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
             {
-                "media_encrypted_unsupported" => EncryptedNotYet,
-                "e2ee_off" => "This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it.",
-                "e2ee_offline" => "The encrypted connection is not up, so the file was not sent. It will work once Messenger reconnects.",
-                "send_rejected" => "Facebook refused the file. Its size or kind may not be allowed.",
+                "media_encrypted_unsupported" => Sentence.Of(EncryptedNotYet),
+                "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it."),
+                "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the file was not sent. It will work once Messenger reconnects."),
+                "send_rejected" => Sentence.Of("Facebook refused the file. Its size or kind may not be allowed."),
                 _ => MessengerFailure.Explain(failure.Message),
             });
         }
         catch (Exception)
         {
             throw new SendException(submitted, submitted
-                ? "The file's outcome is unknown. Check the conversation before sending it again."
-                : "That file could not be prepared. It was not sent.");
+                ? Sentence.Of("The file's outcome is unknown. Check the conversation before sending it again.")
+                : Sentence.Of("That file could not be prepared. It was not sent."));
         }
         finally { transfers.Release(); }
     }

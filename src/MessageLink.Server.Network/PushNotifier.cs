@@ -98,7 +98,7 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
         {
             if (!FirebaseTransport.Packages.Contains(registration.Package) || setup.Offer.Apps?.Any(app => app.Package == registration.Package) == true) throw Invalid();
             if (!await registry.SetMissingAsync(deviceId, registration.Package, (time ?? TimeProvider.System).GetUtcNow()).ConfigureAwait(false))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, "This device is no longer paired."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, $"This device is no longer paired."));
             return;
         }
         byte[] key, auth;
@@ -111,7 +111,7 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
         // Refused for a device removed while it was registering: its connection is being closed.
         if (!await registry.SetAsync(new PushRegistry.Registration(deviceId, registration.Token, registration.Package, key, auth, DateTimeOffset.UtcNow, registration.BackgroundSync,
             registration.Heartbeat)).ConfigureAwait(false))
-            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, "This device is no longer paired."));
+            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, $"This device is no longer paired."));
     }
 
     public Task TestShownAsync(PushTestShownParams shown, CancellationToken cancellationToken = default)
@@ -127,7 +127,7 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
         return Task.FromResult(health.Status(setupNow() is not null, registry, devices?.Invoke() ?? []));
     }
 
-    private static ProtocolException Invalid() => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The push registration is not valid."));
+    private static ProtocolException Invalid() => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The push registration is not valid."));
 }
 
 /// <summary>

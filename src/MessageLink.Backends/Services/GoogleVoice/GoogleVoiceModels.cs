@@ -1,4 +1,5 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.GoogleVoice;
 
@@ -90,15 +91,15 @@ internal static class GoogleVoiceModels
     internal static bool DeleteOutcomeUnknown(string code) => code is not ("delete_rejected" or "auth_required" or "invalid_input"
         or "login_required" or "not_connected" or "request_cancelled" or "unknown_method");
 
-    internal static string ExplainDelete(string code) => code switch
+    internal static Sentence ExplainDelete(string code) => code switch
     {
-        "delete_rejected" => "Google Voice didn't delete this conversation.",
-        "auth_required" => "Google Voice needs you to sign in again in Settings. The conversation wasn't deleted.",
-        "login_required" or "not_connected" => "Google Voice isn't connected. The conversation wasn't deleted.",
-        "invalid_input" => "This conversation can't be deleted with Google Voice.",
-        "request_cancelled" => "The delete was canceled before it reached Google Voice. Nothing was deleted.",
-        "unknown_method" => "This Google Voice connection can't delete conversations. Nothing was deleted.",
-        _ => "Google Voice didn't confirm the delete. Check Google Voice before trying again.",
+        "delete_rejected" => Sentence.Of("Google Voice didn't delete this conversation."),
+        "auth_required" => Sentence.Of("Google Voice needs you to sign in again in Settings. The conversation wasn't deleted."),
+        "login_required" or "not_connected" => Sentence.Of("Google Voice isn't connected. The conversation wasn't deleted."),
+        "invalid_input" => Sentence.Of("This conversation can't be deleted with Google Voice."),
+        "request_cancelled" => Sentence.Of("The delete was canceled before it reached Google Voice. Nothing was deleted."),
+        "unknown_method" => Sentence.Of("This Google Voice connection can't delete conversations. Nothing was deleted."),
+        _ => Sentence.Of("Google Voice didn't confirm the delete. Check Google Voice before trying again."),
     };
 
     // A saved voicemail is named for who left it and when, in local time, so a folder of them sorts and reads well:

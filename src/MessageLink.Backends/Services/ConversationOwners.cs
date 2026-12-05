@@ -182,14 +182,14 @@ internal sealed class UnownedConversations(Action<string> log) : IConversationSe
     private static readonly ServiceTag None = new("", "", HasHelper: false);
     public ServiceTag Tag => None;
 
-    private Exception Refused(string id, string action, string words)
+    private Exception Refused(string id, string action, MessageLink.Core.Services.Sentence words)
     {
         log($"conversation refused owner=none prefix={ServiceTags.LogPrefix(id)} action={action}");
         return new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, words);
     }
-    private Task Fail(string id, string action) => Task.FromException(Refused(id, action, ConversationWords));
-    private Task<T> Fail<T>(string id, string action) => Task.FromException<T>(Refused(id, action, ConversationWords));
-    private Task<T> FailAccount<T>(string accountId, string action) => Task.FromException<T>(Refused(accountId, action, AccountWords));
+    private Task Fail(string id, string action) => Task.FromException(Refused(id, action, MessageLink.Core.Services.Sentence.Of(ConversationWords)));
+    private Task<T> Fail<T>(string id, string action) => Task.FromException<T>(Refused(id, action, MessageLink.Core.Services.Sentence.Of(ConversationWords)));
+    private Task<T> FailAccount<T>(string accountId, string action) => Task.FromException<T>(Refused(accountId, action, MessageLink.Core.Services.Sentence.Of(AccountWords)));
 
     public bool AnyConnected => false;
     public bool IsConnected(string chatId) => false;

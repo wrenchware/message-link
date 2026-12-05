@@ -45,7 +45,7 @@ internal static class ViewFixChecks
         var held = new TaskCompletionSource<SendReceipt>();
         _ = plainOutbox.SendOperationAsync(plain.Chat.Id, "Photo", _ => held.Task, waitForConfirmation: false, attachments: [Photo("draft-plain")]);
         Check(plainHistory.Messages.Single().Body == "" && plainHistory.Messages.Single().Message.Text is null);
-        held.SetException(new SendException(false, "Synthetic rejection"));
+        held.SetException(new SendException(false, $"Synthetic rejection"));
         Console.WriteLine("PASS View fixes: an uncaptioned pending photo still draws no bubble");
 
         await PendingFileShapeAsync("clip.mp4", "video/mp4", "video", "Video · clip.mp4");
@@ -92,7 +92,7 @@ internal static class ViewFixChecks
             attachments: [AttachmentBatchRules.PendingFile("plain-" + kind, name, mime, 2048, null)]);
         var row = plainHistory.Messages.Single();
         Check(row.Body == "" && !row.ShowsBody && row.Message.Text is null && row.Attachments == label + " · 2 KB");
-        held.SetException(new SendException(false, "Synthetic rejection"));
+        held.SetException(new SendException(false, $"Synthetic rejection"));
     }
 
     // A captioned photo that was definitely rejected puts its caption back: into the box, after anything typed since,
@@ -196,8 +196,8 @@ internal static class ViewFixChecks
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Rows.FirstOrDefault(message => message.ChatId == chatId && message.Id == messageId) is { } message ? Task.FromResult(message)
-                : throw new BackendException(BackendFailure.Unavailable, "Synthetic message not yet known");
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "Synthetic"));
+                : throw new BackendException(BackendFailure.Unavailable, $"Synthetic message not yet known");
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"Synthetic"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Never send from a test.");
     }
 }

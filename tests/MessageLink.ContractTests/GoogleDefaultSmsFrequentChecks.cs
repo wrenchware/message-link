@@ -48,7 +48,7 @@ internal static class GoogleDefaultSmsFrequentChecks
 
         // The composer shows a caution as a notice where it would otherwise show the quiet keyboard hint, and still
         // sends.
-        var cautious = new Sender(new SendPermission(true, "", 65536, Caution: GoogleDefaultSmsApp.ComposerNotice));
+        var cautious = new Sender(new SendPermission(true, $"", 65536, Caution: GoogleDefaultSmsApp.ComposerNotice));
         using (var outbox = new Outbox(cautious, []))
         using (var composer = new ComposerViewModel(cautious, outbox) { IsLive = true })
         {
@@ -57,7 +57,7 @@ internal static class GoogleDefaultSmsFrequentChecks
             composer.Text = "words";
             Check(composer.SendCommand.CanExecute(null));
         }
-        var plain = new Sender(new SendPermission(true, "", 65536));
+        var plain = new Sender(new SendPermission(true, $"", 65536));
         using (var outbox = new Outbox(plain, []))
         using (var composer = new ComposerViewModel(plain, outbox) { IsLive = true })
         {

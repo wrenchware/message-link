@@ -62,7 +62,7 @@ internal static class HelperSlotChecks
         foreach (var said in new object?[] { new { protocol = 3 }, new { version = 4 }, new { protocol = "4" }, 4, null })
         {
             var other = new FakeHelper(Hello(said));
-            var refusing = other.Slot("instagram", "instagram-helper", 2, () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, "out of date"), "--app");
+            var refusing = other.Slot("instagram", "instagram-helper", 2, () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, $"out of date"), "--app");
             try { await refusing.StartAsync("instagram:", null, default, None); Check(false, "a hello naming another protocol was accepted: " + JsonSerializer.Serialize(said)); }
             catch (MessageLink.Core.Backend.BackendException refused) { Check(refused.Message == "out of date"); }
             Check(other.Started.Single().Asked.SequenceEqual(["hello"]) && refusing.Current is { } kept);

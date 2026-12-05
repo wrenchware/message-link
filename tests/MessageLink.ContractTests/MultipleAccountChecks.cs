@@ -74,7 +74,7 @@ internal static class MultipleAccountChecks
         Check(discovery.Calls == 1);
         var unstarted = (await pool.SelectForSignInAsync("messenger", "new", default))!;
         await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, unstarted, "messenger",
-            () => throw new BackendException(BackendFailure.Unavailable, "synthetic factory refusal"), default));
+            () => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
         Check(pool.Available.Count == 0 && !pool.RequiresAccountProtocol);
         foreach (var service in new[] { "google", "messenger", "instagram" })
         {
@@ -129,7 +129,7 @@ internal static class MultipleAccountChecks
             await Refused(() => Guard(b)(null, default));
             await Guard(b)(ProviderAccounts.Identity(service, "202"), default);
             await Refused(() => MessageLink.Server.Linux.LinuxServerStartup.WithAccountSignInLeaseAsync(pool, b, service,
-                () => throw new BackendException(BackendFailure.Unavailable, "synthetic factory refusal"), default));
+                () => throw new BackendException(BackendFailure.Unavailable, $"synthetic factory refusal"), default));
             using (await pool.HoldSignInAsync(b.Registration.Key, service, default)) { }
             if (service == "google") Check(ReferenceEquals(pool.Google(one), a.Google));
             if (service == "messenger") Check(ReferenceEquals(pool.Messenger(two), b.Messenger));
@@ -643,9 +643,9 @@ internal static class MultipleAccountChecks
         public Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken = default)
         {
             Calls++;
-            return Task.FromException<BackendInfo>(new BackendException(BackendFailure.Unsupported, "synthetic refusal"));
+            return Task.FromException<BackendInfo>(new BackendException(BackendFailure.Unsupported, $"synthetic refusal"));
         }
-        public Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, "synthetic refusal"));
+        public Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default) => Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, $"synthetic refusal"));
     }
     private sealed class Browser : IGoogleBrowser
     {

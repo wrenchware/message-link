@@ -423,12 +423,12 @@ internal static class ListRowChecks
     private sealed class Sender : IMessageSender
     {
         public int Sends;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Interlocked.Increment(ref Sends); return Task.FromResult(new SendReceipt(chatId, "pending:" + Sends)); }
         // Never asked in these checks: a lookup would mean something treated a send as uncertain.
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "not in these checks");
+            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"not in these checks");
     }
     private sealed class ProfileTokens : IAccessTokenStore
     {

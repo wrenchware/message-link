@@ -60,7 +60,7 @@ internal static class PushChecks
         public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value);
     }
 
-    private static readonly PushOffer Offer = new(true, "test-project", "123456", "test-key", [new PushApp("com.wrenchware.messages", "1:123456:android:abc")]);
+    private static readonly PushOffer Offer = new(true, $"test-project", "123456", "test-key", [new PushApp("com.wrenchware.messages", "1:123456:android:abc")]);
 
     // A 65-byte uncompressed point of the right shape that is not on P-256: a real key with one bit of its y turned.
     private static byte[] OffCurve(ECDiffieHellman key)

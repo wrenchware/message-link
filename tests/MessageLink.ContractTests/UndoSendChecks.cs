@@ -235,10 +235,10 @@ internal static class UndoSendChecks
         public int Sends;
         // A submission that has not come back yet, as a send still on the wire.
         public TaskCompletionSource<SendReceipt>? Block;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Sends++; return Block?.Task ?? Task.FromResult(new SendReceipt(chatId, "pending-" + Sends)); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "Generated send is not known yet.");
+            throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, $"Generated send is not known yet.");
     }
 }

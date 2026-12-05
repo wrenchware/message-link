@@ -11,7 +11,7 @@ internal static class LinuxHelperStarts
         MissingNumbers: new HashSet<int> { 2 },
         // EACCES: the file is there but may not be run, as a volume mounted noexec or a lost execute bit leaves it.
         BlockedNumbers: new HashSet<int> { 13 },
-        MissingSentence: "Part of Message Link is missing. Reinstall the server image.",
-        BlockedSentence: "Part of Message Link isn't allowed to run. Check the container's file permissions.",
-        FailedSentence: "Part of Message Link couldn't start. Restart the server.");
+        MissingSentence: $"Part of Message Link is missing. Reinstall the server image.",
+        BlockedSentence: $"Part of Message Link isn't allowed to run. Check the container's file permissions.",
+        FailedSentence: $"Part of Message Link couldn't start. Restart the server.");
 }

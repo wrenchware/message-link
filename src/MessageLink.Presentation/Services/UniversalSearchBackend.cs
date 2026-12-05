@@ -48,7 +48,7 @@ public sealed class UniversalSearchBackend(ISearchBackend archive, LocalSearchCa
             if (state.Request != signature || state.Generation != generation) throw new FormatException();
         }
         catch (Exception ex) when (ex is FormatException or JsonException)
-        { throw new BackendException(BackendFailure.Unsupported, "Search changed. Search again to refresh results."); }
+        { throw new BackendException(BackendFailure.Unsupported, $"Search changed. Search again to refresh results."); }
 
         var google = request.ChatId is null || request.ChatId.StartsWith("google-direct:", StringComparison.Ordinal);
         google &= request.Filters?.Service is not { Length: > 0 } service || service == "Google Messages";
@@ -99,7 +99,7 @@ public sealed class UniversalSearchBackend(ISearchBackend archive, LocalSearchCa
         }
         cancellationToken.ThrowIfCancellationRequested();
         if (generation != catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens, cancellationToken)))
-            throw new BackendException(BackendFailure.NotReady, "The connected accounts changed. Search again.");
+            throw new BackendException(BackendFailure.NotReady, $"The connected accounts changed. Search again.");
         var more = state.Buffer.Length > 0 || !state.ArchiveDone || offset < local.Length;
         return new(hits, more, more ? Convert.ToBase64String(JsonSerializer.SerializeToUtf8Bytes(state)) : null, null, Warning: warning);
     }

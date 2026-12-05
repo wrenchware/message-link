@@ -303,7 +303,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// <see cref="MessageLink.Storage.ScheduledFileStore.Capacity"/>.</summary>
     internal const string FilesFullSentence = "The server can't hold more files for later. Send or cancel a scheduled message with files first.";
 
-    private ScheduledAnswer RefusedFiles(string reason, string sentence)
+    private ScheduledAnswer RefusedFiles(string reason, Sentence sentence)
     {
         log($"scheduled create refused reason={reason}");
         return new ScheduledAnswer(ScheduledStatuses.Refused, Message: sentence);
@@ -316,9 +316,9 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     // again.
     private async Task<(ScheduledAnswer? Refusal, IReadOnlyList<ScheduledFile>? Files)> KeepFilesAsync(string id, string chatId, IReadOnlyList<ScheduledUpload> asked)
     {
-        if (files is null) return (RefusedFiles("files", "This server can't keep photos or files for later."), null);
+        if (files is null) return (RefusedFiles("files", $"This server can't keep photos or files for later."), null);
         if (asked.Any(file => file?.Upload is not { UploadId.Length: > 0, FileName: not null, MimeType: not null, Length: >= 0 }))
-            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
         var refs = asked.Select(file => file.Upload).ToArray();
         if (AttachmentBatchRules.Validate(chatId, 0, 0, 0, [.. refs.Select(upload => new AttachmentBatchItem(upload.MimeType, upload.Length))]) is { } limit)
             return (RefusedFiles("limit", limit), null);
@@ -326,7 +326,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // Reserved before anything is awaited: two creates of other messages run between each other's awaits, and each
         // must count the other's files.
         var total = refs.Sum(upload => upload.Length);
-        if (await files.Store.UsedAsync().ConfigureAwait(true) + reservedFiles + total > files.Store.Capacity) return (RefusedFiles("full", FilesFullSentence), null);
+        if (await files.Store.UsedAsync().ConfigureAwait(true) + reservedFiles + total > files.Store.Capacity) return (RefusedFiles("full", Sentence.Of(FilesFullSentence)), null);
         reservedFiles += total;
         try { return await ReadAndKeepAsync(id, chatId, asked, claim).ConfigureAwait(true); }
         finally { reservedFiles -= total; }
@@ -347,7 +347,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
             try { permission = await files!.Attachments.GetFilePermissionAsync(chatId, file).ConfigureAwait(true); }
             catch (Exception) { /* Not answered now: asked again by the send itself. */ }
             if (permission is { Allowed: false, Pending: false })
-                return (RefusedFiles("permission", string.IsNullOrWhiteSpace(permission.Reason) ? "This file can't be sent in this conversation." : permission.Reason), null);
+                return (RefusedFiles("permission", string.IsNullOrWhiteSpace(permission.Reason) ? Sentence.Of("This file can't be sent in this conversation.") : permission.Reason), null);
             await using var source = await file.OpenRead(CancellationToken.None).ConfigureAwait(true);
             using var copy = new MemoryStream(checked((int)file.Length));
             await source.CopyToAsync(copy).ConfigureAwait(true);
@@ -357,7 +357,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         catch (Exception failure)
         {
             log($"scheduled create refused reason=store error={failure.GetType().Name}");
-            return (new ScheduledAnswer(ScheduledStatuses.Refused, Message: "Couldn't schedule this message: the server couldn't keep its files."), null);
+            return (new ScheduledAnswer(ScheduledStatuses.Refused, Message: $"Couldn't schedule this message: the server couldn't keep its files."), null);
         }
         return (null, [.. asked.Select(file => new ScheduledFile(file.Upload.FileName, file.Upload.MimeType, file.Upload.Length, file.Upload.IsVoiceNote, file.Upload.DurationSeconds,
             file.Width, file.Height))]);
@@ -374,27 +374,31 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     private ScheduledAnswer Refused(string what, Exception failure)
     {
-        log($"{what} refused reason={(failure is IOException ? "store" : failure is ArgumentException ? "invalid" : "state")}");
+        log($"{what} refused reason={(failure is IOException ? "store" : failure is RefusedException ? "refused" : "error")} error={failure.GetType().Name}");
         return new ScheduledAnswer(ScheduledStatuses.Refused, Message: Shown(failure));
     }
 
-    // Only words written for a person cross to the client: the engine's refusals (an ArgumentException or
-    // InvalidOperationException of its own) and a store it could not save to (ScheduledStoreException). Any other
-    // failure's text (a path, a lock, a disposed object) stays here; the client says a refusal without words as "The
-    // server could not do that."
-    internal static string? Shown(Exception failure) =>
-        failure.GetType() == typeof(ArgumentException) || failure.GetType() == typeof(InvalidOperationException) || failure is ScheduledStoreException ? failure.Message : null;
+    // Only words written for a person cross to the client: the engine's refusals (RefusedException) and a store it
+    // could not save to (ScheduledStoreException), each a Sentence. Any other failure's text (a path, a lock, a disposed
+    // object, a framework's own argument check) stays here; the client says a refusal without words as "The server
+    // could not do that."
+    internal static Sentence? Shown(Exception failure) => failure switch
+    {
+        RefusedException refused => refused.Sentence,
+        ScheduledStoreException store => store.Sentence,
+        _ => null,
+    };
 
     private ScheduledAnswer NotNow(string reason)
     {
         log($"scheduled command outcome=refused reason={reason}");
-        return new ScheduledAnswer(ScheduledStatuses.Refused, Message: "The server can't change this message right now. Try again in a moment.");
+        return new ScheduledAnswer(ScheduledStatuses.Refused, Message: $"The server can't change this message right now. Try again in a moment.");
     }
 
     private ScheduledAnswer Gone(string what)
     {
         log($"{what} outcome=retired");
-        return new ScheduledAnswer(ScheduledStatuses.Retired, Message: "That message has already gone from the server.");
+        return new ScheduledAnswer(ScheduledStatuses.Retired, Message: $"That message has already gone from the server.");
     }
 
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
@@ -500,7 +504,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
     /// </summary>
     public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) => serial.Run(async () =>
     {
-        if (request.OperationId is not { Length: > 0 and <= 300 }) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+        if (request.OperationId is not { Length: > 0 and <= 300 }) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
         await unsettled.DismissAsync(request.OperationId).ConfigureAwait(true);
         log("scheduled unsettled dismissed");
         return new Done();
@@ -1003,7 +1007,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token, durableStart: true).ConfigureAwait(true);
             var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);
             if (receipt is null || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, OperationJournal.UnknownSentence, OutcomeUnknown: true));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, Sentence.Of(OperationJournal.UnknownSentence), OutcomeUnknown: true));
             return receipt;
         }
 
@@ -1031,7 +1035,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
                 async token => JsonSerializer.SerializeToUtf8Bytes(await call(token).ConfigureAwait(false), ProtocolJson.Options), lifetime.Token, durableStart: true).ConfigureAwait(true);
             var receipt = JsonSerializer.Deserialize<SendReceipt>(answer, ProtocolJson.Options);
             if (receipt is null || receipt.ChatId != item.ChatId || string.IsNullOrWhiteSpace(receipt.PendingMessageId))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, OperationJournal.UnknownSentence, OutcomeUnknown: true));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, Sentence.Of(OperationJournal.UnknownSentence), OutcomeUnknown: true));
             return receipt;
         }
 

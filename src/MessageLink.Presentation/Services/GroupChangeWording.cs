@@ -1,3 +1,5 @@
+using MessageLink.Core.Services;
+
 namespace MessageLink.Presentation.Services;
 
 /// <summary>
@@ -32,7 +34,7 @@ public static class GroupChangeWording
     public static string Added(int count) => count == 1 ? "Added 1 person to the group." : $"Added {count} people to the group.";
     public static string Removed(string name) => $"Removed {name} from the group.";
 
-    public static string AlreadyMember(string name) => $"{name} is already in this group.";
+    public static Sentence AlreadyMember(ContactPerson person) => $"{person} is already in this group.";
 
     private static string Names(IReadOnlyList<string> names) => names.Count switch
     {

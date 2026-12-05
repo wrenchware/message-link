@@ -2,7 +2,7 @@ using MessageLink.Core.Messaging;
 
 namespace MessageLink.Core.Services;
 
-public sealed record SendPermission(bool Allowed, string Reason, int? MaxTextLength = null,
+public sealed record SendPermission(bool Allowed, Sentence Reason, int? MaxTextLength = null,
     // Not allowed yet only because the provider is still connecting; its readiness refreshes the permission, so the
     // reason is progress rather than something the user has to act on. Appended so existing call sites are unchanged.
     bool Pending = false,
@@ -19,9 +19,10 @@ public sealed record SendReceipt(string ChatId, string PendingMessageId,
     // Some providers submit a photo set as distinct messages. These are the ordered IDs
     // returned by that exact operation, never inferred from nearby history.
     IReadOnlyList<string>? PendingMessageIds = null);
-public sealed class SendException(bool outcomeUnknown, string message) : Exception(message)
+public sealed class SendException(bool outcomeUnknown, Sentence message) : Exception(message.Text)
 {
     public bool OutcomeUnknown { get; } = outcomeUnknown;
+    public Sentence Sentence { get; } = message;
     // The operation went through and only what came after it failed (a first message that was sent but whose
     // conversation could not be described, a group that was made but not described). Never an invitation to do it
     // again: whatever submitted it must stay closed to a second attempt. OutcomeUnknown stays false, because nothing

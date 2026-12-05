@@ -268,7 +268,7 @@ internal static class ServerMarketplaceLabelChecks
             Reads.Enqueue(chatId);
             // As Messenger answers for a conversation its helper has no record of.
             if (Unknown.Contains(chatId))
-                throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "That Messenger conversation is not loaded.");
+                throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"That Messenger conversation is not loaded.");
             return Task.FromResult(Extra.TryGetValue(chatId, out var extra) ? extra : first.Single(chat => chat.Id == chatId));
         }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>

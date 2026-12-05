@@ -64,10 +64,10 @@ internal static class ContactChecks
         public int Starts;
         public Task<ContactOptions> GetContactOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new ContactOptions(true, true, ""));
         public Task<IReadOnlyList<ContactPerson>> FindContactsAsync(string accountId, string query, CancellationToken cancellationToken = default) => query == "old" ? Late.Task : Task.FromResult<IReadOnlyList<ContactPerson>>([new(accountId, query, "Test", null, null, null, false)]);
-        public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new GroupOptions(true, ""));
+        public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new GroupOptions(true, $""));
         public Task<MessageLink.Core.Messaging.ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)
-        { Starts++; throw new SendException(true, "Unknown"); }
+        { Starts++; throw new SendException(true, $"Unknown"); }
         public Task<MessageLink.Core.Messaging.ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
-        { Starts++; throw new SendException(true, "Unknown"); }
+        { Starts++; throw new SendException(true, $"Unknown"); }
     }
 }

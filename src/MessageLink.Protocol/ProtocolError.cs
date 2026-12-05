@@ -12,7 +12,7 @@ namespace MessageLink.Protocol;
 /// <param name="OutcomeUnknown">A mutation may or may not have happened; it must be reported, never resent.</param>
 /// <param name="Done">The operation went through and only what followed it failed (<see cref="SendException.Done"/>);
 /// never to be offered again.</param>
-public sealed record ProtocolError(string Code, string Message,
+public sealed record ProtocolError(string Code, Sentence Message,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Transient = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool OutcomeUnknown = false,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool Done = false);
@@ -90,13 +90,13 @@ public static class ProtocolErrors
     public static ProtocolError From(Exception exception) => exception switch
     {
         ProtocolException protocol => protocol.Error,
-        BackendException backend => new(Code(backend.Failure), backend.Message, backend.Transient),
-        SendException send => new(send.OutcomeUnknown ? ProtocolErrorCodes.OutcomeUnknown : ProtocolErrorCodes.SendFailed, send.Message,
+        BackendException backend => new(Code(backend.Failure), backend.Sentence, backend.Transient),
+        SendException send => new(send.OutcomeUnknown ? ProtocolErrorCodes.OutcomeUnknown : ProtocolErrorCodes.SendFailed, send.Sentence,
             OutcomeUnknown: send.OutcomeUnknown, Done: send.Done),
-        FirstMessageRequiredException first => new(ProtocolErrorCodes.FirstMessageRequired, first.Message),
-        NotSupportedException => new(ProtocolErrorCodes.NotSupported, "This is not supported."),
-        OperationCanceledException => new(ProtocolErrorCodes.Cancelled, "The request was canceled."),
-        _ => new(ProtocolErrorCodes.Internal, "Something went wrong on the server."),
+        FirstMessageRequiredException first => new(ProtocolErrorCodes.FirstMessageRequired, first.Sentence),
+        NotSupportedException => new(ProtocolErrorCodes.NotSupported, $"This is not supported."),
+        OperationCanceledException => new(ProtocolErrorCodes.Cancelled, $"The request was canceled."),
+        _ => new(ProtocolErrorCodes.Internal, $"Something went wrong on the server."),
     };
 
     /// <summary>
@@ -109,9 +109,9 @@ public static class ProtocolErrors
     public static Exception OfMutation(ProtocolError error)
     {
         if (error.Done) return new SendException(false, error.Message) { Done = true };
-        if (!IsKnown(error.Code)) return new SendException(true, ProtocolClient.UncertainSentence);
+        if (!IsKnown(error.Code)) return new SendException(true, Sentence.Of(ProtocolClient.UncertainSentence));
         var exception = ToException(error);
-        return exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal } ? new SendException(true, ProtocolClient.UncertainSentence) : exception;
+        return exception is ProtocolException { Error.Code: ProtocolErrorCodes.Internal } ? new SendException(true, Sentence.Of(ProtocolClient.UncertainSentence)) : exception;
     }
 
     /// <summary>

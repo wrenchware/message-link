@@ -16,29 +16,29 @@ internal sealed partial class GoogleVoiceBackend : IConversationService, IMediaS
 
     Task<SendPermission> IConversationService.GetSendPermissionAsync(string chatId, CancellationToken cancellationToken) => GetSendPermissionAsync(chatId);
     Task IConversationService.EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken)
-        => Task.FromException(Refused("Google Voice can't edit a sent message."));
+        => Task.FromException(Refused($"Google Voice can't edit a sent message."));
     Task IConversationService.DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken)
-        => Task.FromException(Refused("Google Voice can't remove a sent message."));
+        => Task.FromException(Refused($"Google Voice can't remove a sent message."));
     Task<SendReceipt> IConversationService.ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken)
-        => Task.FromException<SendReceipt>(Refused("Google Voice doesn't support replies."));
+        => Task.FromException<SendReceipt>(Refused($"Google Voice doesn't support replies."));
     Task IConversationService.ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken)
-        => Task.FromException(Refused("Google Voice doesn't support reactions."));
+        => Task.FromException(Refused($"Google Voice doesn't support reactions."));
     async Task<ChatSettings> IConversationService.GetSettingsAsync(string chatId, CancellationToken cancellationToken) => new(await GetChatAsync(chatId, cancellationToken), true);
     Task<ChatSummary> IConversationService.SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken) => setting switch
     {
         ChatSetting.Archived => SetArchivedAsync(chatId, value, cancellationToken),
         ChatSetting.Spam when !value => RemoveSpamAsync(chatId, cancellationToken),
-        ChatSetting.Spam => Task.FromException<ChatSummary>(Refused("Message Link can remove a Google Voice conversation from spam, but cannot mark one as spam.")),
-        _ => Task.FromException<ChatSummary>(Refused("That setting is kept on this PC only, not on Google Voice.")),
+        ChatSetting.Spam => Task.FromException<ChatSummary>(Refused($"Message Link can remove a Google Voice conversation from spam, but cannot mark one as spam.")),
+        _ => Task.FromException<ChatSummary>(Refused($"That setting is kept on this PC only, not on Google Voice.")),
     };
 
     Task<ContactOptions> IConversationService.GetContactOptionsAsync(string accountId, CancellationToken cancellationToken) => GetContactOptionsAsync(accountId);
     Task<ChatSummary> IConversationService.StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken) => StartDirectAsync(contact);
     // What New chat shows once Voice is picked. Upstream has no call for starting a group text at all.
     Task<GroupOptions> IConversationService.GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken)
-        => Task.FromResult(new GroupOptions(false, "Google Voice group texts can't be started from New chat."));
+        => Task.FromResult(new GroupOptions(false, $"Google Voice group texts can't be started from New chat."));
     Task<ChatSummary> IConversationService.CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken)
-        => throw new SendException(false, "Google Voice group texts can't be started from New chat.");
+        => throw new SendException(false, $"Google Voice group texts can't be started from New chat.");
 
     Task<SendPermission> IMediaService.GetPermissionAsync(string chatId, CancellationToken cancellationToken) => GetSendPermissionAsync(chatId);
     Task<SendPermission> IMediaService.GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken) => GetPhotoPermissionAsync(chatId, file);

@@ -24,21 +24,21 @@ internal sealed partial class InstagramBackend : IGroupBackend
 
     public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default)
         => Task.FromResult(identity is { } known && accountId == known.Account && IsConnected
-            ? new GroupOptions(true, "Choose one person to open the conversation you already share, or several for a new group.",
+            ? new GroupOptions(true, $"Choose one person to open the conversation you already share, or several for a new group.",
                 Maximum: GroupMaximum, NameAllowed: true, NameMaximum: GroupNameMaximum)
-            : new GroupOptions(false, "Sign in to Instagram in Settings first."));
+            : new GroupOptions(false, $"Sign in to Instagram in Settings first."));
 
     public async Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)
     {
         if (identity is not { } known || accountId != known.Account)
-            throw new SendException(false, "Choose the Instagram account.");
+            throw new SendException(false, $"Choose the Instagram account.");
         var ids = people.Select(person => person.Id).ToArray();
         if (people.Count is < 2 or > GroupMaximum || people.Any(person => person.AccountId != accountId || person.CannotMessage || person.IsSelf) ||
             ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new SendException(false, $"Choose 2–{GroupMaximum} different Instagram accounts.");
         var name = title.Trim();
         if (name.Length > GroupNameMaximum) throw new SendException(false, $"A group name can be up to {GroupNameMaximum} characters.");
-        if (helper is not { } started || !IsConnected) throw new SendException(false, "Sign in to Instagram in Settings first.");
+        if (helper is not { } started || !IsConnected) throw new SendException(false, $"Sign in to Instagram in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync("ui.createGroup", new { personIds = ids, title = name }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -49,11 +49,11 @@ internal sealed partial class InstagramBackend : IGroupBackend
         try { created = result.Deserialize<InstagramCreatedGroup>(Json); }
         catch (JsonException) { created = null; }
         if (created is null || string.IsNullOrEmpty(created.ThreadId))
-            throw new SendException(true, "Instagram did not confirm the group. Check Instagram before creating it again.");
+            throw new SendException(true, $"Instagram did not confirm the group. Check Instagram before creating it again.");
         // The group exists. A conversation Instagram would not describe afterwards is a drawing problem, not a
         // creation one, and saying otherwise would invite a second group.
         if (created.Chat is null)
-            throw new SendException(false, "The group was created. Instagram has not described it yet — refresh Instagram and it will appear.") { Done = true };
+            throw new SendException(false, $"The group was created. Instagram has not described it yet — refresh Instagram and it will appear.") { Done = true };
         // Instagram names a group in a second call, so it can keep the group and refuse the name. That needs no
         // notice of its own: the conversation opens straight afterwards, titled by its members rather than by the
         // name that was asked for, which says it plainly enough to act on.

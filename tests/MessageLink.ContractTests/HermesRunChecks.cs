@@ -167,7 +167,7 @@ internal static class HermesRunChecks
         rig.Hermes.HoldTurn = null;
         rig.Events.Clear();
         rig.Boot();
-        await Until(async () => (await rig.MessagesAsync()).LastOrDefault()?.Text == HermesTurn.Sentence(HermesFailure.Unknown), "said as uncertain");
+        await Until(async () => (await rig.MessagesAsync()).LastOrDefault()?.Text == HermesTurn.SentenceOf(HermesFailure.Unknown), "said as uncertain");
         Check((await rig.MessagesAsync()).Single(m => m.IsOutgoing).Delivery.SendState is null, "neither sent nor failed");
         await Until(() => rig.Events.Any(e => e.Kind == RealtimeKind.ChatChanged), "the history told");
         // Fixed: a resend that should not happen has no event to wait for, only time for it to go out.

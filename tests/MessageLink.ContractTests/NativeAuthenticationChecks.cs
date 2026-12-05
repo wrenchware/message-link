@@ -94,7 +94,7 @@ internal static class NativeAuthenticationChecks
         await handoff.Finished.WaitAsync(ct);
         Check(NativeAuthenticationWire.FailureText(new IOException("private-url-sentinel")) == NativeAuthenticationWire.Failed);
         // Relayed by what it is, never by its words: a provider's BackendException saying the same is not.
-        Check(NativeAuthenticationWire.FailureText(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired, reason)) == NativeAuthenticationWire.Failed);
+        Check(NativeAuthenticationWire.FailureText(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired, TestSentence.Of(reason))) == NativeAuthenticationWire.Failed);
         var refusing = new NativeAuthenticationHandoff(root, protector, _ => false, line => { lock (logged) logged.Add(line); }, ct);
         var selected = 0;
         Task<NativeAuthenticationTarget> BrokenCleanup(CancellationToken _)

@@ -9,7 +9,7 @@ using System.Text.RegularExpressions;
 // twice.
 internal static class SendExceptionSentenceChecks
 {
-    private static readonly Regex Refusal = new(@"SendException\(\s*false\s*,\s*""(?<words>[^""]*)""", RegexOptions.Compiled);
+    private static readonly Regex Refusal = new(@"SendException\(\s*false\s*,\s*(?:\$|Sentence\.Of\()?""(?<words>[^""]*)""", RegexOptions.Compiled);
     private static readonly Regex SaysDone = new(@"\b(was|were)\s+(sent|created)\b", RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public static void Run()

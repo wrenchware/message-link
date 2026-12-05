@@ -201,8 +201,8 @@ internal sealed partial class HistoryLayoutProbe
             Task.FromResult(new Page<ChatMessage>(rows.ToArray(), false, null, null));
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             rows.FirstOrDefault(message => message.Id == messageId) is { } found ? Task.FromResult(found)
-                : throw new BackendException(BackendFailure.NotReady, "Synthetic row is not known.");
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "Synthetic GIF loop only"));
+                : throw new BackendException(BackendFailure.NotReady, $"Synthetic row is not known.");
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"Synthetic GIF loop only"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Task.FromResult(new MessageActionOptions(false, [], []));
         public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();

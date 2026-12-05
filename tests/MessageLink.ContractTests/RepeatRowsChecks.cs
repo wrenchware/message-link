@@ -79,18 +79,18 @@ internal static class RepeatRowsChecks
         Check(await link.CancelAsync("repeat-1") == new RepeatResult(RepeatOutcome.Unknown), "an answer of no known status");
         foreach (var (thrown, outcome) in new (Exception, RepeatOutcome)[]
         {
-            (new SendException(true, "lost"), RepeatOutcome.Unknown),
-            (new SendException(false, "Not done."), RepeatOutcome.Refused),
-            (new BackendException(BackendFailure.Unavailable, "Not connected."), RepeatOutcome.Offline),
-            (new BackendException(BackendFailure.ServerError, "Not done."), RepeatOutcome.Refused),
+            (new SendException(true, $"lost"), RepeatOutcome.Unknown),
+            (new SendException(false, $"Not done."), RepeatOutcome.Refused),
+            (new BackendException(BackendFailure.Unavailable, $"Not connected."), RepeatOutcome.Offline),
+            (new BackendException(BackendFailure.ServerError, $"Not done."), RepeatOutcome.Refused),
             (new NotSupportedException(), RepeatOutcome.Unsupported),
             (new ArgumentException("Too long."), RepeatOutcome.Refused),
             // Neither the server's refusal nor "not connected": a "Try again" here could make a second repeat.
             (new InvalidOperationException("boom"), RepeatOutcome.Unknown),
             // The server's answer that the request was not one it takes (ProtocolClient makes this of a
             // ProtocolException).
-            (new BackendException(BackendFailure.InvalidResponse, "Not done."), RepeatOutcome.Refused),
-            (new SendException(false, "Made.") { Done = true }, RepeatOutcome.Done),
+            (new BackendException(BackendFailure.InvalidResponse, $"Not done."), RepeatOutcome.Refused),
+            (new SendException(false, $"Made.") { Done = true }, RepeatOutcome.Done),
             (new TimeoutException(), RepeatOutcome.Unknown),
         })
         {

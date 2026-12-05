@@ -27,20 +27,20 @@ internal sealed partial class MessengerBackend : IGroupBackend
 
     public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default)
         => Task.FromResult(accountId == Models.Account && helper is not null
-            ? new GroupOptions(true, "Choose one person to start a chat, or several for a group. A new group is an ordinary Messenger group, not an end-to-end encrypted one.",
+            ? new GroupOptions(true, $"Choose one person to start a chat, or several for a group. A new group is an ordinary Messenger group, not an end-to-end encrypted one.",
                 Maximum: GroupMaximum, NameAllowed: true, NameMaximum: GroupNameMaximum)
-            : new GroupOptions(false, "Connect Messenger in Settings first."));
+            : new GroupOptions(false, $"Connect Messenger in Settings first."));
 
     public async Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)
     {
-        if (accountId != Models.Account) throw new SendException(false, "Choose the Messenger account.");
+        if (accountId != Models.Account) throw new SendException(false, $"Choose the Messenger account.");
         var ids = people.Select(person => person.Id).ToArray();
         if (people.Count is < 2 or > GroupMaximum || people.Any(person => person.AccountId != accountId || person.CannotMessage || person.IsSelf) ||
             ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             throw new SendException(false, $"Choose 2–{GroupMaximum} different Messenger people.");
         var name = title.Trim();
         if (name.Length > GroupNameMaximum) throw new SendException(false, $"A group name can be up to {GroupNameMaximum} characters.");
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings first.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync("ui.startGroup", new { personIds = ids, title = name }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -49,19 +49,19 @@ internal sealed partial class MessengerBackend : IGroupBackend
             throw new SendException(failure.Message is not ("invalid_input" or "start_rejected" or "login_required" or "not_connected"),
                 failure.Message switch
                 {
-                    "start_rejected" => "Messenger would not create that group.",
-                    "start_uncertain" => "Messenger did not say whether the group was created. Check Messenger before creating it again.",
-                    "invalid_input" => "Messenger would not accept those members.",
-                    "not_connected" or "login_required" => "Connect Messenger in Settings first.",
-                    _ => "The result is unknown. Check Messenger before creating the group again.",
+                    "start_rejected" => Sentence.Of("Messenger would not create that group."),
+                    "start_uncertain" => Sentence.Of("Messenger did not say whether the group was created. Check Messenger before creating it again."),
+                    "invalid_input" => Sentence.Of("Messenger would not accept those members."),
+                    "not_connected" or "login_required" => Sentence.Of("Connect Messenger in Settings first."),
+                    _ => Sentence.Of("The result is unknown. Check Messenger before creating the group again."),
                 });
         }
         var created = result.Deserialize<MessengerCreatedGroup>(Json);
         if (created is null || string.IsNullOrEmpty(created.ThreadId))
-            throw new SendException(true, "Messenger did not confirm the group. Check Messenger before creating it again.");
+            throw new SendException(true, $"Messenger did not confirm the group. Check Messenger before creating it again.");
         // The group exists. A conversation Messenger has not described yet is a drawing problem, not a creation one.
         if (created.Chat is null)
-            throw new SendException(false, "The group was created. Messenger has not described it yet — refresh chats and it will appear.") { Done = true };
+            throw new SendException(false, $"The group was created. Messenger has not described it yet — refresh chats and it will appear.") { Done = true };
         chats = [.. chats.Where(chat => chat.Id != created.Chat.Id), created.Chat];
         _ = SaveChatsAsync(chats);
         ChatsChanged?.Invoke(this, EventArgs.Empty);
@@ -105,7 +105,7 @@ internal sealed partial class MessengerBackend : IGroupManagement
     public Task<ChatSummary> RemoveGroupMemberAsync(string chatId, string personId, CancellationToken cancellationToken = default)
     {
         var native = MessengerGroupChanges.NativePerson(personId);
-        if (string.IsNullOrWhiteSpace(native)) throw new SendException(false, "Choose somebody in this group.");
+        if (string.IsNullOrWhiteSpace(native)) throw new SendException(false, $"Choose somebody in this group.");
         return ChangeGroupAsync("ui.removeGroupMember", chatId, chat => chat.CanRemoveMembers, id => new { chatId = id, personId = native }, cancellationToken);
     }
 
@@ -113,12 +113,12 @@ internal sealed partial class MessengerBackend : IGroupManagement
         CancellationToken cancellationToken)
     {
         // What the helper said this conversation takes (MessengerGroupChanges.Offered); it checks again before sending.
-        if (MessengerGroupChanges.Offered(chatId, chats, offered) is not { } known) throw new SendException(false, MessengerGroupChanges.NotHere);
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings first.");
+        if (MessengerGroupChanges.Offered(chatId, chats, offered) is not { } known) throw new SendException(false, Sentence.Of(MessengerGroupChanges.NotHere));
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync(method, parameters(known.Id), cancellationToken); }
         // Cancelled after it was asked for: the helper may already have sent it.
-        catch (OperationCanceledException) { MessengerLog.Write($"group change method={method} outcome=cancelled"); throw new SendException(true, MessengerGroupChanges.Unknown); }
+        catch (OperationCanceledException) { MessengerLog.Write($"group change method={method} outcome=cancelled"); throw new SendException(true, Sentence.Of(MessengerGroupChanges.Unknown)); }
         catch (Exception failure)
         {
             MessengerLog.Write($"group change method={method} outcome={MessengerFailure.Code(failure)}");

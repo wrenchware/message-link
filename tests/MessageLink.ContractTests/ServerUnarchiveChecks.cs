@@ -122,7 +122,7 @@ internal static class ServerUnarchiveChecks
             : Task.FromResult(new ChatMessage(messageId, chatId, "sender", "Person", At, "1", null, "text", false, false, false, null, null, [], [],
                 new(null, null, null, null, new Dictionary<string, bool?>())));
 
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "test"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $"test"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats[chatId]);
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([.. Chats.Values], false, null, null));

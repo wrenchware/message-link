@@ -264,7 +264,7 @@ internal static class ScheduledSendChecks
         }
         {
             using var rig = await Rig.CreateAsync();
-            rig.Sender.Permission = new(false, "Synthetic refusal");
+            rig.Sender.Permission = new(false, $"Synthetic refusal");
             await rig.Scheduled.StartAsync();
             var item = await rig.Scheduled.ScheduleAsync(Chat, Words, rig.Clock.GetUtcNow().AddMinutes(1));
             await rig.MoveAsync(TimeSpan.FromMinutes(1));
@@ -433,7 +433,7 @@ internal static class ScheduledSendChecks
         {
             foreach (var words in new Exception[] { new InvalidOperationException(ScheduledSends.NotConnectedSentence), new ScheduledOfflineException("Offline words."),
                 new ScheduledAnswerLostException("Lost words."), new ScheduledOutcomeUnknownException("Unknown words.", "op", "id"),
-                new ScheduledStoreException("Store words.") })
+                new ScheduledStoreException($"Store words.") })
                 Check(ScheduledSends.FailedSentence(action, words) == words.Message);
             // Words not written for a person: a store's path, a disposed object, an empty refusal.
             var fixedWords = ScheduledSends.FailedSentence(action, new IOException(@"C:\Users\someone\state.db is locked"));
@@ -442,10 +442,12 @@ internal static class ScheduledSendChecks
             Check(ScheduledSends.NotDoneSentence(action).EndsWith(" It may already be sending, or it changed on another device.", StringComparison.Ordinal));
         }
         Check(actions.Select(ScheduledSends.NotDoneSentence).Distinct().Count() == 3 && actions.Select(action => ScheduledSends.FailedSentence(action, new IOException())).Distinct().Count() == 3);
-        // The server answers a refusal with the engine's words alone: a store's own exception (its path) or a disposed
-        // object crosses as no words.
-        Check(MessageLink.Server.ServerScheduledSends.Shown(new ScheduledStoreException("Store words.")) == "Store words." &&
-            MessageLink.Server.ServerScheduledSends.Shown(new InvalidOperationException("Too many.")) == "Too many." && MessageLink.Server.ServerScheduledSends.Shown(new ArgumentException("Nothing.")) == "Nothing." &&
+        // The server answers a refusal with the engine's words alone (RefusedException, ScheduledStoreException): a
+        // store's own exception (its path), a disposed object or a framework's own argument or state check crosses as no
+        // words, whatever its type.
+        Check(MessageLink.Server.ServerScheduledSends.Shown(new ScheduledStoreException($"Store words.")) == Sentence.Of("Store words.") &&
+            MessageLink.Server.ServerScheduledSends.Shown(new RefusedException($"Too many.")) == Sentence.Of("Too many.") &&
+            MessageLink.Server.ServerScheduledSends.Shown(new InvalidOperationException(@"C:\Users\someone\state.db")) is null && MessageLink.Server.ServerScheduledSends.Shown(new ArgumentException("+1 555 0100")) is null &&
             MessageLink.Server.ServerScheduledSends.Shown(new IOException(@"/data/scheduled.db is locked")) is null && MessageLink.Server.ServerScheduledSends.Shown(new ObjectDisposedException("rows")) is null &&
             MessageLink.Server.ServerScheduledSends.Shown(new ArgumentNullException("id")) is null);
         Console.WriteLine("PASS A scheduled row's Send now, Edit and Cancel say the module's own words when it has them, and say when they did nothing");

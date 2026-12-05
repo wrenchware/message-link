@@ -417,7 +417,7 @@ internal sealed class HistoryCopy
     {
         await ready.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         return Whole(chatId)
-            ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "The server does not hold this conversation yet.");
+            ?? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, $"The server does not hold this conversation yet.");
     }
 
     public async Task<HeldChat> FilledAsync(string chatId, CancellationToken cancellationToken)
@@ -427,7 +427,7 @@ internal sealed class HistoryCopy
         if (chat.State.Filled) return chat;
         await RefreshAsync(chat, HistoryReason.Open, cancellationToken).ConfigureAwait(false);
         return chat.State.Filled ? chat
-            : throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "The conversation's history is still loading.");
+            : throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, $"The conversation's history is still loading.");
     }
 
     /// <summary>

@@ -66,7 +66,7 @@ internal static class OutboxLifecycleChecks
         }
         // Refused, then Removed; refused again, then Retry sends it as a new send, once.
         {
-            var sender = new Sender { Answer = _ => throw new SendException(false, "No.") };
+            var sender = new Sender { Answer = _ => throw new SendException(false, $"No.") };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
             var ended = new List<SendEnded>();
             outbox.Ended += (_, end) => ended.Add(end);
@@ -84,7 +84,7 @@ internal static class OutboxLifecycleChecks
         }
         // Uncertain: never sent again, and only its copy or the journal settles it.
         {
-            var sender = new Sender { Answer = _ => throw new SendException(true, "Unsure.") };
+            var sender = new Sender { Answer = _ => throw new SendException(true, $"Unsure.") };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
             await outbox.SendAsync(Chat, "maybe");
             var item = outbox.ForChat(Chat).Single();
@@ -135,16 +135,16 @@ internal static class OutboxLifecycleChecks
         Check(SendAnswer.Of(Chat, new SendReceipt(Chat, " ")).Kind == SendAnswerKind.Accepted);
         Check(SendAnswer.Of(Chat, new SendReceipt(Chat, "a", ["a", "a"])).Kind == SendAnswerKind.Accepted);
         Check(SendAnswer.Of(Chat, new SendReceipt(Chat, "a", ["a", "b"]), single: true).Kind == SendAnswerKind.Accepted);
-        Check(SendAnswer.Of(new SendException(false, "Went.") { Done = true }).Kind == SendAnswerKind.Accepted);
-        Check(SendAnswer.Of(new SendException(true, "Unsure.") { OperationId = "op" }) is { Kind: SendAnswerKind.Unknown, OperationId: "op" });
+        Check(SendAnswer.Of(new SendException(false, $"Went.") { Done = true }).Kind == SendAnswerKind.Accepted);
+        Check(SendAnswer.Of(new SendException(true, $"Unsure.") { OperationId = "op" }) is { Kind: SendAnswerKind.Unknown, OperationId: $"op" });
         Check(SendAnswer.Of(new OperationCanceledException()).Kind == SendAnswerKind.Unknown);
-        Check(SendAnswer.Of(new SendException(false, "No.")) is { Kind: SendAnswerKind.Refused, Explanation: "No." });
+        Check(SendAnswer.Of(new SendException(false, $"No.")) is { Kind: SendAnswerKind.Refused, Explanation: $"No." });
         Check(SendAnswer.Of(Chat, new OperationOutcome("op", OperationVerdict.Done)).Kind == SendAnswerKind.Accepted);
         Check(SendAnswer.Of(Chat, new OperationOutcome("op", OperationVerdict.Failed, Explanation: "No.")).Kind == SendAnswerKind.Refused);
 
         // Through the outbox: an unreadable receipt and a Done answer are each accepted, never offered Retry, and end not
         // confirmed when nothing finds them; the words are then known by their copy.
-        foreach (var answer in new Func<string, Task<SendReceipt>>[] { id => Task.FromResult(new SendReceipt(id, "")), _ => throw new SendException(false, "Sent, then the rest failed.") { Done = true } })
+        foreach (var answer in new Func<string, Task<SendReceipt>>[] { id => Task.FromResult(new SendReceipt(id, "")), _ => throw new SendException(false, $"Sent, then the rest failed.") { Done = true } })
         {
             var sender = new Sender { Answer = answer };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
@@ -222,7 +222,7 @@ internal static class OutboxLifecycleChecks
             var second = outbox.Submit(Chat, "twice quickly");
             outbox.TakeCopies([Copy("canonical-1", "twice quickly", first.CreatedAt) with { PendingId = "transaction-1" }]);
             Check(outbox.Find(second)?.State == OutgoingState.Sending, "the first send's echo settled the second");
-            refusal.SetException(new SendException(false, "No."));
+            refusal.SetException(new SendException(false, $"No."));
             await Until(() => outbox.Find(second) is { State: OutgoingState.Rejected }, "the second send to be refused");
             Check(outbox.CanRetry(second));
         }
@@ -239,7 +239,7 @@ internal static class OutboxLifecycleChecks
         // The window: 30 s before the send is too early, 4 s before is in it, and so is 119 s after; 121 s after is too late.
         foreach (var (offset, takes) in new[] { (-30, false), (-4, true), (119, true), (121, false) })
         {
-            var sender = new Sender { Answer = _ => throw new SendException(true, "Unsure.") };
+            var sender = new Sender { Answer = _ => throw new SendException(true, $"Unsure.") };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
             await outbox.SendAsync(Chat, "timed");
             var item = outbox.ForChat(Chat).Single();
@@ -267,7 +267,7 @@ internal static class OutboxLifecycleChecks
         foreach (var (verdict, state) in new[] { (OperationVerdict.Done, OutgoingState.Pending), (OperationVerdict.Failed, OutgoingState.Rejected) })
         {
             var outcomes = new Outcomes();
-            var sender = new Sender { Answer = _ => throw new SendException(true, "Lost.") { OperationId = "op-lost" } };
+            var sender = new Sender { Answer = _ => throw new SendException(true, $"Lost.") { OperationId = "op-lost" } };
             using var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], TimeSpan.FromMilliseconds(1), outcomes, new Dispatcher());
             await outbox.SendAsync(Chat, "lost answer");
             var item = outbox.ForChat(Chat).Single();
@@ -305,7 +305,7 @@ internal static class OutboxLifecycleChecks
         // Each lookup in turn, from the first: a task to answer it with (one never completed holds it open).
         public Func<int, Task<ChatMessage>>? Lookup { get; init; }
         public int Lookups;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; return Answer(chatId); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Lookup is { } lookup ? lookup(++Lookups) :

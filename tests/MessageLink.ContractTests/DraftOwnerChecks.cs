@@ -987,7 +987,7 @@ internal static partial class DraftOwnerChecks
         public int Sends;
         // A send the service accepts, for the checks that send; every other check expects no send at all.
         public bool Succeed;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Sends++;

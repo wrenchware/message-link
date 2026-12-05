@@ -128,11 +128,11 @@ internal static class InstagramRefusal
 {
     internal enum MessageChange { Reaction, Edit, Unsend }
 
-    private static string Noun(MessageChange kind) => kind switch
+    private static Sentence Noun(MessageChange kind) => kind switch
     {
-        MessageChange.Reaction => "reaction",
-        MessageChange.Edit => "edit",
-        _ => "removal",
+        MessageChange.Reaction => Sentence.Of("reaction"),
+        MessageChange.Edit => Sentence.Of("edit"),
+        _ => Sentence.Of("removal"),
     };
 
     // Answered by the helper before any mutation reaches Instagram (send.go writeClientFor and writable).
@@ -190,88 +190,88 @@ internal static class InstagramRefusal
     /// Opening a conversation is a lookup and never sends, so its refusals are all definite. One of them is not a
     /// refusal at all: no conversation yet means New chat asks for the first message that makes one.
     /// </summary>
-    public static Exception Start(Exception failure, string name) => CodeOf(failure) == "chat_not_started"
-        ? new FirstMessageRequiredException("You and " + name + " have no Instagram conversation yet. Instagram creates one when the first message is sent — write it here and it will open.")
+    public static Exception Start(Exception failure, ContactPerson contact) => CodeOf(failure) == "chat_not_started"
+        ? new FirstMessageRequiredException($"You and {contact} have no Instagram conversation yet. Instagram creates one when the first message is sent — write it here and it will open.")
         : new SendException(false, StartSentence(failure));
 
     // Only the fixed codes the helper produces reach the interface; nothing upstream describes the account.
-    public static string SendSentence(Exception failure) => CodeOf(failure) switch
+    public static Sentence SendSentence(Exception failure) => CodeOf(failure) switch
     {
-        "chat_not_writable" => "Instagram does not allow replies in this conversation.",
-        "invalid_params" => "Instagram would not accept that.",
-        "chat_unknown" => "That Instagram conversation is not loaded. Open it again and retry.",
-        "read_only" => "Instagram can't send right now.",
-        "login_required" or "unsupported" or "unknown_method" => "Instagram is not ready to send yet. Nothing was sent; try again in a moment.",
-        "send_uncertain" => "Instagram did not confirm the message. Check the conversation before sending it again.",
-        _ => "The message couldn't be sent to Instagram. Check the conversation before sending it again.",
+        "chat_not_writable" => Sentence.Of("Instagram does not allow replies in this conversation."),
+        "invalid_params" => Sentence.Of("Instagram would not accept that."),
+        "chat_unknown" => Sentence.Of("That Instagram conversation is not loaded. Open it again and retry."),
+        "read_only" => Sentence.Of("Instagram can't send right now."),
+        "login_required" or "unsupported" or "unknown_method" => Sentence.Of("Instagram is not ready to send yet. Nothing was sent; try again in a moment."),
+        "send_uncertain" => Sentence.Of("Instagram did not confirm the message. Check the conversation before sending it again."),
+        _ => Sentence.Of("The message couldn't be sent to Instagram. Check the conversation before sending it again."),
     };
 
-    private static string ChangeSentence(Exception failure, MessageChange kind) => CodeOf(failure) switch
+    private static Sentence ChangeSentence(Exception failure, MessageChange kind) => CodeOf(failure) switch
     {
         "chat_not_writable" => kind switch
         {
-            MessageChange.Reaction => "Instagram does not allow reactions in this conversation.",
-            MessageChange.Edit => "Instagram does not allow editing messages in this conversation.",
-            _ => "Instagram does not allow removing messages in this conversation.",
+            MessageChange.Reaction => Sentence.Of("Instagram does not allow reactions in this conversation."),
+            MessageChange.Edit => Sentence.Of("Instagram does not allow editing messages in this conversation."),
+            _ => Sentence.Of("Instagram does not allow removing messages in this conversation."),
         },
-        "chat_unknown" => "That Instagram conversation is not loaded. Open it again and retry.",
-        "invalid_params" => "Instagram would not accept that " + Noun(kind) + ".",
-        "read_only" => "This Instagram connection cannot change messages.",
-        "login_required" or "unsupported" or "unknown_method" => "Instagram is not ready yet. Nothing was changed; try again in a moment.",
-        _ => "Instagram did not confirm the " + Noun(kind) + ". Check the message before trying again.",
+        "chat_unknown" => Sentence.Of("That Instagram conversation is not loaded. Open it again and retry."),
+        "invalid_params" => (Sentence)$"Instagram would not accept that {Noun(kind)}.",
+        "read_only" => Sentence.Of("This Instagram connection cannot change messages."),
+        "login_required" or "unsupported" or "unknown_method" => Sentence.Of("Instagram is not ready yet. Nothing was changed; try again in a moment."),
+        _ => (Sentence)$"Instagram did not confirm the {Noun(kind)}. Check the message before trying again.",
     };
 
-    private static string FileSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence FileSentence(Exception failure) => CodeOf(failure) switch
     {
-        "no_media_staged" => "The file did not reach Instagram. Try again.",
-        "upload_failed" => "Instagram would not accept that file. A video from some accounts cannot be sent this way.",
-        "chat_not_writable" => "Instagram does not allow replies in this conversation.",
-        "chat_unknown" => "That Instagram conversation is not loaded. Open it again and retry.",
-        "invalid_params" or "read_only" or "login_required" or "unsupported" or "unknown_method" => "The file was not sent to Instagram. Try again in a moment.",
-        "send_uncertain" => "Instagram did not confirm the file. Check the conversation before sending it again.",
-        _ => "The file couldn't be sent to Instagram. Check the conversation before sending it again.",
+        "no_media_staged" => Sentence.Of("The file did not reach Instagram. Try again."),
+        "upload_failed" => Sentence.Of("Instagram would not accept that file. A video from some accounts cannot be sent this way."),
+        "chat_not_writable" => Sentence.Of("Instagram does not allow replies in this conversation."),
+        "chat_unknown" => Sentence.Of("That Instagram conversation is not loaded. Open it again and retry."),
+        "invalid_params" or "read_only" or "login_required" or "unsupported" or "unknown_method" => Sentence.Of("The file was not sent to Instagram. Try again in a moment."),
+        "send_uncertain" => Sentence.Of("Instagram did not confirm the file. Check the conversation before sending it again."),
+        _ => Sentence.Of("The file couldn't be sent to Instagram. Check the conversation before sending it again."),
     };
 
-    private static string FirstMessageSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence FirstMessageSentence(Exception failure) => CodeOf(failure) switch
     {
         // The helper refuses a request, a spam thread and one whose folder Instagram hasn't named alike (startchat.go),
         // and this code doesn't say which; an unnamed folder may be an inbox thread, so none of them is asserted.
-        "chat_not_writable" => "Instagram hasn't placed that conversation in the inbox, so a message can't be sent into it from here.",
-        "chat_is_self" => "That is this Instagram account.",
-        "chat_unknown" or "invalid_response" => "Instagram couldn't say which conversation this is. Nothing was sent.",
-        "send_uncertain" => "Instagram did not say whether the message was sent. Check Instagram before sending it again.",
-        "read_only" => "This Instagram connection cannot send messages.",
-        "login_required" or "session_expired" => "Instagram needs you to sign in again. Reconnect Instagram in Settings.",
-        "checkpoint_required" or "challenge_required" or "consent_required" => "Instagram wants something confirmed in its own app before this account can be used.",
-        "account_suspended" => "Instagram has suspended this account.",
-        "invalid_params" => "Instagram would not accept that message.",
-        "unsupported" or "unknown_method" => "This Instagram connection cannot start conversations. Nothing was sent.",
-        _ => "The result is unknown. Check Instagram before sending it again.",
+        "chat_not_writable" => Sentence.Of("Instagram hasn't placed that conversation in the inbox, so a message can't be sent into it from here."),
+        "chat_is_self" => Sentence.Of("That is this Instagram account."),
+        "chat_unknown" or "invalid_response" => Sentence.Of("Instagram couldn't say which conversation this is. Nothing was sent."),
+        "send_uncertain" => Sentence.Of("Instagram did not say whether the message was sent. Check Instagram before sending it again."),
+        "read_only" => Sentence.Of("This Instagram connection cannot send messages."),
+        "login_required" or "session_expired" => Sentence.Of("Instagram needs you to sign in again. Reconnect Instagram in Settings."),
+        "checkpoint_required" or "challenge_required" or "consent_required" => Sentence.Of("Instagram wants something confirmed in its own app before this account can be used."),
+        "account_suspended" => Sentence.Of("Instagram has suspended this account."),
+        "invalid_params" => Sentence.Of("Instagram would not accept that message."),
+        "unsupported" or "unknown_method" => Sentence.Of("This Instagram connection cannot start conversations. Nothing was sent."),
+        _ => Sentence.Of("The result is unknown. Check Instagram before sending it again."),
     };
 
-    private static string StartSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence StartSentence(Exception failure) => CodeOf(failure) switch
     {
-        "chat_is_self" => "That is this Instagram account.",
-        "invalid_response" => "Instagram answered with a different conversation than the one asked for. Nothing was opened.",
-        "invalid_params" => "Choose an Instagram account to write to.",
-        "read_only" or "unsupported" or "unknown_method" => "This Instagram connection cannot start conversations.",
-        "login_required" or "session_expired" => "Instagram needs you to sign in again. Reconnect Instagram in Settings.",
-        "checkpoint_required" or "challenge_required" or "consent_required" => "Instagram wants something confirmed in its own app before this account can be used.",
-        "account_suspended" => "Instagram has suspended this account.",
-        "request_timeout" => "Instagram did not answer in time. Try again.",
-        _ => "That Instagram conversation couldn't be opened. Try again.",
+        "chat_is_self" => Sentence.Of("That is this Instagram account."),
+        "invalid_response" => Sentence.Of("Instagram answered with a different conversation than the one asked for. Nothing was opened."),
+        "invalid_params" => Sentence.Of("Choose an Instagram account to write to."),
+        "read_only" or "unsupported" or "unknown_method" => Sentence.Of("This Instagram connection cannot start conversations."),
+        "login_required" or "session_expired" => Sentence.Of("Instagram needs you to sign in again. Reconnect Instagram in Settings."),
+        "checkpoint_required" or "challenge_required" or "consent_required" => Sentence.Of("Instagram wants something confirmed in its own app before this account can be used."),
+        "account_suspended" => Sentence.Of("Instagram has suspended this account."),
+        "request_timeout" => Sentence.Of("Instagram did not answer in time. Try again."),
+        _ => Sentence.Of("That Instagram conversation couldn't be opened. Try again."),
     };
 
-    private static string GroupSentence(Exception failure) => CodeOf(failure) switch
+    private static Sentence GroupSentence(Exception failure) => CodeOf(failure) switch
     {
-        "group_uncertain" => "Instagram did not say whether the group was created. Check Instagram before creating it again.",
-        "chat_is_self" => "That list includes this Instagram account, which is already in every group it creates.",
-        "invalid_params" => "Instagram would not accept those members.",
-        "read_only" or "unsupported" or "unknown_method" => "This Instagram connection cannot create groups.",
-        "login_required" or "session_expired" => "Instagram needs you to sign in again. Reconnect Instagram in Settings.",
-        "checkpoint_required" or "challenge_required" or "consent_required" => "Instagram wants something confirmed in its own app before this account can be used.",
-        "account_suspended" => "Instagram has suspended this account.",
-        _ => "The result is unknown. Check Instagram before creating the group again.",
+        "group_uncertain" => Sentence.Of("Instagram did not say whether the group was created. Check Instagram before creating it again."),
+        "chat_is_self" => Sentence.Of("That list includes this Instagram account, which is already in every group it creates."),
+        "invalid_params" => Sentence.Of("Instagram would not accept those members."),
+        "read_only" or "unsupported" or "unknown_method" => Sentence.Of("This Instagram connection cannot create groups."),
+        "login_required" or "session_expired" => Sentence.Of("Instagram needs you to sign in again. Reconnect Instagram in Settings."),
+        "checkpoint_required" or "challenge_required" or "consent_required" => Sentence.Of("Instagram wants something confirmed in its own app before this account can be used."),
+        "account_suspended" => Sentence.Of("Instagram has suspended this account."),
+        _ => Sentence.Of("The result is unknown. Check Instagram before creating the group again."),
     };
 }
 

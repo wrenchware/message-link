@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -20,7 +21,7 @@ public sealed partial class ProtocolDispatcher
         routes[ProtocolMethods.ServerBackupRun] = new(null, typeof(ServerBackupStarted), null, Own: async (connection, _, _, ct) =>
         {
             var port = connection.BackupPort();
-            connection.RefuseOnServer("server backup", BackupRefusal);
+            connection.RefuseOnServer("server backup", Sentence.Of(BackupRefusal));
             return JsonSerializer.SerializeToUtf8Bytes(await port.RunAsync(ct).ConfigureAwait(false), ProtocolJson.Options);
         });
         routes[ProtocolMethods.ServerBackupPassword] = new(typeof(ServerBackupPasswordParams), typeof(Done), null, Own: async (connection, request, _, ct) =>
@@ -29,7 +30,7 @@ public sealed partial class ProtocolDispatcher
             var parameters = ReadParams<ServerBackupPasswordParams>(request);
             if (parameters.Password is not { Length: >= ServerBackupLimits.MinPassword and <= ServerBackupLimits.MaxPassword })
                 throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The password must be {ServerBackupLimits.MinPassword} to {ServerBackupLimits.MaxPassword} characters."));
-            connection.RefuseOnServer("server backup", BackupRefusal);
+            connection.RefuseOnServer("server backup", Sentence.Of(BackupRefusal));
             await port.SetPasswordAsync(parameters.Password, ct).ConfigureAwait(false);
             return JsonSerializer.SerializeToUtf8Bytes(new Done(), ProtocolJson.Options);
         });

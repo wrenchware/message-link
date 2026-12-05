@@ -442,10 +442,10 @@ internal static class PhoneLinkStatusChecks
 
     private sealed class Sender : IMessageSender
     {
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.Unavailable, "Not loaded.");
+            throw new BackendException(BackendFailure.Unavailable, $"Not loaded.");
     }
 
     private static ChatSummary ChatOf(string id, string network) => new(id, "account", "Generated", network, "single", At, 0, false, false, false,

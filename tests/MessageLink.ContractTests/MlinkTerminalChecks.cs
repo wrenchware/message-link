@@ -1082,7 +1082,7 @@ internal static class MlinkTerminalChecks
     private sealed class FakeSender : IMessageSender
     {
         public int Sends;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Sends);

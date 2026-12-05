@@ -86,7 +86,7 @@ internal sealed class MessengerSignInWindow : Window
         {
             // Never surface browser exceptions: navigation URLs can contain account details.
             throw new BackendException(BackendFailure.Unavailable,
-                "The Facebook sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
+                $"The Facebook sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
         }
         finally
         {
@@ -126,7 +126,7 @@ internal sealed class MessengerSignInWindow : Window
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.NavigationCompleted += NavigationCompleted;
         core.ProcessFailed += (_, _) => completion.TrySetException(new BackendException(BackendFailure.Unavailable,
-            "The Facebook sign-in window stopped responding. Try again."));
+            $"The Facebook sign-in window stopped responding. Try again."));
     }
 
     // A passkey login can land back on the page it started from, so the cookies decide when sign-in is finished.
@@ -167,7 +167,7 @@ internal sealed class MessengerSignInWindow : Window
         catch (Exception)
         {
             completion.TrySetException(new BackendException(BackendFailure.AuthenticationRequired,
-                "Couldn't finish Facebook sign-in. Try again."));
+                $"Couldn't finish Facebook sign-in. Try again."));
         }
         finally { result.Clear(); collecting = false; }
     }

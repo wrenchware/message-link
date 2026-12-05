@@ -20,9 +20,9 @@ internal static class LocalServerStart
 
     public static ServerStart StartBeside(string baseDirectory)
     {
-        if (!OperatingSystem.IsWindows()) return new(false, "not_windows");
+        if (!OperatingSystem.IsWindows()) return new(false, $"not_windows");
         var executable = Locate(baseDirectory, OverridePath());
-        if (executable is null) return new(false, "missing");
+        if (executable is null) return new(false, $"missing");
         try { return new(true, null, Spawn(executable, [BackgroundArgument], Path.GetDirectoryName(executable))); }
         catch (Exception failure) { return new(false, failure.GetType().Name); }
     }

@@ -17,7 +17,7 @@ internal sealed record MetaSignInTarget(string Service, string LoginUrl, Chromiu
     public static readonly MetaSignInTarget Messenger = new(RemoteSignInServices.Messenger, MessengerSignInRules.LoginUrl,
         new ChromiumRenewalTarget(RemoteSignInServices.Messenger, MessengerSignInRules.LoginUrl, MessengerSignInRules.IsLoginNavigation, _ => false, [MessengerSignInRules.CookieUrl],
             MessengerSignInRules.ReadCookie, cookies => MessengerSignInRules.RequiredCookies.All(cookies.ContainsKey),
-            name => MessengerSignInRules.CookieNames.Contains(name, StringComparer.Ordinal) ? "facebook.com" : null, "")
+            name => MessengerSignInRules.CookieNames.Contains(name, StringComparer.Ordinal) ? "facebook.com" : null, $"")
         { StoreHosts = ["facebook.com"] },
         MessengerSignInRules.RequiredCookies);
 
@@ -25,7 +25,7 @@ internal sealed record MetaSignInTarget(string Service, string LoginUrl, Chromiu
         new ChromiumRenewalTarget(RemoteSignInServices.Instagram, InstagramSignInRules.LoginUrl, InstagramSignInRules.IsLoginNavigation, _ => false, [InstagramSignInRules.CookieUrl],
             InstagramSignInRules.ReadCookie, cookies => InstagramSignInRules.RequiredCookies.All(cookies.ContainsKey),
             // Every name is considered; InstagramSignInRules.ReadCookie decides which it keeps.
-            _ => "instagram.com", "")
+            _ => "instagram.com", $"")
         { StoreHosts = ["instagram.com", "www.instagram.com"] },
         InstagramSignInRules.RequiredCookies);
 

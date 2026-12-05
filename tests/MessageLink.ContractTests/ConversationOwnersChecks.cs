@@ -58,24 +58,24 @@ internal static class ConversationOwnersChecks
             && Source("helpers", "GoogleVoice", "helper", "main.go").Contains("strings.TrimSpace(p.Text) == \"\" || len(p.Text) > maxTextBytes {", StringComparison.Ordinal)
             && Source("helpers", "GoogleVoice", "helper", "sendmedia.go").Contains("len(p.Text) > maxTextBytes", StringComparison.Ordinal),
             "Google Voice's send limit is not its helper's");
-        Check(voiceBackend.Contains("_ => new SendPermission(true, \"\", MaxTextLength),", StringComparison.Ordinal)
+        Check(voiceBackend.Contains("_ => new SendPermission(true, $\"\", MaxTextLength),", StringComparison.Ordinal)
             && Source("src", "MessageLink.Backends", "Services", "GoogleVoice", "GoogleVoiceBackend.Service.cs").Contains("new AttachmentCaptionSupport(true, MaxTextLength)", StringComparison.Ordinal),
             "Google Voice does not offer its helper's send limit");
         // What holds a client that checks nothing itself (Android's composer, an older window) to the offer.
-        Check(voiceBackend.Contains("if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, \"That's longer than Google Voice allows.\");", StringComparison.Ordinal)
+        Check(voiceBackend.Contains("if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, $\"That's longer than Google Voice allows.\");", StringComparison.Ordinal)
             && voiceBackend.Contains("if (caption is not null && !TextLimit.Fits(caption, MaxTextLength)) throw", StringComparison.Ordinal),
             "Google Voice's backend does not hold a text or a caption to its bytes");
         Check(Source("src", "MessageLink.Backends", "Services", "GoogleMessages", "GoogleMessagesBackend.Sending.cs").Contains("!TextLimit.Fits(text,TextLimit.Default)) throw", StringComparison.Ordinal)
             && Source("src", "MessageLink.Backends", "Services", "GoogleMessages", "GoogleMediaBackend.cs").Contains("caption is not null && !TextLimit.Fits(caption,TextLimit.Default)) throw", StringComparison.Ordinal),
             "Google Messages' backend does not hold a text or a caption to its offer's bytes");
         Check(send.Contains("params.ChatID == \"\" || params.Text == \"\" || len(params.Text) > maxSendLength {", StringComparison.Ordinal)
-            && Source("src", "MessageLink.Backends", "Services", "Instagram", "InstagramBackend.cs").Contains("        return new(true, \"\", MaxTextLength);\n", StringComparison.Ordinal),
+            && Source("src", "MessageLink.Backends", "Services", "Instagram", "InstagramBackend.cs").Contains("        return new(true, $\"\", MaxTextLength);\n", StringComparison.Ordinal),
             "Instagram does not offer its helper's send limit");
-        var permission = new SendPermission(true, "", MessageLink.App.Services.Instagram.InstagramBackend.MaxTextLength);
+        var permission = new SendPermission(true, $"", MessageLink.App.Services.Instagram.InstagramBackend.MaxTextLength);
         Check(permission.TextFits(string.Concat(Enumerable.Repeat("😀", 2048))) && !permission.TextFits(string.Concat(Enumerable.Repeat("😀", 2049))),
             "a send is not held in UTF-8 bytes");
-        Check(new SendPermission(true, "").TextFits(new string('x', TextLimit.Default)) && !new SendPermission(true, "").TextFits(new string('x', TextLimit.Default + 1))
-            && !new SendPermission(true, "", int.MaxValue).TextFits(new string('x', TextLimit.Default + 1)), "an offer is not held to 65,536 bytes");
+        Check(new SendPermission(true, $"").TextFits(new string('x', TextLimit.Default)) && !new SendPermission(true, $"").TextFits(new string('x', TextLimit.Default + 1))
+            && !new SendPermission(true, $"", int.MaxValue).TextFits(new string('x', TextLimit.Default + 1)), "an offer is not held to 65,536 bytes");
         Console.WriteLine("PASS A send's and an edit's offer are their helper's limit in UTF-8 bytes: Messenger edits 20,000, Instagram 8,192, Google Voice 10,000");
     }
 
@@ -196,7 +196,7 @@ internal static class ConversationOwnersChecks
         Check(await SentRefusalAsync(() => hermes.GetContactOptionsAsync(id, None)) == "Hermes conversations come from its profiles in Settings."
             && await SentRefusalAsync(() => hermes.StartDirectAsync(Person(id), false, None)) == "Hermes conversations come from its profiles in Settings."
             && await SentRefusalAsync(() => hermes.CreateGroupAsync(id, [], "t", None)) == "Hermes conversations come from its profiles in Settings."
-            && (await hermes.FindContactsAsync(id, "a", None)).Count == 0 && (await hermes.GetGroupOptionsAsync(id, None)) is { Allowed: false, Reason: "Hermes conversations come from its profiles in Settings." });
+            && (await hermes.FindContactsAsync(id, "a", None)).Count == 0 && (await hermes.GetGroupOptionsAsync(id, None)) is { Allowed: false, Reason.Text: "Hermes conversations come from its profiles in Settings." });
         Check(!owners.ServiceOf(id).TellsReads && !owners.ServiceOf(id).SendsTyping && !hermes.CanReadWindow(id)
             && owners.ServiceOf(id).WarmKey(new(null, "image", null, null, false, false, false)) is null
             && (await hermes.GetOptionsAsync(id, "m", None)) is { CanReply: false, AddReactions.Count: 0 });
@@ -239,7 +239,7 @@ internal static class ConversationOwnersChecks
             && await SentRefusalAsync(() => voice.SetAsync(id, ChatSetting.Pinned, true, None)) == "That setting is kept on this PC only, not on Google Voice."
             && await SentRefusalAsync(() => voice.SetAsync(id, ChatSetting.Muted, true, None)) == "That setting is kept on this PC only, not on Google Voice.");
         var account = $"gvoice:{VoiceKey}";
-        Check((await voice.GetGroupOptionsAsync(account, None)) is { Allowed: false, Reason: "Google Voice group texts can't be started from New chat." }
+        Check((await voice.GetGroupOptionsAsync(account, None)) is { Allowed: false, Reason.Text: "Google Voice group texts can't be started from New chat." }
             && await SentRefusalAsync(() => voice.CreateGroupAsync(account, [], "t", None)) == "Google Voice group texts can't be started from New chat."
             && await SentRefusalAsync(() => voice.StartDirectWithMessageAsync(Person(account), "t", None)) == "That service opens a conversation without sending anything; start it and type in the composer.");
         Check(!owners.ServiceOf(id).SendsTyping && !voice.CanReadWindow(id) && (await voice.GetOptionsAsync(id, "m", None)) is { CanReply: false, AddReactions.Count: 0 }

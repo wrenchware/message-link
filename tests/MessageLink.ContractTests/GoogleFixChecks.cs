@@ -54,7 +54,7 @@ internal static class GoogleFixChecks
             Class("""{"outcome":"pending"}""") == "" && Class("""{"error":7}""") == "");
         Check(GoogleReadFailure.Map(HelperErrorCodes.Sanitize("pairing_lost")).Failure == BackendFailure.AuthenticationRequired);
         // An attestation refusal crosses too, and says it cannot be retried rather than blaming a beta.
-        Check(GooglePairingFailure.Message(HelperErrorCodes.Sanitize("pair_attestation_32"))?.Contains("can't pass", StringComparison.Ordinal) == true);
+        Check(GooglePairingFailure.Message(HelperErrorCodes.Sanitize("pair_attestation_32"))?.Text.Contains("can't pass", StringComparison.Ordinal) == true);
         Console.WriteLine("PASS Google pairing codes and pairing_lost cross the pipe into the log and the lost-pairing path; free text does not");
     }
 

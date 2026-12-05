@@ -396,7 +396,7 @@ public sealed class Outbox(IMessageSender sender, IReadOnlyList<TimeSpan>? follo
         for (var each = 0; each < items.Length; each++)
             resends[items[each].LocalId] = new(resendOf?.Invoke(each) ?? Resubmit(submit, each), false);
         static Func<CancellationToken, Task<SendReceipt>> Resubmit(Func<int, CancellationToken, Task<SendReceipt?>> submit, int at) =>
-            async ct => await submit(at, ct) ?? throw new SendException(false, "The account changed, so the photo wasn't sent.");
+            async ct => await submit(at, ct) ?? throw new SendException(false, $"The account changed, so the photo wasn't sent.");
         Changed?.Invoke(this, chatId);
         foreach (var item in items) ItemChanged?.Invoke(this, item.LocalId);
         for (var index = 0; index < items.Length; index++)

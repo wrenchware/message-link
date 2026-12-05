@@ -25,7 +25,7 @@ internal sealed partial class GoogleVoiceBackend : IDirectChatLookup
     {
         if (GoogleVoiceModels.AccountKey(accountId) is not { } key || string.IsNullOrWhiteSpace(query) || query.Length > 1000) return [];
         var account = accounts.Accounts.FirstOrDefault(candidate => candidate.Key == key && candidate.IsConnected)
-            ?? throw new BackendException(BackendFailure.Unavailable, "Connect this Google Voice account in Settings first.");
+            ?? throw new BackendException(BackendFailure.Unavailable, $"Connect this Google Voice account in Settings first.");
         VoiceContact[] contacts = [];
         await contactsGate.WaitAsync(cancellationToken);
         try
@@ -84,10 +84,10 @@ internal sealed partial class GoogleVoiceBackend : IDirectChatLookup
     {
         if (GoogleVoiceModels.AccountKey(contact.AccountId) is not { } key || contact.CannotMessage || contact.IsSelf ||
             GoogleVoiceModels.Number(contact.Phone ?? contact.Id) is not { } number)
-            return Task.FromException<ChatSummary>(new SendException(false, "Choose a contact with a phone number, or enter one."));
+            return Task.FromException<ChatSummary>(new SendException(false, $"Choose a contact with a phone number, or enter one."));
         if (FindDirectChat(contact) is { } existing) return Task.FromResult(existing);
         if (!accounts.Accounts.Any(account => account.Key == key && account.IsConnected))
-            return Task.FromException<ChatSummary>(new SendException(false, "Connect this Google Voice account in Settings first."));
+            return Task.FromException<ChatSummary>(new SendException(false, $"Connect this Google Voice account in Settings first."));
         var person = new ChatParticipant(GoogleVoiceModels.Qualify(key, "person:" + number), string.IsNullOrWhiteSpace(contact.Name) ? GoogleVoiceModels.Shown(number) : contact.Name,
             contact.AvatarUrl, Phone: number);
         var chat = new ChatSummary(GoogleVoiceModels.Qualify(key, "t." + number), contact.AccountId, person.DisplayName, GoogleVoiceModels.Network,

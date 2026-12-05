@@ -284,13 +284,13 @@ internal static class ScheduledSendTraceChecks
             if (after is not null) { after(rig); await rig.MoveAsync(TimeSpan.FromSeconds(15)); }
             return trace.Lines(skip: 5);
         }
-        Trace.ExpectLines("refused", await RunAsync(rig => rig.Sender.Permission = new(false, "Synthetic refusal")),
+        Trace.ExpectLines("refused", await RunAsync(rig => rig.Sender.Permission = new(false, $"Synthetic refusal")),
             "00:01:00 ask",
             "00:01:00 store m1:NotSent/Refused",
             "00:01:00 log overdue_held m1 reason=refused",
             "00:01:00 changed c");
-        Trace.ExpectLines("pending", await RunAsync(rig => rig.Sender.Permission = new(false, "Synthetic connecting", Pending: true),
-                after: rig => rig.Sender.Permission = new(true, "")),
+        Trace.ExpectLines("pending", await RunAsync(rig => rig.Sender.Permission = new(false, $"Synthetic connecting", Pending: true),
+                after: rig => rig.Sender.Permission = new(true, $"")),
             "00:01:00 ask",
             "00:01:00 log waiting m1",
             "00:01:15 ask",
@@ -301,12 +301,12 @@ internal static class ScheduledSendTraceChecks
             "00:01:15 log sent m1",
             "00:01:15 changed c",
             "00:01:15 store -");
-        Trace.ExpectLines("check fails", await RunAsync(rig => rig.Sender.PermissionFailure = new BackendException(BackendFailure.NotReady, "Synthetic"),
+        Trace.ExpectLines("check fails", await RunAsync(rig => rig.Sender.PermissionFailure = new BackendException(BackendFailure.NotReady, $"Synthetic"),
                 after: rig => rig.Sender.PermissionFailure = new InvalidOperationException("Synthetic")),
             "00:01:00 ask",
             "00:01:00 log waiting m1",
             "00:01:15 ask");
-        Trace.ExpectLines("too long", await RunAsync(rig => rig.Sender.Permission = new(true, "", MaxTextLength: 5)),
+        Trace.ExpectLines("too long", await RunAsync(rig => rig.Sender.Permission = new(true, $"", MaxTextLength: 5)),
             "00:01:00 ask",
             "00:01:00 store m1:NotSent/Refused",
             "00:01:00 log overdue_held m1 reason=refused",
@@ -486,12 +486,12 @@ internal static class ScheduledSendTraceChecks
             var trace = new Trace();
             using var ui = new UiThread();
             using var rig = new Rig(trace, ui: ui);
-            rig.Sender.Permission = new(false, "Synthetic refusal");
+            rig.Sender.Permission = new(false, $"Synthetic refusal");
             await ui.InvokeAsync(rig.Scheduled.StartAsync);
             var item = await ui.Run(() => rig.Scheduled.ScheduleAsync(Chat, "held send now words", rig.Clock.GetUtcNow().AddMinutes(1)));
             await rig.MoveAsync(TimeSpan.FromMinutes(1));
             Check(rig.Scheduled.Find(item.Id)?.Reason == ScheduledSendReason.Refused);
-            rig.Sender.Permission = new(true, "");
+            rig.Sender.Permission = new(true, $"");
             var write = rig.Store.HoldNext();
             var first = ui.Run(() => rig.Scheduled.SendNowAsync(item.Id));
             await ui.Drain();
@@ -746,7 +746,7 @@ internal static class ScheduledSendTraceChecks
             Check(rig.Sender.Calls <= 1);
             return trace.Lines(skip: 5);
         }
-        Trace.ExpectLines("rejected", await RunAsync(rig => rig.Sender.Failure = new SendException(false, "Synthetic rejection")),
+        Trace.ExpectLines("rejected", await RunAsync(rig => rig.Sender.Failure = new SendException(false, $"Synthetic rejection")),
             "00:01:00 ask",
             "00:01:00 store m1:Sending",
             "00:01:00 log due m1 late_s=0",
@@ -755,7 +755,7 @@ internal static class ScheduledSendTraceChecks
             "00:01:00 log rejected m1",
             "00:01:00 changed c",
             "00:01:00 store -");
-        Trace.ExpectLines("unknown", await RunAsync(rig => rig.Sender.Failure = new SendException(true, "Synthetic unknown")),
+        Trace.ExpectLines("unknown", await RunAsync(rig => rig.Sender.Failure = new SendException(true, $"Synthetic unknown")),
             "00:01:00 ask",
             "00:01:00 store m1:Sending",
             "00:01:00 log due m1 late_s=0",
@@ -946,7 +946,7 @@ internal static class ScheduledSendTraceChecks
     {
         public int Calls, Asked;
         public volatile bool Connected = true, TraceConnected;
-        public SendPermission Permission = new(true, "");
+        public SendPermission Permission = new(true, $"");
         public Exception? PermissionFailure, Failure;
         public Task? PermissionGate;
         public TaskCompletionSource<SendReceipt>? Block;
@@ -973,7 +973,7 @@ internal static class ScheduledSendTraceChecks
             return Task.FromResult(new SendReceipt(chatId, "reply-" + count));
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.NotReady, "Synthetic send is not known yet.");
+            throw new BackendException(BackendFailure.NotReady, $"Synthetic send is not known yet.");
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new MessageActionOptions(true, [], []));
         public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default) => Task.CompletedTask;

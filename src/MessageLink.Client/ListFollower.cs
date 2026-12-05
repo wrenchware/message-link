@@ -360,7 +360,7 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
         {
             // One that left since it was named is not read from the server instead: the list asks only for rows the follower holds.
             return held.TryGetValue(chatId, out var row) ? row : throw new MessageLink.Core.Backend.BackendException(
-                MessageLink.Core.Backend.BackendFailure.Unavailable, "That conversation is not in the list.");
+                MessageLink.Core.Backend.BackendFailure.Unavailable, $"That conversation is not in the list.");
         }
         finally { turn.Release(); }
     }

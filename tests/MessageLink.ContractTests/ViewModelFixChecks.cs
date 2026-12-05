@@ -354,7 +354,7 @@ internal static class ViewModelFixChecks
             }
             return Task.FromResult(new Page<ChatMessage>([Message(chatId, "visible"), Message(chatId, "hidden") with { IsHidden = true }], false, null, null));
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new Exception("These checks never send");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new Exception("No pending messages here");
     }
@@ -402,7 +402,7 @@ internal static class ViewModelFixChecks
         { reads.AddOrUpdate(chatId, 1, (_, count) => count + 1); return Task.FromResult(Chat(chatId)); }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             HoldHistory is { } hold && chatId.StartsWith("merged:", StringComparison.Ordinal) ? hold.Task : Task.FromResult(new Page<ChatMessage>([], false, null, null));
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new Exception("Sync must never submit a message");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new Exception("No pending messages in this fixture");
     }

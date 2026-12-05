@@ -545,7 +545,7 @@ internal static class ActivityStreamChecks
             Check(sender.Sends == 1);
         }
         {
-            var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(true, "unknown")) };
+            var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(true, $"unknown")) };
             using var outbox = new Outbox(sender, followUpDelays: []);
             var id = outbox.Submit("messenger:o2", "hello");
             await Until(() => outbox.Find(id)?.State == OutgoingState.Unknown);
@@ -554,7 +554,7 @@ internal static class ActivityStreamChecks
             Check(sender.Sends == 1 && outbox.Find(id)?.State == OutgoingState.Unknown && sender.Resolves == 0);
         }
         {
-            var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(false, "refused")) };
+            var sender = new Sender { Next = _ => Task.FromException<SendReceipt>(new SendException(false, $"refused")) };
             using var outbox = new Outbox(sender, followUpDelays: []);
             var id = outbox.Submit("messenger:o3", "restore me");
             await Until(() => outbox.Find(id)?.State == OutgoingState.Rejected);
@@ -713,8 +713,8 @@ internal static class ActivityStreamChecks
         public int Sends, Resolves;
         public Func<string, Task<SendReceipt>> Next { get; set; } = chatId => Task.FromResult(new SendReceipt(chatId, "pending"));
         public Func<string, string, Task<ChatMessage>> Resolve { get; set; } = (_, _) => throw new MessageLink.Core.Backend.BackendException(
-            MessageLink.Core.Backend.BackendFailure.Unavailable, "not yet");
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+            MessageLink.Core.Backend.BackendFailure.Unavailable, $"not yet");
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Interlocked.Increment(ref Sends); return Next(chatId); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
@@ -739,7 +739,7 @@ internal static class ActivityStreamChecks
             Hold is { } hold ? hold.Task : Task.FromResult(new Page<ChatSummary>([Chat("c")], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chat(chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new Exception("Sync must never submit a message");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new Exception("No pending messages in this fixture");
     }

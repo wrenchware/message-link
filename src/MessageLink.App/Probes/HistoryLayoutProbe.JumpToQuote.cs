@@ -317,9 +317,9 @@ internal sealed partial class HistoryLayoutProbe
         {
             Resolves++;
             return histories.TryGetValue(chatId, out var history) && history.Rows.FirstOrDefault(row => row.Id == messageId) is { } found
-                ? Task.FromResult(found) : throw new BackendException(BackendFailure.NotReady, "Synthetic row is not known.");
+                ? Task.FromResult(found) : throw new BackendException(BackendFailure.NotReady, $"Synthetic row is not known.");
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "Synthetic read-only history"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $"Synthetic read-only history"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Task.FromResult(new MessageActionOptions(false, [], []));
         public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();

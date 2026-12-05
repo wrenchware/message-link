@@ -176,7 +176,7 @@ internal static class AttachmentSendChecks
     private static async Task RefusedAsync()
     {
         var (service, tokens, view) = Setup();
-        service.Fail = index => index == 0 ? new SendException(false, "Synthetic refusal") : null;
+        service.Fail = index => index == 0 ? new SendException(false, $"Synthetic refusal") : null;
         using var outbox = new Outbox(service, []);
         var sending = Send(service, tokens, outbox, view, [await Picture(tokens, "a"), await Picture(tokens, "b")], "Synthetic words");
         Check(!await sending.TextHandled && !await sending.Accepted);
@@ -189,7 +189,7 @@ internal static class AttachmentSendChecks
     private static async Task UncertainCaptionAsync()
     {
         var (service, tokens, view) = Setup(captions: true);
-        service.Fail = _ => new SendException(true, "Synthetic lost answer");
+        service.Fail = _ => new SendException(true, $"Synthetic lost answer");
         using var outbox = new Outbox(service, []);
         var sending = Send(service, tokens, outbox, view, [await Picture(tokens, "a")], "Synthetic words");
         Check(await sending.TextHandled && !await sending.Accepted);
@@ -262,17 +262,17 @@ internal static class AttachmentSendChecks
         public List<string> Calls { get; } = [];
         private int photos;
 
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(!TextRefused, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(!TextRefused, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Calls.Add("text:" + text);
             return Task.FromResult(new SendReceipt(chatId, "pending:text"));
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.Unavailable, "Synthetic unresolved");
+            throw new BackendException(BackendFailure.Unavailable, $"Synthetic unresolved");
 
-        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
-        public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
+        public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) =>
             Task.FromResult(new AttachmentCaptionSupport(Captions, null));
         public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default, string? caption = null)

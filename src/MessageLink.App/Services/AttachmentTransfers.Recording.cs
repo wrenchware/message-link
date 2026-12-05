@@ -55,7 +55,7 @@ public sealed partial class AttachmentTransfers
             var file = VoiceNoteRules.File(note.Bytes, note.Duration);
             SendPermission permission;
             try { permission = await backend.GetFilePermissionAsync(chatId, file); }
-            catch (Exception) { permission = new(false, ""); }
+            catch (Exception) { permission = new(false, $""); }
             // And after it: an account that changed while the service was asked takes the recording with it, as one that changed while it was made does.
             still = await atStart!.StillAsync();
             if (currentChat != chatId) return (RecordingStaged.Lost, VoiceNoteRules.LeftConversation);

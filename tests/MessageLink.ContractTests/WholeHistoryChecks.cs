@@ -2033,7 +2033,7 @@ internal static partial class WholeHistoryChecks
         {
             lock (threads)
             {
-                if (Refused.Contains(chatId)) throw new NoSuchChatException("No such conversation.");
+                if (Refused.Contains(chatId)) throw new NoSuchChatException($"No such conversation.");
                 var line = Previews.GetValueOrDefault(chatId);
                 var newest = threads[chatId][^1].Timestamp;
                 return Task.FromResult(new ChatSummary(chatId, "a", chatId, "Network", "single", line is { } l && l.Timestamp > newest ? l.Timestamp : newest, 0, false, false,

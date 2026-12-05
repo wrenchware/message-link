@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -261,7 +262,7 @@ public sealed partial class OperationJournal
             foreach (var entry in restored.Where(e => e.State == OpState.Running))
             {
                 entry.State = OpState.Failed;
-                entry.Error = new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, UnknownSentence, OutcomeUnknown: true);
+                entry.Error = new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, Sentence.Of(UnknownSentence), OutcomeUnknown: true);
                 entry.Finished = now;
                 Adopt(entry);
                 interrupted++;
@@ -331,7 +332,7 @@ public sealed partial class OperationJournal
                     var outcomeUnknown = error.TryGetProperty("outcomeUnknown", out var unknownFlag) && unknownFlag.ValueKind == JsonValueKind.True;
                     // A failure that came after the operation went through must not read as "did not go through".
                     var done = error.TryGetProperty("done", out var doneFlag) && doneFlag.ValueKind == JsonValueKind.True;
-                    entry.Error = new ProtocolError(code.GetString()!, outcomeUnknown ? UnknownSentence : done ? DoneNotKeptSentence : FailureNotKeptSentence,
+                    entry.Error = new ProtocolError(code.GetString()!, outcomeUnknown ? Sentence.Of(UnknownSentence) : done ? Sentence.Of(DoneNotKeptSentence) : Sentence.Of(FailureNotKeptSentence),
                         error.TryGetProperty("transient", out var transient) && transient.ValueKind == JsonValueKind.True,
                         error.TryGetProperty("outcomeUnknown", out var unknown) && unknown.ValueKind == JsonValueKind.True, done);
                     break;

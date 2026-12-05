@@ -27,7 +27,7 @@ internal static class NewChatGroupChecks
         public Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
         public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default)
-            => Task.FromResult(groupOptions.TryGetValue(accountId, out var options) ? options : new GroupOptions(false, "No groups here."));
+            => Task.FromResult(groupOptions.TryGetValue(accountId, out var options) ? options : new GroupOptions(false, $"No groups here."));
         public Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
     }
@@ -61,9 +61,9 @@ internal static class NewChatGroupChecks
         {
             // Google Messages, Messenger and Instagram make groups; Google Voice is the one that cannot, and says so
             // in its own words. The rule being tested is the same whichever service happens to be the odd one out.
-            [Google] = new GroupOptions(true, "Add people for a group.", Maximum: 20, NameAllowed: true),
-            [Messenger] = new GroupOptions(true, "Add people for a group.", Maximum: 50, NameAllowed: true),
-            [Voice] = new GroupOptions(false, "Google Voice group texts can't be started from New chat yet."),
+            [Google] = new GroupOptions(true, $"Add people for a group.", Maximum: 20, NameAllowed: true),
+            [Messenger] = new GroupOptions(true, $"Add people for a group.", Maximum: 50, NameAllowed: true),
+            [Voice] = new GroupOptions(false, $"Google Voice group texts can't be started from New chat yet."),
         });
         var model = new NewChatViewModel(backend, new NoTokens(), backend, () => []);
         model.SetAvailableAccounts([

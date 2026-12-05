@@ -365,7 +365,7 @@ internal static class ScheduledSendEngineChecks
             Interlocked.Increment(ref Asked);
             During?.Invoke();
             if (Gate is { } gate) await gate;
-            return new(true, "");
+            return new(true, $"");
         }
     }
     // Time moves only when a check advances it; a timer fires when its moment is passed.

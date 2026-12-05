@@ -1,3 +1,5 @@
+using MessageLink.Core.Services;
+
 namespace MessageLink.Core.Backend;
 
 public interface IChatBackend
@@ -17,9 +19,11 @@ public enum BackendFailure { Unavailable, AuthenticationRequired, Forbidden, Uns
 
 // Safe to display. Never include response bodies or credentials in exception messages. Not sealed: an account refusal
 // (AccountRefusedException) is one, so every face that relays a BackendException's message still does.
-public class BackendException(BackendFailure failure, string message) : Exception(message)
+public class BackendException(BackendFailure failure, Sentence message) : Exception(message.Text)
 {
     public BackendFailure Failure { get; } = failure;
+    // What crosses the wire: the message as it was written (Exception.Message can be overridden).
+    public Sentence Sentence { get; } = message;
     // The provider is putting this right by itself and says so when it has (a sign-in being renewed invisibly). Waited
     // out like NotReady wherever a notice would otherwise appear and vanish; the Failure is kept for everything else.
     public bool Transient { get; init; }
@@ -31,4 +35,4 @@ public class BackendException(BackendFailure failure, string message) : Exceptio
 // timeout or a disconnected helper. The server forgets a conversation that keeps getting this answer (RefusalLedger). A
 // type rather than a BackendFailure member: on the wire and to every other handler it is Unavailable, so no client,
 // older ones included, sees anything new.
-public sealed class NoSuchChatException(string message) : BackendException(BackendFailure.Unavailable, message);
+public sealed class NoSuchChatException(Sentence message) : BackendException(BackendFailure.Unavailable, message);

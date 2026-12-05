@@ -110,7 +110,7 @@ internal static class EncryptionLockChecks
         // follows it.
         Check(ConversationEncryption.Decide(Google(), [Message("1", 1, transport: "RCS", marked: true)]) == new EncryptionDecision(true, EncryptionEvidence.Message));
         Check(ConversationEncryption.Decide(Google(), [Message("1", 1, transport: "RCS", marked: true), Line(2, false)]) == new EncryptionDecision(false, EncryptionEvidence.SwitchLine));
-        Check(ConversationEncryption.Decide(Google() with { SavedSwitch = new(false, At(2)) }, [Message("1", 1, transport: "RCS", marked: true)]) == new EncryptionDecision(false, EncryptionEvidence.SavedHistory));
+        Check(ConversationEncryption.Decide(Google() with { SavedSwitch = new(false, At(2)) }, [Message("1", 1, transport: $"RCS", marked: true)]) == new EncryptionDecision(false, EncryptionEvidence.SavedHistory));
         Check(ConversationEncryption.Decide(Google(), [Line(1, false), Message("2", 2, transport: "RCS", marked: true)]) == new EncryptionDecision(true, EncryptionEvidence.Message));
         Check(ConversationEncryption.Decide(Google() with { IsEncrypted = false }, [Message("1", 1, transport: "RCS", marked: true)]).Encrypted == false);
         Console.WriteLine("PASS The lock needs the message itself to have gone encrypted: Google's own mark, never SMS, MMS or an unmarked message");
@@ -138,12 +138,12 @@ internal static class EncryptionLockChecks
 
         // Saved history seeds the conversation's answer when the loaded page has no switch line, and a gap after it
         // leaves it unknown; the lock still waits for a marked message.
-        var seeded = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(2)) }, [Message("1", 1, transport: "RCS"), Message("3", 3, transport: "RCS", marked: true)]);
+        var seeded = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(2)) }, [Message("1", 1, transport: $"RCS"), Message("3", 3, transport: $"RCS", marked: true)]);
         Check(seeded.Locks == 1 && seeded.NewestLocked && seeded.NewestEncrypted == true);
-        var gapped = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(0)) }, [Message("1", 1, transport: "RCS"), Message("3", 3, transport: "RCS")]);
+        var gapped = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(0)) }, [Message("1", 1, transport: $"RCS"), Message("3", 3, transport: $"RCS")]);
         Check(gapped.Locks == 0 && gapped.NewestEncrypted is null);
         // A newer switch off in the loaded page beats the saved switch on.
-        var switchedOff = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(5)) }, [Message("1", 1, transport: "RCS"), Line(2, false), Message("3", 3, transport: "RCS")]);
+        var switchedOff = await OpenAsync(chat with { SavedSwitch = new(true, At(0), At(5)) }, [Message("1", 1, transport: $"RCS"), Line(2, false), Message("3", 3, transport: $"RCS")]);
         Check(switchedOff.Locks == 0 && switchedOff.NewestEncrypted == false);
         // Unknown stays unknown for Message details too, rather than "not encrypted".
         var nothing = await OpenAsync(chat, [Message("1", 1, transport: "RCS")]);

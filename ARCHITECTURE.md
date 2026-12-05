@@ -91,8 +91,10 @@ operation journal. This is an API boundary. Any language can speak it, and every
 **Invariant:** Protocol references Core alone, so it can't reach a backend, a store or a server. Enforced by its
 project file.
 
-**Invariant:** an exception's message never reaches the wire. Errors leave only through `ProtocolErrors.From`, checked
-by `ProtocolChecks`. Not enforced for new code paths, so take care.
+**Invariant:** an exception's message never reaches the wire. An error or a refusal carries a `Sentence` (Core), which
+only an interpolated string of numbers, services, contacts and other sentences, or a constant, can make, so the build
+refuses one made from a string held in a variable (CA1857). `ProtocolPrivateTextChecks` holds it over every
+transport.
 
 **Invariant:** enums travel as strings. Enforced by `ProtocolJson`, whose enum converter refuses integer values.
 

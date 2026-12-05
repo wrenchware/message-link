@@ -157,11 +157,11 @@ internal static class InstagramSendSafetyChecks
         public Task<IReadOnlyList<ContactPerson>> FindContactsAsync(string accountId, string query, CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ContactPerson>>([.. People]);
         public Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
-        { Opens++; throw new FirstMessageRequiredException("You have no conversation yet. Write the first message."); }
+        { Opens++; throw new FirstMessageRequiredException($"You have no conversation yet. Write the first message."); }
         public Task<ChatSummary> StartDirectWithMessageAsync(ContactPerson contact, string text, CancellationToken cancellationToken = default)
         { Sends++; throw afterSending; }
         public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new GroupOptions(true, "Add people.", Maximum: 10, NameAllowed: true));
+            Task.FromResult(new GroupOptions(true, $"Add people.", Maximum: 10, NameAllowed: true));
         public Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)
         { Creates++; throw afterSending; }
     }
@@ -186,7 +186,7 @@ internal static class InstagramSendSafetyChecks
     {
         foreach (var done in new[] { true, false })
         {
-            var backend = new Starter(new SendException(false, SentSentence) { Done = done });
+            var backend = new Starter(new SendException(false, Sentence.Of(SentSentence)) { Done = done });
             var ann = Person("1", "Ann");
             backend.People.Add(ann);
             var model = await PaneAsync(backend);
@@ -217,7 +217,7 @@ internal static class InstagramSendSafetyChecks
         }
 
         // The other way a send is never offered again: an outcome that is unknown.
-        var unknown = new Starter(new SendException(true, "Instagram did not confirm the message. Check Instagram before sending it again."));
+        var unknown = new Starter(new SendException(true, $"Instagram did not confirm the message. Check Instagram before sending it again."));
         var bo = Person("2", "Bo");
         unknown.People.Add(bo);
         var held = await PaneAsync(unknown);
@@ -230,7 +230,7 @@ internal static class InstagramSendSafetyChecks
 
     private static async Task GroupIsNeverCreatedTwiceAsync()
     {
-        var backend = new Starter(new SendException(false, CreatedSentence) { Done = true });
+        var backend = new Starter(new SendException(false, Sentence.Of(CreatedSentence)) { Done = true });
         var ann = Person("1", "Ann");
         var bo = Person("2", "Bo");
         backend.People.AddRange([ann, bo]);
@@ -244,12 +244,12 @@ internal static class InstagramSendSafetyChecks
 
     private static void DoneCrossesTheProtocol()
     {
-        var error = ProtocolErrors.From(new SendException(false, SentSentence) { Done = true });
+        var error = ProtocolErrors.From(new SendException(false, Sentence.Of(SentSentence)) { Done = true });
         Check(error is { Code: ProtocolErrorCodes.SendFailed, Done: true, OutcomeUnknown: false });
         var back = Check<SendException>(ProtocolErrors.ToException(JsonSerializer.Deserialize<ProtocolError>(JsonSerializer.Serialize(error))!));
         Check(back is { Done: true, OutcomeUnknown: false } && back.Message == SentSentence);
         // Nothing else grows a field: an ordinary refusal does not write one.
-        Check(!JsonSerializer.Serialize(ProtocolErrors.From(new SendException(false, "Nope."))).Contains("Done", StringComparison.Ordinal));
+        Check(!JsonSerializer.Serialize(ProtocolErrors.From(new SendException(false, $"Nope."))).Contains("Done", StringComparison.Ordinal));
         Console.WriteLine("PASS A sent-but-not-shown refusal keeps its Done flag across the protocol and ordinary refusals do not write it");
     }
 
@@ -293,7 +293,7 @@ internal static class InstagramSendSafetyChecks
     private sealed class Changes(Func<SendException> failure) : IMessageActions, IMessageSender, IMessageMutations
     {
         public int Reacts, Edits, Deletes;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>

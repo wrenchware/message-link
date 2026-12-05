@@ -14,12 +14,12 @@ internal static partial class GoogleVoicePhotos
     public const string TiffUnreadable = "This TIFF can't be prepared for Google Voice. Save it as a JPEG or PNG and send that.";
 
     // Why this file cannot be sent with Google Voice, or null when it can (possibly after being made smaller).
-    public static string? Refusal(AttachmentFile file) => file switch
+    public static Sentence? Refusal(AttachmentFile file) => file switch
     {
-        { Length: <= 0 } => "That file is empty.",
-        { Length: > SourceLimit } => "Choose a photo under 50 MB.",
-        _ when !file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => PhotosOnly,
-        _ when string.Equals(file.MimeType, "image/gif", StringComparison.OrdinalIgnoreCase) && file.Length > Limit => "Google Voice sends GIFs up to 2 MB.",
+        { Length: <= 0 } => Sentence.Of("That file is empty."),
+        { Length: > SourceLimit } => Sentence.Of("Choose a photo under 50 MB."),
+        _ when !file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) => Sentence.Of(PhotosOnly),
+        _ when string.Equals(file.MimeType, "image/gif", StringComparison.OrdinalIgnoreCase) && file.Length > Limit => Sentence.Of("Google Voice sends GIFs up to 2 MB."),
         _ => null,
     };
 }

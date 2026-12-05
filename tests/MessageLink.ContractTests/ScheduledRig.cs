@@ -542,7 +542,7 @@ internal sealed class ScheduledRig : IDisposable
         public string? LastReplyTo;
         public readonly List<string> Texts = [];
         public volatile bool Connected = true;
-        public SendPermission Permission = new(true, "");
+        public SendPermission Permission = new(true, $"");
         public TaskCompletionSource<SendReceipt>? Block;
         public ChatSummary Summary = null!;
         public ChatMessage[] Page = [];
@@ -564,7 +564,7 @@ internal sealed class ScheduledRig : IDisposable
             return Block?.Task ?? Task.FromResult(new SendReceipt(chatId, "pending-" + count));
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.NotReady, "Synthetic send is not known yet.");
+            throw new BackendException(BackendFailure.NotReady, $"Synthetic send is not known yet.");
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Task.FromResult(new MessageActionOptions(true, [], []));
         public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default)

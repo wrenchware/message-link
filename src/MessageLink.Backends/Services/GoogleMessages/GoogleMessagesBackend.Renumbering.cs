@@ -94,7 +94,7 @@ internal sealed partial class GoogleMessagesBackend
     {
         if (await NotificationIdentity.ProfileAsync(tokens) is not { } profile) return;
         await identityGate.WaitAsync();
-        try { if ((await IdentityBookAsync(profile)).Renumbered) throw new SendException(false, RenumberedNotice); }
+        try { if ((await IdentityBookAsync(profile)).Renumbered) throw new SendException(false, Sentence.Of(RenumberedNotice)); }
         finally { identityGate.Release(); }
     }
 

@@ -385,7 +385,7 @@ internal static class PhotoMetadataChecks
         Exception? thrown = null;
         try { await GoogleVoicePhotos.PrepareAsync(Attachment("scan.tif", "image/tiff", tiff), tiffs, CancellationToken.None); }
         catch (Exception failure) { thrown = failure; }
-        Check(tiffs.Calls == 1 && thrown is InvalidOperationException { Message: GoogleVoicePhotos.TiffUnreadable }, "a TIFF was sent, or its failure is not the TIFF refusal: " + thrown?.GetType().Name);
+        Check(tiffs.Calls == 1 && thrown is SendException { OutcomeUnknown: false, Message: GoogleVoicePhotos.TiffUnreadable }, "a TIFF was sent, or its failure is not the TIFF refusal: " + thrown?.GetType().Name);
         Console.WriteLine("PASS Google Voice re-encodes a WebP, a JPEG with unreadable EXIF and a JPEG named a PNG without their location, and refuses a TIFF it cannot read saying what to do");
     }
 

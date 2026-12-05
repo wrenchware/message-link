@@ -115,7 +115,7 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
         try
         {
             // A cold activation must not operate on a newly replaced connection.
-            if (!await AccountCurrentAsync(record)) throw new SendException(false, "Connection changed.");
+            if (!await AccountCurrentAsync(record)) throw new SendException(false, $"Connection changed.");
             if (record.IsTest)
             {
                 stateAfter = NotificationActionState.Complete;

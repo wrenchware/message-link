@@ -554,7 +554,7 @@ internal static class MergedSourceChecks
             var page = rows.Skip(offset).Take(17).ToArray(); var more = rows.Length > offset + page.Length;
             return new Page<ChatMessage>(page, more, more ? (offset + page.Length).ToString() : null, null);
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(Allowed, Allowed ? "" : "Synthetic"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(Allowed, Allowed ? Sentence.Of("") : Sentence.Of("Synthetic")));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Sent.Add((chatId, text)); return new TaskCompletionSource<SendReceipt>().Task; }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>

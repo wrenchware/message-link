@@ -19,7 +19,7 @@ public sealed partial class ProtocolDispatcher
             var port = connection.PushTestPort();
             var shown = ReadParams<PushTestShownParams>(request);
             if (shown.Id is not { Length: > 0 and <= PushLimits.TestId })
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "That isn't a test push's id."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That isn't a test push's id."));
             await port.TestShownAsync(shown, ct).ConfigureAwait(false);
             return JsonSerializer.SerializeToUtf8Bytes(new Done(), ProtocolJson.Options);
         });

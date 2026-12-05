@@ -28,7 +28,7 @@ internal sealed partial class GoogleMessagesBackend
             try { renewal.Cancel(); } catch (ObjectDisposedException) { }
             GoogleMessagesLog.Write("remove renewal=ended");
         }
-        else if (signingIn) throw new BackendException(BackendFailure.NotReady, "Google Messages is signing in. Finish or close that sign-in, then remove it.");
+        else if (signingIn) throw new BackendException(BackendFailure.NotReady, $"Google Messages is signing in. Finish or close that sign-in, then remove it.");
         // Ends a connect attempt in progress; the gate keeps new ones off while the pairing goes. signingIn is left
         // alone: it is a person's sign-in's, and a removal that set and cleared it could clear one that began
         // meanwhile.

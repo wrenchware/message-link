@@ -80,21 +80,21 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     {
         if (Herm(chatId)) return H.GetSendPermissionAsync(chatId, cancellationToken);
         var chat = Chat(chatId);
-        return Task.FromResult(new SendPermission(true, "", chat.Capabilities.MaxTextLength));
+        return Task.FromResult(new SendPermission(true, $"", chat.Capabilities.MaxTextLength));
     }
 
     public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
     {
         if (Herm(chatId)) return await H.SendTextAsync(chatId, text, cancellationToken).ConfigureAwait(false);
         await TakingAsync(cancellationToken).ConfigureAwait(false);
-        if (timing.RefuseSends) throw new SendException(false, "The sample refuses this send.");
+        if (timing.RefuseSends) throw new SendException(false, $"The sample refuses this send.");
         return Send(chatId, text, null);
     }
 
     private Task TakingAsync(CancellationToken cancellationToken) => timing.Send > TimeSpan.Zero ? Task.Delay(timing.Send, cancellationToken) : Task.CompletedTask;
 
     public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Herm(chatId) ? H.ResolveMessageAsync(chatId, messageId, cancellationToken) :
-        Task.FromResult(world.Message(chatId, messageId) ?? throw new BackendException(BackendFailure.Unavailable, "That message isn't in the sample."));
+        Task.FromResult(world.Message(chatId, messageId) ?? throw new BackendException(BackendFailure.Unavailable, $"That message isn't in the sample."));
 
     public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) => Herm(chatId) ? H.CanMarkReadAsync(chatId, cancellationToken) : Task.FromResult(world.Find(chatId) is not null);
 
@@ -113,7 +113,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     public Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("change this conversation's settings");
+        if (Herm(chatId)) throw Refused($"change this conversation's settings");
         var changed = world.Change(chatId, chat =>
         {
             switch (setting)
@@ -144,14 +144,14 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     public async Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("reply to a message");
+        if (Herm(chatId)) throw Refused($"reply to a message");
         await TakingAsync(cancellationToken).ConfigureAwait(false);
         return Send(chatId, text, world.Message(chatId, messageId)?.Id ?? throw Missing());
     }
 
     public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("react to a message");
+        if (Herm(chatId)) throw Refused($"react to a message");
         var chat = world.Find(chatId) ?? throw Missing();
         var self = Self(chat);
         var changed = world.ChangeMessage(chatId, messageId, message => message with
@@ -167,9 +167,9 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     public Task DeleteChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("delete this conversation");
+        if (Herm(chatId)) throw Refused($"delete this conversation");
         var chat = world.Find(chatId) ?? throw Missing();
-        if (chat.Network == SampleWorld.InstagramNetwork) throw new BackendException(BackendFailure.Unsupported, "Instagram conversations can't be deleted from Messages.");
+        if (chat.Network == SampleWorld.InstagramNetwork) throw new BackendException(BackendFailure.Unsupported, $"Instagram conversations can't be deleted from Messages.");
         if (!world.Remove(chatId)) throw Missing();
         Raise(new RealtimeEvent(RealtimeKind.ChatDeleted, chatId, [chatId]));
         return Task.CompletedTask;
@@ -179,7 +179,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("remove a message");
+        if (Herm(chatId)) throw Refused($"remove a message");
         if (forEveryone)
         {
             if (world.ChangeMessage(chatId, messageId, message => message with { IsDeleted = true, Text = null, Attachments = [] }) is null) throw Missing();
@@ -196,7 +196,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default)
     {
-        if (Herm(chatId)) throw Refused("edit a message");
+        if (Herm(chatId)) throw Refused($"edit a message");
         if (world.ChangeMessage(chatId, messageId, message => message with { Text = text, EditedAt = DateTimeOffset.UtcNow }) is null) throw Missing();
         Raise(new RealtimeEvent(RealtimeKind.MessageChanged, chatId, [messageId], IsNewMessage: false));
         return Task.CompletedTask;
@@ -209,10 +209,10 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     private const long SentLimit = 16L * 1024 * 1024;
 
     public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Herm(chatId) ? H.GetPermissionAsync(chatId, cancellationToken) :
-        Task.FromResult(world.Find(chatId) is null ? new SendPermission(false, "That conversation isn't in the sample.") : new SendPermission(true, ""));
+        Task.FromResult(world.Find(chatId) is null ? new SendPermission(false, $"That conversation isn't in the sample.") : new SendPermission(true, $""));
 
     public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Herm(chatId) ? H.GetFilePermissionAsync(chatId, file, cancellationToken) :
-        Task.FromResult(file.Length > SentLimit ? new SendPermission(false, "The sample takes files up to 16 MB.") : new SendPermission(true, ""));
+        Task.FromResult(file.Length > SentLimit ? new SendPermission(false, $"The sample takes files up to 16 MB.") : new SendPermission(true, $""));
 
     public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) =>
         Herm(chatId) ? H.GetCaptionSupportAsync(chatId, file, cancellationToken) : Task.FromResult(new AttachmentCaptionSupport(true, 2000));
@@ -221,9 +221,9 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     {
         if (Herm(chatId)) return await H.SendAsync(chatId, file, cancellationToken, caption).ConfigureAwait(false);
         var chat = world.Find(chatId) ?? throw Missing();
-        if (file.Length > SentLimit) throw new BackendException(BackendFailure.Unavailable, "The sample takes files up to 16 MB.");
+        if (file.Length > SentLimit) throw new BackendException(BackendFailure.Unavailable, $"The sample takes files up to 16 MB.");
         await TakingAsync(cancellationToken).ConfigureAwait(false);
-        if (timing.RefuseSends) throw new SendException(false, "The sample refuses this send.");
+        if (timing.RefuseSends) throw new SendException(false, $"The sample refuses this send.");
         return SendFiles(chat, [await KeepAsync(file, cancellationToken).ConfigureAwait(false)], caption);
     }
 
@@ -235,9 +235,9 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     public async Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
     {
         var chat = world.Find(chatId) ?? throw Missing();
-        if (!CanSendBatch(chatId, files)) throw new BackendException(BackendFailure.Unavailable, "Messenger can group two to ten still photos at a time.");
+        if (!CanSendBatch(chatId, files)) throw new BackendException(BackendFailure.Unavailable, $"Messenger can group two to ten still photos at a time.");
         await TakingAsync(cancellationToken).ConfigureAwait(false);
-        if (timing.RefuseSends) throw new SendException(false, "The sample refuses this send.");
+        if (timing.RefuseSends) throw new SendException(false, $"The sample refuses this send.");
         var attachments = new List<MessageAttachment>();
         foreach (var file in files) attachments.Add(await KeepAsync(file, cancellationToken).ConfigureAwait(false));
         // One message per photo, named in order by the receipt, as Messenger keeps an album (MessengerBackend.SendBatchAsync): a phone that waited for
@@ -251,7 +251,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     {
         using var bytes = new MemoryStream();
         await using (var source = await file.OpenRead(cancellationToken).ConfigureAwait(false)) await source.CopyToAsync(bytes, cancellationToken).ConfigureAwait(false);
-        if (bytes.Length > SentLimit) throw new BackendException(BackendFailure.Unavailable, "The sample takes files up to 16 MB.");
+        if (bytes.Length > SentLimit) throw new BackendException(BackendFailure.Unavailable, $"The sample takes files up to 16 MB.");
         var key = SentPrefix + Guid.NewGuid().ToString("N");
         sent[key] = bytes.ToArray();
         var picture = file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase);
@@ -309,7 +309,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
         // A face: a small square in colours of its own.
         if (attachment.SourceUrl is { } source && source.StartsWith(SampleWorld.FaceSource, StringComparison.Ordinal))
             return Task.FromResult(SamplePictures.Png(source.Length + source[^1], 96, 96));
-        if (SampleWorld.Picture(attachment.Id) is not { } picture) throw new BackendException(BackendFailure.Unavailable, "That picture isn't in the sample.");
+        if (SampleWorld.Picture(attachment.Id) is not { } picture) throw new BackendException(BackendFailure.Unavailable, $"That picture isn't in the sample.");
         // The smaller copy a conversation draws, as a provider's preview is: the longer side 480.
         var (width, height) = inline ? Fit(picture.Width, picture.Height, 480) : (picture.Width, picture.Height);
         return Task.FromResult(SamplePictures.Png(picture.Art, width, height));
@@ -406,7 +406,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
 
     private static string Self(SampleWorld.Chat chat) => chat.Network == GoogleVoiceIds.Network ? SampleWorld.Voice("self") : chat.AccountId;
 
-    private static BackendException Missing() => new(BackendFailure.Unavailable, "That conversation isn't in the sample.");
+    private static BackendException Missing() => new(BackendFailure.Unavailable, $"That conversation isn't in the sample.");
 
     private static (int Width, int Height) Fit(int width, int height, int longest)
     {

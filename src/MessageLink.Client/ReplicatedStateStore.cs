@@ -987,7 +987,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             }
             // A key the server no longer holds at all: nothing to read.
             foreach (var key in asked.Where(key => answer.Rows.All(row => row.Key != key))) progressed |= wanted.Remove(key);
-            if (!progressed) throw new BackendException(BackendFailure.InvalidResponse, ProtocolClient.UnreadableSentence);
+            if (!progressed) throw new BackendException(BackendFailure.InvalidResponse, Sentence.Of(ProtocolClient.UnreadableSentence));
         }
         // What state.get read is at least as new as what the page named; a key it found gone is left alone.
         return rows.Select(row => row.SizeOnly && read.TryGetValue(row.Key, out var full) ? full : row)
@@ -1491,7 +1491,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         // The server's row whole: one that came by its size is read.
         if (current is { SizeOnly: true })
             current = (await remote.GetAsync(new StateGetParams([sent.Key]), cancellationToken: token).ConfigureAwait(false)).Rows.FirstOrDefault(row => row.Key == sent.Key && !row.SizeOnly)
-                ?? throw new BackendException(BackendFailure.InvalidResponse, ProtocolClient.UnreadableSentence);
+                ?? throw new BackendException(BackendFailure.InvalidResponse, Sentence.Of(ProtocolClient.UnreadableSentence));
         var losing = losses.AddOrUpdate(sent.Key, 1, (_, count) => count + 1);
         if (losing > ReapplyLimit)
         {

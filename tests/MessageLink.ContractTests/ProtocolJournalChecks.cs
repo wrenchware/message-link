@@ -180,7 +180,7 @@ internal static class ProtocolJournalChecks
         var store = new MemoryStore(); var clock = new Clock(); var calls = 0; var attempts = 0;
         using var first = Open(store, clock: clock);
         first.UnsettledSendRecorder = _ => { Interlocked.Increment(ref attempts); throw new IOException("Synthetic shared store unavailable"); };
-        Check(await Fails(() => first.ExecuteAsync("unpublished-send", "fp", _ => { calls++; throw new SendException(true, "Synthetic words never persisted") { Done = true }; },
+        Check(await Fails(() => first.ExecuteAsync("unpublished-send", "fp", _ => { calls++; throw new SendException(true, $"Synthetic words never persisted") { Done = true }; },
             CancellationToken.None, "synthetic-chat")) is ProtocolException);
         // The answer does not wait for publication; the attempt runs behind it and fails.
         await Until(() => Volatile.Read(ref attempts) == 1, "the failed warning write");
@@ -202,7 +202,7 @@ internal static class ProtocolJournalChecks
         Console.WriteLine("PASS Finding 2: failed warning publication keeps only identifiers across restart and retention, then publishes once without resending");
     }
 
-    private static Task<byte[]> FailsUnsure(CancellationToken _) => throw new SendException(true, "Synthetic") { Done = true };
+    private static Task<byte[]> FailsUnsure(CancellationToken _) => throw new SendException(true, $"Synthetic") { Done = true };
 
     // A warning write that never finishes holds up no answer and no Ended: every completion signals publication, and
     // none may wait on a stuck shared write, the failure being published included (its own answer can wait too).
@@ -282,8 +282,8 @@ internal static class ProtocolJournalChecks
         await first.ExecuteAsync("sent", "fp-1", Returns(Receipt), CancellationToken.None);
         await first.ExecuteAsync("empty", "fp-2", Returns("{}"u8.ToArray()), CancellationToken.None);
         await first.ExecuteAsync("count", "fp-3", Returns("12"u8.ToArray()), CancellationToken.None);
-        Check(await Fails(() => first.ExecuteAsync("refused", "fp-4", _ => throw new SendException(false, "That did not send."), CancellationToken.None)) is ProtocolException);
-        Check(await Fails(() => first.ExecuteAsync("unsure", "fp-5", _ => throw new SendException(true, "Maybe."), CancellationToken.None)) is ProtocolException);
+        Check(await Fails(() => first.ExecuteAsync("refused", "fp-4", _ => throw new SendException(false, $"That did not send."), CancellationToken.None)) is ProtocolException);
+        Check(await Fails(() => first.ExecuteAsync("unsure", "fp-5", _ => throw new SendException(true, $"Maybe."), CancellationToken.None)) is ProtocolException);
         await first.FlushAsync();
 
         lines.Clear();
@@ -295,7 +295,7 @@ internal static class ProtocolJournalChecks
         Check(second.Lookup("empty").State == OpState.Done && second.Lookup("count").Result?.GetInt32() == 12);
         var refused = second.Lookup("refused");
         // The code survives a restart, its sentence does not: a sentence can name a contact.
-        Check(refused.State == OpState.Failed && refused.Error is { Code: ProtocolErrorCodes.SendFailed, Message: "This did not go through before the host restarted.", OutcomeUnknown: false });
+        Check(refused.State == OpState.Failed && refused.Error is { Code: ProtocolErrorCodes.SendFailed, Message.Text: "This did not go through before the host restarted.", OutcomeUnknown: false });
         var unsure = second.Lookup("unsure");
         Check(unsure.State == OpState.Failed && unsure.Error is { Code: ProtocolErrorCodes.OutcomeUnknown, OutcomeUnknown: true });
         Check(second.Lookup("never-heard-of").State == OpState.Unknown);
@@ -351,11 +351,11 @@ internal static class ProtocolJournalChecks
         var different = await Fails(() => second.ExecuteAsync("op", "fp-b", Returns(Receipt, () => runs++), CancellationToken.None));
         Check(different is ProtocolException { Error.Code: ProtocolErrorCodes.InvalidRequest } && runs == 1, "the same id for a different request is refused after a restart too");
         var failedRuns = 0;
-        await Fails(() => first.ExecuteAsync("bad", "fp", _ => { failedRuns++; throw new SendException(false, "No."); }, CancellationToken.None));
+        await Fails(() => first.ExecuteAsync("bad", "fp", _ => { failedRuns++; throw new SendException(false, $"No."); }, CancellationToken.None));
         await first.FlushAsync();
         var third = Open(store);
         var failedAgain = await Fails(() => third.ExecuteAsync("bad", "fp", Returns(Receipt, () => failedRuns++), CancellationToken.None));
-        Check(failedAgain is ProtocolException { Error: { Code: ProtocolErrorCodes.SendFailed, Message: "This did not go through before the host restarted." } } && failedRuns == 1,
+        Check(failedAgain is ProtocolException { Error: { Code: ProtocolErrorCodes.SendFailed, Message.Text: "This did not go through before the host restarted." } } && failedRuns == 1,
             "a stored failure is answered again (its code, with a fixed sentence), not retried");
         Console.WriteLine("PASS After a restart a repeated id gets the stored answer or the stored error and is never run again, and a different request under it is refused");
     }
@@ -390,7 +390,7 @@ internal static class ProtocolJournalChecks
         var text = Encoding.UTF8.GetString(store.Blob!);
         Check(!text.Contains(marker) && !text.Contains("Dana") && !text.Contains("+1555"), "a chat in an answer (its latest message, its people) is not written");
         // A failure's sentence can name a contact (Instagram's first-message one does); only its code is written.
-        Check(await Fails(() => first.ExecuteAsync("named", "fp", _ => throw new FirstMessageRequiredException("You and Dana have no Instagram conversation yet."), CancellationToken.None)) is not null);
+        Check(await Fails(() => first.ExecuteAsync("named", "fp", _ => throw new FirstMessageRequiredException($"You and Dana have no Instagram conversation yet."), CancellationToken.None)) is not null);
         await first.FlushAsync();
         text = Encoding.UTF8.GetString(store.Blob!);
         Check(text.Contains("\"named\"") && !text.Contains("Dana"), "a failure's sentence, with the contact it names, is written");
@@ -574,7 +574,7 @@ internal static class ProtocolJournalChecks
     private sealed class CleanSender : IMessageSender
     {
         public int Sent;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "ok"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"ok"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Sent);

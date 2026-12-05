@@ -219,7 +219,7 @@ internal static class MessengerGroupChecks
         Check(MessengerGroupChanges.AddRefusal(known, [Person("300", "Bo"), Person("300", "Bo")], 50) is not null);
         Check(MessengerGroupChanges.AddRefusal(known, [Person("1", "Me", self: true)], 50) is not null);
         Check(MessengerGroupChanges.AddRefusal(known, [new("instagram:synthetic", "300", "Bo", null, null, null, false)], 50) is not null);
-        Check(MessengerGroupChanges.AddRefusal(known, [Person("200", "Ann")], 50) == GroupChangeWording.AlreadyMember("Ann"));
+        Check(MessengerGroupChanges.AddRefusal(known, [Person("200", "Ann")], 50) == GroupChangeWording.AlreadyMember(Person("200", "Ann")));
         Check(MessengerGroupChanges.AddRefusal(known, [Person("300", "Bo"), Person("400", "Cy")], 50) is null);
         Check(MessengerGroupChanges.AddRefusal(known, [.. Enumerable.Range(300, 51).Select(id => Person(id.ToString(), "P"))], 50) is not null);
         var chat = Chat("messenger:40", null) with { Participants = [new("fb:200", "Ann")] };
@@ -227,7 +227,7 @@ internal static class MessengerGroupChecks
         Check(MessengerGroupChanges.NativePerson("fb:200") == "200" && MessengerGroupChanges.NativePerson("200") == "200");
         // The backend refuses through these before it reaches the helper, and calls the helper once per change.
         var backend = Source(@"src\MessageLink.Backends\Services\Messenger\MessengerBackend.Groups.cs");
-        Check(backend.Contains("if (MessengerGroupChanges.Offered(chatId, chats, offered) is not { } known) throw new SendException(false, MessengerGroupChanges.NotHere);", StringComparison.Ordinal));
+        Check(backend.Contains("if (MessengerGroupChanges.Offered(chatId, chats, offered) is not { } known) throw new SendException(false, Sentence.Of(MessengerGroupChanges.NotHere));", StringComparison.Ordinal));
         Check(backend.Split("started.CallAsync(method", StringSplitOptions.None).Length == 2);
         Console.WriteLine("PASS Messenger group: a change the helper did not offer, or people it would not mean, are refused before anything is sent");
         return Task.CompletedTask;

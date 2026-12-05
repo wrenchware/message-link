@@ -60,7 +60,7 @@ internal sealed partial class GoogleMessagesBackend
         if (authenticationRequired && signIn.Held(DateTimeOffset.UtcNow)) throw GoogleReadFailure.Renewing();
         // An expired sign-in is renewed; anything else that refused the saved session is paired again.
         if (authenticationRequired) throw GoogleReadFailure.Map(signIn.SignInExpired ? "authentication_required" : "pairing_required");
-        if (signingIn) throw new BackendException(BackendFailure.NotReady, "Google Messages is signing in. It connects when that finishes.");
+        if (signingIn) throw new BackendException(BackendFailure.NotReady, $"Google Messages is signing in. It connects when that finishes.");
         if (DateTimeOffset.UtcNow < retryAfter) throw GoogleReadFailure.Map("connect_backoff");
     }
 
@@ -77,7 +77,7 @@ internal sealed partial class GoogleMessagesBackend
     {
         if (signingIn || !NeverPaired) return;
         if (Interlocked.Exchange(ref notPairedConnectLogged, 1) == 0) GoogleMessagesLog.Write("connect skipped reason=not_paired");
-        throw new BackendException(BackendFailure.Unavailable, NotSetUp);
+        throw new BackendException(BackendFailure.Unavailable, Sentence.Of(NotSetUp));
     }
 
     private void NoteConnectFailed()

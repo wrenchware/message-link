@@ -163,15 +163,15 @@ internal sealed partial class HistoryLayoutProbe
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatMessage>(rows, false, null, null));
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            rows.FirstOrDefault(row => row.Id == messageId) is { } found ? Task.FromResult(found) : throw new BackendException(BackendFailure.NotReady, "Synthetic row is not known.");
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "Synthetic"));
+            rows.FirstOrDefault(row => row.Id == messageId) is { } found ? Task.FromResult(found) : throw new BackendException(BackendFailure.NotReady, $"Synthetic row is not known.");
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"Synthetic"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         { MenuReads++; MenuCallers.Add(string.Join("<", new System.Diagnostics.StackTrace().GetFrames().Select(f => f.GetMethod()?.DeclaringType?.FullName ?? "").Where(n => n.StartsWith("MessageLink", StringComparison.Ordinal) && !n.Contains("UpEditBackend") && !n.Contains("MessageActionsViewModel")).Distinct().Take(3))); return Task.FromResult(new MessageActionOptions(false, [], [], CanEdit: true, MaxEditLength: 2000)); }
         public readonly List<string> MenuCallers = [];
         public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
-        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "Synthetic"));
+        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $"Synthetic"));
         public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => GetPermissionAsync(chatId, cancellationToken);
         public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Task.FromResult(new AttachmentCaptionSupport(false, null));
         public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default, string? caption = null) { Sends++; throw new NotSupportedException(); }

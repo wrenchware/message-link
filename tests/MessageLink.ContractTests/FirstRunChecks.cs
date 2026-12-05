@@ -119,7 +119,7 @@ internal static class FirstRunChecks
         var guard = reconnect[reconnect.IndexOf("private void ThrowIfNotSetUp()", StringComparison.Ordinal)..reconnect.IndexOf("private void NoteConnectFailed()", StringComparison.Ordinal)];
         Check(guard.Contains("if (signingIn || !NeverPaired) return;", StringComparison.Ordinal) &&
             guard.Contains("if (Interlocked.Exchange(ref notPairedConnectLogged, 1) == 0) GoogleMessagesLog.Write(\"connect skipped reason=not_paired\");", StringComparison.Ordinal) &&
-            guard.Contains("throw new BackendException(BackendFailure.Unavailable, NotSetUp);", StringComparison.Ordinal) &&
+            guard.Contains("throw new BackendException(BackendFailure.Unavailable, Sentence.Of(NotSetUp));", StringComparison.Ordinal) &&
             !guard.Contains("AuthenticationRequired", StringComparison.Ordinal) && !guard.Contains("NoteConnectFailed", StringComparison.Ordinal));
         Console.WriteLine("PASS First run: a Google Messages never paired is not set up: never connected, retried, announced or read for the list; a paired one is still heard");
     }
@@ -242,7 +242,7 @@ internal static class FirstRunChecks
         public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken token)
         {
             Interlocked.Increment(ref runs);
-            return Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, "Pair your Google Messages account to connect."));
+            return Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, $"Pair your Google Messages account to connect."));
         }
     }
     private sealed class Backend : IChatReader, IMessageSender, IProviderConnectionState

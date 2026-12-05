@@ -32,7 +32,7 @@ public static class ReactionKey
     /// is there.</summary>
     public static void EnsureAddable(string reaction, bool remove)
     {
-        if (!remove && !IsEmoji(reaction)) throw new SendException(false, NotAnEmoji);
+        if (!remove && !IsEmoji(reaction)) throw new SendException(false, Sentence.Of(NotAnEmoji));
     }
 
     public const string NotAnEmoji = "Only an emoji can be a reaction.";

@@ -127,7 +127,7 @@ internal static class GooglePlaceholderChecks
         Check((await backend.GetSendPermissionAsync(Stop)).Allowed, "a conversation in the list could not be sent to");
         Message(backend, "f1", "the-group", "INCOMING_COMPLETE", now, update: true);
 
-        Check(await backend.GetSendPermissionAsync(Stop) is { Allowed: false, Reason.Length: > 0 }, "a dropped placeholder could be sent to");
+        Check(await backend.GetSendPermissionAsync(Stop) is { Allowed: false, Reason.Text.Length: > 0 }, "a dropped placeholder could be sent to");
         await NotSent(backend.SendTextAsync(Stop, "words"), "a text");
         var quote = await Refused(backend.ReplyAsync(Stop, "google-direct:f1", "words"));
         Check(!quote.OutcomeUnknown, "a quoted reply's refusal was not certain");

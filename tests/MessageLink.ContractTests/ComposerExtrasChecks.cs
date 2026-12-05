@@ -254,7 +254,7 @@ internal static class ComposerExtrasChecks
     {
         public int Sent;
         public Action? OnSend;
-        public SendPermission Permission = new(true, "");
+        public SendPermission Permission = new(true, $"");
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Permission);
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { OnSend?.Invoke(); Sent++; return Task.FromResult(new SendReceipt(chatId, "pending:" + Sent)); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -288,18 +288,18 @@ internal static class ComposerExtrasChecks
     // pending answer is, rather than as a notice that goes again seconds later when the provider connects.
     private static async Task RenewingPermissionAsync()
     {
-        var renewing = new ThrowingSender(new BackendException(BackendFailure.AuthenticationRequired, "Renewing its sign-in.") { Transient = true });
+        var renewing = new ThrowingSender(new BackendException(BackendFailure.AuthenticationRequired, $"Renewing its sign-in.") { Transient = true });
         using var quietOutbox = new Outbox(renewing, []);
         using var quiet = new ComposerViewModel(renewing, quietOutbox);
         await quiet.SelectAsync("google-direct:renewing");
         Check(quiet.StatusIsAdvisory && quiet.Status == "Renewing its sign-in." && !quiet.IsChecking);
-        var connecting = new ThrowingSender(new BackendException(BackendFailure.NotReady, "Still connecting."));
+        var connecting = new ThrowingSender(new BackendException(BackendFailure.NotReady, $"Still connecting."));
         using var connectingOutbox = new Outbox(connecting, []);
         using var waiting = new ComposerViewModel(connecting, connectingOutbox);
         await waiting.SelectAsync("messenger:connecting");
         Check(waiting.StatusIsAdvisory);
         // A refused sign-in with nothing renewing it is still shown.
-        var refused = new ThrowingSender(new BackendException(BackendFailure.AuthenticationRequired, "Renew sign-in."));
+        var refused = new ThrowingSender(new BackendException(BackendFailure.AuthenticationRequired, $"Renew sign-in."));
         using var refusedOutbox = new Outbox(refused, []);
         using var shown = new ComposerViewModel(refused, refusedOutbox);
         await shown.SelectAsync("google-direct:refused");
@@ -310,14 +310,14 @@ internal static class ComposerExtrasChecks
     // A send is held to the offer in UTF-8 bytes, as the helpers count: three emoji are 6 UTF-16 units and 12 bytes.
     private static async Task SendLengthInBytesAsync()
     {
-        var sender = new TakingSender { Permission = new(true, "", MaxTextLength: 11) };
+        var sender = new TakingSender { Permission = new(true, $"", MaxTextLength: 11) };
         using var outbox = new Outbox(sender, []);
         using var composer = new ComposerViewModel(sender, outbox) { IsLive = true };
         await composer.SelectAsync("instagram:bytes");
         composer.Text = "😀😀😀";
         Check(!composer.CanSendOrQueue && !composer.SendCommand.CanExecute(null), "a send over the offer's bytes could be sent");
         Check(composer.LengthHint == "This message is longer than Instagram allows.", "the length notice is not the service's");
-        sender.Permission = new(true, "", MaxTextLength: 12);
+        sender.Permission = new(true, $"", MaxTextLength: 12);
         await composer.SelectAsync("instagram:other");
         await composer.SelectAsync("instagram:bytes");
         composer.Text = "😀😀😀";
@@ -635,12 +635,12 @@ internal static class ComposerExtrasChecks
         // A definite refusal keeps the edit and its words, to be fixed or cancelled; the actions say why.
         Check(composer.BeginEdit(message, profile, 2000));
         composer.Text = "Editable, take one";
-        mutations.Next = new SendException(false, "Refused.");
+        mutations.Next = new SendException(false, $"Refused.");
         Check(await composer.SaveEditAsync(actions) == MessageMutationOutcome.Rejected);
         Check(composer.IsEditing && composer.Text == "Editable, take one" && actions.Status == "Refused." && mutations.Calls.Count == 1);
         // An unknown outcome ends the edit, and nothing is ever sent again for it: the next attempt is refused before
         // the service is asked, with the words kept for this session coming back into the box.
-        mutations.Next = new SendException(true, "Unknown.");
+        mutations.Next = new SendException(true, $"Unknown.");
         Check(await composer.SaveEditAsync(actions) == MessageMutationOutcome.Unknown);
         Check(!composer.IsEditing && composer.Text == "Draft" && mutations.Calls.Count == 2);
         Check(composer.BeginEdit(message, profile, 2000, actions.SavedEdit(message, profile)) && composer.Text == "Editable, take one");
@@ -849,18 +849,18 @@ internal static class ComposerExtrasChecks
             foreach (var message in page) returned.Add(message.ChatId + "\n" + message.Id);
             return Task.FromResult(new Page<ChatMessage>(page, hasMore, hasMore ? "older" : null, null));
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         { Submits++; return Task.FromResult(new SendReceipt(chatId, Sent.Id)); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            messageId == Sent.Id ? Task.FromResult(Sent) : throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "Not loaded.");
+            messageId == Sent.Id ? Task.FromResult(Sent) : throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"Not loaded.");
     }
 
     // Answers that a message can be edited; refuses every send, reply and reaction.
     private sealed class ActionBackend : IMessageSender, IMessageActions
     {
         public int MenuReads, Sends;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
@@ -879,7 +879,7 @@ internal static class ComposerExtrasChecks
     private sealed class CountingSender : IMessageSender
     {
         public int Sends;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }

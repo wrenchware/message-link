@@ -256,7 +256,7 @@ internal static class MessagingChecks
         {
             // An ordinary failure (Google Messages' only kind) is reported at once and never retried automatically.
             var fail = false; var calls = 0;
-            var reader = new Reader { Messages = (id, _) => { Interlocked.Increment(ref calls); return fail ? throw new BackendException(BackendFailure.Unavailable, "Offline") : Task.FromResult(Page(Message("1", id))); } };
+            var reader = new Reader { Messages = (id, _) => { Interlocked.Increment(ref calls); return fail ? throw new BackendException(BackendFailure.Unavailable, $"Offline") : Task.FromResult(Page(Message("1", id))); } };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c")); fail = true; await vm.RefreshCommand.ExecuteAsync(null);
             Check(vm.Messages.Count == 1 && vm.Status == "Offline Previously loaded history may be out of date." && !vm.ShowRecoveryLoading && vm.RefreshCommand.CanExecute(null));
@@ -269,7 +269,7 @@ internal static class MessagingChecks
         await Test("A provider that is still connecting keeps cached history and repairs it when ready", async () =>
         {
             var ready = true; var calls = 0;
-            var reader = new Reader { Messages = (id, _) => { Interlocked.Increment(ref calls); return ready ? Task.FromResult(Page(Message("1", id))) : throw new BackendException(BackendFailure.NotReady, "Messenger is reconnecting."); } };
+            var reader = new Reader { Messages = (id, _) => { Interlocked.Increment(ref calls); return ready ? Task.FromResult(Page(Message("1", id))) : throw new BackendException(BackendFailure.NotReady, $"Messenger is reconnecting."); } };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromHours(1));
             await vm.OpenAsync(Chat("c")); ready = false; await vm.RefreshCommand.ExecuteAsync(null);
             Check(vm.Messages.Count == 1 && vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory);
@@ -287,7 +287,7 @@ internal static class MessagingChecks
             // Google Messages renewing its sign-in at launch: the notice does not appear at once only to go a few
             // seconds later.
             var renewing = false;
-            BackendException Renewing() => new(BackendFailure.AuthenticationRequired, "Google Messages is renewing its sign-in.") { Transient = true };
+            BackendException Renewing() => new(BackendFailure.AuthenticationRequired, $"Google Messages is renewing its sign-in.") { Transient = true };
             var reader = new Reader { Messages = (id, _) => renewing ? throw Renewing() : Task.FromResult(Page(Message("1", id))) };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromHours(1));
             await vm.OpenAsync(Chat("c")); renewing = true; await vm.RefreshCommand.ExecuteAsync(null);
@@ -304,7 +304,7 @@ internal static class MessagingChecks
             await Task.Delay(Grace * 2);
             Check(empty.IsWaitingForInitialRecovery && empty.StatusIsAdvisory);
             // A sign-in Google refused, with nothing renewing it, is reported at once.
-            var refused = new Reader { Messages = (id, _) => renewing ? throw new BackendException(BackendFailure.AuthenticationRequired, "Renew sign-in.") : Task.FromResult(Page(Message("1", id))) };
+            var refused = new Reader { Messages = (id, _) => renewing ? throw new BackendException(BackendFailure.AuthenticationRequired, $"Renew sign-in.") : Task.FromResult(Page(Message("1", id))) };
             using var shown = new ConversationViewModel(refused, new(), _ => TimeSpan.FromHours(1));
             renewing = false; await shown.OpenAsync(Chat("e")); renewing = true; await shown.RefreshCommand.ExecuteAsync(null);
             Check(!shown.StatusIsAdvisory && shown.Status.StartsWith("Renew sign-in."));
@@ -315,7 +315,7 @@ internal static class MessagingChecks
             var reader = new Reader
             {
                 Messages = (id, _) => Task.FromResult(Page(Message("1", id))),
-                Chat = id => ready ? Task.FromResult(Chat(id)) : throw new BackendException(BackendFailure.NotReady, "Messenger is reconnecting."),
+                Chat = id => ready ? Task.FromResult(Chat(id)) : throw new BackendException(BackendFailure.NotReady, $"Messenger is reconnecting."),
             };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromHours(1));
             await vm.OpenAsync(Chat("c")); ready = false;
@@ -327,7 +327,7 @@ internal static class MessagingChecks
         await Test("Automatic rechecks of a conversation stop after a bounded number of attempts", async () =>
         {
             var calls = 0;
-            var reader = new Reader { Messages = (_, _) => { Interlocked.Increment(ref calls); throw new BackendException(BackendFailure.NotReady, "Messenger is reconnecting."); } };
+            var reader = new Reader { Messages = (_, _) => { Interlocked.Increment(ref calls); throw new BackendException(BackendFailure.NotReady, $"Messenger is reconnecting."); } };
             using var vm = new ConversationViewModel(reader, new(), _ => TimeSpan.FromMilliseconds(50));
             await vm.OpenAsync(Chat("c"));
             await Until(() => calls == 6);
@@ -395,7 +395,7 @@ internal static class MessagingChecks
         {
             var calls = 0;
             var recovered = new TaskCompletionSource<Page<ChatMessage>>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var reader = new Reader { Messages = (id, _) => calls++ == 0 ? throw new BackendException(BackendFailure.Unavailable, "Offline") : recovered.Task };
+            var reader = new Reader { Messages = (id, _) => calls++ == 0 ? throw new BackendException(BackendFailure.Unavailable, $"Offline") : recovered.Task };
             using var vm = new ConversationViewModel(reader, new()) { InitialFailureGrace = Grace };
             await vm.OpenAsync(Chat("c"));
             Check(vm.ShowInitialLoading && vm.IsWaitingForInitialRecovery && vm.StatusIsAdvisory);
@@ -441,7 +441,7 @@ internal static class MessagingChecks
         });
         await Test("An initial history failure becomes actionable when recovery does not arrive", async () =>
         {
-            using var vm = new ConversationViewModel(new Reader { Messages = (id, _) => throw new BackendException(BackendFailure.Unavailable, "Offline") }, new()) { InitialFailureGrace = Grace };
+            using var vm = new ConversationViewModel(new Reader { Messages = (id, _) => throw new BackendException(BackendFailure.Unavailable, $"Offline") }, new()) { InitialFailureGrace = Grace };
             await vm.OpenAsync(Chat("c"));
             Check(vm.ShowInitialLoading && vm.StatusIsAdvisory);
             // Fixed: no signal says the code under test went quiet; the wait is real time.
@@ -477,7 +477,7 @@ internal static class MessagingChecks
         public Func<string, Task<ChatSummary>> Chat { get; init; } = id => Task.FromResult(MessagingChecks.Chat(id));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Chat(chatId);
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Messages(chatId, olderThan);
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "Synthetic reader"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $"Synthetic reader"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Func<string, string, Task<ChatMessage>> Resolve { get; init; } = (chatId, messageId) => Task.FromResult(Message(messageId, chatId));
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Resolve(chatId, messageId);

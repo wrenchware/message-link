@@ -12,8 +12,9 @@ public sealed partial class ProtocolDispatcher
     /// chunks are read.</summary>
     public const long MaxCopyBytes = 256L * 1024 * 1024;
 
-    private static ProtocolException Invalid(string sentence = "The request's params are missing or not valid.") =>
-        new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, sentence));
+    private static ProtocolException Invalid() => Invalid($"The request's params are missing or not valid.");
+
+    private static ProtocolException Invalid(Sentence sentence) => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, sentence));
 
     // A route on the upload store. `requireValues`: the params have a number whose absence would otherwise read as
     // zero.
@@ -30,11 +31,11 @@ public sealed partial class ProtocolDispatcher
     private static byte[] DecodeChunk(string data)
     {
         // The text is measured before it is decoded, so an oversize chunk costs nothing.
-        if (data.Length > UploadStore.MaxChunkText) throw Invalid("That chunk is too large.");
+        if (data.Length > UploadStore.MaxChunkText) throw Invalid($"That chunk is too large.");
         byte[] bytes;
         try { bytes = Convert.FromBase64String(data); }
-        catch (FormatException) { throw Invalid("That chunk is not valid."); }
-        if (bytes.Length > UploadStore.MaxChunkBytes) throw Invalid("That chunk is too large.");
+        catch (FormatException) { throw Invalid($"That chunk is not valid."); }
+        if (bytes.Length > UploadStore.MaxChunkBytes) throw Invalid($"That chunk is too large.");
         return bytes;
     }
 
@@ -101,7 +102,7 @@ public sealed partial class ProtocolDispatcher
         // crosses as the code word it is (Coded) and not as the generic internal error, which left a remote tile saying
         // Failed for what is only "not yet".
         var bytes = await readCache.GetAsync(key, token => Coded(() => FetchMediaAsync(parameters, token)), cancellationToken).ConfigureAwait(false);
-        if (parameters.Offset > bytes.LongLength) throw Invalid("That is past the end.");
+        if (parameters.Offset > bytes.LongLength) throw Invalid($"That is past the end.");
         var count = (int)Math.Min(parameters.Count, bytes.LongLength - parameters.Offset);
         if (parameters.Offset + count >= bytes.LongLength) readCache.Finish(key);
         return JsonSerializer.SerializeToUtf8Bytes(new MediaChunk(Convert.ToBase64String(bytes, (int)parameters.Offset, count), bytes.LongLength), ProtocolJson.Options);

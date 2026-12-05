@@ -129,7 +129,7 @@ internal sealed class PhoneContactsQueue
 
     public async Task OfferAsync(string deviceId, PhoneContactsOfferParams offer)
     {
-        if (!paired(deviceId)) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, "This device is no longer paired."));
+        if (!paired(deviceId)) throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Forbidden, $"This device is no longer paired."));
         bool changed;
         int stranded;
         lock (gate)

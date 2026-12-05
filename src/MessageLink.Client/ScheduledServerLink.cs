@@ -290,7 +290,7 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             // The server's sentence is authored to be shown (the engine's own); a word this build does not know says
             // nothing certain.
             case ScheduledStatuses.Refused:
-                throw new InvalidOperationException(answer.Message is { Length: > 0 and <= 300 } message ? message : "The server could not do that.");
+                throw new InvalidOperationException(answer.Message?.Text is { Length: > 0 and <= 300 } message ? message : "The server could not do that.");
             default: throw new ScheduledAnswerLostException(UnknownSentence);
         }
     }

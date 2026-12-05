@@ -137,7 +137,7 @@ internal static class NewcomerSignInChecks
             && Source("src/MessageLink.Server.Windows/Program.cs").Contains("HelperStartFailure.Platform = MessageLink.WindowsPlatform.WindowsHelperStarts.Table;", StringComparison.Ordinal));
         foreach (var table in new[] { windows, linux })
             foreach (var sentence in new[] { table.MissingSentence, table.BlockedSentence, table.FailedSentence, HelperStartFailure.OutOfDateSentence })
-                Check(Plain(sentence) && sentence.Contains("Message Link", StringComparison.Ordinal));
+                Check(Plain(sentence) && sentence.Text.Contains("Message Link", StringComparison.Ordinal));
         // What starting a helper that is not there really throws, through the same constructor every backend uses: the
         // number decides, and the message (which names the path) is never what is logged.
         var missing = Path.Combine(HarnessIsolation.DataRoot, "absent-" + Guid.NewGuid().ToString("N"), "absent-helper.exe");
@@ -161,7 +161,7 @@ internal static class NewcomerSignInChecks
         Check(instagram.Contains("instagram connect start_failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal)
             && instagram.Contains("throw new HelperStartException(HelperStartFailure.Missing);", StringComparison.Ordinal));
         var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? \"Google Messages couldn't connect.", StringComparison.Ordinal)
+        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? $\"Google Messages couldn't connect.", StringComparison.Ordinal)
             && Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs").Contains("HelperStartFailure.OutOfDateSentence", StringComparison.Ordinal));
         // Definite: the launch restore does not try a blocked helper three times.
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })

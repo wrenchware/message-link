@@ -98,7 +98,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         await gate.WaitAsync(token);
         try
         {
-            if (accounts.Length >= 256) throw new BackendException(BackendFailure.Unsupported, "The account limit has been reached.");
+            if (accounts.Length >= 256) throw new BackendException(BackendFailure.Unsupported, $"The account limit has been reached.");
             var row = new Registration(Guid.NewGuid().ToString("N"), service, Pending: pending);
             made = Make(row);
             var next = accounts.Append(made).ToArray();
@@ -187,11 +187,11 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
     }
 
     internal Account ByKey(string key, string? service = null) => Available.FirstOrDefault(a => a.Registration.Key == key && (service is null || a.Registration.Service == service))
-        ?? throw new BackendException(BackendFailure.Unavailable, "This account is no longer connected. Open the server page to manage accounts.");
+        ?? throw new BackendException(BackendFailure.Unavailable, $"This account is no longer connected. Open the server page to manage accounts.");
     private Account Published(string key, string service)
     {
         var account = ByKey(key, service);
-        if (account.Registration.Pending) throw new BackendException(BackendFailure.Unavailable, "This account has not finished signing in.");
+        if (account.Registration.Pending) throw new BackendException(BackendFailure.Unavailable, $"This account has not finished signing in.");
         return account;
     }
     private Account First(string service) => first.First(a => a.Registration.Service == service);
@@ -221,7 +221,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         try
         {
             _ = ByKey(key, service);
-            if (!authenticating.Add(key)) throw new BackendException(BackendFailure.Unavailable, "Sign-in is already open for this account.");
+            if (!authenticating.Add(key)) throw new BackendException(BackendFailure.Unavailable, $"Sign-in is already open for this account.");
             return new SignInLease(this, key);
         }
         finally { gate.Release(); }
@@ -244,7 +244,7 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
         try
         {
             account = ByKey(key);
-            if (authenticating.Contains(key)) throw new BackendException(BackendFailure.Unavailable, "Close sign-in before removing this account.");
+            if (authenticating.Contains(key)) throw new BackendException(BackendFailure.Unavailable, $"Close sign-in before removing this account.");
             // Fence routing durably before closing the connection. An in-flight mutation is never resent.
             var next = accounts.Select(a => a == account ? a with { Registration = a.Registration with { Removed = true }, Google = null, GoogleMedia = null, Keeper = null, Messenger = null, Instagram = null, Archive = null } : a).ToArray();
             await SaveAsync(next, token);

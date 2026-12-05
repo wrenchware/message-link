@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -21,7 +22,7 @@ public sealed partial class ProtocolDispatcher
         {
             var parameters = ReadParams<AccountRemoveParams>(request);
             if (parameters.ClientOpId is not { Length: > 0 and <= 128 } || !ParamsShape.HasRequiredValues(typeof(AccountRemoveParams), request.Params))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
             var port = services.Admin ?? throw new NotSupportedException();
             return new Prepared(parameters.ClientOpId, async cancellationToken =>
             {
@@ -29,7 +30,7 @@ public sealed partial class ProtocolDispatcher
                     ProtocolJson.Options);
             }, Before: _ =>
             {
-                connection.RefuseOnServer("server admin", AdminRefusal);
+                connection.RefuseOnServer("server admin", Sentence.Of(AdminRefusal));
                 return Task.CompletedTask;
             });
         }, Settles: true);
@@ -53,7 +54,7 @@ public sealed partial class ProtocolDispatcher
     // What a server's page does, refused to any device on its door: `what` is the log line's fixed words, `sentence`
     // the refusal's, and `method`, when given, the route's own name (a constant, never what the peer sent), added to
     // the line. A server with no paired devices has one user, who is served as usual.
-    private void RefuseOnServer(string what, string sentence, string? method = null)
+    private void RefuseOnServer(string what, Sentence sentence, string? method = null)
     {
         if (services.Devices is null) return;
         log?.Invoke(method is null ? $"protocol {what} refused reason=on_page" : $"protocol {what} refused reason=on_page method={method}");

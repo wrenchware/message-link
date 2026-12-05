@@ -17,17 +17,17 @@ public static class AttachmentBatchRules
     public static long FileBytesLimit(string chatId) => HermesIds.Owns(chatId) ? AgentReportRules.MaxFileBytes : ServiceFileBytes;
 
     public static string Megabytes(long bytes) => $"{bytes / (1024 * 1024)} MB";
-    public static string FileTooLarge(string chatId) => $"Choose files under {Megabytes(FileBytesLimit(chatId))} each.";
+    public static Sentence FileTooLarge(string chatId) => $"Choose files under {FileBytesLimit(chatId) / (1024 * 1024)} MB each.";
 
-    public static string? Validate(string chatId, int existingCount, long existingBytes, long allDraftBytes, IReadOnlyList<AttachmentBatchItem> additions)
+    public static Sentence? Validate(string chatId, int existingCount, long existingBytes, long allDraftBytes, IReadOnlyList<AttachmentBatchItem> additions)
     {
-        if (additions.Count == 0) return "Choose at least one file.";
+        if (additions.Count == 0) return $"Choose at least one file.";
         if (existingCount + additions.Count > ItemLimit) return $"Attach up to {ItemLimit} photos at a time.";
         if (additions.Any(item => item.Length < 0 || item.Length > FileBytesLimit(chatId))) return FileTooLarge(chatId);
-        if (existingBytes + additions.Sum(item => item.Length) > BatchBytesLimit) return "Keep the photo set under 100 MB.";
-        if (allDraftBytes + additions.Sum(item => item.Length) > AllDraftBytesLimit) return "Send or remove another attachment draft before adding these photos.";
+        if (existingBytes + additions.Sum(item => item.Length) > BatchBytesLimit) return $"Keep the photo set under 100 MB.";
+        if (allDraftBytes + additions.Sum(item => item.Length) > AllDraftBytesLimit) return $"Send or remove another attachment draft before adding these photos.";
         if (existingCount + additions.Count > 1 && additions.Any(item => !item.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase)))
-            return "Choose photos for multiple selection. Other files can be sent one at a time.";
+            return $"Choose photos for multiple selection. Other files can be sent one at a time.";
         return null;
     }
 

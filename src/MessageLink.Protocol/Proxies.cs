@@ -455,8 +455,8 @@ public sealed class MediaProxy(ProtocolClient client, ServerStateCache state, Fu
         catch (OperationCanceledException) { throw; }
         // The server's own words (it is full, the connection is gone) are safe to show; anything else is the fixed
         // sentence.
-        catch (BackendException backend) when (backend.Failure != BackendFailure.InvalidResponse) { throw new SendException(false, backend.Message + " The file wasn't sent."); }
-        catch (Exception) { throw new SendException(false, MediaTransfer.UploadFailedSentence); }
+        catch (BackendException backend) when (backend.Failure != BackendFailure.InvalidResponse) { throw new SendException(false, backend.Sentence + Sentence.Of(" The file wasn't sent.")); }
+        catch (Exception) { throw new SendException(false, Sentence.Of(MediaTransfer.UploadFailedSentence)); }
     }
 }
 
@@ -525,7 +525,7 @@ public sealed class ScheduledProxy(ProtocolClient client) : IScheduledCommands
     // them.
     public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) =>
         request.Files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles
-            ? Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: "Update the server to schedule photos and files."))
+            ? Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: $"Update the server to schedule photos and files."))
             : client.MutateAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
         client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, request, cancellationToken);

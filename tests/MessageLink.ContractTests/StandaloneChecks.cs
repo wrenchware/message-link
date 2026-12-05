@@ -287,8 +287,8 @@ internal static class StandaloneChecks
             var photo = new MessageLink.Presentation.Services.AttachmentBatchItem("image/jpeg", 5 * 1024 * 1024);
             const string chat = "google:1";
             Check(Validate(chat, 0, 0, 0, Enumerable.Repeat(photo, 10).ToArray()) is null);
-            Check(Validate(chat, 0, 0, 0, Enumerable.Repeat(photo, 11).ToArray())?.Contains("10 photos") == true);
-            Check(Validate(chat, 0, 0, 0, [photo, new("application/pdf", 10)])?.Contains("photos") == true);
+            Check(Validate(chat, 0, 0, 0, Enumerable.Repeat(photo, 11).ToArray())?.Text.Contains("10 photos") == true);
+            Check(Validate(chat, 0, 0, 0, [photo, new("application/pdf", 10)])?.Text.Contains("photos") == true);
             // iPhone photos on a PC that registers no Content Type for .heic are still photos, and may be chosen together.
             var heic = MessageLink.Presentation.Services.FileTypes.Sent("IMG_0701.HEIC", "");
             Check(heic == "image/heic" && Validate(chat, 0, 0, 0, [photo, new(heic, 10)]) is null);
@@ -312,8 +312,8 @@ internal static class StandaloneChecks
                 ("drawing.svg", "text/xml", "text/xml"), ("drawing.svg", "", "application/octet-stream") })
                 if (MessageLink.Presentation.Services.FileTypes.Sent(name, windows) is var type && type != sent) throw new Exception(name + " is sent as " + type);
             Check(Validate(chat, 0, 0, 0, [photo with { Length = 50L * 1024 * 1024 + 1 }]) == "Choose files under 50 MB each.");
-            Check(Validate(chat, 1, 99 * 1024 * 1024, 99 * 1024 * 1024, [photo])?.Contains("100 MB") == true);
-            Check(Validate(chat, 0, 0, AllDraftBytesLimit - 1024, [photo])?.Contains("another attachment draft") == true);
+            Check(Validate(chat, 1, 99 * 1024 * 1024, 99 * 1024 * 1024, [photo])?.Text.Contains("100 MB") == true);
+            Check(Validate(chat, 0, 0, AllDraftBytesLimit - 1024, [photo])?.Text.Contains("another attachment draft") == true);
             Check(SendPlanChecks.Words(1, true, true) == (true, false));
             Check(SendPlanChecks.Words(2, true, true) == (false, true));
             Check(SendPlanChecks.Words(2, false, true) == (false, false));

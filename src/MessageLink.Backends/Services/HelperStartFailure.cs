@@ -15,7 +15,7 @@ internal static class HelperStartFailure
     public const string Failed = "helper_start_failed";
 
     // The app and a helper from different versions of Message Link, which only a mixed or damaged install produces.
-    public const string OutOfDateSentence = "Part of Message Link is out of date. Reinstall Message Link.";
+    public static readonly MessageLink.Core.Services.Sentence OutOfDateSentence = $"Part of Message Link is out of date. Reinstall Message Link.";
 
     private static HelperStartTable? platform;
 
@@ -35,14 +35,14 @@ internal static class HelperStartFailure
     public static string? Code(Exception failure) => Win32Code(failure) is { } code ? Platform.Code(code) : null;
 
     // What the person is told for one of these codes, or null when the code is not about starting a helper.
-    public static string? Sentence(string? code) => code switch
+    public static MessageLink.Core.Services.Sentence? Sentence(string? code) => code switch
     {
         Missing or Blocked or Failed => Platform.Sentence(code),
         "unsupported_protocol" => OutOfDateSentence,
         _ => null,
     };
 
-    public static string? Sentence(Exception failure) => Sentence(Code(failure));
+    public static MessageLink.Core.Services.Sentence? Sentence(Exception failure) => Sentence(Code(failure));
 
     // For a log line: the code and the number, both fixed words.
     public static string Fields(Exception failure) =>
@@ -64,12 +64,12 @@ internal sealed class HelperStartException(string code)
 /// it was not allowed to run (any other is a start that failed), and the sentence a person reads for each.
 /// </summary>
 internal sealed record HelperStartTable(IReadOnlySet<int> MissingNumbers, IReadOnlySet<int> BlockedNumbers,
-    string MissingSentence, string BlockedSentence, string FailedSentence)
+    MessageLink.Core.Services.Sentence MissingSentence, MessageLink.Core.Services.Sentence BlockedSentence, MessageLink.Core.Services.Sentence FailedSentence)
 {
     public string Code(int number) =>
         BlockedNumbers.Contains(number) ? HelperStartFailure.Blocked : MissingNumbers.Contains(number) ? HelperStartFailure.Missing : HelperStartFailure.Failed;
 
-    public string Sentence(string code) => code switch
+    public MessageLink.Core.Services.Sentence Sentence(string code) => code switch
     {
         HelperStartFailure.Missing => MissingSentence,
         HelperStartFailure.Blocked => BlockedSentence,

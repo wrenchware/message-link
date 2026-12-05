@@ -86,7 +86,7 @@ internal static class PictureWaitChecks
         }
         // Gone for good, failed or cancelled: shown at once.
         Check(MediaAnswers.ViewerRetryDelay(unavailable, "gvoice-media:x", 0) is null && MediaAnswers.ViewerRetryDelay(unavailable, "unknown:x", 0) is null, "a final provider never waits");
-        Check(MediaAnswers.ViewerRetryDelay(new BackendException(BackendFailure.Forbidden, "No."), "google-media:x", 0) is null
+        Check(MediaAnswers.ViewerRetryDelay(new BackendException(BackendFailure.Forbidden, $"No."), "google-media:x", 0) is null
             && MediaAnswers.ViewerRetryDelay(new IOException("media_unavailable"), "google-media:x", 0) is null
             && MediaAnswers.ViewerRetryDelay(new OperationCanceledException(), "google-media:x", 0) is null, "only the not-yet answer waits");
 
@@ -94,7 +94,7 @@ internal static class PictureWaitChecks
         // never in it.
         var line = MediaViewerFailure.Line(false, "google-media:x", unavailable, 0, null, 1234, 3);
         Check(line == "media viewer failed kind=photo provider=google error=InvalidOperationException failure=none code=media_unavailable bytes=0 size_kb=none ms=1234 tries=3", line);
-        var backend = MediaViewerFailure.Line(true, "gvoice-media:x", new BackendException(BackendFailure.RateLimited, "secret text"), 4096, 60L * 1024 * 1024, 7, 0);
+        var backend = MediaViewerFailure.Line(true, "gvoice-media:x", new BackendException(BackendFailure.RateLimited, $"secret text"), 4096, 60L * 1024 * 1024, 7, 0);
         Check(backend == "media viewer failed kind=video provider=voice error=BackendException failure=RateLimited code=none bytes=4096 size_kb=61440 ms=7 tries=0", backend);
         Check(!MediaViewerFailure.Line(false, "google-media:x", new InvalidOperationException("secret detail C:\\a\\b.jpg"), 0, null, 0, 0).Contains("secret"), "no raw message");
 
@@ -124,11 +124,11 @@ internal static class PictureWaitChecks
         Check(MediaAnswers.Judge(unavailable, "gvoice-media:x", false) == MediaAnswers.Verdict.Gone &&
             MediaAnswers.Judge(unavailable, "unknown:x", false) == MediaAnswers.Verdict.Gone, "final providers");
         // Connecting, renewing, and a sign-in that may only be a reconnect wait; other failures are failures.
-        Check(MediaAnswers.Judge(new BackendException(BackendFailure.NotReady, "Connecting."), "instagram-media:x", false) == MediaAnswers.Verdict.Waiting, "not ready");
-        Check(MediaAnswers.Judge(new BackendException(BackendFailure.AuthenticationRequired, "Signed out."), "instagram-media:x", false) == MediaAnswers.Verdict.Waiting &&
-            MediaAnswers.WaitReason(new BackendException(BackendFailure.AuthenticationRequired, "Signed out.")) == "signin", "sign-in");
-        Check(MediaAnswers.WaitReason(new BackendException(BackendFailure.Unavailable, "Renewing.") { Transient = true }) == "connecting", "transient");
-        Check(MediaAnswers.Judge(new BackendException(BackendFailure.Forbidden, "No."), "google-media:x", false) == MediaAnswers.Verdict.Failed &&
+        Check(MediaAnswers.Judge(new BackendException(BackendFailure.NotReady, $"Connecting."), "instagram-media:x", false) == MediaAnswers.Verdict.Waiting, "not ready");
+        Check(MediaAnswers.Judge(new BackendException(BackendFailure.AuthenticationRequired, $"Signed out."), "instagram-media:x", false) == MediaAnswers.Verdict.Waiting &&
+            MediaAnswers.WaitReason(new BackendException(BackendFailure.AuthenticationRequired, $"Signed out.")) == "signin", "sign-in");
+        Check(MediaAnswers.WaitReason(new BackendException(BackendFailure.Unavailable, $"Renewing.") { Transient = true }) == "connecting", "transient");
+        Check(MediaAnswers.Judge(new BackendException(BackendFailure.Forbidden, $"No."), "google-media:x", false) == MediaAnswers.Verdict.Failed &&
             MediaAnswers.Judge(new IOException("Invalid media chunk."), "google-media:x", false) == MediaAnswers.Verdict.Failed &&
             MediaAnswers.Judge(new InvalidOperationException("access_denied"), "google-media:x", true) == MediaAnswers.Verdict.Failed, "failures");
         // The gone words name the picture's own service, never Google Messages for everyone.

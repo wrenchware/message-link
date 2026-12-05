@@ -520,7 +520,7 @@ internal static class FirstUseChecks
         Check(loader.Contains("foreach (var (name, color, ids) in SampleConversations.Storefront ?", StringComparison.Ordinal) &&
             loader.Contains("foreach (var (title, members) in SampleConversations.Fixture.StoreMerges)", StringComparison.Ordinal) &&
             loader.Contains("await Merges.MergeAsync(title, [.. members.Select(index => rows[index])]);", StringComparison.Ordinal) && loader.Contains("await OpenChatByIdAsync(opening, \"sample\");", StringComparison.Ordinal));
-        Check(fixture.Contains("SampleMode.Active ? NothingSent", StringComparison.Ordinal) && fixture.Contains("if (SampleMode.Active) return Task.FromException(new SendException(false, ReactionNotSent));", StringComparison.Ordinal) &&
+        Check(fixture.Contains("SampleMode.Active ? Sentence.Of(NothingSent)", StringComparison.Ordinal) && fixture.Contains("if (SampleMode.Active) return Task.FromException(new SendException(false, Sentence.Of(ReactionNotSent)));", StringComparison.Ordinal) &&
             !fixture.Contains("#if DEBUG\nusing", StringComparison.Ordinal));
         var view = Source("src/MessageLink.App/SettingsView.xaml.cs");
         foreach (var refused in new[] { "backup", "reset_google" })

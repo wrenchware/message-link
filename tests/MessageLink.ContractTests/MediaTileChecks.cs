@@ -214,7 +214,7 @@ internal static class MediaTileChecks
         using var rig = new TileRig();
         var forbidden = rig.Tile(Photo("messenger-media:f"));
         forbidden.Shown();
-        (await rig.Source.StartAsync(1)).Fail(new BackendException(BackendFailure.Forbidden, "synthetic"));
+        (await rig.Source.StartAsync(1)).Fail(new BackendException(BackendFailure.Forbidden, $"synthetic"));
         await rig.Until(forbidden, s => s is { Kind: MediaTileKind.Failed, StatusText: "This attachment isn't available to download right now. Try again later.", RetryVisible: false, Glyph: MediaTileGlyph.Warning });
         Check(rig.Log.Single().StartsWith("media failed provider=messenger reason=Forbidden ms=", StringComparison.Ordinal), "forbidden line");
 
@@ -655,7 +655,7 @@ internal static class MediaTileChecks
 
         var manual = rig.Tile(Photo("google-media:m") with { Availability = "manual" });
         manual.Shown();
-        (await rig.Source.StartAsync(3)).Fail(new BackendException(BackendFailure.Forbidden, "synthetic"));
+        (await rig.Source.StartAsync(3)).Fail(new BackendException(BackendFailure.Forbidden, $"synthetic"));
         await rig.Until(manual, s => s is { Kind: MediaTileKind.Pending, Glyph: MediaTileGlyph.Download, Ring: false, RetryVisible: false, StatusText: "Auto-download is off on your phone. Download this photo in Google Messages on the phone." });
         var failed = rig.Tile(Photo("google-media:pf") with { Availability = "failed" });
         failed.Shown();
@@ -983,8 +983,8 @@ internal static class MediaTileChecks
     internal static MessageAttachment Photo(string id) => new("photo.jpg", "img", "image/jpeg", 10, false, false, false, Id: id);
     internal static MessageAttachment Link(string id) =>
         new("Shared link", "link", null, null, false, false, false, Id: id, Link: "https://www.instagram.com/reel/abc/");
-    internal static Exception Connecting() => new BackendException(BackendFailure.NotReady, "synthetic");
-    internal static Exception SignIn() => new BackendException(BackendFailure.AuthenticationRequired, "synthetic");
+    internal static Exception Connecting() => new BackendException(BackendFailure.NotReady, $"synthetic");
+    internal static Exception SignIn() => new BackendException(BackendFailure.AuthenticationRequired, $"synthetic");
     internal static Exception Unavailable() => new InvalidOperationException("media_unavailable");
 
     // What has been queued runs, up to its next wait: for a check that nothing happens.

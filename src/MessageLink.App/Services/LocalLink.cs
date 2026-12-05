@@ -93,7 +93,7 @@ internal static class LocalServer
                 return new(true, null, started.Exited, started.Breakaway, started.Terminate);
             }
             var process = starter(info);
-            if (process is null) return new(false, "no_process");
+            if (process is null) return new(false, $"no_process");
             return new(true, null, WatchAsync(process));
         }
         catch (Exception failure)
@@ -211,7 +211,7 @@ internal sealed class LocalLink : IDisposable
     private static ServerLaunch StartServer(string baseDirectory, int? owner)
     {
         var executable = LocalServer.Locate(baseDirectory, LocalServer.OverridePath());
-        return executable is null ? new(false, "missing") : LocalServer.Start(executable, owner);
+        return executable is null ? new(false, $"missing") : LocalServer.Start(executable, owner);
     }
 
     // Held by a MessageLinkServer.exe for this data root for its whole run (AppPaths.ServerLockName).

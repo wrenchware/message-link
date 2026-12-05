@@ -192,7 +192,7 @@ internal sealed class ChromiumSignInDriver(CdpConnection cdp, SignInPages? given
                         if (mainUrl is null || unreachable || !pages.IsCompletion(mainUrl)) break;
                         var read = await ChromiumGoogleBrowser.ReadCookiesAsync(target, cdp, page, cancellationToken).ConfigureAwait(false);
                         if (read.Cookies is null)
-                            throw new BackendException(BackendFailure.AuthenticationRequired, "Google sign-in didn't finish for Google Messages. Please try again.");
+                            throw new BackendException(BackendFailure.AuthenticationRequired, $"Google sign-in didn't finish for Google Messages. Please try again.");
                         CookieWords = await CookieWordsAsync(page, cancellationToken).ConfigureAwait(false);
                         try { await cdp.SendAsync("Page.stopScreencast", null, page, cancellationToken).ConfigureAwait(false); }
                         catch (Exception failure) when (failure is CdpException or IOException) { }

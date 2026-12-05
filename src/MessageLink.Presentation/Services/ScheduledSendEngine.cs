@@ -5,7 +5,10 @@ using MessageLink.Core.Services;
 namespace MessageLink.Presentation.Services;
 
 /// <summary>The schedule's store could not keep a change, so it was not made; its words are the engine's own, written for a person.</summary>
-public sealed class ScheduledStoreException(string message) : IOException(message);
+public sealed class ScheduledStoreException(Sentence message) : IOException(message.Text)
+{
+    public Sentence Sentence { get; } = message;
+}
 
 /// <summary>
 /// Send later's policy: when a scheduled message goes, waits or is held, and that it goes at most once. Everything it
@@ -238,18 +241,18 @@ public sealed class ScheduledSendEngine : IDisposable
             if (Find(id) is { } already) return already;
         }
         if (files is { Count: 0 }) files = null;
-        if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new ArgumentException("There is nothing to schedule.");
-        if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new ArgumentException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
+        if (string.IsNullOrWhiteSpace(text) && files is null || string.IsNullOrEmpty(chatId)) throw new RefusedException($"There is nothing to schedule.");
+        if (files is { Count: > ScheduledFiles.MaxPerMessage }) throw new RefusedException($"Attach up to {ScheduledFiles.MaxPerMessage} photos at a time.");
         // Asked before the checks below, which must hold when the message is added: the profile, the time and the count can all move while the service answers.
         await RefuseTooLongAsync(chatId, text);
-        if (store is not null && profile is null) throw new InvalidOperationException("Sign in to a service before scheduling a message.");
+        if (store is not null && profile is null) throw new RefusedException($"Sign in to a service before scheduling a message.");
         var now = clock.GetUtcNow();
         // Said in the composer as it is, so no parameter name is attached to it.
-        if (due <= now) throw new ArgumentException("Choose a time that hasn't passed yet.");
-        if (Items().Count >= Limit) throw new InvalidOperationException("Too many messages are scheduled. Send or cancel some first.");
+        if (due <= now) throw new RefusedException($"Choose a time that hasn't passed yet.");
+        if (Items().Count >= Limit) throw new RefusedException($"Too many messages are scheduled. Send or cancel some first.");
         var scope = conditions.TracksAccounts ? await conditions.AccountOfAsync(chatId) : null;
         if (scope is null && conditions.TracksAccounts && conditions.ExpectsAccount(chatId))
-            throw new InvalidOperationException("Message Link can't tell which account this conversation belongs to yet. Try again in a moment.");
+            throw new RefusedException($"Message Link can't tell which account this conversation belongs to yet. Try again in a moment.");
         var item = new ScheduledSend(id ?? "local:scheduled:" + Guid.NewGuid().ToString("N"), chatId, text, due, now, replyToId,
             replyToId is null ? null : replyPreview, Scope: scope, Files: files);
         // Scheduled only once it is kept: the composer says it was not, so it must not stay queued for the alarm to send,
@@ -259,7 +262,7 @@ public sealed class ScheduledSendEngine : IDisposable
         // The store looked at the id and made nothing (a server never makes a message twice).
         catch (ScheduledIdRetiredException) { throw; }
         catch (Exception) { saved = false; }
-        if (!saved) throw new ScheduledStoreException("Couldn't schedule this message: Message Link couldn't save it on this PC.");
+        if (!saved) throw new ScheduledStoreException($"Couldn't schedule this message: Message Link couldn't save it on this PC.");
         Log("scheduled", item, $"in_min={(long)Math.Ceiling((due - now).TotalMinutes)}{(replyToId is null ? "" : " reply=1")}{(files is null ? "" : " files=" + files.Count)}");
         Changed?.Invoke(this, chatId);
         alarm.WakeAt(Next(now));
@@ -299,7 +302,7 @@ public sealed class ScheduledSendEngine : IDisposable
                 alarm.WakeAt(until);
             }
             Log("cancel_failed", item, detail);
-            throw new ScheduledStoreException("Couldn't cancel this scheduled message: Message Link couldn't save the change on this PC.");
+            throw new ScheduledStoreException($"Couldn't cancel this scheduled message: Message Link couldn't save the change on this PC.");
         }
         Log(step, item, detail);
         Changed?.Invoke(this, item.ChatId);
@@ -521,7 +524,7 @@ public sealed class ScheduledSendEngine : IDisposable
             permission = await conditions.GetSendPermissionAsync(chatId, limit.Token);
         }
         catch (Exception) { return; }
-        if (permission.Allowed && !permission.TextFits(text)) throw new ArgumentException(ServiceScopes.TooLong(chatId));
+        if (permission.Allowed && !permission.TextFits(text)) throw new RefusedException(ServiceScopes.TooLong(chatId));
     }
 
     private enum Readiness { Ready, Wait, Refused, OtherAccount }

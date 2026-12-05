@@ -529,7 +529,7 @@ internal static class HermesChecks
             await rig.Backend.GetMessagesAsync("hermes:mltest");
             Check(rig.Log.Any(l => l.StartsWith("hermes store unreadable file=thread outcome=held error=", StringComparison.Ordinal)), "the held file was not logged");
             Check(Aside(threadPath).Length == 0, "a file that could not be read was moved aside");
-            Check(await rig.Backend.GetSendPermissionAsync("hermes:mltest") is { Allowed: false, Reason: "This conversation's history couldn't be opened. Try again later." },
+            Check(await rig.Backend.GetSendPermissionAsync("hermes:mltest") is { Allowed: false, Reason.Text: "This conversation's history couldn't be opened. Try again later." },
                 "a held thread took sends");
             try { await rig.Backend.SendTextAsync("hermes:mltest", "words"); throw new Exception("A held thread sent"); }
             catch (SendException refused) { Check(!refused.OutcomeUnknown, "the refusal was not certain"); }
@@ -851,7 +851,7 @@ internal static class HermesChecks
         await rig.Backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "wrong")]);
         await Until(() => rig.Backend.State.Agents.Single().Status == "key_rejected", "the key refused by the check");
         var permission = await rig.Backend.GetSendPermissionAsync("hermes:mltest");
-        Check(!permission.Allowed && permission.Reason.Contains("rejected", StringComparison.Ordinal), "the composer says the key was refused");
+        Check(!permission.Allowed && permission.Reason.Text.Contains("rejected", StringComparison.Ordinal), "the composer says the key was refused");
         Check(rig.Hermes.Turns == 0, "nothing is sent with a refused key");
         var checks = rig.Hermes.Requests.Count;
         // Fixed: a request that should not be made has no event to wait for, only time for it to arrive.
@@ -941,7 +941,7 @@ internal static class HermesChecks
         rig.Sealer.FailWhen = null;
         var messages = await rig.MessagesAsync();
         Check(!messages.Any(m => m.IsOutgoing), "the message taken back");
-        Check(!messages.Any(m => m.Text == HermesTurn.Sentence(HermesFailure.Unknown)), "never said as uncertain");
+        Check(!messages.Any(m => m.Text == HermesTurn.SentenceOf(HermesFailure.Unknown)), "never said as uncertain");
         Check(!rig.Events.Any(e => e.Kind == RealtimeKind.MessageChanged), "nothing told as changed");
         var media = Path.Combine(rig.Root, "media");
         Check(!Directory.Exists(media) || Directory.GetFiles(media).Length == 0, "no picture kept");
@@ -957,7 +957,7 @@ internal static class HermesChecks
         rig.Sealer.FailWhen = null;
         messages = await rig.MessagesAsync();
         Check(!messages.Any(m => m.IsOutgoing) && messages.Count(m => m.Text == "Hermes couldn't accept that message.") == 1
-            && !messages.Any(m => m.Text == HermesTurn.Sentence(HermesFailure.Unknown)), "the refusal's note kept once, on the second try");
+            && !messages.Any(m => m.Text == HermesTurn.SentenceOf(HermesFailure.Unknown)), "the refusal's note kept once, on the second try");
         Console.WriteLine("PASS Hermes: a refusal whose note can't be saved is tried again as a refusal, still takes the message back, and is never said as uncertain");
     }
 
@@ -1160,7 +1160,7 @@ internal static class HermesChecks
             return await client.MutateAsync<TParams, MessageLink.Protocol.ScheduledAnswer>(method, parameters);
         }
         var due = DateTimeOffset.UtcNow.AddHours(1);
-        bool NotKept(MessageLink.Protocol.ScheduledAnswer answer) => answer is { Status: MessageLink.Protocol.ScheduledStatuses.Refused, Message: "Update Message Link to write to Hermes." };
+        bool NotKept(MessageLink.Protocol.ScheduledAnswer answer) => answer is { Status: MessageLink.Protocol.ScheduledStatuses.Refused, Message.Text: "Update Message Link to write to Hermes." };
         Check(NotKept(await Scheduled(30, MessageLink.Protocol.ProtocolMethods.ScheduledCreate, new MessageLink.Protocol.ScheduledCreateParams("sc-old", "hermes:mltest", "later", due))),
             "a schedule to Hermes from a client below 31 kept");
         Check(NotKept(await Scheduled(30, MessageLink.Protocol.ProtocolMethods.ScheduledEdit, new MessageLink.Protocol.ScheduledCommandParams("se-old", Schedule.HermesItem, 1))),

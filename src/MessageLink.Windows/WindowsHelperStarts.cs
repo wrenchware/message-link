@@ -13,7 +13,7 @@ internal static class WindowsHelperStarts
         // software restriction policy) and ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION (Smart App Control, App Control for
         // Business).
         BlockedNumbers: new HashSet<int> { 5, 225, 1260, 4551 },
-        MissingSentence: "Part of Message Link is missing. Reinstall Message Link.",
-        BlockedSentence: "Windows security blocked part of Message Link. Allow it in Windows Security, or reinstall Message Link.",
-        FailedSentence: "Part of Message Link couldn't start. Restart your PC, or reinstall Message Link.");
+        MissingSentence: $"Part of Message Link is missing. Reinstall Message Link.",
+        BlockedSentence: $"Windows security blocked part of Message Link. Allow it in Windows Security, or reinstall Message Link.",
+        FailedSentence: $"Part of Message Link couldn't start. Restart your PC, or reinstall Message Link.");
 }

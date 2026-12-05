@@ -102,7 +102,7 @@ internal static class PhoneContactsChecks
             await Within(phone.CallAsync<PushOffer>(ProtocolMethods.PushOffer));
             await Within(phone.CallAsync<PushRegisterParams, Done>(ProtocolMethods.PushRegister,
                 new PushRegisterParams("token-pixel", "com.wrenchware.messages", Convert.ToBase64String(point), Convert.ToBase64String(auth), true)));
-            Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, " ")))), "on with no account");
+            Check(await Throws<Exception>(() => Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, $" ")))), "on with no account");
             await Within(phone.CallAsync<PhoneContactsOfferParams, Done>(ProtocolMethods.PhoneContactsOffer, new(true, Account)));
             events.AppendSignal(new AccountSignal(AccountSignals.Sims));
             async Task<List<string>> SignalsUntilMarker(ClientEvents feed)
@@ -239,7 +239,7 @@ internal static class PhoneContactsChecks
             Check((await second.TakeAsync("phone-2")).Requests.Count == 0, "a phone without the setting took it");
             // A second phone turned on later takes the turn for what nobody took, never what the first one took (it may
             // have written it).
-            await second.OfferAsync("phone-2", new(true, "other@example.com"));
+            await second.OfferAsync("phone-2", new(true, $"other@example.com"));
             await second.SubmitAsync(new("k3", PhoneContactKinds.New, "Cy", null, "+1 646 555 0100", "mobile"));
             Check((await second.TakeAsync("phone-2")).Requests is [{ Id: "k3" }], "the newer phone did not take the turn, or took the first one's request");
             Check((await second.TakeAsync("phone-1")).Requests is [{ Id: "k1" }], "the first phone lost what it took");
@@ -309,7 +309,7 @@ internal static class PhoneContactsChecks
             // Switching accounts strands an existing-contact request; a restart must preserve that outcome.
             Check((await queue.SubmitAsync(new("old-account", PhoneContactKinds.AddNumber, Phone: Number, Contact: key))).State == PhoneContactStates.Waiting);
             Check((await queue.ResultsAsync(["old-account"])).Results.Single().State == PhoneContactStates.Waiting);
-            await queue.OfferAsync("phone", new(true, "other.synthetic@example.com"));
+            await queue.OfferAsync("phone", new(true, $"other.synthetic@example.com"));
             Check(lines.Any(line => line.StartsWith("phone contacts phone on=yes ", StringComparison.Ordinal) && line.EndsWith(" stranded=1", StringComparison.Ordinal)),
                 "the account switch did not strand the queued request");
             queue = await Open();

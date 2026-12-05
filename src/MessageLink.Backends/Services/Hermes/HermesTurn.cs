@@ -1,4 +1,5 @@
 using System.Text;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Hermes;
 
@@ -185,23 +186,23 @@ internal sealed class HermesTurn(bool carried, bool retrying, string? soFar = nu
     /// </summary>
     public static TurnOutcome Refused(HermesFailure failure, bool answered) =>
         failure == HermesFailure.Unknown ? Uncertain
-        : answered ? new(false, null, HermesMessageState.Failed, Sentence(failure) + " Your message wasn't delivered.", false)
-        : new(false, null, null, Sentence(failure), false);
+        : answered ? new(false, null, HermesMessageState.Failed, SentenceOf(failure) + " Your message wasn't delivered.", false)
+        : new(false, null, null, SentenceOf(failure), false);
 
     /// <summary>Whatever broke may have come after Hermes took the turn: the prompt stays, said as uncertain, and is
     /// never sent again.</summary>
-    public static TurnOutcome Uncertain { get; } = new(false, null, HermesMessageState.Unknown, Sentence(HermesFailure.Unknown), false);
+    public static TurnOutcome Uncertain { get; } = new(false, null, HermesMessageState.Unknown, SentenceOf(HermesFailure.Unknown), false);
 
-    internal static string Sentence(HermesFailure failure) => failure switch
+    internal static Sentence SentenceOf(HermesFailure failure) => failure switch
     {
-        HermesFailure.KeyRejected => "Hermes rejected this profile's API key. Change it in Settings.",
-        HermesFailure.NoProfile => "Hermes doesn't have this profile at its address. Check it in Settings.",
-        HermesFailure.Busy => "Hermes is busy. Try again in a moment.",
-        HermesFailure.Conflict => "Hermes is still working on another message in this conversation. Try again when it has replied.",
-        HermesFailure.Refused => "Hermes couldn't accept that message.",
-        HermesFailure.ServerError => "Hermes ran into a problem. Try again later.",
-        HermesFailure.Unknown => "Hermes stopped answering. Your message may not have reached it.",
-        _ => "Hermes isn't reachable.",
+        HermesFailure.KeyRejected => Sentence.Of("Hermes rejected this profile's API key. Change it in Settings."),
+        HermesFailure.NoProfile => Sentence.Of("Hermes doesn't have this profile at its address. Check it in Settings."),
+        HermesFailure.Busy => Sentence.Of("Hermes is busy. Try again in a moment."),
+        HermesFailure.Conflict => Sentence.Of("Hermes is still working on another message in this conversation. Try again when it has replied."),
+        HermesFailure.Refused => Sentence.Of("Hermes couldn't accept that message."),
+        HermesFailure.ServerError => Sentence.Of("Hermes ran into a problem. Try again later."),
+        HermesFailure.Unknown => Sentence.Of("Hermes stopped answering. Your message may not have reached it."),
+        _ => Sentence.Of("Hermes isn't reachable."),
     };
 
     // The first evidence that Hermes took the turn answers what it carried, once.

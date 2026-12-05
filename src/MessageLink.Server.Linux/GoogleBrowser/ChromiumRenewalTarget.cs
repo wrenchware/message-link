@@ -1,6 +1,7 @@
 using MessageLink.App;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Linux;
 
@@ -12,7 +13,7 @@ namespace MessageLink.Server.Linux;
 /// </summary>
 internal sealed record ChromiumRenewalTarget(string Service, string Url, Func<string?, bool> AllowNavigation, Func<string?, bool> IsDone,
     string[] CookieUrls, Func<string, string, string, string?> ReadCookie, Func<IReadOnlyDictionary<string, string>, bool> IsComplete,
-    Func<string, string?> CookieDomain, string FailureMessage)
+    Func<string, string?> CookieDomain, Sentence FailureMessage)
 {
     /// <summary>
     /// The hosts Chrome's cookie store may hold this service's cookies under (<c>host_key</c>, each with and without
@@ -24,7 +25,7 @@ internal sealed record ChromiumRenewalTarget(string Service, string Url, Func<st
     public static readonly ChromiumRenewalTarget Voice = new(GoogleSignInProfile.VoiceService, GoogleVoiceSignInRules.VoiceUrl,
         GoogleVoiceSignInRules.IsRecoveryNavigation, GoogleVoiceSignInRules.IsVoicePage,
         [GoogleVoiceSignInRules.VoiceUrl, GoogleVoiceSignInRules.ApiUrl], GoogleVoiceSignInRules.ReadCookie, GoogleVoiceSignInRules.IsComplete,
-        GoogleVoiceSignInRules.CookieDomain, "Google Voice couldn't refresh its sign-in. Try again later.")
+        GoogleVoiceSignInRules.CookieDomain, $"Google Voice couldn't refresh its sign-in. Try again later.")
     { StoreHosts = ["google.com", "voice.google.com", "clients6.google.com"] };
 
     // Messages for web's configuration address, never the web app itself: loading that could start a pairing of its own
@@ -32,7 +33,7 @@ internal sealed record ChromiumRenewalTarget(string Service, string Url, Func<st
     public static readonly ChromiumRenewalTarget Messages = new(GoogleSignInProfile.MessagesService, GoogleSignInRules.RecoveryUrl,
         GoogleSignInRules.IsRecoveryNavigation, GoogleSignInRules.IsCompletionUrl, [GoogleSignInRules.RecoveryUrl],
         GoogleSignInRules.ReadCookie, cookies => GoogleSignInRules.RequiredCookies.All(cookies.ContainsKey), MessagesCookieDomain,
-        "Google Messages sign-in refresh could not start. Try again later.")
+        $"Google Messages sign-in refresh could not start. Try again later.")
     { StoreHosts = ["google.com", "messages.google.com"] };
 
     /// <summary>

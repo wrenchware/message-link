@@ -98,13 +98,13 @@ internal static class SendEchoChecks
             Task.FromResult(new Page<ChatMessage>(Rows, false, null, null));
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Rows.First(m => m.Id == messageId));
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "test"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"test"));
         public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Sends++;
             if (Accept) return new SendReceipt(chatId, "transaction-1");
             await Release.Task;
-            throw new SendException(Unknown, "not sent in test");
+            throw new SendException(Unknown, $"not sent in test");
         }
     }
 }

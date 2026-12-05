@@ -87,7 +87,7 @@ internal sealed class InstagramSignInWindow : Window
         {
             // Never surface browser exceptions: navigation URLs can contain account details.
             throw new BackendException(BackendFailure.Unavailable,
-                "The Instagram sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
+                $"The Instagram sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
         }
         finally
         {
@@ -136,7 +136,7 @@ internal sealed class InstagramSignInWindow : Window
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.NavigationCompleted += NavigationCompleted;
         core.ProcessFailed += (_, _) => completion.TrySetException(new BackendException(BackendFailure.Unavailable,
-            "The Instagram sign-in window stopped responding. Try again."));
+            $"The Instagram sign-in window stopped responding. Try again."));
     }
 
     // "Log in with Facebook" was refused, as every page off Instagram is. Refused silently, the button would seem to do
@@ -205,7 +205,7 @@ internal sealed class InstagramSignInWindow : Window
         catch (Exception)
         {
             completion.TrySetException(new BackendException(BackendFailure.AuthenticationRequired,
-                "Couldn't finish Instagram sign-in. Try again."));
+                $"Couldn't finish Instagram sign-in. Try again."));
         }
         finally { result.Clear(); collecting = false; }
     }

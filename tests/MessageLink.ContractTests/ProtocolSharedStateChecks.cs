@@ -554,7 +554,7 @@ internal static class ProtocolSharedStateChecks
             if (RefuseNext)
             {
                 RefuseNext = false;
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "Not now."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"Not now."));
             }
             var result = await host.Store.PutAsync(request, protocol, cancellationToken);
             if (LoseNext)

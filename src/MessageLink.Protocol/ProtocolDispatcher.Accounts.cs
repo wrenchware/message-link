@@ -29,19 +29,16 @@ public sealed partial class ProtocolDispatcher
     // crosses as an account_failed error whose message is the word; a message of any other shape (a sentence, a path, a
     // value) is not carried, and becomes the generic internal error like any other exception. The words come from the
     // app's own code, never from what a person or a service sent.
-    [GeneratedRegex("^[a-z][a-z0-9_]{0,63}$")]
-    private static partial Regex CodeWord();
-
     /// <summary>Whether <paramref name="text"/> is a fixed code word and so safe to carry as an <c>account_failed</c>
     /// message.</summary>
-    public static bool IsCodeWord(string? text) => text is not null && CodeWord().IsMatch(text);
+    public static bool IsCodeWord(string? text) => CodeWord.IsOne(text);
 
     private static async Task<T> Coded<T>(Func<Task<T>> call)
     {
         try { return await call().ConfigureAwait(false); }
-        catch (InvalidOperationException ex) when (IsCodeWord(ex.Message))
+        catch (InvalidOperationException ex) when (CodeWord.TryParse(ex.Message, out var word))
         {
-            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.AccountFailed, ex.Message));
+            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.AccountFailed, $"{word}"));
         }
     }
 
@@ -122,7 +119,7 @@ public sealed partial class ProtocolDispatcher
                 {
                     Before = async cancellationToken =>
                     {
-                        connection.RefuseOnServer("account", AccountRefusal, method);
+                        connection.RefuseOnServer("account", Sentence.Of(AccountRefusal), method);
                         if (before is not null) await before(cancellationToken).ConfigureAwait(false);
                     },
                 };

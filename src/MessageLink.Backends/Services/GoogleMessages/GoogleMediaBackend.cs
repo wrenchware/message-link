@@ -29,9 +29,9 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     }
     public Task<SendPermission> GetPermissionAsync(string chatId,CancellationToken cancellationToken=default) => backend.GetSendPermissionAsync(chatId,cancellationToken);
     public Task<SendPermission> GetFilePermissionAsync(string chatId,AttachmentFile file,CancellationToken cancellationToken=default)
-        => file.Length<=0 || file.Length>Limit ? Task.FromResult(new SendPermission(false,"Choose a file under 50 MB. Carrier limits may be lower."))
+        => file.Length<=0 || file.Length>Limit ? Task.FromResult(new SendPermission(false,$"Choose a file under 50 MB. Carrier limits may be lower."))
         : !(file.MimeType.StartsWith("image/") || file.MimeType.StartsWith("video/") || file.MimeType.StartsWith("audio/") || file.MimeType.StartsWith("application/") || file.MimeType.StartsWith("text/"))
-        ? Task.FromResult(new SendPermission(false,"Google Messages can't send this kind of file.")) : GetPermissionAsync(chatId,cancellationToken);
+        ? Task.FromResult(new SendPermission(false,$"Google Messages can't send this kind of file.")) : GetPermissionAsync(chatId,cancellationToken);
     // Photo and caption in one request (media then text, as upstream does) repeatedly left the phone with the text
     // pending and no photo. Attachments go alone and the text follows as its own tracked message.
     public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId,AttachmentFile file,CancellationToken cancellationToken=default) => Task.FromResult(new AttachmentCaptionSupport(false,null));
@@ -42,7 +42,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             return await ReadAvatarAsync(backend.Slot.Ids.Native(attachment.SourceUrl)[14..],cancellationToken);
         var at = await MessageLink.Presentation.Services.ProfileEpochs.ReadAsync(tokens, cancellationToken);
         var profile = at.Profile;
-        if (profile is null || !CanSave(attachment)) throw new BackendException(BackendFailure.Unavailable,"This attachment isn't available right now.");
+        if (profile is null || !CanSave(attachment)) throw new BackendException(BackendFailure.Unavailable,$"This attachment isn't available right now.");
         var id = (attachment.Id ?? "") + (attachment.Type == "video" ? ":thumbnail" : "");
         var key = profile + "\n" + id;
         lock (imageLock) if (images.TryGetValue(key, out var hit) && hit.Length > 0) return hit;
@@ -103,7 +103,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     internal static async Task<TimeSpan> DownloadAsync(MessageAttachment attachment,Stream destination,Func<object,CancellationToken,Task<System.Text.Json.JsonElement>> read,
         Func<CancellationToken,Task<bool>> relearn,CancellationToken token,bool thumbnail=false)
     {
-        if(!(attachment.Id?.StartsWith("google-media:",StringComparison.Ordinal)==true) || attachment.Size>DownloadLimit) throw new BackendException(BackendFailure.Unsupported,"This attachment is unavailable or exceeds the 100 MB limit.");
+        if(!(attachment.Id?.StartsWith("google-media:",StringComparison.Ordinal)==true) || attachment.Size>DownloadLimit) throw new BackendException(BackendFailure.Unsupported,$"This attachment is unavailable or exceeds the 100 MB limit.");
         var offset=0;
         var began=DateTimeOffset.UtcNow;
         TimeSpan? ready=null;
@@ -111,7 +111,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
         var relearned=false;
         do
         {
-            if(DateTimeOffset.UtcNow>=deadline) throw new BackendException(BackendFailure.Unavailable,"This attachment is taking too long to download. Try again shortly.");
+            if(DateTimeOffset.UtcNow>=deadline) throw new BackendException(BackendFailure.Unavailable,$"This attachment is taking too long to download. Try again shortly.");
             System.Text.Json.JsonElement response;
             try { response=await read(new {id=attachment.Id![13..],offset,thumbnail},token); }
             // The helper holds an attachment's reference only from handing its message out in this run, so after a
@@ -131,7 +131,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             // A photo sent from this PC can read back as zero bytes a minute after sending; cached as the photo, its
             // tile and viewer would fail on it from then on. Nothing is cached from this, so the next read asks Google
             // again.
-            if(total==0) throw new BackendException(BackendFailure.Unavailable,"This attachment came back empty. Try again shortly.");
+            if(total==0) throw new BackendException(BackendFailure.Unavailable,$"This attachment came back empty. Try again shortly.");
             var next=response.GetProperty("next").GetInt32();
             var bytes=response.GetProperty("data").GetBytesFromBase64();
             if(total<0 || total>DownloadLimit || bytes.Length>Chunk || next!=offset+bytes.Length || next>total || (bytes.Length==0 && offset!=total)) throw new IOException("Invalid media chunk.");
@@ -144,7 +144,7 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
     {
         await backend.ThrowIfRenumberedAsync();
         var permission=await GetFilePermissionAsync(chatId,file,cancellationToken);
-        if(!permission.Allowed || caption is not null && !TextLimit.Fits(caption,TextLimit.Default)) throw new SendException(false,permission.Allowed?"Caption is too long.":permission.Reason);
+        if(!permission.Allowed || caption is not null && !TextLimit.Fits(caption,TextLimit.Default)) throw new SendException(false,permission.Allowed?Sentence.Of("Caption is too long."):permission.Reason);
         await transfers.WaitAsync(cancellationToken);
         var submitted=false;
         var began=System.Diagnostics.Stopwatch.GetTimestamp(); TimeSpan? staged=null; var outcome="failed before submitting";
@@ -170,14 +170,14 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             // The helper call itself is logged as ok whatever Google answered (operation=send_media): this line says
             // what the answer was.
             if(outcome!="pending") GoogleMessagesLog.Write($"send media chat={GoogleMessagesLog.Tag(chatId)} outcome={(outcome is "rejected" or "unknown" ? outcome : "other")}{GoogleMessagesBackend.RefusalStatus(result)}{GoogleMessagesBackend.SendErrorClass(result)}");
-            if(outcome=="rejected") throw new SendException(false,backend.NotDefaultSmsRefusal(result) ?? "Google Messages couldn't send this attachment. Carrier size or format limits may apply.");
-            if(outcome=="unknown") throw new SendException(true,"Attachment outcome is unknown. Check the conversation before sending again.");
+            if(outcome=="rejected") throw new SendException(false,backend.NotDefaultSmsRefusal(result) ?? Sentence.Of("Google Messages couldn't send this attachment. Carrier size or format limits may apply."));
+            if(outcome=="unknown") throw new SendException(true,$"Attachment outcome is unknown. Check the conversation before sending again.");
             var txn=result.GetProperty("pendingId").GetString();
             if(string.IsNullOrWhiteSpace(txn)) throw new IOException("Missing attachment transaction.");
             return new(chatId,backend.Models.PendingPrefix+txn);
         }
         catch(SendException) {throw;}
-        catch(Exception) {throw new SendException(submitted,submitted?"Attachment outcome is unknown. Check the conversation before sending again.":"Couldn't prepare this file. It was not sent.");}
+        catch(Exception) {throw new SendException(submitted,submitted?Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."):Sentence.Of("Couldn't prepare this file. It was not sent."));}
         finally {transfers.Release(); RecordUpload(file.MimeType,file.Length,staged,System.Diagnostics.Stopwatch.GetElapsedTime(began),outcome);}
     }
 }

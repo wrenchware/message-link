@@ -344,7 +344,7 @@ internal sealed partial class HistoryLayoutProbe
         public void ReleasePreflight() => preflight.TrySetResult(true);
         public void AcceptReceipt() => receipt.TrySetResult(new(Chat.Id, Ids[0], AlbumCount > 0 ? null : Ids));
         public void AcceptBatch(int count) => receipt.TrySetResult(new(Chat.Id, Ids[0], Ids.Take(count).ToArray()));
-        public void FailReceipt(bool uncertain) => receipt.TrySetException(new SendException(uncertain, "Synthetic send outcome"));
+        public void FailReceipt(bool uncertain) => receipt.TrySetException(new SendException(uncertain, $"Synthetic send outcome"));
         private ChatMessage Photo(int i) => new(Ids[i], Chat.Id, "synthetic:self", "Generated sender", now.AddSeconds(i * 3), "photo-" + i,
             SentCaption, "media", true, false, false, null, null, [new("Generated photo", "img", "image/png", null, false, false, false,
                 "synthetic-confirmed-photo-" + i, "synthetic:confirmed-photo-" + i, 96, 160)], [],
@@ -370,13 +370,13 @@ internal sealed partial class HistoryLayoutProbe
             if (chatId == Chat.Id && messageId == TextId && SentText is not null) return Task.FromResult(Sent());
             var index = OneByOne && messageId.StartsWith("synthetic-transaction-", StringComparison.Ordinal)
                 ? int.Parse(messageId["synthetic-transaction-".Length..], System.Globalization.CultureInfo.InvariantCulture) : Array.IndexOf(Ids, messageId);
-            if (chatId != Chat.Id || index < 0 || index >= Available) throw new BackendException(BackendFailure.NotReady, "Synthetic photo is still arriving.");
+            if (chatId != Chat.Id || index < 0 || index >= Available) throw new BackendException(BackendFailure.NotReady, $"Synthetic photo is still arriving.");
             return Task.FromResult(AlbumCount > 0 ? Photo(0) with { Attachments = Enumerable.Range(0, AlbumCount).Reverse().Select(i => Photo(i).Attachments[0]).ToArray() } : Photo(index));
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, "Synthetic send only"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $"Synthetic send only"));
         public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => GetSendPermissionAsync(chatId, cancellationToken);
         public async Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default)
-        { if (HoldPreflight) await preflight.Task.WaitAsync(cancellationToken); return new(true, "Synthetic send only"); }
+        { if (HoldPreflight) await preflight.Task.WaitAsync(cancellationToken); return new(true, $"Synthetic send only"); }
         public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Task.FromResult(new AttachmentCaptionSupport(CaptionSupported, null));
         public bool CanSendBatch(string chatId, IReadOnlyList<AttachmentFile> files) => !Sequential && !OneByOne;
         public Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)

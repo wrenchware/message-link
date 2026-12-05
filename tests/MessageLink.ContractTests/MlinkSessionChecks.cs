@@ -566,7 +566,7 @@ internal static class MlinkSessionChecks
         private ChatSummary Row(string chatId) => Chats.Single(chat => chat.Id == chatId);
 
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            FailLists ? Task.FromException<Page<ChatSummary>>(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "Down for a moment.")) :
+            FailLists ? Task.FromException<Page<ChatSummary>>(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"Down for a moment.")) :
             Task.FromResult(FirstPage is { } most && olderThan is null && Chats.Count > most
                 ? new Page<ChatSummary>([.. Chats.OrderByDescending(chat => chat.LastActivity).Take(most)], true, "older", null)
                 : new Page<ChatSummary>(olderThan is null ? Chats : [], false, null, null));
@@ -581,7 +581,7 @@ internal static class MlinkSessionChecks
             lock (messages) return Task.FromResult(new Page<ChatMessage>([.. messages.Values.Where(m => m.ChatId == chatId)], false, null, null));
         }
 
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public async Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             lock (sent) sent.Add(chatId);
@@ -589,7 +589,7 @@ internal static class MlinkSessionChecks
             return new SendReceipt(chatId, "pending-" + Guid.NewGuid().ToString("N")[..6]);
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            Task.FromException<ChatMessage>(new BackendException(BackendFailure.Unavailable, "Not here."));
+            Task.FromException<ChatMessage>(new BackendException(BackendFailure.Unavailable, $"Not here."));
 
         public ValueTask<ChatMessage?> PeekAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         {

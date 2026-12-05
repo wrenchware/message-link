@@ -532,7 +532,7 @@ internal static class ServerPageSignInChecks
         Check(missing == MessageLink.App.Services.HelperStartFailure.Sentence(MessageLink.App.Services.HelperStartFailure.Missing), missing);
         Check(site.Lines.All.Contains("page sign-in service=messenger outcome=helper_missing"), string.Join("|", site.Lines.All));
         // Any other failure, a BackendException's included, keeps the plain line: its words are not the page's to show.
-        var other = await EndsWith(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired, "private-sentinel"));
+        var other = await EndsWith(new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired, $"private-sentinel"));
         Check(other == "The sign-in didn't finish. Start it again.", other);
         Check(site.Lines.All.Contains("page sign-in service=messenger outcome=failed_BackendException") && site.Account.Connects.Count == 0, string.Join("|", site.Lines.All));
         Console.WriteLine("PASS An account refusal ends the page's sign-in with its own sentence (another account into a held slot, one already added) and a fixed word in the line; any other failure, a BackendException's included, keeps the plain line");

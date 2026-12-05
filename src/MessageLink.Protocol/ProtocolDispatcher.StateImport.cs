@@ -12,7 +12,7 @@ public sealed partial class ProtocolDispatcher
         {
             var parameters = ReadParams<StateImportParams>(request);
             if (parameters.ClientOpId is not { Length: > 0 and <= 128 } || !ParamsShape.HasRequiredValues(typeof(StateImportParams), request.Params))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
             var port = services.Imports ?? throw new NotSupportedException();
             return new Prepared(parameters.ClientOpId, async cancellationToken =>
                 System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(await port.ImportAsync(parameters, cancellationToken).ConfigureAwait(false), ProtocolJson.Options));

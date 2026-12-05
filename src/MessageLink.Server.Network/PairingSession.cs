@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.Protocol;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
@@ -33,7 +34,7 @@ internal static class PairingSession
                             if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol) is not { } chosen)
                             {
                                 await channel.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, version, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
-                                    Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot talk to that server."))), limit.Token).ConfigureAwait(false);
+                                    Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, $"This version of Message Link cannot talk to that server."))), limit.Token).ConfigureAwait(false);
                                 return;
                             }
                             greeted = true;
@@ -44,7 +45,7 @@ internal static class PairingSession
                             return;
                         case RequestFrame request:
                             log("server pairing refused reason=method");
-                            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden("This connection may only pair."))), limit.Token).ConfigureAwait(false);
+                            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden($"This connection may only pair."))), limit.Token).ConfigureAwait(false);
                             return;
                         default:
                             return;
@@ -63,7 +64,7 @@ internal static class PairingSession
         if (claim is null || !PairingCodes.Same(code, claim.Code))
         {
             log("server pairing refused reason=code");
-            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden("That pairing code was not accepted."))), cancellationToken).ConfigureAwait(false);
+            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden($"That pairing code was not accepted."))), cancellationToken).ConfigureAwait(false);
             return;
         }
         (string Id, byte[] Token)? added;
@@ -77,7 +78,7 @@ internal static class PairingSession
         if (added is not { } device)
         {
             log("server pairing refused reason=full");
-            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden("This server has as many devices as it keeps. Revoke one first."))), cancellationToken).ConfigureAwait(false);
+            await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, Forbidden($"This server has as many devices as it keeps. Revoke one first."))), cancellationToken).ConfigureAwait(false);
             return;
         }
         try { await channel.SendAsync(Frames.Serialize(ResponseFrame.Success(request.Id, new PairClaimed(device.Id, ClientToken.Encode(device.Token)))), cancellationToken).ConfigureAwait(false); }
@@ -92,5 +93,5 @@ internal static class PairingSession
         }
     }
 
-    private static ProtocolError Forbidden(string message) => new(ProtocolErrorCodes.Forbidden, message);
+    private static ProtocolError Forbidden(Sentence message) => new(ProtocolErrorCodes.Forbidden, message);
 }

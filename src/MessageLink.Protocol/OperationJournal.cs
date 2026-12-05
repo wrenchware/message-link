@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -143,7 +144,7 @@ public sealed partial class OperationJournal : IDisposable
                 if (!string.Equals(entry.Fingerprint, fingerprint, StringComparison.Ordinal))
                 {
                     log?.Invoke("protocol journal refused reason=different-request");
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "That operation id was already used for a different request."));
+                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That operation id was already used for a different request."));
                 }
                 owner = false;
             }
@@ -164,7 +165,7 @@ public sealed partial class OperationJournal : IDisposable
             // through.
             if (!entry.Ended.Task.IsCompleted)
                 try { await entry.Ended.Task.WaitAsync(cancellationToken).ConfigureAwait(false); }
-                catch (OperationCanceledException) { throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, UnknownSentence, OutcomeUnknown: true)); }
+                catch (OperationCanceledException) { throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, Sentence.Of(UnknownSentence), OutcomeUnknown: true)); }
             return Answer(entry);
         }
 
@@ -179,12 +180,12 @@ public sealed partial class OperationJournal : IDisposable
             {
                 // Cancelled before anything was asked of the provider: certain that nothing happened.
                 log?.Invoke("protocol journal outcome=cancelled-before-start");
-                error = new ProtocolError(ProtocolErrorCodes.Cancelled, "The request was canceled.");
+                error = new ProtocolError(ProtocolErrorCodes.Cancelled, $"The request was canceled.");
             }
             else if (durableStart && !written)
             {
                 log?.Invoke("protocol journal outcome=cancelled-before-start reason=unwritten");
-                error = new ProtocolError(ProtocolErrorCodes.Cancelled, "The request was canceled.");
+                error = new ProtocolError(ProtocolErrorCodes.Cancelled, $"The request was canceled.");
             }
             else result = await call(cancellationToken).ConfigureAwait(false);
         }
@@ -192,7 +193,7 @@ public sealed partial class OperationJournal : IDisposable
         {
             // Cancelled once the provider had been asked: it may have gone through, so it is not reported as cancelled.
             log?.Invoke("protocol journal outcome=unknown");
-            error = new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, UnknownSentence, OutcomeUnknown: true);
+            error = new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, Sentence.Of(UnknownSentence), OutcomeUnknown: true);
         }
         catch (Exception exception)
         {
@@ -225,7 +226,7 @@ public sealed partial class OperationJournal : IDisposable
     // reloaded from disk may have no result (see KeepsResult): it was done, but this server cannot say what it
     // answered.
     private static byte[] Answer(Entry entry) => entry.Error is { } error ? throw new ProtocolException(error)
-        : entry.Result ?? throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Internal, ResultNotKeptSentence));
+        : entry.Result ?? throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.Internal, Sentence.Of(ResultNotKeptSentence)));
 
     /// <summary>What the journal knows of <paramref name="clientOpId"/>, without starting, repeating or waiting for
     /// anything.</summary>

@@ -36,7 +36,7 @@ internal sealed class PacedDirectorySearch(TimeProvider? clock = null)
         if (!RemoteSearchRules.Allows(text)) return [];
         if (Remembered(account, text) is { } known) return known;
         if (!await turn.WaitAsync(0, cancellationToken).ConfigureAwait(false))
-            throw new BackendException(BackendFailure.RateLimited, "A search is already under way. Try again in a moment.") { Transient = true };
+            throw new BackendException(BackendFailure.RateLimited, $"A search is already under way. Try again in a moment.") { Transient = true };
         try
         {
             // The same words may have been answered while this waited for the turn.

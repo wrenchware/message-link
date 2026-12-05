@@ -85,7 +85,7 @@ internal static class ProtocolChecks
             new RequestFrame("r2", ProtocolMethods.AccountsList),
             ResponseFrame.Success("r1", new Page<string>(["a"], false, null, null)),
             ResponseFrame.Success<string?>("r3", null),
-            ResponseFrame.Failure("r4", new ProtocolError(ProtocolErrorCodes.RateLimited, "Slow down.", Transient: true)),
+            ResponseFrame.Failure("r4", new ProtocolError(ProtocolErrorCodes.RateLimited, $"Slow down.", Transient: true)),
             new CancelFrame("r1"),
             new EventFrame(42, "epoch-1", "chatChanged", ProtocolJson.ToElement(new ChatIdParams("chat-1"))),
         };
@@ -132,7 +132,7 @@ internal static class ProtocolChecks
         foreach (var text in bad)
         {
             Check(!Frames.TryParse(text, out var none, out var error) && none is null && error is { Code: ProtocolErrorCodes.InvalidRequest }, text);
-            Check(!error!.Message.Contains("secret"), text);
+            Check(!error!.Message.Text.Contains("secret"), text);
         }
         Check(!Frames.TryParse(new byte[] { 0xFF, 0xFE, 0x7B }, out _, out var binary) && binary!.Code == ProtocolErrorCodes.InvalidRequest);
         Console.WriteLine("PASS A malformed, unknown or incomplete frame is refused as invalid_request without throwing or echoing it");
@@ -160,41 +160,41 @@ internal static class ProtocolChecks
         foreach (var (failure, code) in expectedCodes)
             foreach (var transient in new[] { false, true })
             {
-                var original = new BackendException(failure, "Safe words for " + failure) { Transient = transient };
+                var original = new BackendException(failure, TestSentence.Of("Safe words for " + failure)) { Transient = transient };
                 var wire = ProtocolErrors.From(original);
-                Check(wire == new ProtocolError(code, original.Message, transient) && !wire.OutcomeUnknown);
+                Check(wire == new ProtocolError(code, original.Sentence, transient) && !wire.OutcomeUnknown);
                 var back = ProtocolErrors.ToException(wire) as BackendException;
                 Check(back is not null && back.Failure == failure && back.Transient == transient && back.Waits == original.Waits && back.Message == original.Message);
             }
         Console.WriteLine("PASS BackendException maps both ways with its failure, transient flag and message");
 
-        var failed = ProtocolErrors.From(new SendException(false, "Not sent."));
-        var unknown = ProtocolErrors.From(new SendException(true, "May have sent."));
-        Check(failed == new ProtocolError("send_failed", "Not sent.") && unknown == new ProtocolError("outcome_unknown", "May have sent.", OutcomeUnknown: true));
+        var failed = ProtocolErrors.From(new SendException(false, $"Not sent."));
+        var unknown = ProtocolErrors.From(new SendException(true, $"May have sent."));
+        Check(failed == new ProtocolError($"send_failed", $"Not sent.") && unknown == new ProtocolError($"outcome_unknown", $"May have sent.", OutcomeUnknown: true));
         Check(ProtocolErrors.ToException(failed) is SendException { OutcomeUnknown: false, Message: "Not sent." });
         Check(ProtocolErrors.ToException(unknown) is SendException { OutcomeUnknown: true, Message: "May have sent." });
         // Uncertain stays uncertain: the flag wins over a code that says otherwise, and over a code nobody knows.
-        Check(ProtocolErrors.ToException(new ProtocolError("send_failed", "m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
-        Check(ProtocolErrors.ToException(new ProtocolError("internal", "m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
-        Check(ProtocolErrors.ToException(new ProtocolError("future_code", "m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
+        Check(ProtocolErrors.ToException(new ProtocolError($"send_failed", $"m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
+        Check(ProtocolErrors.ToException(new ProtocolError($"internal", $"m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
+        Check(ProtocolErrors.ToException(new ProtocolError($"future_code", $"m", OutcomeUnknown: true)) is SendException { OutcomeUnknown: true });
         Console.WriteLine("PASS SendException keeps its outcome flag and an uncertain outcome never becomes a plain failure");
 
-        var first = ProtocolErrors.From(new FirstMessageRequiredException("Say something first."));
-        Check(first == new ProtocolError("first_message_required", "Say something first."));
+        var first = ProtocolErrors.From(new FirstMessageRequiredException($"Say something first."));
+        Check(first == new ProtocolError($"first_message_required", $"Say something first."));
         Check(ProtocolErrors.ToException(first) is FirstMessageRequiredException { Message: "Say something first." });
         Check(ProtocolErrors.From(new NotSupportedException("secret detail")).Code == "not_supported");
-        Check(ProtocolErrors.ToException(new ProtocolError("not_supported", "m")) is NotSupportedException);
+        Check(ProtocolErrors.ToException(new ProtocolError($"not_supported", $"m")) is NotSupportedException);
         Check(ProtocolErrors.From(new OperationCanceledException("secret detail")).Code == "cancelled" && ProtocolErrors.From(new TaskCanceledException("secret detail")).Code == "cancelled");
-        Check(ProtocolErrors.ToException(new ProtocolError("cancelled", "m")) is OperationCanceledException);
+        Check(ProtocolErrors.ToException(new ProtocolError($"cancelled", $"m")) is OperationCanceledException);
         Console.WriteLine("PASS First-message, not-supported and cancelled errors map both ways");
 
         foreach (var code in new[] { "invalid_request", "unknown_method", "protocol_unsupported", "internal" })
         {
-            var protocol = new ProtocolError(code, "Words.");
+            var protocol = new ProtocolError(code, $"Words.");
             Check(ProtocolErrors.ToException(protocol) is ProtocolException { Error: var error } && error == protocol);
             Check(ProtocolErrors.From(ProtocolErrors.ToException(protocol)) == protocol);
         }
-        var future = ProtocolErrors.ToException(new ProtocolError("from_the_future", "Newer host words.", Transient: true));
+        var future = ProtocolErrors.ToException(new ProtocolError($"from_the_future", $"Newer host words.", Transient: true));
         Check(future is BackendException { Failure: BackendFailure.ServerError, Transient: true, Message: "Newer host words." });
         Console.WriteLine("PASS Protocol-level and unknown codes become a ProtocolException or a server error");
 
@@ -208,8 +208,8 @@ internal static class ProtocolChecks
         {
             var wire = ProtocolErrors.From(ex);
             var text = Json(wire);
-            Check(!text.Contains("secret") && !text.Contains("someone") && wire.Message.Length > 0, ex.GetType().Name);
-            if (ex is not (NotSupportedException or OperationCanceledException)) Check(wire == new ProtocolError("internal", "Something went wrong on the server."));
+            Check(!text.Contains("secret") && !text.Contains("someone") && wire.Message.Text.Length > 0, ex.GetType().Name);
+            if (ex is not (NotSupportedException or OperationCanceledException)) Check(wire == new ProtocolError($"internal", $"Something went wrong on the server."));
         }
         Console.WriteLine("PASS An arbitrary exception's message never reaches the wire");
     }
@@ -217,8 +217,8 @@ internal static class ProtocolChecks
     private static void ErrorsOverTheWire()
     {
         // Through real frames, not just the records: what a client reads is what the server wrote.
-        foreach (var exception in new Exception[] { new BackendException(BackendFailure.NotReady, "Still connecting."), new BackendException(BackendFailure.AuthenticationRequired, "Sign in again.") { Transient = true },
-            new SendException(true, "Unknown."), new FirstMessageRequiredException("First."), new NotSupportedException(), new OperationCanceledException() })
+        foreach (var exception in new Exception[] { new BackendException(BackendFailure.NotReady, $"Still connecting."), new BackendException(BackendFailure.AuthenticationRequired, $"Sign in again.") { Transient = true },
+            new SendException(true, $"Unknown."), new FirstMessageRequiredException($"First."), new NotSupportedException(), new OperationCanceledException() })
         {
             var text = Frames.Serialize(ResponseFrame.Failure("e1", ProtocolErrors.From(exception)));
             Check(Frames.TryParse(text, out var frame, out _) && frame is ResponseFrame { Error: { } error });
@@ -288,7 +288,7 @@ internal static class ProtocolChecks
         Add(new Page<ChatSummary>([Chat(true), Chat(false)], true, "old", "new", true, "Partial.", ["scope-1"]));
         Add(Chat(true));
         Add(new ChatSettings(Chat(true), true));
-        Add(new SendPermission(true, "Fine.", 160, true, "Not the default SMS app."));
+        Add(new SendPermission(true, $"Fine.", 160, true, "Not the default SMS app."));
         Add(true);
         Add(new Page<ChatMessage>([Message(true), Message(false, "m-2")], false, null, "new"));
         Add(Message(true));
@@ -296,7 +296,7 @@ internal static class ProtocolChecks
         Add(new HeldHistory([Message(true), Message(false, "m-3")], true));
         Add(new ContactOptions(true, true, "Search your contacts.", true));
         Add<IReadOnlyList<ContactPerson>>([Person(true), Person(false)]);
-        Add(new GroupOptions(true, "Fine.", 2, 20, true, true, 1, 50));
+        Add(new GroupOptions(true, $"Fine.", 2, 20, true, true, 1, 50));
         Add(new Page<SearchHit>([new SearchHit(Chat(true), Message(true)), new SearchHit(Chat(false), null)], true, "o", "n"));
         samples[typeof(DateTimeOffset?)] = new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.FromHours(1));
         Add<IReadOnlyList<ChatSnooze>>([new ChatSnooze("profile", "chat-1", new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero))]);
@@ -340,7 +340,7 @@ internal static class ProtocolChecks
         Add(new HelperRestartParams("gvoice:key-1:", true, true, "12.3", true)); Add(new HelperRestartResult("failed", "connection_failed", 15000, true)); Add(new HelperRestartResult("asking", null, 15000, false, "12.3"));
         Add(new TypingUpdate("chat-1", [new TypingParticipant("p-1", "Test One", new DateTimeOffset(2026, 10, 12, 8, 0, 5, TimeSpan.Zero)), new TypingParticipant("p-2", "Test Two é 😀", new DateTimeOffset(2026, 10, 12, 8, 0, 9, TimeSpan.Zero))]));
         Add(new RealtimeEvent(RealtimeKind.MessageChanged, "chat-1", ["m-1", "m-2"], true, new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero), "messenger:", true, true, true));
-        Add(new OpStatus(OpState.Failed, System.Text.Json.JsonDocument.Parse("{\"chatId\":\"c\"}").RootElement.Clone(), new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, "Unknown.", OutcomeUnknown: true)));
+        Add(new OpStatus(OpState.Failed, System.Text.Json.JsonDocument.Parse("{\"chatId\":\"c\"}").RootElement.Clone(), new ProtocolError(ProtocolErrorCodes.OutcomeUnknown, $"Unknown.", OutcomeUnknown: true)));
         // The account actions. Cookie names are lowercase here only because the PascalCase check below reads any
         // capital as a property name.
         var cookies = new Dictionary<string, string> { ["cookie-a"] = "value-a", ["cookie-b"] = "value é 😀" };
@@ -441,8 +441,8 @@ internal static class ProtocolChecks
         Console.WriteLine($"PASS {samples.Count} Core records and params round-trip fully populated through ProtocolJson");
 
         // The sparse shapes: every optional member absent, and nothing invented on the way back.
-        foreach (var value in new object[] { Chat(false), Message(false), Person(false), new Page<ChatMessage>([], false, null, null), new SendPermission(false, "No."),
-            new GroupOptions(false, "No."), new SearchHit(Chat(false), null), new SearchRequest("q", SearchKind.Conversations), new HeldHistory([], false),
+        foreach (var value in new object[] { Chat(false), Message(false), Person(false), new Page<ChatMessage>([], false, null, null), new SendPermission(false, $"No."),
+            new GroupOptions(false, $"No."), new SearchHit(Chat(false), null), new SearchRequest("q", SearchKind.Conversations), new HeldHistory([], false),
             new MessageActionOptions(false, [], []), new ChatSettings(Chat(false), false) })
         {
             var text = JsonSerializer.Serialize(value, value.GetType(), ProtocolJson.Options);

@@ -28,7 +28,7 @@ public sealed partial class ProtocolDispatcher
     /// <summary>What a connection at <paramref name="negotiated"/> may not do to the schedule; null from
     /// <see cref="ProtocolVersion.ScheduledFiles"/>, which may do everything.</summary>
     internal static ScheduledClientLimits? ScheduledLimitsAt(int negotiated) => negotiated >= ProtocolVersion.ScheduledFiles ? null
-        : new(negotiated < ProtocolVersion.Hermes ? HermesIds.Owns : static _ => false, HermesNeedsUpdate, RefusesFiles: true);
+        : new(negotiated < ProtocolVersion.Hermes ? HermesIds.Owns : static _ => false, Sentence.Of(HermesNeedsUpdate), RefusesFiles: true);
 
     // A command from an older client is answered refused where its limits say, which every client shows as not kept,
     // rather than an error a client could read as an unknown outcome. A create names its conversation; an edit or a

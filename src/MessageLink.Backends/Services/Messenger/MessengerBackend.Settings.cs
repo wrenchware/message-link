@@ -11,8 +11,8 @@ internal sealed partial class MessengerBackend : IChatSettingsBackend
 
     public async Task<ChatSummary> SetAsync(string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default)
     {
-        if (setting != ChatSetting.Archived) throw new SendException(false, "That setting is kept on this PC only, not on Messenger.");
-        if (helper is not { } started) throw new SendException(false, "Connect Messenger in Settings first.");
+        if (setting != ChatSetting.Archived) throw new SendException(false, $"That setting is kept on this PC only, not on Messenger.");
+        if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings first.");
         try
         {
             var result = await started.CallAsync("ui.updateChat", new { chatId = Models.Native(chatId), archived = value }, cancellationToken);

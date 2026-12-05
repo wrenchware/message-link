@@ -614,7 +614,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     private async Task<TResult> CallAsync<TResult>(string method, JsonElement parameters, CancellationToken cancellationToken, Link? on = null)
     {
         var value = await CallNullableAsync<TResult>(method, parameters, cancellationToken, on).ConfigureAwait(false);
-        return value ?? throw new BackendException(BackendFailure.InvalidResponse, UnreadableSentence);
+        return value ?? throw new BackendException(BackendFailure.InvalidResponse, Sentence.Of(UnreadableSentence));
     }
 
     // Every read comes through here. A mutation called as one would read a lost connection as a plain failure, which
@@ -626,7 +626,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         var response = await RoundTripAsync(method, parameters, cancellationToken, on: on).ConfigureAwait(false);
         if (response.Error is { } error) throw Translate(error, cancellationToken);
         try { return response.ResultAs<TResult>(); }
-        catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw new BackendException(BackendFailure.InvalidResponse, UnreadableSentence); }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException) { throw new BackendException(BackendFailure.InvalidResponse, Sentence.Of(UnreadableSentence)); }
     }
 
     // ---- Mutations ----
@@ -677,7 +677,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         catch (Exception ex) when (attempt.Sent && ex is not SendException)
         {
             Remember(parameters.ClientOpId);
-            throw new SendException(true, InterruptedSentence) { OperationId = parameters.ClientOpId };
+            throw new SendException(true, Sentence.Of(InterruptedSentence)) { OperationId = parameters.ClientOpId };
         }
         finally
         {
@@ -693,7 +693,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     // The server answered that the mutation was done, in words this build could not read. A send's receipt is then a send that
     // went with no receipt to look it up by (Done), as Android reads it; anything else stays uncertain, as before.
     private static SendException Unreadable<TResult>() =>
-        typeof(TResult) == typeof(SendReceipt) ? new SendException(false, UncertainSentence) { Done = true } : new SendException(true, UncertainSentence);
+        typeof(TResult) == typeof(SendReceipt) ? new SendException(false, Sentence.Of(UncertainSentence)) { Done = true } : new SendException(true, Sentence.Of(UncertainSentence));
 
     /// <summary>A mutation whose port returns nothing.</summary>
     public async Task MutateAsync<TParams>(string method, TParams parameters, CancellationToken cancellationToken = default)
@@ -762,12 +762,12 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
 
     private static Exception Translate(Exception thrown, CancellationToken cancellationToken) => thrown switch
     {
-        ProtocolException => new BackendException(BackendFailure.InvalidResponse, FailedSentence),
+        ProtocolException => new BackendException(BackendFailure.InvalidResponse, Sentence.Of(FailedSentence)),
         OperationCanceledException when cancellationToken.IsCancellationRequested => new OperationCanceledException(cancellationToken),
         var exception => exception,
     };
 
-    private static BackendException Lost() => new(BackendFailure.Unavailable, LostSentence);
+    private static BackendException Lost() => new(BackendFailure.Unavailable, Sentence.Of(LostSentence));
 
     private static async Task SendAsync(Link on, Frame frame)
     {
@@ -1111,7 +1111,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
                     versionBehind = hello.Protocol < minProtocol ? ServerRefusal.ServerOutdated
                         : hello.Error is not null || hello.Protocol > protocol ? ServerRefusal.AppOutdated : ServerRefusal.ServerOutdated;
                     log?.Invoke("protocol refused reason=version");
-                    on.Greeting.TrySetException(new BackendException(BackendFailure.InvalidResponse, VersionSentence));
+                    on.Greeting.TrySetException(new BackendException(BackendFailure.InvalidResponse, Sentence.Of(VersionSentence)));
                 }
                 else
                 {

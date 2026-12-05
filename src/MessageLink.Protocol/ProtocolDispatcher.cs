@@ -371,7 +371,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 await GreetAsync(hello).ConfigureAwait(false);
                 break;
             case RequestFrame request when !greeted:
-                await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.InvalidRequest, "Say hello first."))).ConfigureAwait(false);
+                await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"Say hello first."))).ConfigureAwait(false);
                 break;
             case RequestFrame request:
                 // Before anything is run: a request refused for this is one the journal never saw, so its caller may
@@ -381,7 +381,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 if (admission != Admission.Accepted)
                 {
                     await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.Unavailable,
-                        admission == Admission.Busy ? "The server has too many requests from this device at once." : "The server is closing.", Transient: true))).ConfigureAwait(false);
+                        admission == Admission.Busy ? Sentence.Of("The server has too many requests from this device at once.") : Sentence.Of("The server is closing."), Transient: true))).ConfigureAwait(false);
                     if (admission == Admission.Busy) NoteBusy();
                     break;
                 }
@@ -389,7 +389,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
                 if (!running.TryAdd(request.Id, source))
                 {
                     EndAnswer();
-                    await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.InvalidRequest, "That request id is already in use."))).ConfigureAwait(false);
+                    await SendAsync(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That request id is already in use."))).ConfigureAwait(false);
                     break;
                 }
                 // Registered here, before the task starts, so a cancel that follows this frame always finds it.
@@ -422,7 +422,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         {
             log?.Invoke("protocol hello refused reason=version");
             await SendAsync(new HelloFrame(Math.Min(HighestProtocol, ProtocolVersion.Current), appVersion, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
-                Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "Update Message Link on this device to connect. This server may have additional accounts that need a newer version."))).ConfigureAwait(false);
+                Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, $"Update Message Link on this device to connect. This server may have additional accounts that need a newer version."))).ConfigureAwait(false);
             return;
         }
         greeted = true;
@@ -444,7 +444,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         try
         {
             if (!Routes.TryGetValue(request.Method, out route))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.UnknownMethod, "The server does not offer that method."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.UnknownMethod, $"The server does not offer that method."));
             // A method newer than this connection's version is not supported to it, before anything of the request is
             // read ("Client compatibility").
             if (negotiated < ProtocolMethods.SinceOf(request.Method)) throw new NotSupportedException();
@@ -590,7 +590,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         {
             var parameters = ReadParams<TParams>(request);
             if (parameters.ClientOpId is not { Length: > 0 and <= 128 } || !ParamsShape.HasRequiredValues(typeof(TParams), request.Params))
-                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+                throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
             var target = port(services) ?? throw new NotSupportedException();
             check?.Invoke(services, parameters);
             return new Prepared(parameters.ClientOpId, async cancellationToken =>
@@ -624,7 +624,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
         try { value = request.HasParams ? request.ParamsAs<TParams>() : JsonSerializer.Deserialize<TParams>("{}", ProtocolJson.Options); }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
         if (value is null || !ParamsShape.IsComplete(value))
-            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, "The request's params are missing or not valid."));
+            throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"The request's params are missing or not valid."));
         return value;
     }
 

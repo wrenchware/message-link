@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using MessageLink.Protocol;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Server.Network;
 
@@ -39,7 +40,7 @@ internal static class JoinSession
                             if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol) is not { } chosen)
                             {
                                 await channel.SendAsync(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, version, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
-                                    Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot ask this server to join."))), limit.Token).ConfigureAwait(false);
+                                    Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, $"This version of Message Link cannot ask this server to join."))), limit.Token).ConfigureAwait(false);
                                 return;
                             }
                             step = 1;
@@ -121,11 +122,11 @@ internal static class JoinSession
         {
             case JoinRequests.Outcome.Declined:
                 log("server join outcome=declined");
-                await Answer(wait, JoinWords.Declined).ConfigureAwait(false);
+                await Answer(wait, Sentence.Of(JoinWords.Declined)).ConfigureAwait(false);
                 return;
             case JoinRequests.Outcome.Expired:
                 log("server join outcome=expired");
-                await Answer(wait, JoinWords.Expired).ConfigureAwait(false);
+                await Answer(wait, Sentence.Of(JoinWords.Expired)).ConfigureAwait(false);
                 return;
             case JoinRequests.Outcome.Withdrawn:
                 log("server join outcome=withdrawn");
@@ -140,14 +141,14 @@ internal static class JoinSession
         {
             log($"server join outcome=failed type={ex.GetType().Name}");
             request.Delivered.TrySetResult(null);
-            await Answer(answering, JoinWords.Failed).ConfigureAwait(false);
+            await Answer(answering, Sentence.Of(JoinWords.Failed)).ConfigureAwait(false);
             return;
         }
         if (added is not { } device)
         {
             log("server join outcome=failed reason=full");
             request.Delivered.TrySetResult(null);
-            await Answer(answering, JoinWords.Failed).ConfigureAwait(false);
+            await Answer(answering, Sentence.Of(JoinWords.Failed)).ConfigureAwait(false);
             return;
         }
         try
@@ -157,7 +158,7 @@ internal static class JoinSession
             if (request.Delivered.Task.IsCompleted)
             {
                 await RemoveAsync("late").ConfigureAwait(false);
-                await Answer(answering, JoinWords.Failed).ConfigureAwait(false);
+                await Answer(answering, Sentence.Of(JoinWords.Failed)).ConfigureAwait(false);
                 return;
             }
             RequestFrame? ack = null;
@@ -190,13 +191,13 @@ internal static class JoinSession
             {
                 log($"server join outcome=unknown reason=save type={ex.GetType().Name}");
                 request.Delivered.TrySetResult(null);
-                await Answer(ack, "Couldn't tell whether the server kept this device. Check the server's device list before trying again.").ConfigureAwait(false);
+                await Answer(ack, $"Couldn't tell whether the server kept this device. Check the server's device list before trying again.").ConfigureAwait(false);
                 return;
             }
             if (!request.Delivered.TrySetResult(device.Id))
             {
                 var removed = await RemoveAsync("late").ConfigureAwait(false);
-                await Answer(ack, removed ? JoinWords.Failed : "Couldn't tell whether the device was removed. Check the server's device list before trying again.").ConfigureAwait(false);
+                await Answer(ack, removed ? Sentence.Of(JoinWords.Failed) : Sentence.Of("Couldn't tell whether the device was removed. Check the server's device list before trying again.")).ConfigureAwait(false);
                 return;
             }
             log($"server join outcome=approved id={device.Id}");
@@ -224,7 +225,7 @@ internal static class JoinSession
             {
                 log("server join outcome=failed reason=no_code");
                 request.Delivered.TrySetResult(null);
-                await Answer(wait, JoinWords.Failed).ConfigureAwait(false);
+                await Answer(wait, Sentence.Of(JoinWords.Failed)).ConfigureAwait(false);
                 return null;
             }
             limit.CancelAfter(JoinRequests.FinishWait + StepDeadline);
@@ -260,7 +261,7 @@ internal static class JoinSession
             return true;
         }
 
-        async Task Answer(RequestFrame asked, string word)
+        async Task Answer(RequestFrame asked, Sentence word)
         {
             try { await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(asked.Id, new ProtocolError(ProtocolErrorCodes.AccountFailed, word))), cancellationToken).ConfigureAwait(false); }
             catch (Exception ex) when (ex is OperationCanceledException or ChannelClosedException or IOException or System.Net.WebSockets.WebSocketException) { }
@@ -280,7 +281,7 @@ internal static class JoinSession
     private static async Task RefuseAsync(IFrameChannel channel, RequestFrame request, JoinRequests joins, string reason, CancellationToken cancellationToken)
     {
         joins.Refused(reason);
-        await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.Forbidden, "This connection may only ask to join."))),
+        await channel.SendAsync(Frames.Serialize(ResponseFrame.Failure(request.Id, new ProtocolError(ProtocolErrorCodes.Forbidden, $"This connection may only ask to join."))),
             cancellationToken).ConfigureAwait(false);
     }
 

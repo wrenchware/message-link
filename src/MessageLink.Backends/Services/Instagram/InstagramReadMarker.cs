@@ -1,4 +1,5 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Instagram;
 
@@ -203,11 +204,11 @@ internal abstract record InstagramReadPlan
     /// <summary>Not sent, and why, in the words the person is told and the line the Instagram log gets.</summary>
     public sealed record Refusal(string Thread, InstagramReadRefusal Reason, string? Folder = null) : InstagramReadPlan
     {
-        public string Sentence => Reason switch
+        public Sentence Sentence => Reason switch
         {
-            InstagramReadRefusal.Request => "Instagram doesn't mark message requests as read.",
-            InstagramReadRefusal.HeldBack => "Instagram refused this read a moment ago.",
-            _ => "Instagram can't mark this as read yet.",
+            InstagramReadRefusal.Request => Sentence.Of("Instagram doesn't mark message requests as read."),
+            InstagramReadRefusal.HeldBack => Sentence.Of("Instagram refused this read a moment ago."),
+            _ => Sentence.Of("Instagram can't mark this as read yet."),
         };
 
         public string? Line => Reason switch

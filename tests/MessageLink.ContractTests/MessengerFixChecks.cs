@@ -32,7 +32,7 @@ internal static class MessengerFixChecks
         Check(MessengerFailure.ExplainUpdate("update_failed") == "The archive result is unknown. Refresh chats before trying again.");
         Check(MessengerFailure.ExplainUpdate("not_connected") == "Messenger is not connected. Reconnect it in Settings.");
         foreach (var code in new[] { "update_unconfirmed", "update_rejected", "update_failed", "chat_unavailable", "not_connected", "invalid_input", "" })
-            Check(!MessengerFailure.ExplainUpdate(code).Contains('_'));
+            Check(!MessengerFailure.ExplainUpdate(code).Text.Contains('_'));
         // The backend answers with the helper's verdict and moves nothing itself; the helper moves its own copy on
         // Messenger's bare acknowledgement, as Messenger states neither move to the device that asked, through the
         // same rows as Messenger's own move, and never sends remove type 2.
@@ -59,7 +59,7 @@ internal static class MessengerFixChecks
             Check(!MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
         Check(!MessengerFailure.IsDefiniteConnectFailure(new IOException("session_expired")));
         Check(!MessengerFailure.IsDefiniteConnectFailure(new MessageLink.Core.Backend.BackendException(
-            MessageLink.Core.Backend.BackendFailure.Unavailable, "session_expired")));
+            MessageLink.Core.Backend.BackendFailure.Unavailable, $"session_expired")));
         Console.WriteLine("PASS Messenger's startup restore gives up on a refused session and retries a failed login");
 
         // What a failed recovery may log: a fixed code as it is, anything else only by its type.

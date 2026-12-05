@@ -14,7 +14,7 @@ internal sealed partial class MessengerBackend
     // transport failure that reaches the send path cannot tell that from one whose outcome is unknown.
     private void ThrowIfRestarting()
     {
-        if (Helper.IsRestarting) throw new MessageLink.Core.Services.SendException(false, "Not sent. Messenger is reconnecting; send it again in a moment.");
+        if (Helper.IsRestarting) throw new MessageLink.Core.Services.SendException(false, $"Not sent. Messenger is reconnecting; send it again in a moment.");
     }
 
     // Built on first use: the primary constructor can't hand the slot this backend's own refusal and restart.

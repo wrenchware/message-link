@@ -82,7 +82,7 @@ internal sealed class GoogleSignInWindow : Window
         catch (OperationCanceledException) when (window.rejected && !token.IsCancellationRequested)
         {
             throw new BackendException(BackendFailure.AuthenticationRequired,
-                GoogleSignInNotices.Rejected);
+                Sentence.Of(GoogleSignInNotices.Rejected));
         }
         catch (OperationCanceledException) { throw; }
         catch (BackendException) { throw; }
@@ -90,7 +90,7 @@ internal sealed class GoogleSignInWindow : Window
         {
             // Never surface browser exceptions: navigation URLs can contain account details.
             throw new BackendException(BackendFailure.Unavailable,
-                "The Google sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
+                $"The Google sign-in window couldn't open. Check that Microsoft Edge WebView2 Runtime is installed, then try again.");
         }
         finally
         {
@@ -137,7 +137,7 @@ internal sealed class GoogleSignInWindow : Window
         core.DownloadStarting += (_, args) => args.Cancel = true;
         core.NavigationCompleted += NavigationCompleted;
         core.ProcessFailed += (_, _) => completion.TrySetException(new BackendException(BackendFailure.Unavailable,
-            "The Google sign-in window stopped responding. Try again."));
+            $"The Google sign-in window stopped responding. Try again."));
     }
 
     // Google's "Couldn't sign you in" page: said in the window, where the person is looking, and again once it closes.
@@ -176,7 +176,7 @@ internal sealed class GoogleSignInWindow : Window
             if (!GoogleSignInRules.RequiredCookies.All(result.ContainsKey))
             {
                 completion.TrySetException(new BackendException(BackendFailure.AuthenticationRequired,
-                    "Google sign-in didn't finish for Google Messages. Try again."));
+                    $"Google sign-in didn't finish for Google Messages. Try again."));
                 return;
             }
             var extra = collectProfileCookies ? await CollectProfileCookiesAsync(sender) : null;
@@ -189,7 +189,7 @@ internal sealed class GoogleSignInWindow : Window
         catch (Exception)
         {
             completion.TrySetException(new BackendException(BackendFailure.AuthenticationRequired,
-                "Couldn't finish Google sign-in. Try again."));
+                $"Couldn't finish Google sign-in. Try again."));
         }
         finally { result.Clear(); collecting = false; }
     }

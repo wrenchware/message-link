@@ -1074,7 +1074,7 @@ internal static class ProtocolReadingChecks
         // it knows to ask again.
         foreach (var failure in new[] { BackendFailure.NotReady, BackendFailure.Unavailable })
         {
-            fake.Enter = (method, _) => method == ProtocolMethods.MessagesLoadLinkPreviews ? Task.FromException(new BackendException(failure, "Not connected yet.") { Transient = true }) : Task.CompletedTask;
+            fake.Enter = (method, _) => method == ProtocolMethods.MessagesLoadLinkPreviews ? Task.FromException(new BackendException(failure, $"Not connected yet.") { Transient = true }) : Task.CompletedTask;
             var caught = await Catch(() => previews.LoadLinkPreviewsAsync("chat-lp", ["m-3"]));
             Check(caught is BackendException { Message: "Not connected yet.", Transient: true } thrown && thrown.Failure == failure, "the router's refusal did not arrive as it was");
         }
@@ -1114,7 +1114,7 @@ internal static class ProtocolReadingChecks
         Check(Json(window.Messages) == Json(expected.Messages) && window.MoreOlder == expected.MoreOlder && window.MoreNewer == expected.MoreNewer, "the window differs through the wire");
         Check(window.Refreshed is null && wired.Protocol.Served.Count(ProtocolMethods.HistoryWindow) == 1 && wired.Protocol.Served.Count(ProtocolMethods.HistoryWindowRefresh) == 0, "a window with nothing on its way waits for nothing");
         // Errors, as for any read.
-        fake.Enter = (method, _) => method == ProtocolMethods.HistoryWindow ? Task.FromException(new BackendException(BackendFailure.Unavailable, "Google Messages history is still loading.")) : Task.CompletedTask;
+        fake.Enter = (method, _) => method == ProtocolMethods.HistoryWindow ? Task.FromException(new BackendException(BackendFailure.Unavailable, $"Google Messages history is still loading.")) : Task.CompletedTask;
         Check(await Catch(() => windows.ReadWindowAsync("chat-w", Moment, 1, 1)) is BackendException { Failure: BackendFailure.Unavailable, Message: "Google Messages history is still loading." });
         Console.WriteLine("PASS A history window crosses as one call and equals the direct one, to the tick, with no refresh to wait for when none is on its way");
     }
@@ -1147,7 +1147,7 @@ internal static class ProtocolReadingChecks
         var failing = new TaskCompletionSource<IReadOnlyList<ChatMessage>>(TaskCreationOptions.RunContinuationsAsynchronously);
         fake.Refresh = (_, _) => failing.Task;
         var second = await Within(windows.ReadWindowAsync("chat-r", Moment, 1, 1));
-        failing.SetException(new BackendException(BackendFailure.Unavailable, "The phone did not answer."));
+        failing.SetException(new BackendException(BackendFailure.Unavailable, $"The phone did not answer."));
         Check(await Catch(() => second.Refreshed!) is BackendException { Failure: BackendFailure.Unavailable, Message: "The phone did not answer." });
 
         // A cancel after the window has been answered ends the wait for the fresher rows; the server's own refresh

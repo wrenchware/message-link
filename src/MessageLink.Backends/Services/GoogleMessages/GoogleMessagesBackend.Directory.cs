@@ -66,7 +66,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             if (olderThan is not null)
             {
                 if (!int.TryParse(olderThan, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 100 || count > GoogleDirectory.MaximumConversationCount)
-                    throw new BackendException(BackendFailure.Unsupported, "Couldn't load more conversations. Refresh and try again.");
+                    throw new BackendException(BackendFailure.Unsupported, $"Couldn't load more conversations. Refresh and try again.");
                 count = Math.Max(count, chatLimit);
             }
             if (lastList is { } held && GoogleDirectory.CanAnswerHeld(olderThan is not null, held.Connection, connection, held.Count, count,
@@ -233,7 +233,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
         if (request.Filters?.Service is { Length: > 0 } service && service != "Google Messages") return new([], false, null, null);
         var offset = 0;
         if (cursor is not null && (!int.TryParse(cursor, out offset) || offset < 0))
-            throw new BackendException(BackendFailure.Unsupported, "Couldn't load more results. Search again.");
+            throw new BackendException(BackendFailure.Unsupported, $"Couldn't load more results. Search again.");
         if (request.Kind == SearchKind.Messages) await WaitForArchiveAsync(cancellationToken);
         var known = KnownChats().Where(pair => MessageSearch.MatchesChat(Models.Map(pair.Value), request))
             .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
@@ -291,7 +291,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
                     try
                     {
                         contacts = await contactLoad.WaitAsync(cancellationToken);
-                        if (contactConnection != helper) { contacts=[]; throw new BackendException(BackendFailure.Unavailable,"The connection changed. Try the contact lookup again."); }
+                        if (contactConnection != helper) { contacts=[]; throw new BackendException(BackendFailure.Unavailable,$"The connection changed. Try the contact lookup again."); }
                         contactsFetched = DateTimeOffset.UtcNow;
                         contactLoad=null;
                     }
@@ -318,7 +318,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
     {
         var phone = GoogleDirectory.Phone(contact.Phone);
         if (contact.AccountId != Models.Account || contact.CannotMessage || phone is null)
-            throw new SendException(false, "Choose a contact with a valid phone number.");
+            throw new SendException(false, $"Choose a contact with a valid phone number.");
         await ConnectAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         GoogleChat chat;
@@ -327,13 +327,13 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             var result = await MediaCallAsync("ui.startDirect", new { phone }, cancellationToken);
             if (result.GetProperty("outcome").GetString() != "accepted" ||
                 result.GetProperty("chat").Deserialize<GoogleChat>(Json) is not { Id.Length: > 0 } created)
-                throw new SendException(true, "The chat may have been created. Check your conversations before trying again.");
+                throw new SendException(true, $"The chat may have been created. Check your conversations before trying again.");
             // The person chose exactly who this goes to, so a conversation that had left the list comes back for it.
             chat = created with { Hidden = false };
             LiftPlaceholder(chat.Id);
         }
         catch (SendException) { throw; }
-        catch { throw new SendException(true, "The chat may have been created. Check your conversations before trying again."); }
+        catch { throw new SendException(true, $"The chat may have been created. Check your conversations before trying again."); }
         SetChat(chat);
         ArchiveChats([chat]);
         Publish(new(RealtimeKind.ChatChanged, Models.Qualify(chat.Id)));

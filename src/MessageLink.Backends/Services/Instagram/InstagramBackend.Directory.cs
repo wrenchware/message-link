@@ -34,7 +34,7 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
     public async Task<IReadOnlyList<ContactPerson>> FindContactsAsync(string accountId, string query, CancellationToken cancellationToken = default)
     {
         if (identity is not { } known || accountId != known.Account || helper is not { } started || !IsConnected)
-            throw new BackendException(BackendFailure.Unavailable, "Sign in to Instagram in Settings first.");
+            throw new BackendException(BackendFailure.Unavailable, $"Sign in to Instagram in Settings first.");
         if (string.IsNullOrWhiteSpace(query) || query.Length > MaxSearchLength) return [];
         // The search rules of the window (three characters, 900 ms apart, answers kept five minutes) are held here, for
         // whoever asks: see PacedDirectorySearch.
@@ -48,8 +48,8 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
                 throw new BackendException(BackendFailure.Unavailable, failure.Message switch
                 {
                     "session_expired" or "checkpoint_required" or "challenge_required" or "consent_required" =>
-                        "Instagram needs you to sign in again. Reconnect Instagram in Settings.",
-                    _ => "Instagram search could not complete. Try again.",
+                        Sentence.Of("Instagram needs you to sign in again. Reconnect Instagram in Settings."),
+                    _ => Sentence.Of("Instagram search could not complete. Try again."),
                 });
             }
             return (IReadOnlyList<ContactPerson>)[.. (result.Deserialize<InstagramCandidate[]>(Json) ?? [])
@@ -77,10 +77,10 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
     public async Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
     {
         if (identity is not { } known || contact.AccountId != known.Account || contact.IsSelf || string.IsNullOrWhiteSpace(contact.Id))
-            throw new SendException(false, "Choose an Instagram account to write to.");
+            throw new SendException(false, $"Choose an Instagram account to write to.");
         // Already loaded is already open: no round trip, and no chance of the lookup disagreeing with the list.
         if (FindDirectChat(contact) is { } existing) return existing;
-        if (helper is not { } started || !IsConnected) throw new SendException(false, "Sign in to Instagram in Settings first.");
+        if (helper is not { } started || !IsConnected) throw new SendException(false, $"Sign in to Instagram in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync("ui.startDirect", new { personId = contact.Id }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -89,11 +89,11 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         catch (Exception failure)
         {
             InstagramLog.Write($"instagram start direct outcome={InstagramRefusal.LogCode(failure)}");
-            throw InstagramRefusal.Start(failure, contact.Name);
+            throw InstagramRefusal.Start(failure, contact);
         }
         InstagramLog.Write("instagram start direct outcome=opened");
         var opened = result.Deserialize<InstagramChat>(Json)
-            ?? throw new SendException(false, "Instagram did not describe that conversation. Refresh Instagram and try again.");
+            ?? throw new SendException(false, $"Instagram did not describe that conversation. Refresh Instagram and try again.");
         return known.Map(Remember(opened));
     }
 
@@ -112,10 +112,10 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
     public async Task<ChatSummary> StartDirectWithMessageAsync(ContactPerson contact, string text, CancellationToken cancellationToken = default)
     {
         if (identity is not { } known || contact.AccountId != known.Account || contact.IsSelf || string.IsNullOrWhiteSpace(contact.Id))
-            throw new SendException(false, "Choose an Instagram account to write to.");
-        if (string.IsNullOrWhiteSpace(text)) throw new SendException(false, "Write a message.");
-        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, "That message is longer than Instagram allows.");
-        if (helper is not { } started || !IsConnected) throw new SendException(false, "Sign in to Instagram in Settings first.");
+            throw new SendException(false, $"Choose an Instagram account to write to.");
+        if (string.IsNullOrWhiteSpace(text)) throw new SendException(false, $"Write a message.");
+        if (!TextLimit.Fits(text, MaxTextLength)) throw new SendException(false, $"That message is longer than Instagram allows.");
+        if (helper is not { } started || !IsConnected) throw new SendException(false, $"Sign in to Instagram in Settings first.");
         JsonElement result;
         try { result = await started.CallAsync("ui.startDirectWithText", new { personId = contact.Id, text }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
@@ -133,11 +133,11 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
         catch (JsonException) { sent = null; }
         InstagramLog.Write($"instagram first message outcome={(sent is null || string.IsNullOrEmpty(sent.MessageId) ? "unconfirmed" : sent.Chat is null ? "sent_unshown" : "sent")}");
         if (sent is null || string.IsNullOrEmpty(sent.MessageId))
-            throw new SendException(true, "Instagram did not confirm the message. Check Instagram before sending it again.");
+            throw new SendException(true, $"Instagram did not confirm the message. Check Instagram before sending it again.");
         // The message went. A conversation Instagram would not describe afterwards is a drawing problem, not a sending
         // one, and saying otherwise would invite a second copy. Done keeps New chat from offering to send again.
         if (sent.Chat is null)
-            throw new SendException(false, "Your message was sent. Instagram has not described the new conversation yet — refresh Instagram and it will appear.") { Done = true };
+            throw new SendException(false, $"Your message was sent. Instagram has not described the new conversation yet — refresh Instagram and it will appear.") { Done = true };
         return known.Map(Remember(sent.Chat));
     }
 

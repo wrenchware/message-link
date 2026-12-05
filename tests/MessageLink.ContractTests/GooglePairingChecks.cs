@@ -38,15 +38,15 @@ internal static class GooglePairingChecks
         // libgm reports only the phone's timeouts (2, 3, 6) as "pairing timed out (code: t/c)"; attestation (32, 33,
         // 35) comes as an unknown error the helper names (pair_errors.go). A timeout is not a beta, and attestation
         // cannot be retried away.
-        Check(GooglePairingFailure.Message("pair_refused_3_2")?.Contains("code 3/2", StringComparison.Ordinal) == true &&
-            !GooglePairingFailure.Message("pair_refused_3_2")!.Contains("beta", StringComparison.Ordinal), "A timeout names its code and no beta");
+        Check(GooglePairingFailure.Message("pair_refused_3_2")?.Text.Contains("code 3/2", StringComparison.Ordinal) == true &&
+            !GooglePairingFailure.Message("pair_refused_3_2")!.Text.Contains("beta", StringComparison.Ordinal), "A timeout names its code and no beta");
         Check(GooglePairingFailure.IsCode("pair_attestation_32") && GooglePairingFailure.IsCode("pair_failed_code_17") &&
-            GooglePairingFailure.Message("pair_attestation_32")?.Contains("code 32", StringComparison.Ordinal) == true &&
-            GooglePairingFailure.Message("pair_attestation_32")!.Contains("can't finish", StringComparison.Ordinal) &&
-            !GooglePairingFailure.Message("pair_attestation_32")!.Contains("try again", StringComparison.OrdinalIgnoreCase), "Attestation says a new pairing cannot finish, not to try again");
-        Check(GooglePairingFailure.Message("pair_failed_code_17")?.Contains("code 17", StringComparison.Ordinal) == true, "Another refusal names its number");
-        Check(GooglePairingFailure.Message("pair_finish_google_9")?.Contains("error 9", StringComparison.Ordinal) == true, "Google's own error number");
-        Check(GooglePairingFailure.Message("pair_wrong_emoji") is { } emoji && emoji.Contains("emoji", StringComparison.Ordinal), "Wrong emoji");
+            GooglePairingFailure.Message("pair_attestation_32")?.Text.Contains("code 32", StringComparison.Ordinal) == true &&
+            GooglePairingFailure.Message("pair_attestation_32")!.Text.Contains("can't finish", StringComparison.Ordinal) &&
+            !GooglePairingFailure.Message("pair_attestation_32")!.Text.Contains("try again", StringComparison.OrdinalIgnoreCase), "Attestation says a new pairing cannot finish, not to try again");
+        Check(GooglePairingFailure.Message("pair_failed_code_17")?.Text.Contains("code 17", StringComparison.Ordinal) == true, "Another refusal names its number");
+        Check(GooglePairingFailure.Message("pair_finish_google_9")?.Text.Contains("error 9", StringComparison.Ordinal) == true, "Google's own error number");
+        Check(GooglePairingFailure.Message("pair_wrong_emoji") is { } emoji && emoji.Text.Contains("emoji", StringComparison.Ordinal), "Wrong emoji");
         Check(GooglePairingFailure.Message("history_failed") is null, "Other codes keep the general message");
         Console.WriteLine("PASS One logout marker reconnects and a second within 30 minutes means unpaired; pairing failures name Google's reason");
     }

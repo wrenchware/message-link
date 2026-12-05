@@ -399,7 +399,7 @@ internal static class LocalPreferenceExtraChecks
         public Dictionary<string, ChatSummary> Chats = [];
         public DateTimeOffset Timestamp = DateTimeOffset.UtcNow;
         public int Resolves;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new InvalidOperationException("Nothing is sent here.");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         { Resolves++; return Task.FromResult(Preview(chatId, Timestamp) with { Id = messageId }); }

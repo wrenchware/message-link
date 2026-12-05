@@ -92,7 +92,7 @@ internal static class ServerLogChecks
     private sealed class Refusing : IServerLogs
     {
         public Task<ServerLogChunk> ReadAsync(string name, long offset, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.Forbidden, "Only the device paired first with this server can read its logs.");
+            throw new BackendException(BackendFailure.Forbidden, $"Only the device paired first with this server can read its logs.");
     }
 
     private static async Task EveryDeviceAsync()

@@ -85,17 +85,17 @@ internal static partial class ProtocolMediaChecks
         {
             Count("read");
             await Enter(ProtocolMethods.MediaRead, ct);
-            return Images.TryGetValue(attachment.Id + (inline ? ":inline" : ""), out var bytes) ? bytes : throw new BackendException(BackendFailure.Unavailable, "No such picture.");
+            return Images.TryGetValue(attachment.Id + (inline ? $":inline" : $""), out var bytes) ? bytes : throw new BackendException(BackendFailure.Unavailable, $"No such picture.");
         }
 
-        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken ct = default) => Task.FromResult(new SendPermission(true, "files:" + chatId));
+        public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken ct = default) => Task.FromResult(new SendPermission(true, TestSentence.Of("files:" + chatId)));
 
         public async Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken ct = default)
         {
             Count("permission");
             await Enter(ProtocolMethods.AttachmentsFilePermission, ct);
             if (ReadsStream) await using (await file.OpenRead(ct)) { }
-            return new(file.Length < 10_000_000, $"{chatId}|{file.Name}|{file.MimeType}|{file.Length}|{file.IsVoiceNote}|{file.DurationSeconds?.ToString("0.0#") ?? "<null>"}");
+            return new(file.Length < 10_000_000, TestSentence.Of($"{chatId}|{file.Name}|{file.MimeType}|{file.Length}|{file.IsVoiceNote}|{file.DurationSeconds?.ToString("0.0#") ?? "<null>"}"));
         }
 
         public async Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken ct = default)
@@ -119,7 +119,7 @@ internal static partial class ProtocolMediaChecks
         {
             Count("copy");
             await Enter(ProtocolMethods.MediaRead, ct);
-            var bytes = Files.TryGetValue(attachment.Id!, out var found) ? found : throw new BackendException(BackendFailure.Unavailable, "No such file.");
+            var bytes = Files.TryGetValue(attachment.Id!, out var found) ? found : throw new BackendException(BackendFailure.Unavailable, $"No such file.");
             // In pieces of an awkward size, as a stream from a provider arrives.
             for (var at = 0; at < bytes.Length; at += 300_001) await destination.WriteAsync(bytes.AsMemory(at, Math.Min(300_001, bytes.Length - at)), ct);
         }
@@ -354,7 +354,7 @@ internal static partial class ProtocolMediaChecks
             var served = rig.Protocol.Served.Count(ProtocolMethods.AttachmentsFilePermission);
             var proxied = await Within(rig.Proxy.GetFilePermissionAsync("chat-1", file));
             var proxiedPermission = Json(proxied);
-            Check(directPermission == proxiedPermission && proxied.Reason.StartsWith($"chat-1|{file.Name}|{file.MimeType}|{file.Length}|{file.IsVoiceNote}|", StringComparison.Ordinal),
+            Check(directPermission == proxiedPermission && proxied.Reason.Text.StartsWith($"chat-1|{file.Name}|{file.MimeType}|{file.Length}|{file.IsVoiceNote}|", StringComparison.Ordinal),
                 "permission differs through the transport: " + proxiedPermission);
             Check(rig.Protocol.Served.Count(ProtocolMethods.AttachmentsFilePermission) == served + 1, "the permission did not cross the wire exactly once");
 
@@ -697,7 +697,7 @@ internal static partial class ProtocolMediaChecks
         var refused = await raw.AskAsync(ProtocolMethods.AttachmentsSend, ghost);
         Check(refused.Error is { Code: ProtocolErrorCodes.InvalidRequest } && fake.Calls.IsEmpty);
         Check((await raw.AskAsync(ProtocolMethods.AttachmentsSend, ghost)).Error == refused.Error && fake.Calls.IsEmpty, "a repeat gets the same refusal");
-        Check(!refused.Error!.Message.Contains("0000") && !refused.Error.Message.Contains("x.jpg"), "the refusal echoes nothing of the request");
+        Check(!refused.Error!.Message.Text.Contains("0000") && !refused.Error.Message.Text.Contains("x.jpg"), "the refusal echoes nothing of the request");
 
         // An upload that is begun and not ended cannot be sent.
         var open = await raw.UploadAsync(Bytes(100), end: false);
@@ -1085,10 +1085,10 @@ internal static partial class ProtocolMediaChecks
     {
         var thrown = new Exception[]
         {
-            new BackendException(BackendFailure.Forbidden, "Not allowed here."),
-            new BackendException(BackendFailure.Unavailable, "Down.") { Transient = true },
-            new SendException(false, "Not sent."),
-            new SendException(true, "May have been sent."),
+            new BackendException(BackendFailure.Forbidden, $"Not allowed here."),
+            new BackendException(BackendFailure.Unavailable, $"Down.") { Transient = true },
+            new SendException(false, $"Not sent."),
+            new SendException(true, $"May have been sent."),
             new NotSupportedException("secret-not-supported"),
             new InvalidOperationException("secret-detail C:\\Users\\someone\\photo.jpg"),
             new OperationCanceledException("secret-cancel"),
@@ -1198,9 +1198,9 @@ internal static partial class ProtocolMediaChecks
         rig.Fake.Files["a"] = Bytes(10);
         var thrown = new Exception[]
         {
-            new BackendException(BackendFailure.Forbidden, "Not allowed here."),
-            new BackendException(BackendFailure.RateLimited, "Slow down.") { Transient = true },
-            new BackendException(BackendFailure.AuthenticationRequired, "Sign in again."),
+            new BackendException(BackendFailure.Forbidden, $"Not allowed here."),
+            new BackendException(BackendFailure.RateLimited, $"Slow down.") { Transient = true },
+            new BackendException(BackendFailure.AuthenticationRequired, $"Sign in again."),
             new NotSupportedException("secret-not-supported"),
             new OperationCanceledException("secret-cancel"),
             new InvalidOperationException("secret-detail C:\\Users\\someone\\photo.jpg"),

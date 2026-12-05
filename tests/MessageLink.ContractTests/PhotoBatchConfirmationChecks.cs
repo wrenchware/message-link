@@ -85,7 +85,7 @@ internal static class PhotoBatchConfirmationChecks
                 if (index < at) return Task.FromResult<SendReceipt?>(new(backend.Chat.Id, "pending:txn-" + index));
                 // null: stopped before this photo, which was never handed to the provider.
                 return failure is null ? Task.FromResult<SendReceipt?>(null)
-                    : Task.FromException<SendReceipt?>(new SendException(failure == OutgoingState.Unknown, "Synthetic photo outcome"));
+                    : Task.FromException<SendReceipt?>(new SendException(failure == OutgoingState.Unknown, $"Synthetic photo outcome"));
             });
             var items = outbox.ForChat(backend.Chat.Id);
             Check(outcome.Handled == handled && outcome.Failed == failure && asked == at + 1);
@@ -250,7 +250,7 @@ internal static class PhotoBatchConfirmationChecks
     {
         var backend = new Backend(); using var outbox = new Outbox(backend, []);
         var sends = 0;
-        await outbox.SendOperationAsync(backend.Chat.Id, "6 Photos", _ => { sends++; throw new SendException(true, "Synthetic uncertain batch"); },
+        await outbox.SendOperationAsync(backend.Chat.Id, "6 Photos", _ => { sends++; throw new SendException(true, $"Synthetic uncertain batch"); },
             waitForConfirmation: false, attachments: Enumerable.Range(0, 6).Select(i => Photo("draft-" + i)).ToArray());
         await outbox.ReconcileAsync();
         Check(sends == 1 && outbox.ForChat(backend.Chat.Id).Single().State == OutgoingState.Unknown && outbox.TakeRejectedOperation(backend.Chat.Id) is null);
@@ -290,10 +290,10 @@ internal static class PhotoBatchConfirmationChecks
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         {
             var message = Rows.FirstOrDefault(message => message.ChatId == chatId && (ByPendingId ? message.PendingId : message.Id) == messageId)
-                ?? throw new BackendException(BackendFailure.Unavailable, "Synthetic unresolved member");
+                ?? throw new BackendException(BackendFailure.Unavailable, $"Synthetic unresolved member");
             return Task.FromResult(ResolveWrongScope ? message with { ChatId = "other:synthetic" } : message);
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "Synthetic probe"));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, $"Synthetic probe"));
         // Words are recorded, never sent: a test send names its message by a transaction id its copy carries.
         public readonly List<string> Texts = [];
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)

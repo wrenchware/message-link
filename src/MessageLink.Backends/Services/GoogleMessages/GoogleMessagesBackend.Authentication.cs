@@ -54,7 +54,7 @@ internal sealed partial class GoogleMessagesBackend
                 var fresh = GoogleSignInPlan.Fresh(asNewDevice,saved,qrSession,pairIfRenewalCannot,signIn.PairingLost,renewalFailure);
                 renewing = !fresh;
                 if (renewing) renewingNow();
-                if (renewOnly && fresh) throw new BackendException(BackendFailure.AuthenticationRequired,"There is no saved Google Messages pairing to renew.");
+                if (renewOnly && fresh) throw new BackendException(BackendFailure.AuthenticationRequired,$"There is no saved Google Messages pairing to renew.");
                 GoogleMessagesLog.Write($"sign_in starting mode={(!fresh ? "renew" : saved ? "new_device" : "pair")} age_min={Files.Clock.AgeMinutes(DateTimeOffset.UtcNow)?.ToString() ?? "unknown"}");
                 // Detach before disposal so the old pump's EOF callback cannot mark the replacement connection
                 // disconnected or enqueue an obsolete status. What it last handed over (a token it refreshed while the
@@ -147,12 +147,12 @@ internal sealed partial class GoogleMessagesBackend
         ? new AccountRefusedException(AccountRefusal.GoogleWrongAccount)
         : new BackendException(BackendFailure.AuthenticationRequired, code switch
         {
-            "pair_start_failed" or "pair_finish_failed" => "Your phone did not finish connecting. Open Google Messages, go to Device pairing, and try again.",
-            "authentication_required" => "Google did not accept this sign-in. Try signing in again.",
-            "pairing_lost" => "Google no longer has this computer paired with your phone. Choose Pair as a new device.",
-            "phone_unavailable" => "Your phone didn't answer, so the sign-in couldn't be checked. Open Google Messages on your phone and try again. Only if this computer is gone from Device pairing there, choose Pair as a new device.",
+            "pair_start_failed" or "pair_finish_failed" => Sentence.Of("Your phone did not finish connecting. Open Google Messages, go to Device pairing, and try again."),
+            "authentication_required" => Sentence.Of("Google did not accept this sign-in. Try signing in again."),
+            "pairing_lost" => Sentence.Of("Google no longer has this computer paired with your phone. Choose Pair as a new device."),
+            "phone_unavailable" => Sentence.Of("Your phone didn't answer, so the sign-in couldn't be checked. Open Google Messages on your phone and try again. Only if this computer is gone from Device pairing there, choose Pair as a new device."),
             var other when GooglePairingFailure.Message(other) is { } reason => reason,
-            _ => "Couldn't finish Google sign-in. Check your phone connection and try again."
+            _ => Sentence.Of("Couldn't finish Google sign-in. Check your phone connection and try again.")
         });
 
     // A new pairing gives this computer a new device identity, but everything it keeps locally — pins, labels, linked

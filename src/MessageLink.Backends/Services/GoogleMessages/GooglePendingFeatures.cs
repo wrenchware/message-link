@@ -9,8 +9,8 @@ internal sealed class GooglePendingFeatures : IAttachmentBackend, IReadStateWrit
     IMediaReader, IMessageActions, IMessageMutations, ISearchBackend, IContactBackend, IGroupBackend
 {
     private const string Reason = "Google Messages doesn't offer this here.";
-    private static BackendException Unavailable() => new(BackendFailure.Unsupported, Reason);
-    public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, Reason));
+    private static BackendException Unavailable() => new(BackendFailure.Unsupported, Sentence.Of(Reason));
+    public Task<SendPermission> GetPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, Sentence.Of(Reason)));
     public Task<SendPermission> GetFilePermissionAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => GetPermissionAsync(chatId, cancellationToken);
     public Task<AttachmentCaptionSupport> GetCaptionSupportAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default) => Task.FromResult(new AttachmentCaptionSupport(false, null));
     public Task<SendReceipt> SendAsync(string chatId, AttachmentFile file, CancellationToken cancellationToken = default, string? caption = null) => throw Unavailable();
@@ -28,6 +28,6 @@ internal sealed class GooglePendingFeatures : IAttachmentBackend, IReadStateWrit
     public Task<ContactOptions> GetContactOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new ContactOptions(false, false, Reason));
     public Task<IReadOnlyList<ContactPerson>> FindContactsAsync(string accountId, string query, CancellationToken cancellationToken = default) => throw Unavailable();
     public Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default) => throw Unavailable();
-    public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new GroupOptions(false, Reason));
+    public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(new GroupOptions(false, Sentence.Of(Reason)));
     public Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default) => throw Unavailable();
 }

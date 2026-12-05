@@ -51,7 +51,7 @@ internal sealed partial class SampleProvider : IContactBackend, IFrequentContact
     public Task<ChatSummary> StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken = default)
     {
         if (FindDirectChat(contact) is { } existing) return Task.FromResult(existing);
-        if (contact.AccountId == SampleWorld.InstagramAccount) throw new FirstMessageRequiredException(FirstMessageWords);
+        if (contact.AccountId == SampleWorld.InstagramAccount) throw new FirstMessageRequiredException(Sentence.Of(FirstMessageWords));
         return Task.FromResult(Open(contact));
     }
 
@@ -70,10 +70,10 @@ internal sealed partial class SampleProvider : IContactBackend, IFrequentContact
 
     public Task<GroupOptions> GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken = default) => Task.FromResult(accountId switch
     {
-        SampleWorld.MessengerAccount => new GroupOptions(true, "", 2, 250, NameAllowed: true, NameMaximum: 100),
-        SampleWorld.InstagramAccount => new GroupOptions(true, "", 2, 32, NameAllowed: true, NameMaximum: 100),
-        SampleWorld.GoogleAccount => new GroupOptions(true, "", 2, 20),
-        _ => new GroupOptions(false, "Groups can't be started on Google Voice."),
+        SampleWorld.MessengerAccount => new GroupOptions(true, $"", 2, 250, NameAllowed: true, NameMaximum: 100),
+        SampleWorld.InstagramAccount => new GroupOptions(true, $"", 2, 32, NameAllowed: true, NameMaximum: 100),
+        SampleWorld.GoogleAccount => new GroupOptions(true, $"", 2, 20),
+        _ => new GroupOptions(false, $"Groups can't be started on Google Voice."),
     });
 
     public async Task<ChatSummary> CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken = default)

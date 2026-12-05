@@ -250,7 +250,7 @@ internal sealed partial class HistoryLayoutProbe
             return Chats.Single(chat => chat.Id == chatId);
         }
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new SendPermission(false, "Synthetic read-only fixture."));
+            Task.FromResult(new SendPermission(false, $"Synthetic read-only fixture."));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) =>
             throw new InvalidOperationException("The synthetic arrival fixture cannot send.");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
@@ -262,7 +262,7 @@ internal sealed partial class HistoryLayoutProbe
             {
                 await initial.Task.WaitAsync(cancellationToken);
                 if (!Ready) throw new BackendException(Failed ? BackendFailure.Unavailable : BackendFailure.NotReady,
-                    Failed ? "Generated linked source could not load its history." : "Generated linked source is still restoring.");
+                    Failed ? Sentence.Of("Generated linked source could not load its history.") : Sentence.Of("Generated linked source is still restoring."));
             }
             return new(Messages.Where(message => message.ChatId == chatId).ToArray(), false, null, null);
         }

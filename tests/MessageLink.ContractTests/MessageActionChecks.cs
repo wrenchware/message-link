@@ -147,12 +147,12 @@ internal static class MessageActionChecks
         public int Reactions;
         public int MenuReads;
         public Task<MessageActionOptions>? Menu;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageLink.Core.Messaging.ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) { MenuReads++; return Menu ?? Task.FromResult(new MessageActionOptions(true, ["👍"], [])); }
-        public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => throw new SendException(false, "rejected");
+        public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => throw new SendException(false, $"rejected");
         public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default)
-        { Reactions++; throw new SendException(true, "Unknown"); }
+        { Reactions++; throw new SendException(true, $"Unknown"); }
     }
 }

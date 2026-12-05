@@ -146,7 +146,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         {
             if (stopping) throw new OperationCanceledException();
             GoogleMessagesLog.Write($"connect starting sign_in_age_min={Files.Clock.AgeMinutes(DateTimeOffset.UtcNow)?.ToString() ?? "unknown"}");
-            if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired,"Pair your Google Messages account to connect.");
+            if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired,$"Pair your Google Messages account to connect.");
             var oldHelper = helper;
             if (oldHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(oldHelper,lastKnown,"replaced");
             Helper.Release();
@@ -190,7 +190,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         catch (BackendException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         // Pairing ended this attempt: the caller hears that Google is busy pairing, not that it was cancelled.
         catch (OperationCanceledException) when (!token.IsCancellationRequested && signingIn)
-        { GoogleMessagesLog.Write("connect ended reason=signing_in"); throw new BackendException(BackendFailure.NotReady,"Google Messages is signing in. It connects when that finishes."); }
+        { GoogleMessagesLog.Write("connect ended reason=signing_in"); throw new BackendException(BackendFailure.NotReady,$"Google Messages is signing in. It connects when that finishes."); }
         catch (OperationCanceledException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         catch (InvalidOperationException ex)
         {
@@ -212,7 +212,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         }
         // A helper Windows would not start (no existence check here) is said as that, not as a phone problem; its
         // number is in the line above as reason=win32_<n>.
-        catch (Exception failure) { Helper.MarkDown(); GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? "Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
+        catch (Exception failure) { Helper.MarkDown(); GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? $"Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
         finally { if (ReferenceEquals(attempt, current)) attempt = null; Helper.Leave(); }
     }
     private void Receive(HelperConnection reporter, string kind, JsonElement value)
@@ -286,7 +286,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     {
         var id=Models.Native(chatId);
         if(!chats.TryGetValue(id,out var chat)) return Summary(await RefreshChatAsync(chatId,cancellationToken));
-        return chat is null ? throw new BackendException(BackendFailure.Unavailable,"That conversation isn't available right now. Refresh and try again.") : Summary(chat);
+        return chat is null ? throw new BackendException(BackendFailure.Unavailable,$"That conversation isn't available right now. Refresh and try again.") : Summary(chat);
     }
     // Conversation history uses 50 messages per phone round trip; send-status checks use smaller pages.
     private const int HistoryPageSize = 50, StatusPageSize = 20;
@@ -310,7 +310,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         if (messageId.StartsWith(PendingPrefix, StringComparison.Ordinal)) return await ResolvePendingAsync(chatId,messageId,cancellationToken);
         var native=Models.Native(messageId);
         if(!messages.TryGetValue(native,out var message)) { await FetchMessagePageAsync(chatId,null,StatusPageSize,cancellationToken); messages.TryGetValue(native,out message); }
-        if(message is null || message.ChatId!=Models.Native(chatId)) throw new BackendException(BackendFailure.Unavailable,"That message isn't available right now. Refresh and try again.");
+        if(message is null || message.ChatId!=Models.Native(chatId)) throw new BackendException(BackendFailure.Unavailable,$"That message isn't available right now. Refresh and try again.");
         await GetChatAsync(chatId,cancellationToken);
         return Models.Map(message,chats[message.ChatId]);
     }
@@ -418,7 +418,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         if (await GoogleSkippedCalls.TryAsync(token => connection.CallAsync("ui.linkPreviews", new { chatId = native, messageIds = ids }, token, skipIfBusy: true),
             LinkPreviewBusyRetries, timeout.Token)) return;
         LinkPreviewsDeferred("busy");
-        throw new BackendException(BackendFailure.Unavailable, "Google Messages is busy.");
+        throw new BackendException(BackendFailure.Unavailable, $"Google Messages is busy.");
     }
     private const int LinkPreviewBusyRetries = 3;
     private int linkPreviewsDeferred;
@@ -431,7 +431,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     // Asked before Google Messages connected, or between connections, by a call that never connects by itself (avatars,
     // link cards): nothing was sent, and its readiness (Connected) is what to wait for. Reads that connect wait
     // instead.
-    private static BackendException NotConnectedYet() => new(BackendFailure.NotReady, "Google Messages is not connected yet.");
+    private static BackendException NotConnectedYet() => new(BackendFailure.NotReady, $"Google Messages is not connected yet.");
     public async Task SetTypingAsync(string chatId,bool isTyping,CancellationToken cancellationToken=default)
     {
         cancellationToken.ThrowIfCancellationRequested();

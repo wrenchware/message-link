@@ -48,7 +48,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     // pass that refused the words or failed left its reason there, beside the previous query's rows.
     private bool published;
 
-    public GroupOptions GroupOptions { get; private set; } = new(false, "Choose a service.");
+    public GroupOptions GroupOptions { get; private set; } = new(false, $"Choose a service.");
     public ObservableCollection<ContactPerson> Participants { get; } = [];
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private bool canSearch;
@@ -189,7 +189,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     {
         if (pinnedAccount is null) return;
         pinnedAccount = null;
-        GroupOptions = new(false, "Choose one person to start, or pick a service for a group.");
+        GroupOptions = new(false, $"Choose one person to start, or pick a service for a group.");
         Status = "Search across every connected service.";
         OnPropertyChanged(nameof(GroupOptions));
     }
@@ -223,7 +223,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     {
         if (IsStarting) return;
         ClearLookup(); accountId = null; pinnedAccount = null; allServices = true; Participants.Clear();
-        GroupOptions = new(false, "Choose one person to start, or pick a service for a group.");
+        GroupOptions = new(false, $"Choose one person to start, or pick a service for a group.");
         options.Clear();
         var version = generation; IsBusy = true; request = new();
         var token = request.Token;
@@ -257,7 +257,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
     {
         if (IsStarting) return;
         ClearLookup(); accountId = id; allServices = false; CanSearch = false;
-        Participants.Clear(); GroupOptions = new(false, "Choose a service."); options.Clear();
+        Participants.Clear(); GroupOptions = new(false, $"Choose a service."); options.Clear();
         if (id is null) { Rows.Clear(); return; }
         var version = generation; IsBusy = true; request = new();
         var token = request.Token;
@@ -406,7 +406,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         var found = new List<NewChatResult>();
         try
         {
-            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, $"Connection changed. Close and reopen New chat.");
             if (version != generation) return;
             // The service's frequent people who match come first, in the service's own order, ahead of every other
             // match; first in this list also wins when the same person turns up again below.
@@ -572,7 +572,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, $"Connection changed. Close and reopen New chat.");
             return await backend.StartDirectAsync(contact, allowInvite);
         }
         // Not a failure: the provider is saying this conversation begins with a message rather than with an opening.
@@ -594,7 +594,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Close and reopen New chat.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, $"Connection changed. Close and reopen New chat.");
             var started = await starter.StartDirectWithMessageAsync(contact, text.Trim());
             NeedsFirstMessage = null;
             return started;
@@ -617,7 +617,7 @@ public sealed partial class NewChatViewModel(IContactBackend backend, IAccessTok
         IsStarting = true; IsBusy = true;
         try
         {
-            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, "Connection changed. Reopen group creation.");
+            if (loadedUnder is not { } at || !await at.StillAsync()) throw new SendException(false, $"Connection changed. Reopen group creation.");
             return await groups.CreateGroupAsync(EffectiveAccount!, Participants.ToArray(), title);
         }
         catch (SendException ex) { Close(ex); Status = ex.Message; return null; }

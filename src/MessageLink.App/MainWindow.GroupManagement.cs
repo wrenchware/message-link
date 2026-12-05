@@ -105,7 +105,7 @@ public sealed partial class MainWindow
             {
                 if (args.ClickedItem is not ContactPerson person) return;
                 // Somebody already in the group is said to be, rather than the click doing nothing.
-                refused = GroupManagement.IsMember(chat, person) ? GroupChangeWording.AlreadyMember(person.Name) : "";
+                refused = GroupManagement.IsMember(chat, person) ? GroupChangeWording.AlreadyMember(person).Text : "";
                 if (refused.Length == 0) model.AddParticipant(person);
                 Update();
             };

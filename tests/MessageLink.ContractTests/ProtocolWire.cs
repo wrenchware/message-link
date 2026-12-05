@@ -362,6 +362,8 @@ internal static class ProtocolWire
         {
             if (Nullable.GetUnderlyingType(type) is { } underlying) return Shape(underlying);
             if (type == typeof(string) || type == typeof(Guid) || type == typeof(Uri) || type == typeof(char)) return "string";
+            // Words for a person: a plain string on the wire (Sentence.WireConverter).
+            if (type == typeof(MessageLink.Core.Services.Sentence)) return "string";
             if (type == typeof(bool)) return "bool";
             if (type == typeof(byte[])) return "bytes";
             if (type == typeof(float) || type == typeof(double) || type == typeof(decimal)) return "float";

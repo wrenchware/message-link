@@ -319,7 +319,7 @@ internal static class ProtocolLocalChecks
         {
             var index = Interlocked.Increment(ref asked) - 1;
             var answer = answers[Math.Min(index, answers.Length - 1)];
-            return answer == "throw" ? Task.FromException<ServerShutdownResult>(new BackendException(BackendFailure.Unavailable, "gone")) : Task.FromResult(new ServerShutdownResult(answer));
+            return answer == "throw" ? Task.FromException<ServerShutdownResult>(new BackendException(BackendFailure.Unavailable, $"gone")) : Task.FromResult(new ServerShutdownResult(answer));
         }
     }
 
@@ -831,7 +831,7 @@ internal static class ProtocolLocalChecks
     private sealed class KnowsEverything : IMessageSender
     {
         public int Lookups;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new InvalidOperationException("a carried send was sent");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default)
         {
@@ -850,7 +850,7 @@ internal static class ProtocolLocalChecks
         var failedId = Guid.NewGuid().ToString("N");
         var lostId = Guid.NewGuid().ToString("N");
         await server.Journal.ExecuteAsync(doneId, "fingerprint-1", _ => Task.FromResult(JsonSerializer.SerializeToUtf8Bytes(new SendReceipt("chat-1", "pending-1"), ProtocolJson.Options)), CancellationToken.None);
-        try { await server.Journal.ExecuteAsync(failedId, "fingerprint-2", _ => Task.FromException<byte[]>(new SendException(false, "Not sent.")), CancellationToken.None); } catch (ProtocolException) { }
+        try { await server.Journal.ExecuteAsync(failedId, "fingerprint-2", _ => Task.FromException<byte[]>(new SendException(false, $"Not sent.")), CancellationToken.None); } catch (ProtocolException) { }
 
         // The earlier run: three sends left unknown, kept on disk with their operation ids and nothing that names a
         // message.

@@ -13,7 +13,7 @@ internal sealed partial class GoogleMessagesBackend : IRecentMessages
     public async Task<IReadOnlyList<ConsoleHistoryItem>> RecentAsync(DateTimeOffset since, DateTimeOffset until, int limit, CancellationToken cancellationToken)
     {
         // Not loaded yet, or another account's: the console falls back to each conversation's saved page.
-        if (!archive.IsLoaded || archive.Profile is not { } account) throw new BackendException(BackendFailure.NotReady, "The Google Messages archive is still loading.");
+        if (!archive.IsLoaded || archive.Profile is not { } account) throw new BackendException(BackendFailure.NotReady, $"The Google Messages archive is still loading.");
         // Dates first, which is all the archive filters by; then the exact span. Newest first. Off the interface
         // thread, as search runs it: it walks every document the archive holds, under the archive's lock.
         var filters = new MessageLink.Core.Services.SearchFilters(From: DateOnly.FromDateTime(since.LocalDateTime), Through: DateOnly.FromDateTime(until.LocalDateTime));

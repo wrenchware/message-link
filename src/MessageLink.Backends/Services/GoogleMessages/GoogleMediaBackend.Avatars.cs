@@ -54,7 +54,7 @@ internal sealed partial class GoogleMediaBackend
         }
     }
 
-    private static BackendException AvatarUnknown() => new(BackendFailure.Unavailable, "The phone has not said whether there is a picture.");
+    private static BackendException AvatarUnknown() => new(BackendFailure.Unavailable, $"The phone has not said whether there is a picture.");
 
     // After a reset of this PC's Google data: every avatar remembered in memory was filed under a conversation number.
     internal async Task ForgetAvatarsAsync()

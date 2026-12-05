@@ -77,7 +77,7 @@ internal static class IncomingArchiveChecks
             await Test("failed or uncertain attempt is claimed before submission and never replayed after restart", async () =>
             {
                 var f = new Fixture(); await f.ConnectAsync();
-                f.Backend.BeforeMutation = () => { Check(f.Store.Values.Count == 1); throw new SendException(unknown, "Synthetic failure"); };
+                f.Backend.BeforeMutation = () => { Check(f.Store.Values.Count == 1); throw new SendException(unknown, $"Synthetic failure"); };
                 try { await f.Observer.ObserveAsync(f.Event, default); throw new Exception("Expected rejection"); } catch (SendException) { }
                 Check(!await f.Observer.ObserveAsync(f.Event, default));
                 f.Observer = f.CreateObserver(); await f.ConnectAsync();
@@ -131,7 +131,7 @@ internal static class IncomingArchiveChecks
                 var f = new Fixture();
                 var preferences = new NotificationPreferences { Enabled = mode != "disabled", WindowFocused = mode == "focused", RequireUnreadSnapshot = false };
                 if (mode == "muted") f.Backend.Chat = f.Backend.Chat with { IsMuted = true };
-                if (mode == "failure") f.Backend.BeforeMutation = () => throw new SendException(true, "Synthetic failure");
+                if (mode == "failure") f.Backend.BeforeMutation = () => throw new SendException(true, $"Synthetic failure");
                 var presenter = new Presenter();
                 var notifications = new NotificationObserver(f.Backend, f.Backend, f.Backend, new Credentials(), new NotificationStore(), presenter, preferences);
                 var inner = new Feed();
@@ -201,7 +201,7 @@ internal static class IncomingArchiveChecks
             if (messageId == "barrier") OnBarrier?.Invoke();
             return messageId is "missing" or "barrier" ? Task.FromException<ChatMessage>(new InvalidOperationException()) : Task.FromResult(Message);
         }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(true);
         public Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default) { Reads++; throw new NotSupportedException(); }

@@ -310,7 +310,7 @@ public sealed class SpaceUnavailableException() : Exception("The server cannot t
 {
     /// <summary>What <c>state.*</c> answers in its place: unavailable, so a client keeps its pending writes for a later
     /// connection.</summary>
-    internal static BackendException Answer() => new(BackendFailure.Unavailable, "The server cannot open its shared state right now.");
+    internal static BackendException Answer() => new(BackendFailure.Unavailable, $"The server cannot open its shared state right now.");
 }
 
 /// <summary>

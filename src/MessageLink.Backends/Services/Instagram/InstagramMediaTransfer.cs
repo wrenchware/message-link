@@ -33,7 +33,7 @@ internal static class InstagramMediaTransfer
                 if (next != offset + read) throw new IOException("The file was not staged in order.");
                 offset = next;
             }
-            if (offset == 0) throw InstagramBackend.Refused("That file is empty.");
+            if (offset == 0) throw InstagramBackend.Refused($"That file is empty.");
             return await call("ui.sendMedia", sendParameters, cancellationToken);
         }
         finally { turn.Release(); }

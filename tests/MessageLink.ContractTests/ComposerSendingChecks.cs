@@ -73,7 +73,7 @@ internal static class ComposerSendingChecks
         }
         foreach (var uncertain in new[] { false, true })
         {
-            var sender = new ScriptedSender { Fail = text => text == "first words" ? new SendException(uncertain, "Synthetic refusal") : null };
+            var sender = new ScriptedSender { Fail = text => text == "first words" ? new SendException(uncertain, $"Synthetic refusal") : null };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(20));
             var upload = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var first = outbox.SendAfter(Chat, "first words", upload.Task);
@@ -88,7 +88,7 @@ internal static class ComposerSendingChecks
         foreach (var refused in new[] { false, true })
         {
             // Everything before them already accepted, and a service that answers at once: the outcome is still seen.
-            var sender = new ScriptedSender { Fail = _ => refused ? new SendException(false, "Synthetic refusal") : null };
+            var sender = new ScriptedSender { Fail = _ => refused ? new SendException(false, $"Synthetic refusal") : null };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(20));
             var words = outbox.SendAfter(Chat, "at once", Task.FromResult(true));
             Check(await Within(words.Accepted) == !refused && sender.Texts.Count == 1);
@@ -182,14 +182,14 @@ internal static class ComposerSendingChecks
     {
         public readonly List<string> Texts = [];
         public Func<string, SendException?>? Fail;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             lock (Texts) Texts.Add(text);
             return Fail?.Invoke(text) is { } refusal ? Task.FromException<SendReceipt>(refusal) : Task.FromResult(new SendReceipt(chatId, "pending-" + text.Replace(' ', '-')));
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.NotReady, "Synthetic send is not known yet.");
+            throw new BackendException(BackendFailure.NotReady, $"Synthetic send is not known yet.");
     }
 
     private sealed class FakeComposer(string chatId) : IShareComposer

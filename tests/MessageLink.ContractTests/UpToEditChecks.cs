@@ -290,10 +290,10 @@ internal static class UpToEditChecks
     private sealed class Sender : IMessageSender
     {
         public int Sends;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) { Sends++; throw new NotSupportedException(); }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            throw new BackendException(BackendFailure.Unavailable, "Not loaded.");
+            throw new BackendException(BackendFailure.Unavailable, $"Not loaded.");
     }
 
     private sealed class Mutations : IMessageMutations

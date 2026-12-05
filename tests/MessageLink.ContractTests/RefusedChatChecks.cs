@@ -58,7 +58,7 @@ internal static class RefusedChatChecks
         await using (var rig = await Rig.OpenAsync())
         {
             foreach (var day in new[] { 0, 1, 2, 3 })
-                await rig.LookUpAsync(day, new BackendException(day % 2 == 0 ? BackendFailure.Unavailable : BackendFailure.NotReady, "Messenger is reconnecting."));
+                await rig.LookUpAsync(day, new BackendException(day % 2 == 0 ? BackendFailure.Unavailable : BackendFailure.NotReady, $"Messenger is reconnecting."));
             await rig.LookUpAsync(14, Refusal());
             Check(rig.Forgotten.Count == 0, "failures other than a refusal counted toward forgetting");
         }
@@ -245,7 +245,7 @@ internal static class RefusedChatChecks
         catch (Exception failure) { return failure; }
     }
 
-    private static NoSuchChatException Refusal() => new("No such conversation.");
+    private static NoSuchChatException Refusal() => new($"No such conversation.");
 
     // A scratch history store, a ledger over it and a lookup that answers as told, on a clock a day at a time.
     private sealed class Rig : IAsyncDisposable

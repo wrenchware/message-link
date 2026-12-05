@@ -115,9 +115,9 @@ internal sealed class ServerSignInVoiceAccounts(IGoogleVoiceAccounts inner) : IG
 internal sealed class UnavailableGoogleBackend : IChatBackend
 {
     public const string Sentence = "Google Messages is not available on this server.";
-    public Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken = default) => Task.FromException<BackendInfo>(new BackendException(BackendFailure.Unsupported, Sentence));
+    public Task<BackendInfo> DiscoverAsync(CancellationToken cancellationToken = default) => Task.FromException<BackendInfo>(new BackendException(BackendFailure.Unsupported, MessageLink.Core.Services.Sentence.Of(Sentence)));
     public Task<IReadOnlyList<ChatAccount>> GetAccountsAsync(CancellationToken cancellationToken = default) =>
-        Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, Sentence));
+        Task.FromException<IReadOnlyList<ChatAccount>>(new BackendException(BackendFailure.Unsupported, MessageLink.Core.Services.Sentence.Of(Sentence)));
 }
 
 // Messenger's and Instagram's restarts are the real ones (Instagram's spends the backend's own recovery budget, as on

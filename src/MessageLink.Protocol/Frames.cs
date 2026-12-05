@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -228,19 +229,19 @@ public static class Frames
         catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException) { }
         if (frame is null)
         {
-            error = Invalid("The frame is not a known message.");
+            error = Invalid($"The frame is not a known message.");
             return false;
         }
-        var problem = frame switch
+        Sentence? problem = frame switch
         {
-            HelloFrame hello => string.IsNullOrEmpty(hello.App) ? "A hello needs an app version." : null,
-            RequestFrame request => string.IsNullOrEmpty(request.Id) || string.IsNullOrEmpty(request.Method) ? "A request needs an id and a method."
-                : request.HasParams && request.Params.ValueKind is not JsonValueKind.Object ? "Params must be an object." : null,
-            ResponseFrame response => string.IsNullOrEmpty(response.Id) ? "A response needs an id."
-                : response.HasResult == (response.Error is not null) ? "A response carries exactly one of result and error." : null,
-            CancelFrame cancel => string.IsNullOrEmpty(cancel.Id) ? "A cancel needs an id." : null,
-            EventFrame ev => ev.Seq < 0 || string.IsNullOrEmpty(ev.Epoch) || string.IsNullOrEmpty(ev.Kind) ? "An event needs a sequence number, an epoch and a kind." : null,
-            _ => "The frame is not a known message.",
+            HelloFrame hello => string.IsNullOrEmpty(hello.App) ? Sentence.Of("A hello needs an app version.") : null,
+            RequestFrame request => string.IsNullOrEmpty(request.Id) || string.IsNullOrEmpty(request.Method) ? Sentence.Of("A request needs an id and a method.")
+                : request.HasParams && request.Params.ValueKind is not JsonValueKind.Object ? Sentence.Of("Params must be an object.") : null,
+            ResponseFrame response => string.IsNullOrEmpty(response.Id) ? Sentence.Of("A response needs an id.")
+                : response.HasResult == (response.Error is not null) ? Sentence.Of("A response carries exactly one of result and error.") : null,
+            CancelFrame cancel => string.IsNullOrEmpty(cancel.Id) ? Sentence.Of("A cancel needs an id.") : null,
+            EventFrame ev => ev.Seq < 0 || string.IsNullOrEmpty(ev.Epoch) || string.IsNullOrEmpty(ev.Kind) ? Sentence.Of("An event needs a sequence number, an epoch and a kind.") : null,
+            _ => Sentence.Of("The frame is not a known message."),
         };
         if (problem is null) return true;
         frame = null;
@@ -248,5 +249,5 @@ public static class Frames
         return false;
     }
 
-    private static ProtocolError Invalid(string message) => new(ProtocolErrorCodes.InvalidRequest, message);
+    private static ProtocolError Invalid(Sentence message) => new(ProtocolErrorCodes.InvalidRequest, message);
 }

@@ -19,13 +19,13 @@ internal static class MessengerGroupChanges
     public static bool Uncertain(string code) => code is not ("change_rejected" or "invalid_input" or "not_allowed" or "unknown_chat" or
         "login_required" or "not_connected");
 
-    public static string Explain(string code) => code switch
+    public static Sentence Explain(string code) => code switch
     {
-        "change_rejected" => "Messenger wouldn't make that change. Nothing in the group changed.",
-        "not_allowed" or "unknown_chat" => NotHere,
-        "invalid_input" => "Messenger wouldn't accept that change.",
-        "not_connected" or "login_required" => "Connect Messenger in Settings first.",
-        _ => Unknown,
+        "change_rejected" => Sentence.Of("Messenger wouldn't make that change. Nothing in the group changed."),
+        "not_allowed" or "unknown_chat" => Sentence.Of(NotHere),
+        "invalid_input" => Sentence.Of("Messenger wouldn't accept that change."),
+        "not_connected" or "login_required" => Sentence.Of("Connect Messenger in Settings first."),
+        _ => Sentence.Of(Unknown),
     };
 
     /// <summary>The conversation, when the helper offered this change for it; otherwise null and nothing is
@@ -37,17 +37,17 @@ internal static class MessengerGroupChanges
         return chats.FirstOrDefault(chat => chat.Id == native) is { Group: true } known && offered(known) ? known : null;
     }
 
-    public static string? RenameRefusal(string name, int maximum) =>
-        name.Length == 0 ? "Enter a group name." : name.Length > maximum ? $"A group name can be up to {maximum} characters." : null;
+    public static Sentence? RenameRefusal(string name, int maximum) =>
+        name.Length == 0 ? Sentence.Of("Enter a group name.") : name.Length > maximum ? (Sentence)$"A group name can be up to {maximum} characters." : null;
 
-    public static string? AddRefusal(MessengerChat? known, IReadOnlyList<ContactPerson> people, int maximum)
+    public static Sentence? AddRefusal(MessengerChat? known, IReadOnlyList<ContactPerson> people, int maximum)
     {
         var ids = people.Select(person => person.Id).ToArray();
         if (people.Count < 1 || people.Count > maximum || people.Any(person => person.AccountId != MessengerModels.Account || person.CannotMessage || person.IsSelf) ||
             ids.Any(string.IsNullOrWhiteSpace) || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length)
             return $"Choose 1–{maximum} different Messenger people.";
         return known is not null && people.FirstOrDefault(person => known.Participants.Any(member => member.Id == person.Id)) is { } already
-            ? GroupChangeWording.AlreadyMember(already.Name) : null;
+            ? GroupChangeWording.AlreadyMember(already) : null;
     }
 
     // Search answers with Facebook's own id; a conversation's people carry it as MessengerModels.Person does.

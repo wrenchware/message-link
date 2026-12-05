@@ -1451,7 +1451,7 @@ internal static partial class MergedConversationChecks
         public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
         {
             DetailReads[chatId] = DetailReads.GetValueOrDefault(chatId) + 1;
-            if (DetailFail.Contains(chatId)) throw new BackendException(BackendFailure.AuthenticationRequired, "Synthetic service signed out.");
+            if (DetailFail.Contains(chatId)) throw new BackendException(BackendFailure.AuthenticationRequired, $"Synthetic service signed out.");
             if (DetailWait is not null) await DetailWait.Task.WaitAsync(cancellationToken);
             return Chats.Concat(Unlisted).Single(c => c.Id == chatId);
         }
@@ -1460,7 +1460,7 @@ internal static partial class MergedConversationChecks
         {
             cancellationToken.ThrowIfCancellationRequested(); HistoryReads.Add(chatId); PageReads.Add((chatId, olderThan));
             HistoryReadCount++;
-            if (NotReady.Contains(chatId)) throw new BackendException(BackendFailure.NotReady, "Synthetic service connecting.");
+            if (NotReady.Contains(chatId)) throw new BackendException(BackendFailure.NotReady, $"Synthetic service connecting.");
             if (Fail.Contains(chatId)) throw new IOException("Synthetic offline source");
             if (HistoryWait is not null) await HistoryWait.Task.WaitAsync(cancellationToken);
             var offset = olderThan is null ? 0 : int.Parse(olderThan);
@@ -1469,7 +1469,7 @@ internal static partial class MergedConversationChecks
             return new Page<ChatMessage>(page, more, more ? (offset + page.Length).ToString() : null, null, Refreshing.Contains(chatId));
         }
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Task.FromResult(Rows[chatId].Single(m => m.Id == messageId));
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => Send(chatId, null, text);
         public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => Task.FromResult(new MessageActionOptions(true, [], []));
         public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => Send(chatId, messageId, text);
@@ -1477,7 +1477,7 @@ internal static partial class MergedConversationChecks
         private Task<SendReceipt> Send(string chatId, string? reply, string text)
         {
             Sent.Add((chatId, reply, text));
-            if (UncertainSend) throw new SendException(true, "Synthetic uncertain outcome");
+            if (UncertainSend) throw new SendException(true, $"Synthetic uncertain outcome");
             var id = "sent-" + Sent.Count;
             Rows[chatId].Add(Message(chatId, id, 50) with { Text = text, IsOutgoing = true, ReplyToId = reply });
             return Task.FromResult(new SendReceipt(chatId, id));

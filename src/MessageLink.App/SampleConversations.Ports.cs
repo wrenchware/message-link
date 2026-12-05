@@ -61,11 +61,11 @@ internal static partial class SampleConversations
 
     // What a refused action says: the welcome's sample in its own words, the development preview and the probe as for an unknown conversation.
     internal static BackendException Unavailable() =>
-        new(BackendFailure.Unsupported, SampleMode.Active ? NothingSent : "This conversation isn't available.");
+        new(BackendFailure.Unsupported, SampleMode.Active ? Sentence.Of(NothingSent) : Sentence.Of("This conversation isn't available."));
 
     private static Task Refuse() => Task.FromException(Unavailable());
     private static Task<T> Refuse<T>() => Task.FromException<T>(Unavailable());
-    private static Task<T> RefuseSignIn<T>() => Task.FromException<T>(new BackendException(BackendFailure.Unsupported, NoSignIn));
+    private static Task<T> RefuseSignIn<T>() => Task.FromException<T>(new BackendException(BackendFailure.Unsupported, Sentence.Of(NoSignIn)));
 
     private sealed class NoAccounts : IChatBackend
     {

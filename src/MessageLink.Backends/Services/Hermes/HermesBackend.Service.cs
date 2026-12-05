@@ -10,7 +10,7 @@ namespace MessageLink.App.Services.Hermes;
 internal sealed partial class HermesBackend : IConversationService, IMediaService
 {
     private const string FromProfiles = "Hermes conversations come from its profiles in Settings.";
-    private static Task<T> NotHere<T>() => Task.FromException<T>(new SendException(false, FromProfiles));
+    private static Task<T> NotHere<T>() => Task.FromException<T>(new SendException(false, Sentence.Of(FromProfiles)));
 
     ServiceTag IConversationService.Tag => ServiceTags.Hermes;
     bool IConversationService.IsScopeConnected(string scope) => scope == HermesIds.Scope ? AnyConnected : IsConnected(scope);
@@ -21,7 +21,7 @@ internal sealed partial class HermesBackend : IConversationService, IMediaServic
     Task<IReadOnlyList<ContactPerson>> IConversationService.FindContactsAsync(string accountId, string query, CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<ContactPerson>>([]);
     Task<ChatSummary> IConversationService.StartDirectAsync(ContactPerson contact, bool allowInvite, CancellationToken cancellationToken) => NotHere<ChatSummary>();
     ChatSummary? IConversationService.FindDirectChat(ContactPerson contact) => null;
-    Task<GroupOptions> IConversationService.GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken) => Task.FromResult(new GroupOptions(false, FromProfiles));
+    Task<GroupOptions> IConversationService.GetGroupOptionsAsync(string accountId, CancellationToken cancellationToken) => Task.FromResult(new GroupOptions(false, Sentence.Of(FromProfiles)));
     Task<ChatSummary> IConversationService.CreateGroupAsync(string accountId, IReadOnlyList<ContactPerson> people, string title, CancellationToken cancellationToken) => NotHere<ChatSummary>();
 
     Task<byte[]> IMediaService.ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken, bool inline) => ReadImageAsync(attachment, cancellationToken);

@@ -190,8 +190,8 @@ internal static class MediaTileRandomChecks
                         case Answer.Picture: answered.Answer(new Pic("p" + step)); break;
                         case Answer.Connecting: answered.Fail(Connecting()); break;
                         case Answer.SignIn: answered.Fail(SignIn()); break;
-                        case Answer.Forbidden: answered.Fail(new BackendException(BackendFailure.Forbidden, "synthetic")); break;
-                        case Answer.ServerError: answered.Fail(new BackendException(BackendFailure.ServerError, "synthetic")); break;
+                        case Answer.Forbidden: answered.Fail(new BackendException(BackendFailure.Forbidden, $"synthetic")); break;
+                        case Answer.ServerError: answered.Fail(new BackendException(BackendFailure.ServerError, $"synthetic")); break;
                         case Answer.Unavailable: answered.Fail(Unavailable()); break;
                         case Answer.Cancelled: answered.Fail(new OperationCanceledException()); break;
                         default: answered.Fail(new FormatException("synthetic")); break;

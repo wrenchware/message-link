@@ -21,5 +21,7 @@ public static class ServiceScopes
     }
 
     /// <summary>What the composer says under words its conversation's service won't take, and what scheduling such words answers.</summary>
-    public static string TooLong(string? chatId) => $"This message is longer than {Name(chatId) ?? "this conversation"} allows.";
+    public static Sentence TooLong(string? chatId) => ServiceTags.Of(chatId) is { } service
+        ? (Sentence)$"This message is longer than {service} allows."
+        : Sentence.Of("This message is longer than this conversation allows.");
 }

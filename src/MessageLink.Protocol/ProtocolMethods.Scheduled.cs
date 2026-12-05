@@ -1,4 +1,5 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -118,7 +119,7 @@ public sealed record ScheduledPlacedFile(int Place, ScheduledFile File);
 /// the message was made and taken back, and what of it was still to go can't be told. A <c>done</c> edit with neither
 /// made nothing (a stand-in's discard that closed an id the server never made).
 /// </summary>
-public sealed record ScheduledAnswer(string Status, string? Id = null, long Rev = 0, string? Message = null, ScheduledText? Text = null,
+public sealed record ScheduledAnswer(string Status, string? Id = null, long Rev = 0, Sentence? Message = null, ScheduledText? Text = null,
     [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool TextLost = false);
 
 /// <summary>
@@ -161,7 +162,7 @@ public interface IScheduledCommands
 /// names (below 31, Hermes's), answered <see cref="ChatRefusal"/>; and, with <see cref="RefusesFiles"/> (below 37),
 /// take back a message with files, which it has no way to hold, answered <see cref="FilesRefusal"/>.
 /// </summary>
-public sealed record ScheduledClientLimits(Func<string, bool> RefusesChat, string ChatRefusal, bool RefusesFiles)
+public sealed record ScheduledClientLimits(Func<string, bool> RefusesChat, Sentence ChatRefusal, bool RefusesFiles)
 {
-    public const string FilesRefusal = "Update Message Link to edit this message.";
+    public static readonly Sentence FilesRefusal = Sentence.Of("Update Message Link to edit this message.");
 }

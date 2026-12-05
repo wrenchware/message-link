@@ -97,8 +97,8 @@ public sealed class UploadStore : IDisposable
     /// <summary>The declared bytes held now.</summary>
     public long ReservedBytes { get { lock (gate) return reserved; } }
 
-    private static ProtocolException Refuse(string sentence) => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, sentence));
-    private static ProtocolException Unknown() => Refuse("The upload is not known to the server.");
+    private static ProtocolException Refuse(Sentence sentence) => new(new ProtocolError(ProtocolErrorCodes.InvalidRequest, sentence));
+    private static ProtocolException Unknown() => Refuse($"The upload is not known to the server.");
 
     // ---- Receiving ----
 
@@ -109,7 +109,7 @@ public sealed class UploadStore : IDisposable
         if (length < 0 || length > MaxUploadBytes)
         {
             log?.Invoke("protocol upload refused reason=size");
-            throw Refuse("That file is too large to send.");
+            throw Refuse($"That file is too large to send.");
         }
         Upload upload;
         lock (gate)
@@ -118,7 +118,7 @@ public sealed class UploadStore : IDisposable
             if (uploads.Count >= MaxUploads || reserved + length > MaxTotalBytes)
             {
                 log?.Invoke("protocol upload refused reason=full");
-                throw new BackendException(BackendFailure.RateLimited, "The server is holding too many uploads. Try again in a moment.");
+                throw new BackendException(BackendFailure.RateLimited, $"The server is holding too many uploads. Try again in a moment.");
             }
             var id = Guid.NewGuid().ToString("N");
             var inFile = folder is not null && length > MemoryThreshold;
@@ -139,7 +139,7 @@ public sealed class UploadStore : IDisposable
         {
             Remove(upload);
             log?.Invoke("protocol upload refused reason=storage");
-            throw new BackendException(BackendFailure.ServerError, "The server could not store the file.");
+            throw new BackendException(BackendFailure.ServerError, $"The server could not store the file.");
         }
         log?.Invoke($"protocol upload begin bytes={length} open={Count}");
         return upload.Id;
@@ -154,14 +154,14 @@ public sealed class UploadStore : IDisposable
     {
         Sweep();
         var upload = Find(uploadId);
-        if (data.Length > MaxChunkBytes) throw Refuse("That chunk is too large.");
+        if (data.Length > MaxChunkBytes) throw Refuse($"That chunk is too large.");
         await upload.Gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             if (upload.Removed) throw Unknown();
-            if (upload.Sealed) throw Refuse("The upload has ended.");
-            if (offset != upload.Received) throw Refuse("The chunk does not continue the upload.");
-            if (upload.Received + data.Length > upload.Length) throw Refuse("The chunk is past the length the upload declared.");
+            if (upload.Sealed) throw Refuse($"The upload has ended.");
+            if (offset != upload.Received) throw Refuse($"The chunk does not continue the upload.");
+            if (upload.Received + data.Length > upload.Length) throw Refuse($"The chunk is past the length the upload declared.");
             await upload.Writer!.WriteAsync(data, cancellationToken).ConfigureAwait(false);
             upload.Received += data.Length;
             return upload.Received;
@@ -183,7 +183,7 @@ public sealed class UploadStore : IDisposable
             if (upload.Received != upload.Length)
             {
                 log?.Invoke("protocol upload refused reason=length");
-                throw Refuse("The upload is not the length it declared.");
+                throw Refuse($"The upload is not the length it declared.");
             }
             if (upload.Path is not null)
             {
@@ -232,7 +232,7 @@ public sealed class UploadStore : IDisposable
                 if (reference is null || !uploads.TryGetValue(reference.UploadId ?? "", out var upload) || upload.Claimed || !upload.Sealed
                     || upload.Length != reference.Length || !string.Equals(upload.MimeType, reference.MimeType, StringComparison.OrdinalIgnoreCase)
                     || found.Contains(upload))
-                    throw Refuse("An upload this request names is not ready or does not match.");
+                    throw Refuse($"An upload this request names is not ready or does not match.");
                 found.Add(upload);
             }
             foreach (var upload in found) { upload.Claimed = true; upload.Touched = now; }

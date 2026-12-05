@@ -297,7 +297,7 @@ internal static class ServerLocalFixChecks
         Check(told == 1, "an accepted sign-in did not tell the keeper");
 
         // A sign-in that failed is not one the keeper is told of.
-        google.SigningIn = () => throw new BackendException(BackendFailure.AuthenticationRequired, "Google wants the password again.");
+        google.SigningIn = () => throw new BackendException(BackendFailure.AuthenticationRequired, $"Google wants the password again.");
         Check(await Catch(() => loop.Client.MutateAsync<GoogleSignInParams, Done>(ProtocolMethods.AccountsGoogleSignIn, new(Op("sign-in").ClientOpId, cookies, false))) is not null);
         Check(told == 1, "a failed sign-in told the keeper");
 

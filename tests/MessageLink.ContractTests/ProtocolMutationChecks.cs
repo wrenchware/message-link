@@ -313,7 +313,7 @@ internal static class ProtocolMutationChecks
         {
             var refused = await AskAsync(raw, "2", method, other);
             Check(refused.Error is { Code: ProtocolErrorCodes.InvalidRequest }, "the same id for a different request is refused: " + method);
-            Check(!refused.Error!.Message.Contains("first words") && !refused.Error.Message.Contains("op-x"), "the refusal echoes nothing of the request");
+            Check(!refused.Error!.Message.Text.Contains("first words") && !refused.Error.Message.Text.Contains("op-x"), "the refusal echoes nothing of the request");
         }
         Check(raw.Fake.Calls.Values.Sum() == 1, "a refused request still reached the backend");
         // The original is unharmed: asking it again still gets its first answer.
@@ -345,11 +345,11 @@ internal static class ProtocolMutationChecks
     {
         var exceptions = new Exception[]
         {
-            new BackendException(BackendFailure.Forbidden, "Not allowed here."),
-            new BackendException(BackendFailure.Unavailable, "Down.") { Transient = true },
-            new SendException(false, "Not sent."),
-            new SendException(true, "May have been sent."),
-            new FirstMessageRequiredException("Say something first."),
+            new BackendException(BackendFailure.Forbidden, $"Not allowed here."),
+            new BackendException(BackendFailure.Unavailable, $"Down.") { Transient = true },
+            new SendException(false, $"Not sent."),
+            new SendException(true, $"May have been sent."),
+            new FirstMessageRequiredException($"Say something first."),
             new NotSupportedException("secret-not-supported"),
             new InvalidOperationException("secret-detail C:\\Users\\someone"),
         };
@@ -366,7 +366,7 @@ internal static class ProtocolMutationChecks
             var again = await AskAsync(raw, "2", ProtocolMethods.MessagesSend, parameters);
             Check(again.Error == first.Error && !again.HasResult, "a repeat of a failed operation gets the same error: " + exception.GetType().Name);
             Check(fake.CallsOf(ProtocolMethods.MessagesSend) == 1, "a repeat of a failed operation called the backend again: " + exception.GetType().Name);
-            Check(!first.Error!.Message.Contains("secret"));
+            Check(!first.Error!.Message.Text.Contains("secret"));
         }
         Console.WriteLine($"PASS An operation that failed keeps its error: a repeat gets the same error and the backend is not called again ({exceptions.Length} kinds)");
     }
@@ -397,10 +397,10 @@ internal static class ProtocolMutationChecks
         Check(done.State == OpState.Done && done.Error is null && done.Result is { } stored && stored.GetRawText() == sent.Result.GetRawText(), "a finished operation reports its stored result");
         Check(done.Result!.Value.Deserialize<SendReceipt>(ProtocolJson.Options)!.PendingMessageId == "pending:Hello");
 
-        fake.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.Forbidden, "Not allowed here."));
+        fake.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.Forbidden, $"Not allowed here."));
         Check((await AskAsync(raw, "f", ProtocolMethods.MessagesSend, Params(new SendTextParams("op-bad", "chat-1", "Hello")))).Error?.Code == ProtocolErrorCodes.Forbidden);
         var failed = await StatusOf("op-bad");
-        Check(failed.State == OpState.Failed && failed.Result is null && failed.Error is { Code: ProtocolErrorCodes.Forbidden, Message: "Not allowed here." });
+        Check(failed.State == OpState.Failed && failed.Result is null && failed.Error is { Code: ProtocolErrorCodes.Forbidden, Message.Text: "Not allowed here." });
 
         Check(fake.CallsOf(ProtocolMethods.MessagesSend) == 2, "asking about an operation runs nothing");
         Check((await AskAsync(raw, "x", ProtocolMethods.OpsStatus, "{}")).Error?.Code == ProtocolErrorCodes.InvalidRequest);
@@ -415,10 +415,10 @@ internal static class ProtocolMutationChecks
         var thrown = new List<Exception>();
         foreach (var failure in Enum.GetValues<BackendFailure>())
             foreach (var transient in new[] { false, true })
-                thrown.Add(new BackendException(failure, "Safe words for " + failure) { Transient = transient });
-        thrown.Add(new SendException(false, "Not sent."));
-        thrown.Add(new SendException(true, "May have been sent."));
-        thrown.Add(new FirstMessageRequiredException("Say something first."));
+                thrown.Add(new BackendException(failure, TestSentence.Of("Safe words for " + failure)) { Transient = transient });
+        thrown.Add(new SendException(false, $"Not sent."));
+        thrown.Add(new SendException(true, $"May have been sent."));
+        thrown.Add(new FirstMessageRequiredException($"Say something first."));
         thrown.Add(new NotSupportedException("secret-not-supported"));
         thrown.Add(new OperationCanceledException("secret-cancel"));
         thrown.Add(new InvalidOperationException("secret-detail C:\\Users\\someone\\AppData"));
@@ -502,7 +502,7 @@ internal static class ProtocolMutationChecks
     private static async Task ScriptedHostAsync()
     {
         static ResponseFrame Fail(RequestFrame request, string code, string message = "Host words.", bool unknown = false) =>
-            ResponseFrame.Failure(request.Id, new ProtocolError(code, message, OutcomeUnknown: unknown));
+            ResponseFrame.Failure(request.Id, new ProtocolError(code, TestSentence.Of(message), OutcomeUnknown: unknown));
         var scripts = new (string Name, Func<RequestFrame, ResponseFrame?> Answer, Func<Exception?, bool> Expect)[]
         {
             ("host says cancelled: nothing was asked of the provider", r => Fail(r, ProtocolErrorCodes.Cancelled), e => e is OperationCanceledException),

@@ -168,7 +168,7 @@ public sealed class ConsoleSender : IDisposable
         catch (Exception) { return new ConsoleSendResult.Refused($"Not sent: {service} couldn't say whether it can send right now. Nothing was queued."); }
         if (!permission.Allowed && permission.Pending) return new ConsoleSendResult.Refused($"Not sent: {service} is still connecting. Nothing was queued.");
         if (!permission.Allowed)
-            return new ConsoleSendResult.Refused("Not sent: " + (string.IsNullOrWhiteSpace(permission.Reason) ? $"{service} can't send to this conversation right now." : permission.Reason.Trim()));
+            return new ConsoleSendResult.Refused("Not sent: " + (string.IsNullOrWhiteSpace(permission.Reason) ? $"{service} can't send to this conversation right now." : permission.Reason.Text.Trim()));
         if (!permission.TextFits(text)) return new ConsoleSendResult.Refused($"Not sent: that's longer than {service} allows.");
 
         string localId;

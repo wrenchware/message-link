@@ -423,7 +423,7 @@ internal sealed partial class HermesBackend : IHermesReplies
         }
         if (lost)
         {
-            var note = new HermesStoredMessage(NewMessageId(thread.Profile), clock.GetUtcNow(), false, HermesTurn.Sentence(HermesFailure.Unknown), Kind: "note", State: HermesMessageState.Done);
+            var note = new HermesStoredMessage(NewMessageId(thread.Profile), clock.GetUtcNow(), false, HermesTurn.SentenceOf(HermesFailure.Unknown), Kind: "note", State: HermesMessageState.Done);
             messages.Add(note);
             changed.Add(note.Id);
         }

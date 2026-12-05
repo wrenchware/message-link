@@ -35,7 +35,7 @@ internal static class InstagramRestoreChecks
         Check(adapter.Contains("InstagramConnectionFailure.SentenceFor(failure)", StringComparison.Ordinal));
         Check(adapter.Contains("InstagramBackend.AnySavedSession", StringComparison.Ordinal));
         // The sentence is the one Connect shows: a backend failure's own message, otherwise the code's sentence.
-        Check(InstagramConnectionFailure.SentenceFor(new BackendException(BackendFailure.Unavailable, "The Instagram helper is not installed."))
+        Check(InstagramConnectionFailure.SentenceFor(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed."))
             == "The Instagram helper is not installed.");
         Check(InstagramConnectionFailure.SentenceFor(Helper("checkpoint_required")) == InstagramConnectionFailure.Sentence("checkpoint_required"));
         Check(InstagramConnectionFailure.SentenceFor(Helper("invalid_cookies"), true) == InstagramConnectionFailure.Sentence("invalid_cookies", true));
@@ -98,21 +98,22 @@ internal static class InstagramRestoreChecks
             Check(!InstagramConnectionFailure.Definitive(Helper(code)) && !InstagramConnectionFailure.NeedsUser(code));
         Check(!InstagramConnectionFailure.Definitive(new IOException("Helper disconnected.")));
         Check(!InstagramConnectionFailure.Definitive(new InvalidOperationException("Helper request failed.")));
-        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unavailable, "The Instagram helper is not installed.")));
-        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unsupported, "The Instagram helper is a different version.")));
-        Check(!InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.InvalidResponse, "Instagram did not say which account this is.")));
+        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed.")));
+        Check(InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.Unsupported, $"The Instagram helper is a different version.")));
+        Check(!InstagramConnectionFailure.Definitive(new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is.")));
         Check(InstagramConnectionFailure.Definitive(new OperationCanceledException("Instagram is closing.")));
         Console.WriteLine("PASS Instagram connection failures: every helper code is logged as itself, and only a changeable one is retried");
     }
 
     private static void Refusals()
     {
+        var synthetic = new ContactPerson("instagram:account", "1", "Synthetic Person", null, null, null, false);
         // New chat's first-message prompt: no conversation yet is a request for the message that makes one, which the
         // sanitizer must keep, or the prompt never appears.
-        var prompt = InstagramRefusal.Start(Helper("chat_not_started"), "Synthetic Person");
+        var prompt = InstagramRefusal.Start(Helper("chat_not_started"), synthetic);
         Check(prompt is FirstMessageRequiredException && prompt.Message.Contains("Synthetic Person", StringComparison.Ordinal));
-        Check(InstagramRefusal.Start(new InvalidOperationException("Helper request failed."), "Synthetic Person") is SendException { OutcomeUnknown: false });
-        Check(InstagramRefusal.Start(Helper("chat_is_self"), "Synthetic Person") is SendException { OutcomeUnknown: false });
+        Check(InstagramRefusal.Start(new InvalidOperationException("Helper request failed."), synthetic) is SendException { OutcomeUnknown: false });
+        Check(InstagramRefusal.Start(Helper("chat_is_self"), synthetic) is SendException { OutcomeUnknown: false });
 
         // A refusal the helper gave before contacting Instagram is definite: nothing went, so it may be tried again.
         foreach (var code in new[] { "invalid_params", "chat_unknown", "chat_not_writable", "read_only", "login_required", "unsupported" })

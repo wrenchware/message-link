@@ -139,7 +139,7 @@ internal static class HistoryWindowChecks
         private readonly Dictionary<string, TaskCompletionSource<SendReceipt>> pending = [];
         public void Refuse(string text) { lock (pending) pending[text].SetException(new InvalidOperationException("Synthetic refusal")); }
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new SendPermission(true, "Synthetic"));
+            Task.FromResult(new SendPermission(true, $"Synthetic"));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             var source = new TaskCompletionSource<SendReceipt>();

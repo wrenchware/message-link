@@ -196,7 +196,7 @@ internal static class ProtocolAccountChecks
             if (FailAfterStateChange)
             {
                 State = State with { LastSignInFailure = "pair_failed" };
-                throw new BackendException(BackendFailure.AuthenticationRequired, "Google did not accept this sign-in.");
+                throw new BackendException(BackendFailure.AuthenticationRequired, $"Google did not accept this sign-in.");
             }
             State = State with { SignInExpired = false, PairingLost = false, LastSignInFailure = null };
         }
@@ -595,7 +595,7 @@ internal static class ProtocolAccountChecks
         rig.Messenger.Log.Enter = (_, _) => Task.CompletedTask;
 
         // A failure is stored too: the repeat gets the same refusal and the account is not asked again.
-        rig.Messenger.Log.Enter = (method, _) => method == ProtocolMethods.AccountsMessengerSignOut ? Task.FromException(new BackendException(BackendFailure.Unavailable, "Offline.")) : Task.CompletedTask;
+        rig.Messenger.Log.Enter = (method, _) => method == ProtocolMethods.AccountsMessengerSignOut ? Task.FromException(new BackendException(BackendFailure.Unavailable, $"Offline.")) : Task.CompletedTask;
         var refused = await Catch(() => client.MutateAsync<AccountOpParams, Done>(ProtocolMethods.AccountsMessengerSignOut, new("op-failed")));
         var refusedAgain = await Catch(() => client.MutateAsync<AccountOpParams, Done>(ProtocolMethods.AccountsMessengerSignOut, new("op-failed")));
         Check(refused is BackendException { Failure: BackendFailure.Unavailable } && refusedAgain is BackendException { Failure: BackendFailure.Unavailable, Message: "Offline." } && rig.Messenger.Log.CountOf(ProtocolMethods.AccountsMessengerSignOut) == 1);
@@ -751,10 +751,10 @@ internal static class ProtocolAccountChecks
         }
         Check(ProtocolDispatcher.IsCodeWord("login_failed") && ProtocolDispatcher.IsCodeWord("a") && !ProtocolDispatcher.IsCodeWord(null) && !ProtocolDispatcher.IsCodeWord("A") && !ProtocolDispatcher.IsCodeWord("a-b"));
         // A peer that sends the code with something else in it is not believed.
-        Check(ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, "login_failed")) is InvalidOperationException { Message: "login_failed" }
-            && ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, "Not a word.")) is ProtocolException && ProtocolErrors.IsKnown(ProtocolErrorCodes.AccountFailed));
+        Check(ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, $"login_failed")) is InvalidOperationException { Message: "login_failed" }
+            && ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, $"Not a word.")) is ProtocolException && ProtocolErrors.IsKnown(ProtocolErrorCodes.AccountFailed));
         // The window's other failures come through unchanged.
-        rig.Messenger.Log.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, "Facebook did not accept this sign-in."));
+        rig.Messenger.Log.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, $"Facebook did not accept this sign-in."));
         Check(await Catch(() => proxy.ConnectAsync(Cookies("m"))) is BackendException { Failure: BackendFailure.AuthenticationRequired, Message: "Facebook did not accept this sign-in." });
         Console.WriteLine("PASS A connect refused with a fixed code word keeps its word across the wire; every other exception is the generic error with no text of its own");
     }
@@ -782,7 +782,7 @@ internal static class ProtocolAccountChecks
         Check(await Catch(() => connection.Messenger.ConnectAsync(cookies)) is SendException);
         rig.Messenger.Log.Enter = (_, _) => Task.FromException(new InvalidOperationException(Marker));
         Check(await Catch(() => connection.Messenger.ConnectAsync(cookies)) is SendException);
-        rig.Messenger.Log.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, "Facebook did not accept this sign-in."));
+        rig.Messenger.Log.Enter = (_, _) => Task.FromException(new BackendException(BackendFailure.AuthenticationRequired, $"Facebook did not accept this sign-in."));
         Check(await Catch(() => connection.Messenger.ConnectAsync(cookies)) is BackendException);
         rig.Messenger.Log.Enter = (_, _) => Task.CompletedTask;
         rig.Google.FailAfterStateChange = true;

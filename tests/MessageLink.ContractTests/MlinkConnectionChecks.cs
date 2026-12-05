@@ -434,7 +434,7 @@ internal static class MlinkConnectionChecks
                         var hello = Encoding.UTF8.GetBytes(Frames.Serialize(answers is { } version
                             ? new HelloFrame(version, "9.9.9", Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum)
                             : new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
-                                Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "This version of Message Link cannot talk to that server."))));
+                                Error: new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, $"This version of Message Link cannot talk to that server."))));
                         byte[] frame = hello.Length < 126 ? [0x81, (byte)hello.Length, .. hello] : [0x81, 126, (byte)(hello.Length >> 8), (byte)hello.Length, .. hello];
                         await ssl.WriteAsync(frame, stop.Token);
                         await ssl.FlushAsync(stop.Token);

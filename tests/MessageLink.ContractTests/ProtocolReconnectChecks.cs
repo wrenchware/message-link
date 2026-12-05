@@ -163,7 +163,7 @@ internal static class ProtocolReconnectChecks
         var outcomes = new Collected(client);
         var reconnected = 0;
         client.Reconnected += (_, _) => Interlocked.Increment(ref reconnected);
-        var (gate, entered) = HoldSends(host, (2, new SendException(false, "Not sent.")));
+        var (gate, entered) = HoldSends(host, (2, new SendException(false, $"Not sent.")));
         await Within(client.ConnectAsync());
         Check(client.IsConnected && host.Connections == 1);
 
@@ -367,7 +367,7 @@ internal static class ProtocolReconnectChecks
 
     private static async Task ClassificationAsync()
     {
-        static OpStatus Failed(string code, bool unknown = false, string message = "Words.") => new(OpState.Failed, Error: new ProtocolError(code, message, OutcomeUnknown: unknown));
+        static OpStatus Failed(string code, bool unknown = false, string message = "Words.") => new(OpState.Failed, Error: new ProtocolError(code, TestSentence.Of(message), OutcomeUnknown: unknown));
         var receipt = ProtocolJson.ToElement(new SendReceipt("chat-1", "pending-7"));
         var table = new Dictionary<string, (OpStatus Status, OperationVerdict Verdict, bool HasReceipt, string? Explanation)>
         {
@@ -534,7 +534,7 @@ internal static class ProtocolReconnectChecks
             if (method != ProtocolMethods.MessagesSend) return;
             var number = Interlocked.Increment(ref entered);
             if (number == 3) await hang.Task; else await gate.Task;
-            if (number == 2) throw new SendException(false, "Not sent.");
+            if (number == 2) throw new SendException(false, $"Not sent.");
         };
         await Within(client.ConnectAsync());
         var sends = new[] { outbox.SendAsync("chat-1", "one"), null!, null! };
@@ -585,7 +585,7 @@ internal static class ProtocolReconnectChecks
             {
                 var id = ProtocolClient.SendOperationId();
                 source.Raise(new OperationOutcome(id, OperationVerdict.Done, new SendReceipt(chat, "pending-early")));
-                throw new SendException(true, "Lost.") { OperationId = id };
+                throw new SendException(true, $"Lost.") { OperationId = id };
             },
         };
         using (var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
@@ -599,7 +599,7 @@ internal static class ProtocolReconnectChecks
         // (none, another conversation's, a blank one) went all the same, as Android reads it: accepted with nothing to look it
         // up by, and a later answer changes nothing.
         foreach (var done in new[] { null, new SendReceipt("chat-2", "p"), new SendReceipt("chat-1", " ") })
-            using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, "Lost.") { OperationId = "op-x" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+            using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
             {
                 await outbox.SendAsync("chat-1", "x");
                 source.Raise(new OperationOutcome("op-other", OperationVerdict.Failed, null, "Words."));
@@ -610,7 +610,7 @@ internal static class ProtocolReconnectChecks
                 source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
                 Check(outbox.ForChat("chat-1").Single().State == OutgoingState.Pending);
             }
-        using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, "Lost.") { OperationId = "op-x" } },[TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } },[TimeSpan.FromHours(1)], null, source, new Dispatcher()))
         {
             await outbox.SendAsync("chat-1", "x");
             source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
@@ -633,7 +633,7 @@ internal static class ProtocolReconnectChecks
                 source.Raise(index == 0
                     ? new OperationOutcome(id, OperationVerdict.Done, new SendReceipt("chat-1", "pending-photo"))
                     : new OperationOutcome(id, OperationVerdict.Failed, null, "Synthetic refusal."));
-                throw new SendException(true, "Lost.") { OperationId = id };
+                throw new SendException(true, $"Lost.") { OperationId = id };
             });
             Check(outcome is { Handled: 2, Failed: OutgoingState.Rejected, Explanation: "Synthetic refusal." }, $"an early refusal was not settled as the refused photo: {outcome}");
             Check(asked.SequenceEqual([0, 1]) && outbox.ForChat("chat-1").Select(m => m.State).SequenceEqual([OutgoingState.Pending, OutgoingState.Rejected]));
@@ -649,7 +649,7 @@ internal static class ProtocolReconnectChecks
                 asked.Add(index);
                 var id = ProtocolClient.SendOperationId();
                 source.Raise(new OperationOutcome(id, OperationVerdict.Done, new SendReceipt("chat-1", "pending-now-" + index)));
-                throw new SendException(true, "Lost.") { OperationId = id };
+                throw new SendException(true, $"Lost.") { OperationId = id };
             });
             Check(outcome is { Handled: 3, Failed: null }, $"a photo confirmed while its early answer was applied stopped the batch: {outcome}");
             Check(asked.SequenceEqual([0, 1, 2]) && outbox.ForChat("chat-1").Count == 0, "every photo was submitted once and confirmed");
@@ -663,10 +663,10 @@ internal static class ProtocolReconnectChecks
         public Func<string, string, Task<SendReceipt>> Send { get; init; } = (chat, _) => Task.FromResult(new SendReceipt(chat, "pending"));
         // The provider knows every message, unless a test says it is still connecting.
         public bool Connecting { get; init; }
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => Send(chatId, text);
         public Task<MessageLink.Core.Messaging.ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            Connecting ? throw new BackendException(BackendFailure.NotReady, "Connecting")
+            Connecting ? throw new BackendException(BackendFailure.NotReady, $"Connecting")
                 : Task.FromResult(ProtocolChecks.Message(true, messageId) with { ChatId = chatId });
     }
 
@@ -756,7 +756,7 @@ internal static class ProtocolReconnectChecks
         // a message.
         var source = new Source();
         string id;
-        using (var outbox = new Outbox(new FakeSender { Send = (_, _) => throw new SendException(true, "Lost.") { OperationId = "op-carried" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender { Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-carried" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
         using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new Dispatcher()))
         {
             await journal.LoadAsync();
@@ -983,7 +983,7 @@ internal static class ProtocolReconnectChecks
         var current = new HelloFrame(ProtocolVersion.Current, "9.9.9", Server: HelloFrame.ServerName);
         Check(await Refused(current, app: "1.2.3") == ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), "another install's server");
         Check(await Refused(current with { Protocol = ProtocolVersion.Minimum - 1 }) == ServerConnectionState.RefusedFor(ServerRefusal.ServerOutdated), "an older server");
-        Check(await Refused(current with { Error = new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, "Update Message Link on this device to connect.") })
+        Check(await Refused(current with { Error = new ProtocolError(ProtocolErrorCodes.ProtocolUnsupported, $"Update Message Link on this device to connect.") })
             == ServerConnectionState.RefusedFor(ServerRefusal.AppOutdated), "a server that turned this client away");
         Console.WriteLine("PASS The connection's state: connecting, waiting to try again after a failure or a loss, turned away for a token or a certificate, connected at the version agreed, and another version turned away; each move told once");
     }

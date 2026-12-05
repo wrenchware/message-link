@@ -17,8 +17,8 @@ internal static class SendingChecks
             var sender = new Sender
             {
                 Permission = () => rejected
-                    ? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired,"Renew Google sign-in in Settings.")
-                    : Task.FromResult(new SendPermission(true,"")),
+                    ? throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.AuthenticationRequired,$"Renew Google sign-in in Settings.")
+                    : Task.FromResult(new SendPermission(true,$"")),
                 Send = (id,_) => { sends++; return Task.FromResult(new SendReceipt(id,"pending")); }
             };
             using var outbox = new Outbox(sender);
@@ -36,8 +36,8 @@ internal static class SendingChecks
             var sender = new Sender
             {
                 Permission = () => Task.FromResult(connecting
-                    ? new SendPermission(false, "Waiting for Messenger to connect…", Pending: true)
-                    : new SendPermission(false, "Connect Messenger in Settings to send messages.")),
+                    ? new SendPermission(false, $"Waiting for Messenger to connect…", Pending: true)
+                    : new SendPermission(false, $"Connect Messenger in Settings to send messages.")),
                 Send = (id, _) => Task.FromResult(new SendReceipt(id, "pending"))
             };
             using var outbox = new Outbox(sender);
@@ -67,14 +67,14 @@ internal static class SendingChecks
         await Test("Unknown sends remain visible and cannot be restored as rejected drafts", async () =>
         {
             var sends = 0;
-            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(true, "Unknown"); } });
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(true, $"Unknown"); } });
             await outbox.SendAsync("c", "message"); await outbox.ReconcileAsync();
             Check(sends == 1 && outbox.ForChat("c").Single().State == OutgoingState.Unknown && outbox.TakeRejected("c") is null);
         });
         await Test("An unknown send whose copy arrives is one message, and the outbox lets it go", async () =>
         {
             var sends = 0;
-            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(true, "Unknown"); } });
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(true, $"Unknown"); } });
             using var history = new ConversationViewModel(new Reader(), new());
             history.AttachOutbox(outbox); await history.OpenAsync(Chat("c"));
             await outbox.SendAsync("c", "message");
@@ -180,10 +180,10 @@ internal static class SendingChecks
                     lookups++;
                     return outcome switch
                     {
-                        "connecting" => throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, "Connecting"),
+                        "connecting" => throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.NotReady, $"Connecting"),
                         "known" => Task.FromResult(Message(chat)),
                         "lookup-broken" => throw new InvalidOperationException("Lookup unavailable"),
-                        _ => throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, "Not found"),
+                        _ => throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"Not found"),
                     };
                 },
             };
@@ -241,7 +241,7 @@ internal static class SendingChecks
         await Test("Rejected sends can be restored without resending", async () =>
         {
             var sends = 0;
-            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(false, "Rejected"); } });
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { sends++; throw new SendException(false, $"Rejected"); } });
             await outbox.SendAsync("c", "message");
             Check(outbox.TakeRejected("c") == "message" && !outbox.HasUnsettled && sends == 1);
         });
@@ -254,7 +254,7 @@ internal static class SendingChecks
             using var outbox = new Outbox(new Sender { Send = (id, _) =>
             {
                 sends++; names.Add(PlannedOperation.Take());
-                return sends == 1 ? throw new SendException(false, "Refused") : Task.FromResult(new SendReceipt(id, "pending"));
+                return sends == 1 ? throw new SendException(false, $"Refused") : Task.FromResult(new SendReceipt(id, "pending"));
             } }, [], TimeSpan.FromMilliseconds(1));
             using var journal = new InterruptedSends(outbox, new Sender(), host: host);
             await outbox.SendAsync("c", "message");
@@ -290,19 +290,19 @@ internal static class SendingChecks
         await Test("Removing a refused send settles its record; one refused before it reached the service has no Retry", async () =>
         {
             var host = new UnsettledHost(); string? name = null;
-            using var outbox = new Outbox(new Sender { Send = (_, _) => { name = PlannedOperation.Take(); throw new SendException(false, "Refused"); } }, [], TimeSpan.FromMilliseconds(1));
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { name = PlannedOperation.Take(); throw new SendException(false, $"Refused"); } }, [], TimeSpan.FromMilliseconds(1));
             using var journal = new InterruptedSends(outbox, new Sender(), host: host);
             await outbox.SendAsync("c", "message");
             var row = outbox.ForChat("c").Single();
             Check(outbox.DiscardRejected(row.LocalId) && host.Dismissed.SequenceEqual([name!]) && !outbox.CanRetry(row.LocalId));
             // Send later's sends are followed by their own engine: refused, they are not offered again from the row.
-            await outbox.SendOperationAsync("c", "later", _ => throw new SendException(false, "Refused"), true, retryable: false);
+            await outbox.SendOperationAsync("c", "later", _ => throw new SendException(false, $"Refused"), true, retryable: false);
             Check(outbox.ForChat("c").Single() is { State: OutgoingState.Rejected } later && !outbox.CanRetry(later.LocalId));
         });
         await Test("Banner Dismiss leaves this PC's own records alone, and a settled refusal the server missed is dismissed at the next read", async () =>
         {
             var host = new UnsettledHost { Unreachable = true }; string? name = null;
-            using var outbox = new Outbox(new Sender { Send = (_, _) => { name = PlannedOperation.Take(); throw new SendException(false, "Refused"); } }, [], TimeSpan.FromMilliseconds(1));
+            using var outbox = new Outbox(new Sender { Send = (_, _) => { name = PlannedOperation.Take(); throw new SendException(false, $"Refused"); } }, [], TimeSpan.FromMilliseconds(1));
             using var journal = new InterruptedSends(outbox, new Sender(), host: host);
             await outbox.SendAsync("c", "message");
             host.Rows = [new(name!, "c", null, UnsettledStates.Failed, DateTimeOffset.UtcNow), new("elsewhere", "c", null, UnsettledStates.Failed, DateTimeOffset.UtcNow)];
@@ -323,7 +323,7 @@ internal static class SendingChecks
         await Test("A reset of renumbered conversations takes their refused sends and ends their Retry; Edit fills the message's own draft", async () =>
         {
             var refuse = true;
-            var sender = new Sender { Send = (id, _) => refuse ? throw new SendException(false, "Refused") : Task.FromResult(new SendReceipt(id, "pending")) };
+            var sender = new Sender { Send = (id, _) => refuse ? throw new SendException(false, $"Refused") : Task.FromResult(new SendReceipt(id, "pending")) };
             using var outbox = new Outbox(sender, [], TimeSpan.FromMilliseconds(1));
             await outbox.SendAsync("g", "to a number"); await outbox.SendAsync("m", "elsewhere");
             Check(outbox.ForgetRefused(id => id == "g") == 1 && outbox.ForChat("g").Count == 0 && outbox.CanRetry(outbox.ForChat("m").Single().LocalId));
@@ -356,12 +356,12 @@ internal static class SendingChecks
             var selecting = composer.SelectAsync("c");
             composer.Text = "hello"; await composer.SendOrQueueAsync();
             Check(sent.Count == 0 && composer.IsChecking);
-            gate.SetResult(new(true, "")); await selecting;
+            gate.SetResult(new(true, $"")); await selecting;
             Check(sent.SequenceEqual(["hello"]) && composer.Text == "");
             gate = new();
             var refreshing = composer.RefreshPermissionAsync();
             composer.Text = "draft"; await composer.SendOrQueueAsync(); composer.Text = "draft, edited";
-            gate.SetResult(new(true, "")); await refreshing;
+            gate.SetResult(new(true, $"")); await refreshing;
             Check(sent.Count == 1 && composer.Text == "draft, edited");
         });
         await Test("Enter while the send check runs keeps its reply: a reply changed, cancelled (even if chosen again) or chosen meanwhile sends nothing and keeps the draft until Enter again", async () =>
@@ -379,7 +379,7 @@ internal static class SendingChecks
                 if (change == "switched" || change == "chosen") Check(composer.SelectReply("c", "second", "Second words"));
                 if (change is "cancelled" or "reselected") composer.CancelReplyCommand.Execute(null);
                 if (change == "reselected") Check(composer.SelectReply("c", "first", "First words"));
-                gate.SetResult(new(true, "")); await selecting;
+                gate.SetResult(new(true, $"")); await selecting;
                 if (change == "same")
                     Check(sender.Replies.SequenceEqual([("first", "words")]) && sent.Count == 0 && composer.Text == "" && !composer.HasReply
                         && composer.Status != ComposerViewModel.QueuedReplyChangedStatus);
@@ -454,7 +454,7 @@ internal static class SendingChecks
     }
     private sealed class Sender : IMessageSender, IMessageActions
     {
-        public Func<Task<SendPermission>> Permission { get; init; } = () => Task.FromResult(new SendPermission(true,""));
+        public Func<Task<SendPermission>> Permission { get; init; } = () => Task.FromResult(new SendPermission(true,$""));
         public Func<string, Task<ChatMessage>> Resolve { get; init; } = id => Task.FromResult(Message(id));
         public Func<string, string, Task<SendReceipt>> Send { get; init; } = (id, _) => Task.FromResult(new SendReceipt(id, "pending"));
         public List<(string MessageId, string Text)> Replies { get; } = [];

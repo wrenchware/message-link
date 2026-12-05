@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessageLink.Core.Backend;
+using MessageLink.Core.Services;
 
 namespace MessageLink.Protocol;
 
@@ -60,7 +61,7 @@ public sealed class SharedStateProxy(ProtocolClient client) : ISharedState
             {
                 // As the client's other calls: a protocol error is shown as a fixed failure, never in the server's
                 // words.
-                ProtocolException => new BackendException(BackendFailure.InvalidResponse, ProtocolClient.FailedSentence),
+                ProtocolException => new BackendException(BackendFailure.InvalidResponse, Sentence.Of(ProtocolClient.FailedSentence)),
                 OperationCanceledException when cancellationToken.IsCancellationRequested => new OperationCanceledException(cancellationToken),
                 var exception => exception,
             };
@@ -68,6 +69,6 @@ public sealed class SharedStateProxy(ProtocolClient client) : ISharedState
         StatePutResult? result = null;
         try { result = answer.ResultAs<StatePutResult>(); }
         catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
-        return result is { Results: not null } ? result : throw new BackendException(BackendFailure.InvalidResponse, ProtocolClient.UnreadableSentence);
+        return result is { Results: not null } ? result : throw new BackendException(BackendFailure.InvalidResponse, Sentence.Of(ProtocolClient.UnreadableSentence));
     }
 }

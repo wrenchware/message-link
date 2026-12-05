@@ -226,7 +226,7 @@ internal static partial class ServerScheduledChecks
         host.Provider.Albums = false;
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-refused-recorded", Chat, Words, Start.AddMinutes(1), Files: await PhotosAsync(host, 3)));
-        host.Provider.Fail = number => number == 2 ? new BackendException(BackendFailure.Forbidden, "The service refused it.") : null;
+        host.Provider.Fail = number => number == 2 ? new BackendException(BackendFailure.Forbidden, $"The service refused it.") : null;
         // The first save that reads the key once the second photo was asked is the correction's: held there, never
         // kept.
         TaskCompletionSource? correction = null;
@@ -361,10 +361,10 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         var eleven = await PhotosAsync(host, 11);
         var tooMany = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-eleven", Chat, Words, Start.AddMinutes(5), Files: eleven));
-        Check(tooMany is { Status: ScheduledStatuses.Refused, Message: "Attach up to 10 photos at a time." }, tooMany.Message);
+        Check(tooMany is { Status: ScheduledStatuses.Refused, Message.Text: "Attach up to 10 photos at a time." }, tooMany.Message);
         var mixed = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-mixed", Chat, Words, Start.AddMinutes(5),
             Files: [await UploadAsync(host, "a.jpg", Bytes(1)), await UploadAsync(host, "b.pdf", Bytes(2), "application/pdf")]));
-        Check(mixed is { Status: ScheduledStatuses.Refused, Message: "Choose photos for multiple selection. Other files can be sent one at a time." }, mixed.Message);
+        Check(mixed is { Status: ScheduledStatuses.Refused, Message.Text: "Choose photos for multiple selection. Other files can be sent one at a time." }, mixed.Message);
         // Past the store's capacity (1,000 bytes here, 1 GB on a server): a sentence for the server's owner, and
         // nothing kept.
         var first = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-fits", Chat, Words, Start.AddMinutes(5), Files: await PhotosAsync(host, 3)));
@@ -380,7 +380,7 @@ internal static partial class ServerScheduledChecks
         var noFiles = new ServerScheduledSends(bare.Store, bare.Provider, bare.Provider, bare.Provider, null, bare.Journal, bare.Unsettled, new ServerScheduled(bare.Clock), _ => { });
         var refused = await noFiles.CreateAsync(new ScheduledCreateParams("op-none", Chat, Words, Start.AddMinutes(5), Files: await PhotosAsync(bare, 1)));
         noFiles.Dispose();
-        Check(refused is { Status: ScheduledStatuses.Refused, Message: "This server can't keep photos or files for later." }, refused.Message);
+        Check(refused is { Status: ScheduledStatuses.Refused, Message.Text: "This server can't keep photos or files for later." }, refused.Message);
         Console.WriteLine("PASS Scheduled files: more than ten files, a mix of photos and files, files past the server's capacity (a sentence for the server's owner) and unknown uploads are refused, keeping nothing");
     }
 
@@ -397,7 +397,7 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-partly", Chat, Words, Start.AddMinutes(1), Files: await PhotosAsync(host, 3)));
         // The second photo is refused: the first went, the rest did not.
-        host.Provider.Fail = number => number == 2 ? new BackendException(BackendFailure.Forbidden, "The service refused it.") : null;
+        host.Provider.Fail = number => number == 2 ? new BackendException(BackendFailure.Forbidden, $"The service refused it.") : null;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, SentFiles: 1, TextSent: false }],
             "the message to be kept with what is left");
@@ -426,7 +426,7 @@ internal static partial class ServerScheduledChecks
         host.Provider.Albums = false;
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unknown-piece", Chat, Words, Start.AddMinutes(1), Files: await PhotosAsync(host, 2)));
-        host.Provider.Fail = number => number == 1 ? new SendException(true, "The service did not say.") : null;
+        host.Provider.Fail = number => number == 1 ? new SendException(true, $"The service did not say.") : null;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         // The first photo's outcome is unknown: recorded, counted as gone, and the second photo and the words wait as
         // not sent.
@@ -483,7 +483,7 @@ internal static partial class ServerScheduledChecks
         await older.ReadyAsync();
         var rev = (await host.RowAsync(created.Id!)).Rev;
         var refused = await older.Client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, new(ProtocolClient.NewOperationId(), created.Id!, rev));
-        Check(refused is { Status: ScheduledStatuses.Refused, Message: ScheduledClientLimits.FilesRefusal, Text: null }, refused.Message);
+        Check(refused is { Status: ScheduledStatuses.Refused, Text: null } && refused.Message == ScheduledClientLimits.FilesRefusal, refused.Message);
         Check((await host.RowsAsync()).Length == 1 && await HeldFilesAsync(host) == 1);
         // A client of 37 takes it back: the words, the reply and the files still to go, by place; the server keeps
         // nothing of it.

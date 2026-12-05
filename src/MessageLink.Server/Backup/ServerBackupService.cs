@@ -440,8 +440,8 @@ internal sealed partial class ServerBackupService : IServerBackup
 
     private async Task<BackupRun> BackUpAsync(bool scheduled, CancellationToken token)
     {
-        if (AuthenticationBlocked) return new(false, "auth", 0, null);
-        if (!await running.WaitAsync(checking ? TimeSpan.FromMinutes(2) : TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false)) return new(false, "busy", 0, null);
+        if (AuthenticationBlocked) return new(false, $"auth", 0, null);
+        if (!await running.WaitAsync(checking ? TimeSpan.FromMinutes(2) : TimeSpan.Zero, CancellationToken.None).ConfigureAwait(false)) return new(false, $"busy", 0, null);
         return await BackUpHoldingAsync(scheduled, token).ConfigureAwait(false);
     }
 
@@ -475,7 +475,7 @@ internal sealed partial class ServerBackupService : IServerBackup
                 Update(saved => saved with { LastCompleteName = saved.CompleteArchive, LastName = written.Name, MessengerLeftOut = written.Manifest.LeftOut,
                     LastWrittenAt = time.GetUtcNow(), LastFailure = "messenger", LastFailureAt = time.GetUtcNow() });
                 log("server backup partial reason=messenger");
-                return new(false, "messenger", written.Bytes, null);
+                return new(false, $"messenger", written.Bytes, null);
             }
             Update(settingsNow =>
             {
@@ -492,7 +492,7 @@ internal sealed partial class ServerBackupService : IServerBackup
         catch (Exception) when (token.IsCancellationRequested)
         {
             log($"server backup cancelled trigger={trigger}");
-            return new(false, "cancelled", 0, null);
+            return new(false, $"cancelled", 0, null);
         }
         catch (Exception e)
         {

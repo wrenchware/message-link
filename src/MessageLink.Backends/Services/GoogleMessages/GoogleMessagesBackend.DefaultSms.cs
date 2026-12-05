@@ -26,12 +26,12 @@ internal sealed partial class GoogleMessagesBackend
     /// For a rejected send: the phone's reason when it refused because Google Messages is not its default SMS app, and
     /// that noted; null for any other refusal. The helper's wording is its own fixed sentence (send.go).
     /// </summary>
-    internal string? NotDefaultSmsRefusal(JsonElement result)
+    internal Sentence? NotDefaultSmsRefusal(JsonElement result)
     {
         if (!result.TryGetProperty("code", out var code) || code.ValueKind != JsonValueKind.String || code.GetString() != GoogleDefaultSmsApp.RefusalCode) return null;
         if (defaultSms.Refused()) DefaultSmsChanged("send");
-        return result.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String && reason.GetString() is { Length: > 0 } said
-            ? said : "Not sent. " + GoogleDefaultSmsApp.ComposerNotice;
+        return (result.TryGetProperty("reason", out var reason) && reason.ValueKind == JsonValueKind.String ? GoogleSendRefusal.Known(reason.GetString()) : null)
+            ?? Sentence.Of("Not sent. " + GoogleDefaultSmsApp.ComposerNotice);
     }
 
     private void ForgetDefaultSms()

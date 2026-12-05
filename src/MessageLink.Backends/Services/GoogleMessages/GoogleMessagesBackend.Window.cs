@@ -39,9 +39,9 @@ internal sealed partial class GoogleMessagesBackend : IHistoryWindowReader
     public async Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default)
     {
         var native = Models.Native(chatId);
-        var account = archive.Profile ?? throw new BackendException(BackendFailure.Unavailable, "Google Messages history is still loading.");
+        var account = archive.Profile ?? throw new BackendException(BackendFailure.Unavailable, $"Google Messages history is still loading.");
         var chat = chats.GetValueOrDefault(native) ?? archive.Chat(native)
-            ?? throw new BackendException(BackendFailure.Unavailable, "This conversation is not available.");
+            ?? throw new BackendException(BackendFailure.Unavailable, $"This conversation is not available.");
         var from = CrawledFrom(archive.CrawlState(native)) ?? DateTimeOffset.MaxValue;
         var timeline = archive.Timeline(native).Where(entry => entry.At >= from).ToArray();
         var split = 0;

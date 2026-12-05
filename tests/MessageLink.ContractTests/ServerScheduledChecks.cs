@@ -228,7 +228,7 @@ internal static partial class ServerScheduledChecks
         {
             Interlocked.Increment(ref PermissionAsks);
             if (PermissionGate is { } gate) await gate.Task.WaitAsync(cancellationToken);
-            return new SendPermission(true, "", MaxTextLength);
+            return new SendPermission(true, $"", MaxTextLength);
         }
 
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => FrameAsync(chatId, text, null);
@@ -501,7 +501,7 @@ internal static partial class ServerScheduledChecks
     private sealed class LocalSender : IMessageSender, IMessageActions
     {
         public int Sends, Replies;
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, ""));
+        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(true, $""));
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default)
         {
             Interlocked.Increment(ref Sends);
@@ -530,7 +530,7 @@ internal static partial class ServerScheduledChecks
         using var first = new Device(host);
         using var second = new Device(host);
         await first.ReadyAsync(); await second.ReadyAsync();
-        host.Provider.Fail = _ => new SendException(true, "Synthetic unknown outcome");
+        host.Provider.Fail = _ => new SendException(true, $"Synthetic unknown outcome");
         var request = new SendTextParams("ordinary-unknown", Chat, Words);
         try { await first.Client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, request); Check(false); }
         catch (SendException ex) when (ex.OutcomeUnknown) { }
@@ -569,7 +569,7 @@ internal static partial class ServerScheduledChecks
         await Until(async () => (await first.Link.ReadUnsettledAsync()).Count == 0, "dismissal on the first device");
         Check(host.Provider.Sends == 1 && host.Provider.ReadMarks == 0 && first.Sender.Sends == 0 && second.Sender.Sends == 0);
         // Replies use the same record, and a definite refusal remains definite rather than becoming an uncertain send.
-        host.Provider.Fail = _ => new SendException(false, "Synthetic refusal");
+        host.Provider.Fail = _ => new SendException(false, $"Synthetic refusal");
         try { await first.Client.MutateAsync<ReplyParams, SendReceipt>(ProtocolMethods.MessagesReply, new("ordinary-refused-reply", Chat, "prior", Words)); Check(false); }
         catch (SendException ex) when (!ex.OutcomeUnknown) { }
         await Until(async () => (await Unsettled(host)).Length > 0, "the refused reply's shared warning row");
@@ -578,7 +578,7 @@ internal static partial class ServerScheduledChecks
         host.Provider.Fail = null;
         await first.Client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new("ordinary-success", Chat, Words));
         Check((await Unsettled(host)).Length == 0 && host.Provider.Sends == 3 && host.Provider.ReadMarks == 0);
-        host.Provider.Fail = _ => new SendException(true, "Synthetic unknown attachment outcome");
+        host.Provider.Fail = _ => new SendException(true, $"Synthetic unknown attachment outcome");
         async Task<UploadRef> Upload()
         {
             var id = host.Uploads.Begin("image/jpeg", 0); await host.Uploads.EndAsync(id);
@@ -618,7 +618,7 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         using var device = new Device(host);
         await device.ReadyAsync();
-        host.Provider.Fail = _ => new SendException(true, "Synthetic unknown outcome");
+        host.Provider.Fail = _ => new SendException(true, $"Synthetic unknown outcome");
         async Task Unknown<TParams>(string method, TParams request, bool recorded = true) where TParams : MutationParams
         {
             try { await device.Client.MutateAsync<TParams, SendReceipt>(method, request); Check(false); }
@@ -1045,7 +1045,7 @@ internal static partial class ServerScheduledChecks
         Check((await cancel).Status == ScheduledStatuses.Refused, "the cancel's save did not fail");
         var answer = await sendNow;
         await host.Scheduled.Idle;
-        Check(answer is { Status: ScheduledStatuses.Refused, Message: "Update Message Link to write to Hermes." }, "an older client's send-now of a Hermes message answered " + answer.Status);
+        Check(answer is { Status: ScheduledStatuses.Refused, Message.Text: "Update Message Link to write to Hermes." }, "an older client's send-now of a Hermes message answered " + answer.Status);
         Check(host.Provider.Sends == 0 && (await host.RowsAsync()).Length == 1, "an older client sent a Hermes message early past a cancel's failed save");
         Console.WriteLine("PASS Scheduled sends: an older client's send-now of a Hermes message is refused under the message's own gate, a cancel's failed save in between");
     }
@@ -1283,7 +1283,7 @@ internal static partial class ServerScheduledChecks
             using var host = new Host();
             await host.Scheduled!.StartAsync();
             var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-refused", Chat, Words, Start.AddMinutes(1)));
-            host.Provider.Fail = number => number == 1 ? new BackendException(BackendFailure.Forbidden, "The service refused it.") : null;
+            host.Provider.Fail = number => number == 1 ? new BackendException(BackendFailure.Forbidden, $"The service refused it.") : null;
             await host.MoveAsync(TimeSpan.FromMinutes(1));
             await Until(async () => (await host.RowsAsync()) is [{ State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Refused, Attempt: 1 }], "the refused message to be kept");
             await host.MoveAsync(TimeSpan.FromHours(1));
@@ -1302,7 +1302,7 @@ internal static partial class ServerScheduledChecks
             using var host = new Host();
             await host.Scheduled!.StartAsync();
             var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unknown", Chat, Words, Start.AddMinutes(1)));
-            host.Provider.Fail = _ => new SendException(true, "The service did not say.");
+            host.Provider.Fail = _ => new SendException(true, $"The service did not say.");
             await host.MoveAsync(TimeSpan.FromMinutes(1));
             await Until(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
             await Until(async () => (await Unsettled(host)).Any(record => record.ScheduledId == created.Id), "the record");
@@ -1346,7 +1346,7 @@ internal static partial class ServerScheduledChecks
         await device.ReadyAsync();
         await other.ReadyAsync();
         var item = await device.Sends.ScheduleAsync(Chat, Words, Start.AddMinutes(1));
-        host.Provider.Fail = _ => new SendException(true, "The service did not say.");
+        host.Provider.Fail = _ => new SendException(true, $"The service did not say.");
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(async () => (await host.RowsAsync()).Length == 0, "the unknown message to leave the schedule");
         // A send of unknown outcome is a row of the shared state: the server's own record, no file of the in-process
@@ -1584,7 +1584,7 @@ internal static partial class ServerScheduledChecks
         using var host = new Host();
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unrecorded", Chat, Words, Start.AddMinutes(1)));
-        host.Provider.Fail = _ => { host.LiveKey = () => null; return new SendException(true, "The service did not say."); };
+        host.Provider.Fail = _ => { host.LiveKey = () => null; return new SendException(true, $"The service did not say."); };
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => host.Lines.Count("^scheduled fire kept_sending ") == 1, "the record to fail");
         host.LiveKey = () => LocalKey;
@@ -1604,7 +1604,7 @@ internal static partial class ServerScheduledChecks
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-done", Chat, Words, Start.AddMinutes(1)));
         // The provider did the thing and only what followed failed: never to be offered again, so never kept as a
         // message not sent.
-        host.Provider.Fail = _ => new SendException(false, "It went, but the copy could not be found.") { Done = true };
+        host.Provider.Fail = _ => new SendException(false, $"It went, but the copy could not be found.") { Done = true };
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(async () => (await host.RowsAsync()).Length == 0, "the row to leave the schedule");
         await host.MoveAsync(TimeSpan.FromHours(3));
@@ -1862,7 +1862,7 @@ internal static partial class ServerScheduledChecks
         }
         public async Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default)
         {
-            if (LoseNextCreate) { LoseNextCreate = false; throw new SendException(true, ProtocolClient.InterruptedSentence) { OperationId = request.ClientOpId }; }
+            if (LoseNextCreate) { LoseNextCreate = false; throw new SendException(true, Sentence.Of(ProtocolClient.InterruptedSentence)) { OperationId = request.ClientOpId }; }
             return await inner.CreateAsync(request, cancellationToken);
         }
         // The next edit or cancel reaches the server and its answer is lost on the way back, and the journal cannot be
@@ -2110,7 +2110,7 @@ internal static partial class ServerScheduledChecks
             Interlocked.Increment(ref Asked);
             if (!Lose) return Rewrite is { } rewrite ? rewrite(await call()) : await call();
             if (Reach) await call();
-            throw new SendException(true, ProtocolClient.InterruptedSentence) { OperationId = clientOpId };
+            throw new SendException(true, Sentence.Of(ProtocolClient.InterruptedSentence)) { OperationId = clientOpId };
         }
         public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) => RunAsync(request.ClientOpId, () => inner.CreateAsync(request, cancellationToken));
         public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) => RunAsync(request.ClientOpId, () => inner.EditAsync(request, cancellationToken));

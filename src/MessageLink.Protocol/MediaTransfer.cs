@@ -163,5 +163,5 @@ public static class MediaTransfer
         catch (FormatException) { throw Unreadable(); }
     }
 
-    private static BackendException Unreadable() => new(BackendFailure.InvalidResponse, ProtocolClient.UnreadableSentence);
+    private static BackendException Unreadable() => new(BackendFailure.InvalidResponse, Sentence.Of(ProtocolClient.UnreadableSentence));
 }

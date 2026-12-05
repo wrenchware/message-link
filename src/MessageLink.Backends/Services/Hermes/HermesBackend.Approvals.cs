@@ -139,14 +139,14 @@ internal sealed partial class HermesBackend
     {
         var profile = Profile(chatId);
         await LoadAsync().ConfigureAwait(false);
-        if (HermesIds.ProfileOf(messageId) != profile) throw new ArgumentException("That request isn't in this conversation.");
+        if (HermesIds.ProfileOf(messageId) != profile) throw new RefusedException($"That request isn't in this conversation.");
         var (stored, runOpen) = await threads.HoldAsync(book =>
         {
             var messages = book.Thread(profile).Messages;
             var message = messages.FirstOrDefault(m => m.Id == messageId);
             return (message?.Approval, message?.Hold is { } hold && messages.Any(m => m.Run?.Id == hold.RunId));
         }, cancellationToken).ConfigureAwait(false);
-        if (stored is null) throw new ArgumentException("That request isn't in this conversation.");
+        if (stored is null) throw new RefusedException($"That request isn't in this conversation.");
         if (!stored.Pending) return stored.State;
         if (!held.TryGetValue(messageId, out var entry))
         {
@@ -158,8 +158,8 @@ internal sealed partial class HermesBackend
             return AgentApprovalStates.Closed;
         }
         // Approving a command cut short would run what nobody saw: only Deny is taken for it.
-        if (approve && entry.Request.Cut) throw new ArgumentException(CutRefusal);
-        if (Interlocked.Exchange(ref entry.Answering, 1) == 1) throw new ArgumentException("An answer to this request is already on its way.");
+        if (approve && entry.Request.Cut) throw new RefusedException(Sentence.Of(CutRefusal));
+        if (Interlocked.Exchange(ref entry.Answering, 1) == 1) throw new RefusedException($"An answer to this request is already on its way.");
         var started = clock.GetTimestamp();
         var choice = approve ? "once" : "deny";
         try
@@ -172,7 +172,7 @@ internal sealed partial class HermesBackend
             }
             var setting = settings.Profiles.FirstOrDefault(p => p.Name == profile);
             var address = HermesClient.ParseBase(settings.Address);
-            if (setting is null || address is null) throw new ArgumentException("This Hermes profile isn't set up.");
+            if (setting is null || address is null) throw new RefusedException($"This Hermes profile isn't set up.");
             bool settled;
             using (var bounded = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, stop.Token))
             {
@@ -199,11 +199,11 @@ internal sealed partial class HermesBackend
         catch (HermesException failure)
         {
             log($"hermes approval answered profile={Tag(profile)} choice={choice} outcome=refused failure={failure.Failure} code={failure.Code}");
-            throw new ArgumentException(failure.Failure switch
+            throw new RefusedException(failure.Failure switch
             {
-                HermesFailure.Unreachable => "Hermes isn't reachable. Try again.",
-                HermesFailure.KeyRejected => "Hermes rejected this profile's API key. Change it in Settings.",
-                _ => "Hermes couldn't take that answer. Try again.",
+                HermesFailure.Unreachable => Sentence.Of("Hermes isn't reachable. Try again."),
+                HermesFailure.KeyRejected => Sentence.Of("Hermes rejected this profile's API key. Change it in Settings."),
+                _ => Sentence.Of("Hermes couldn't take that answer. Try again."),
             });
         }
         finally

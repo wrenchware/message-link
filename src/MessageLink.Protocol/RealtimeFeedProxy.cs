@@ -94,7 +94,7 @@ public sealed class RealtimeFeedProxy(ProtocolClient client, ServerStateCache? s
             while (true)
             {
                 var item = await events.ReadAsync(cancellationToken).ConfigureAwait(false)
-                    ?? throw new BackendException(BackendFailure.Unavailable, ProtocolClient.LostSentence);
+                    ?? throw new BackendException(BackendFailure.Unavailable, Sentence.Of(ProtocolClient.LostSentence));
                 // A state is not an event the application handles; it is the cache's, and the position moves past it
                 // like any item.
                 if (item.State is { } pushed) state?.Apply(pushed, events.Epoch, item.Seq);

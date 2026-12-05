@@ -179,7 +179,7 @@ internal static class LaunchWaitingChecks
         Check(waits > 0 && waits < avatars.IndexOf("catch (BackendException ex) { bytes = null;", StringComparison.Ordinal));
         var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
         Check(google.Contains("if(!connected) throw NotConnectedYet();", StringComparison.Ordinal)
-            && google.Contains("NotConnectedYet() => new(BackendFailure.NotReady,", StringComparison.Ordinal)
+            && google.Contains("NotConnectedYet() => new(BackendFailure.NotReady,$", StringComparison.Ordinal)
             && !google.Contains("if (!connected || helper is not { } connection) return;", StringComparison.Ordinal));
         var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
         Check(instagram.Contains("InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, RefusedWith())", StringComparison.Ordinal)
@@ -201,7 +201,7 @@ internal static class LaunchWaitingChecks
     {
         public bool Waiting;
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Waiting
-            ? throw new BackendException(BackendFailure.NotReady, "Synthetic service is connecting.")
+            ? throw new BackendException(BackendFailure.NotReady, $"Synthetic service is connecting.")
             : Task.FromResult(new ChatSummary(chatId, "account", "Synthetic", "Synthetic", "single", null, 0, false, false, false, false,
                 null, null, [], null, null, ChatCapabilities.Unknown, [], 0));
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
@@ -214,7 +214,7 @@ internal static class LaunchWaitingChecks
         public Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false)
         {
             lock (Requests) Requests.Add(attachment.SourceUrl!);
-            if (!Connected) throw new BackendException(BackendFailure.NotReady, "Synthetic service is connecting.");
+            if (!Connected) throw new BackendException(BackendFailure.NotReady, $"Synthetic service is connecting.");
             return Task.FromResult<byte[]>(attachment.SourceUrl!.EndsWith("none", StringComparison.Ordinal) ? [] : [1, 2, 3]);
         }
     }

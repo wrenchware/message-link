@@ -9,7 +9,8 @@
 #                                                                     harness suites it touches instead of the full run (the repository guide)
 #
 # Order: stop Message Link and its helpers; set the version; rebuild only the helpers whose source stamp is stale
-# (tools\HelperStamp.ps1); build the solution; run the offline contract harness; run the native probes
+# (tools\HelperStamp.ps1); build the solution; run the offline contract harness, unless a full run with Python already
+# passed on this commit and only the version changed since (a release right after a landing); run the native probes
 # (tools\Run-Probes.ps1, only those named by -Probes); build the Store packages (installer\Build-StorePackage.ps1 -StoreIdentityTest:
 # the upload file and the StoreSigned copy, the only Windows form). Each step stops the run on failure and says which step
 # it was. Installing the StoreSigned copy and tagging the pushed release commit stay by hand (docs/release.md).
@@ -106,7 +107,32 @@ Step 'Build the solution' {
     dotnet build (Join-Path $repo 'MessageLink.slnx') -p:Platform=x64 -nologo -v:minimal; Native 'dotnet build'
 }
 
+# The ALL line of a full harness run with Python recorded for HEAD's tree (tools\Write-HarnessPass.ps1), when the
+# checkout differs from HEAD only in the app's version line; null otherwise.
+function Get-EarlierPass {
+    $app = 'src/MessageLink.App/MessageLink.App.csproj'
+    $changed = @(git -C $repo diff --name-only HEAD)
+    if ($LASTEXITCODE -ne 0 -or ($changed -join "`n") -ne $app) { return $null }
+    $lines = @(git -C $repo diff -U0 HEAD -- $app | Where-Object { $_ -match '^[-+](?![-+])' })
+    if ($lines.Count -ne 2 -or @($lines | Where-Object { $_ -notmatch '^[-+]\s*<Version>[^<]+</Version>\s*$' }).Count -gt 0) { return $null }
+    $common = git -C $repo rev-parse --path-format=absolute --git-common-dir
+    $mark = Join-Path $common ('harness-pass\' + (git -C $repo rev-parse 'HEAD^{tree}'))
+    if (-not (Test-Path -LiteralPath $mark)) { return $null }
+    $line = Get-Content -LiteralPath $mark -TotalCount 1
+    if ($line -notmatch '^ALL \d+ checks passed' -or $line -match 'without Python') { return $null }
+    $line
+}
+
 Step $(if ($Suites) { "Contract harness: $($Suites -join ', ') only" } else { 'Contract harness' }) {
+    # A full run with Python already passed on this commit (a landing's run) and the release changed only the version
+    # number: that pass stands for this tree too, and is recorded for it so the pre-push hook takes the release commit.
+    if (-not $Suites -and ($earlier = Get-EarlierPass)) {
+        Write-Host "Not run again: $earlier, on this commit before the version change."
+        $notes.Add("Contract harness: $earlier on this commit before the version change (not run again)")
+        & powershell -NoProfile -File (Join-Path $PSScriptRoot 'Write-HarnessPass.ps1') -Line "$earlier (tools\Release.ps1: the same tree apart from the version)"
+        if ($LASTEXITCODE -ne 0) { $notes.Add('Harness pass NOT recorded for the pre-push hook (tools\Write-HarnessPass.ps1 failed)') }
+        return
+    }
     $only = if ($Suites) { @('--', '--only', ($Suites -join ',')) } else { @() }
     # The Hermes report scripts ship in the server: a release checks them with Python, never skips them.
     $env:MESSAGELINK_REQUIRE_PYTHON = '1'

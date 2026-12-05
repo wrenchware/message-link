@@ -75,6 +75,9 @@ named by `-Probes` (none by default), and builds the Store packages. It stops at
 
 - `-KnownProbeFailure "photo send confirmation"` continues past a known flaky probe, named by text from its FAIL line.
   Any other failure stops the release.
+- The harness doesn't run again when a full run with Python already passed on the commit being released and the
+  release changed only the version number, as after a landing. The release records that pass for the bumped tree, so
+  the pre-push hook takes the release commit.
 - `-NoProbes -NoPackage` is a quick build-and-harness check, never a release.
 - `-Suites Bubble` runs only the named harness suites, for a release whose changes touch only the Windows app's look.
 

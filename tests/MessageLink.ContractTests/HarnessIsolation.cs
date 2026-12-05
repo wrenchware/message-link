@@ -142,7 +142,9 @@ internal sealed class PassCounter(TextWriter inner) : TextWriter
 {
     public static readonly TimeSpan Budget = TimeSpan.FromSeconds(5);
     // Checks whose time is work rather than a timer, each with a limit of its own, by the start of its PASS line.
-    static readonly (string Check, TimeSpan Budget)[] Allowances = [];
+    // The word check (ProvenanceChecks) reads every file in the repository in its own Python process: about 2.4 s alone,
+    // and up to 5.4 s seen while the other shards run.
+    static readonly (string Check, TimeSpan Budget)[] Allowances = [("No code or comment names a tool", TimeSpan.FromSeconds(15))];
     public static TimeSpan BudgetFor(string line) =>
         Allowances.FirstOrDefault(allowance => line.StartsWith("PASS " + allowance.Check, StringComparison.Ordinal)) is { Check: not null } allowed ? allowed.Budget : Budget;
     int passes;

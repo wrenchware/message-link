@@ -1,0 +1,129 @@
+{
+  "about": "Where each conversation sits in the conversation list. Pinned conversations come first, in the order the person gave them; then the conversation New chat opened; then the newest activity first, a conversation with none last; equal times by id, compared as plain characters. Held by the PC's InboxOrder (InboxOrderChecks) and the phone's (InboxOrderTest), so the two never list the same conversations differently. A row's pinRank is its place among the pinned, absent when none was saved.",
+  "cases": [
+    {
+      "name": "newest first",
+      "rows": [
+        { "id": "a", "time": "2026-12-01T09:00:00Z" },
+        { "id": "b", "time": "2026-12-01T11:00:00Z" },
+        { "id": "c", "time": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": ["b", "c", "a"]
+    },
+    {
+      "name": "equal times by id",
+      "rows": [
+        { "id": "google-direct:c", "time": "2026-12-01T10:00:00Z" },
+        { "id": "google-direct:a", "time": "2026-12-01T10:00:00Z" },
+        { "id": "google-direct:b", "time": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": ["google-direct:a", "google-direct:b", "google-direct:c"]
+    },
+    {
+      "name": "ids compared as plain characters, not as numbers or ignoring case",
+      "rows": [
+        { "id": "google-direct:9", "time": "2026-12-01T10:00:00Z" },
+        { "id": "google-direct:b", "time": "2026-12-01T10:00:00Z" },
+        { "id": "google-direct:10", "time": "2026-12-01T10:00:00Z" },
+        { "id": "google-direct:B", "time": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": ["google-direct:10", "google-direct:9", "google-direct:B", "google-direct:b"]
+    },
+    {
+      "name": "equal times among newer and older ones",
+      "rows": [
+        { "id": "z", "time": "2026-12-01T12:00:00Z" },
+        { "id": "y", "time": "2026-12-01T10:00:00Z" },
+        { "id": "x", "time": "2026-12-01T10:00:00Z" },
+        { "id": "w", "time": "2026-12-01T08:00:00Z" }
+      ],
+      "expect": ["z", "x", "y", "w"]
+    },
+    {
+      "name": "no activity goes last, by id",
+      "rows": [
+        { "id": "hermes:b", "time": null },
+        { "id": "old", "time": "2020-01-01T00:00:00Z" },
+        { "id": "hermes:a", "time": null }
+      ],
+      "expect": ["old", "hermes:a", "hermes:b"]
+    },
+    {
+      "name": "the conversation New chat opened comes first, however old",
+      "promoted": "old",
+      "rows": [
+        { "id": "new", "time": "2026-12-01T12:00:00Z" },
+        { "id": "old", "time": "2024-06-01T12:00:00Z" },
+        { "id": "middle", "time": "2026-11-01T12:00:00Z" }
+      ],
+      "expect": ["old", "new", "middle"]
+    },
+    {
+      "name": "the conversation New chat opened beats one at the same time with a lower id",
+      "promoted": "b",
+      "rows": [
+        { "id": "a", "time": "2026-12-01T10:00:00Z" },
+        { "id": "b", "time": "2026-12-01T10:00:00Z" },
+        { "id": "c", "time": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": ["b", "a", "c"]
+    },
+    {
+      "name": "a new conversation with nothing in it yet comes first while New chat holds it",
+      "promoted": "started",
+      "rows": [
+        { "id": "recent", "time": "2026-12-01T12:00:00Z" },
+        { "id": "started", "time": null }
+      ],
+      "expect": ["started", "recent"]
+    },
+    {
+      "name": "a promoted id not in the list changes nothing",
+      "promoted": "gone",
+      "rows": [
+        { "id": "b", "time": "2026-12-01T10:00:00Z" },
+        { "id": "a", "time": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": ["a", "b"]
+    },
+    {
+      "name": "pinned stay above the conversation New chat opened",
+      "promoted": "opened",
+      "rows": [
+        { "id": "opened", "time": "2026-12-01T12:00:00Z" },
+        { "id": "pinned", "pinned": true, "pinRank": 0, "time": "2025-01-01T12:00:00Z" },
+        { "id": "plain", "time": "2026-12-01T11:00:00Z" }
+      ],
+      "expect": ["pinned", "opened", "plain"]
+    },
+    {
+      "name": "pinned in the order the person gave, whatever their times",
+      "rows": [
+        { "id": "first", "pinned": true, "pinRank": 0, "time": "2025-01-01T12:00:00Z" },
+        { "id": "second", "pinned": true, "pinRank": 1, "time": "2026-12-01T12:00:00Z" },
+        { "id": "plain", "time": "2026-12-02T12:00:00Z" }
+      ],
+      "expect": ["first", "second", "plain"]
+    },
+    {
+      "name": "pinned with no saved place go after the placed ones, newest first, then by id",
+      "rows": [
+        { "id": "unplaced-b", "pinned": true, "time": "2026-12-01T10:00:00Z" },
+        { "id": "unplaced-a", "pinned": true, "time": "2026-12-01T10:00:00Z" },
+        { "id": "unplaced-newer", "pinned": true, "time": "2026-12-01T11:00:00Z" },
+        { "id": "placed", "pinned": true, "pinRank": 0, "time": "2020-01-01T00:00:00Z" }
+      ],
+      "expect": ["placed", "unplaced-newer", "unplaced-a", "unplaced-b"]
+    },
+    {
+      "name": "a pinned conversation New chat opened keeps its pinned place",
+      "promoted": "second",
+      "rows": [
+        { "id": "first", "pinned": true, "pinRank": 0, "time": "2026-12-01T10:00:00Z" },
+        { "id": "second", "pinned": true, "pinRank": 1, "time": "2026-12-01T10:00:00Z" },
+        { "id": "plain", "time": "2026-12-01T12:00:00Z" }
+      ],
+      "expect": ["first", "second", "plain"]
+    }
+  ]
+}

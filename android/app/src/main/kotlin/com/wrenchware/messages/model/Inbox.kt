@@ -291,8 +291,10 @@ data class Chat(
     /** A Hermes profile's thread: never merged, so its one member says. */
     val hermes get() = members.singleOrNull()?.service == Service.Hermes
     val encrypted get() = members.all { it.encrypted }
-    /** When the newest message came; now for a conversation New chat just opened, with nothing in it yet. */
-    val lastTime: java.time.LocalDateTime get() = messages.lastOrNull { it.scheduledFor == null }?.time ?: java.time.LocalDateTime.now()
+    /** When the newest message came; null with nothing in it yet (a conversation New chat just opened, a Hermes thread nothing was said in). */
+    val activity: java.time.LocalDateTime? get() = messages.lastOrNull { it.scheduledFor == null }?.time
+    /** [activity], or now with nothing in it yet. */
+    val lastTime: java.time.LocalDateTime get() = activity ?: java.time.LocalDateTime.now()
     val services get() = members.map { it.service }.distinct()
     /** The member a message goes through when nothing else says: a merge's [route], else its first (one conversation's only) member. A merge's may be only
      * a guess while [routeWait]: it orders call buttons and the like, but a send goes by [sendRoute]. */

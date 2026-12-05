@@ -473,13 +473,11 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         var parentIds = presented.Where(c => c.MemberChatIds.Count > 0).Select(c => c.Id).ToHashSet();
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
         multipleSources = CountSources();
-        foreach (var chat in presented.Where(c => MergedConversations.IsMerged(c.Id) ||
+        foreach (var chat in InboxOrder.Of(presented.Where(c => MergedConversations.IsMerged(c.Id) ||
                 !MergedConversations.IsMerged(c.MergedIntoChatId) && (filtered ? c.MemberChatIds.Count == 0 : c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId)))
             .Where(MatchesFilters).Where(Listed)
             .Where(c => Scope == InboxScope.Inbox && c.Id == promotedChatId || Scope switch { InboxScope.Spam => c.IsSpam, InboxScope.Archived => c.IsArchived && !c.IsSpam, InboxScope.Unread => !c.IsArchived && !c.IsSpam && (c.UnreadCount > 0 || c.Id == heldUnreadChatId),
-                InboxScope.Drafts => !c.IsSpam && (HasDraft(c) || c.Id == heldDraftChatId), _ => !c.IsArchived && !c.IsSpam })
-            .OrderByDescending(c => c.IsPinned).ThenBy(c => c.IsPinned ? PinnedRank(c.Id) : int.MaxValue)
-            .ThenByDescending(c => c.Id == promotedChatId).ThenByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal))
+                InboxScope.Drafts => !c.IsSpam && (HasDraft(c) || c.Id == heldDraftChatId), _ => !c.IsArchived && !c.IsSpam }), PinnedRank, promotedChatId))
         {
             if (existing.TryGetValue(chat.Id, out var item)) UpdateItem(item, chat);
             else item = new(chat);
@@ -567,8 +565,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private void UpdatePinned(IReadOnlyList<ChatSummary> presented, HashSet<string> parentIds)
     {
         InboxChats = presented.Where(c => !c.IsArchived && !c.IsSpam && !ShownUnread.IsQuietCall(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
-        PinnedChats = InboxChats.Where(c => c.IsPinned)
-            .OrderBy(c => PinnedRank(c.Id)).ThenByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).ToArray();
+        PinnedChats = InboxOrder.Of(InboxChats.Where(c => c.IsPinned), PinnedRank).ToArray();
         var signature = string.Join("\n", PinnedChats.Select(c => c.Id + "\t" + c.Title));
         if (signature == pinnedSignature) return;
         pinnedSignature = signature;
@@ -668,8 +665,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     public bool MovePinnedChat(string chatId, string targetId, bool after)
     {
         if (chatId == targetId) return false;
-        var ordered = (merges?.Project(loaded) ?? loaded).Where(c => c.IsPinned && !c.IsArchived && !c.IsSpam && c.MergedIntoChatId is null)
-            .OrderBy(c => PinnedRank(c.Id)).ThenByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal)
+        var ordered = InboxOrder.Of((merges?.Project(loaded) ?? loaded).Where(c => c.IsPinned && !c.IsArchived && !c.IsSpam && c.MergedIntoChatId is null), PinnedRank)
             .Select(c => c.Id).Distinct(StringComparer.Ordinal).ToList();
         if (!ordered.Remove(chatId)) return false;
         var target = ordered.IndexOf(targetId);

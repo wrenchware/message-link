@@ -176,7 +176,7 @@ fun MessageLinkApp() {
             )
             // Moves the playing voicemail along, wherever it is shown.
             Playbacks.Driver()
-            if (newChat) NewChatSheet(store, onPick = { open(it); newChat = false; newChatTyped = "" }, onDismiss = { newChat = false; newChatTyped = "" }, typed = newChatTyped)
+            if (newChat) NewChatSheet(store, onPick = { store.promote(it); open(it); newChat = false; newChatTyped = "" }, onDismiss = { newChat = false; newChatTyped = "" }, typed = newChatTyped)
             // A number the dialer's Message (or an sms: link) asked to text: its Google Messages conversation once connected, or New chat with the number
             // typed in when that cannot open (the sample, no Google Messages account, the server said no).
             val connected = store.link is com.wrenchware.messages.protocol.Link.Connected

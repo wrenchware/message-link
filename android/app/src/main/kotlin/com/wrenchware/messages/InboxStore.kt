@@ -176,6 +176,14 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
      * gone on coming back. Another opened, or another view, lets it go.
      */
     private var stayingInView by mutableStateOf<String?>(null)
+    /**
+     * The conversation New chat opened: first in the list below the pinned ones, and in All even when archived, until another is opened (the PC's promoted
+     * conversation, InboxOrder).
+     */
+    private var promoted by mutableStateOf<String?>(null)
+
+    /** A conversation New chat opened, by any of its ids: first in the list until another is opened. */
+    fun promote(id: String) { promoted = id }
     /** The PC's Services filter: null shows every service. */
     var service by mutableStateOf<Service?>(null)
     var query by mutableStateOf("")
@@ -910,13 +918,13 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
 
     // What decides which conversations show; the list is compared by identity, since every change replaces it whole.
     private class Filter(val chats: List<Chat>, val view: InboxView, val service: Service?, val query: String, val stays: String? = null,
-        val archiving: Map<String, Boolean> = emptyMap()) {
+        val archiving: Map<String, Boolean> = emptyMap(), val promoted: String? = null) {
         override fun equals(other: Any?) = other is Filter && other.chats === chats && other.view == view && other.service == service && other.query == query &&
-            other.stays == stays && other.archiving == archiving
+            other.stays == stays && other.archiving == archiving && other.promoted == promoted
         override fun hashCode() = (System.identityHashCode(chats) * 31 + view.hashCode()) * 31 + query.hashCode()
     }
 
-    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap()) }
+    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap(), promoted?.let { listIdOf(it) ?: it }) }
     private var named by mutableStateOf<Pair<Filter, List<Chat>>?>(null)
     // How long a search over more than 300 rows shows no conversations while they are matched again: from the filter changing,
     // a new list included, to the blank ending however it ends. A diary line every 20, and whatever is gathered when the search is cleared or the app
@@ -1050,18 +1058,17 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         // A move into or out of the archive still being asked shows as made (archive).
         val chats = if (filter.archiving.isEmpty()) filter.chats else filter.chats.map { chat -> filter.archiving[chat.id]?.let { chat.copy(archived = it) } ?: chat }
         val shown = chats.filter { chat ->
-            val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays
+            val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays ||
+                view == InboxView.All && chat.id == filter.promoted
             inView && (service == null || service in chat.services) && (q.isEmpty() || matcher.names(chat))
         }
-        // Each row's newest time worked out once, not at every comparison.
-        return shown.map { it to it.lastTime }
-            .sortedWith(compareByDescending<Pair<Chat, LocalDateTime>> { it.first.pinned }.thenBy { if (it.first.pinned) it.first.pinRank else 0 }.thenByDescending { it.second })
-            .map { it.first }
+        return com.wrenchware.messages.live.InboxOrder.of(shown, filter.promoted) { com.wrenchware.messages.live.InboxOrder.Place(it.id, it.pinned, it.pinRank, it.activity) }
     }
 
     /** The conversation is on screen: the server's history for it is read, and it is marked read. */
     fun opened(id: String) {
         stayingInView = if (view == InboxView.Unread) id else null
+        promoted?.let { was -> if ((listIdOf(was) ?: was) != (listIdOf(id) ?: id)) promoted = null }
         live?.open(id)
         // Its notifications go: the conversation is on the screen now.
         com.wrenchware.messages.push.Notifications.read(getApplication(), id,

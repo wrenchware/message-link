@@ -1041,7 +1041,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     public void Deselect()
     {
         // An opening still waiting on its fade is given up too.
-        generation++; openings++; GiveUpWaitingOpening(); CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; Details.Close(); openedFrom = null; ActiveChatId = null; IsShowingSavedHistory = IsShowingStaleHistory = false; drawnFloor = null; floorPending = false; needsRecovery = false; awaitingProviderRefresh = false;
+        generation++; openings++; GiveUpWaitingOpening(); CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; Details.Close(); openedFrom = null; ActiveChatId = null; IsShowingSavedHistory = IsShowingStaleHistory = false; DrawEverything(); needsRecovery = false; awaitingProviderRefresh = false;
         mergedRecoveryExpired = false; mergedRecoveryWarning = null;
         ResetSourceFilter(); ClearRouteNotice();
         Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false;

@@ -62,7 +62,7 @@ public sealed partial class ConversationViewModel
                 current = current with { Messages = joined };
                 Hold(current);
                 // Read to be shown: every row read is drawn, with the history it joins.
-                drawnFloor = null;
+                DrawEverything();
                 Render(true, needsRecovery);
                 TimedPage("window_open", readDone - readStarted, readDone, read.Messages.Count);
                 WatchRefresh(read, version);

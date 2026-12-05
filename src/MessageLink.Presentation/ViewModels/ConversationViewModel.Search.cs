@@ -100,7 +100,7 @@ public sealed partial class ConversationViewModel
                 reached = Holds(current, target);
             }
             // Older than every held row: all of them are drawn, with the pages read.
-            drawnFloor = null;
+            DrawEverything();
             Hold(current!); Render(true, needsRecovery);
             if (warning is not null && !(IsMerged && needsRecovery)) Status = warning;
         }

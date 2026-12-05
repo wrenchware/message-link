@@ -15,12 +15,17 @@ public sealed partial class ConversationViewModel
     /// <summary>The rows an open draws: about two screens of a tall window, the view and the list's one-screen cache.</summary>
     public const int DrawnRows = 40;
 
-    // The oldest message drawn; null draws everything held. Placed by the open's first render that has rows (floorPending).
+    // The oldest message drawn; null draws everything held. Placed by the open's first render that holds more than
+    // DrawnRows rows (floorPending); until then every row is drawn, and pendingOldest is the oldest of them.
     private ChatMessage? drawnFloor;
     private bool floorPending;
+    private ChatMessage? pendingOldest;
 
-    // A new conversation on screen: its first render with rows places the floor.
-    private void ResetFloor() { drawnFloor = null; floorPending = true; }
+    // A new conversation on screen: a render holding more than DrawnRows rows places the floor.
+    private void ResetFloor() { drawnFloor = null; floorPending = true; pendingOldest = null; }
+
+    // Every row held is drawn from now on: Load earlier past the floor, a search result read back to, a window joined.
+    private void DrawEverything() { drawnFloor = null; floorPending = false; }
 
     // The rows a render may draw: the floor's row and every row after it. A send of this device's that the history does not
     // hold yet (waiting, failed, scheduled) is drawn wherever it falls, so one older than the floor keeps its row and its
@@ -39,16 +44,20 @@ public sealed partial class ConversationViewModel
     private bool HeldBelowFloor(HistorySnapshot snapshot) =>
         drawnFloor is { } floor && snapshot.Messages.Take(FloorIndex(snapshot.Messages, floor)).Any(m => !m.IsHidden);
 
-    // The open's first render places the floor at the newest DrawnRows rows; every render then keeps it at or below the
-    // first message unread at the open, which a read can bring after a stale copy was drawn.
+    // The open's first render holding more than DrawnRows rows places the floor at the newest DrawnRows, or lower to keep
+    // every row an earlier render of this open drew (a copy holding few rows, then the read that filled it). Every render
+    // then keeps it at or below the first message unread at the open, which a read can bring after a stale copy was drawn.
     private void KeepFloor(HistorySnapshot snapshot)
     {
         if (window is not null || snapshot.Messages.Count == 0 || !floorPending && drawnFloor is null) return;
         var rows = Drawable(snapshot);
         if (floorPending)
         {
+            if (rows.Count <= DrawnRows) { pendingOldest = rows.FirstOrDefault(); return; }
             floorPending = false;
-            drawnFloor = FloorAt(rows, rows.Count - DrawnRows);
+            var cut = rows.Count - DrawnRows;
+            if (pendingOldest is { } oldest) cut = Math.Min(cut, FloorIndex(rows, oldest));
+            drawnFloor = FloorAt(rows, cut);
         }
         if (drawnFloor is { } floor && UnreadDivider.Anchor(rows, unreadAtOpen, openedAt) is { } unread &&
             rows.FindIndex(m => MessageIdentity.Key(m) == unread) is var at and >= 0 && at < FloorIndex(rows, floor))
@@ -71,10 +80,10 @@ public sealed partial class ConversationViewModel
     /// </summary>
     private bool LowerFloor()
     {
-        if (drawnFloor is not { } floor || current is not { } snapshot) return false;
+        if (drawnFloor is not { } floor || current is not { } snapshot) { DrawEverything(); return false; }
         var rows = Drawable(snapshot);
         var at = FloorIndex(rows, floor);
-        if (at <= 0) { drawnFloor = null; return false; }
+        if (at <= 0) { DrawEverything(); return false; }
         drawnFloor = FloorAt(rows, PageBelow(rows, at, ShownChatIds()));
         return true;
     }
@@ -86,7 +95,7 @@ public sealed partial class ConversationViewModel
     public bool DrawEveryHeldRow()
     {
         if (window is not null || current is not { } snapshot || !HeldBelowFloor(snapshot)) return false;
-        drawnFloor = null;
+        DrawEverything();
         Render(true, needsRecovery);
         return true;
     }

@@ -195,6 +195,20 @@ internal static partial class MergedConversationChecks
         }
         Console.WriteLine("PASS A quote's search draws every held row before it reads a page");
 
+        // A copy holding few rows when first drawn, then filled by the read: the newest DrawnRows are drawn, not all of it.
+        held.Hold(chat.Id, f.Backend.Rows[chat.Id][^30..], fresh: true);
+        using (var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges, copies: held))
+        {
+            f.Backend.HistoryWait = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var opening = history.OpenAsync(chat);
+            await Until(() => history.Messages.Count == 30, "the short copy drawn");
+            held.Hold(chat.Id, f.Backend.Rows[chat.Id], moreOlder: true, fresh: true);
+            f.Backend.HistoryWait.SetResult();
+            await opening;
+            Check(history.Messages.Count == drawn && history.Messages[0].Message.Id == "f60" && history.HasMore);
+        }
+        Console.WriteLine("PASS A copy that held few rows when first drawn draws only its newest rows once the read fills it");
+
         // A send whose outcome is unknown, older than the drawn rows, keeps its row: Load earlier could not bring it back.
         var later = Chat("google-direct:later", "Google Messages");
         f.Backend.Chats = [later];

@@ -35,8 +35,8 @@ class MergeSuggestionsTest {
             val name = case.getValue("name").jsonPrimitive.content
             val anchor = chats(case, "anchor")
             val merged = case["merged"]?.jsonArray?.map { it.jsonPrimitive.content }?.toSet() ?: emptySet()
-            // The phone has no separate saved rows: everything it knows is one list, loaded first (LiveInbox.mergeOptions).
-            val candidates = MergeSuggestions.candidates(anchor, chats(case, "loaded") + chats(case, "saved"), merged)
+            // The picker's own steps (LiveInbox.mergeOptions).
+            val candidates = MergeSuggestions.candidates(anchor, chats(case, "loaded"), merged)
             val expect = case.getValue("expect").jsonObject
             assertEquals(name, expect.getValue("candidates").jsonArray.map { it.jsonPrimitive.content }.sorted(), candidates.map { it.id }.sorted())
             assertEquals(name, expect.getValue("suggestions").jsonArray.map { it.jsonObject }.map {
@@ -75,7 +75,7 @@ class MergeSuggestionsTest {
             id = id, accountId = text(row, "account") ?: "account", title = title, network = text(row, "network") ?: "Messenger",
             type = text(row, "type") ?: "single", lastActivity = row["minutes"]?.jsonPrimitive?.int?.let { at.plusSeconds(it * 60L) },
             preview = callKind?.let { ChatMessage(id = "call", chatId = id, senderId = "sender", timestamp = at, type = "system", callKind = it) },
-            participants = people, participantCount = people.size, isSpam = flag(row, "spam"), isCallHistory = flag(row, "callHistory"),
+            participants = people, participantCount = people.size, isArchived = flag(row, "archived"), isSpam = flag(row, "spam"), isCallHistory = flag(row, "callHistory"),
         )
     }
     private fun text(item: JsonObject, name: String) = item[name]?.jsonPrimitive?.contentOrNull

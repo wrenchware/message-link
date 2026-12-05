@@ -30,7 +30,7 @@ internal static class MergeSuggestionChecks
             var anchor = Chats(item, "anchor");
             var merged = item.TryGetProperty("merged", out var held) ? held.EnumerateArray().Select(id => id.GetString()!).ToHashSet(StringComparer.Ordinal) : [];
             // The picker's own steps (MainWindow.MergeCandidates, then Find).
-            var candidates = MergeSuggestions.Candidates(anchor, Chats(item, "loaded"), merged, Chats(item, "saved"));
+            var candidates = MergeSuggestions.Candidates(anchor, Chats(item, "loaded"), merged);
             var expect = item.GetProperty("expect");
             var ids = expect.GetProperty("candidates").EnumerateArray().Select(id => id.GetString()!).Order(StringComparer.Ordinal);
             Check(candidates.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(ids), $"\"{name}\" offered {string.Join(", ", candidates.Select(c => c.Id))}");
@@ -69,6 +69,18 @@ internal static class MergeSuggestionChecks
         Check(MergeSuggestions.Find([anchor, voiceText], [voiceCall, twin]).Select(s => s.Chat.Id).SequenceEqual([twin.Id]));
         Console.WriteLine("PASS Merge suggestions asked directly leave out groups, spam, merged conversations, the anchor and its Voice calls");
 
+        // The PC also offers Google's saved conversations beyond the loaded list (KnownGoogleConversations); the phone has
+        // none, so the table leaves them out. A loaded row is the current copy of one also saved.
+        var sample = Chat("messenger:sample", "Messenger", "Jim Sample");
+        var old = Chat("google-direct:old", "Google Messages", "James Sample") with { LastActivity = At.AddYears(-10), IsArchived = true };
+        var latest = old with { Title = "Jim Sample", LastActivity = At, IsArchived = false };
+        var older = old with { Id = "google-direct:older", Title = "Older Sample" };
+        var eligible = MergeSuggestions.Candidates([sample], [latest], new HashSet<string>(), [old, older]);
+        Check(eligible.Count == 2 && eligible.Single(c => c.Id == old.Id) == latest && eligible.Contains(older), "a loaded copy wins over a saved one");
+        var savedOnly = MergeSuggestions.Candidates([sample], [], new HashSet<string>(), [old]);
+        Check(savedOnly.SequenceEqual([old]) && MergeSuggestions.Find([sample], savedOnly).Single() is { Kind: MergeMatchKind.SimilarName, Score: 80 }, "a saved row alone");
+        Console.WriteLine("PASS Merge candidates include Google's saved conversations, old and archived ones too, and prefer the loaded copy");
+
         var store = new Store();
         var merges = new MergedConversations(new PrivateState(store, new Tokens()));
         await merges.EnsureLoadedAsync();
@@ -101,7 +113,7 @@ internal static class MergeSuggestionChecks
                 IsSelf: p.TryGetProperty("self", out var self) ? self.GetBoolean() : null, Phone: Text(p, "phone")))]
             : [new("person:" + id, title)];
         var activity = row.TryGetProperty("minutes", out var minutes) ? At.AddMinutes(minutes.GetInt32()) : (DateTimeOffset?)null;
-        return new(id, Text(row, "account") ?? "account", title, network, Text(row, "type") ?? "single", activity, 0, false, false, false, false, null,
+        return new(id, Text(row, "account") ?? "account", title, network, Text(row, "type") ?? "single", activity, 0, false, false, Flag(row, "archived"), false, null,
             callKind is null ? null : Message(id, "call") with { CallKind = callKind, Type = "system" }, [], null, null, ChatCapabilities.Unknown, people, people.Length,
             IsSpam: Flag(row, "spam"), IsCallHistory: Flag(row, "callHistory"));
     }

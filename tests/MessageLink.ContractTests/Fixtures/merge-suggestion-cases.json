@@ -1,5 +1,5 @@
 {
-  "about": "The merge picker's suggestions, held by the PC's MergeSuggestionChecks and the phone's MergeSuggestionsTest. Each case runs the picker's own steps: candidates from anchor, loaded then saved rows and merged ids, compared in any order, then suggestions from those candidates, compared in order. A chat lists its counterpart as one person named by its title unless it gives people; minutes put its last activity after 2026-09-20 12:00 UTC, and without them it has none.",
+  "about": "The merge picker's suggestions, held by the PC's MergeSuggestionChecks and the phone's MergeSuggestionsTest. Each case runs the picker's own steps: candidates from anchor, loaded rows and merged ids, compared in any order, then suggestions from those candidates, compared in order. A chat lists its counterpart as one person named by its title unless it gives people; minutes put its last activity after 2026-09-20 12:00 UTC, and without them it has none.",
   "cases": [
     {
       "name": "accents fold away",
@@ -186,23 +186,19 @@
       "expect": { "candidates": ["gvoice:account:t.own", "instagram:hidden", "instagram:5550100150"], "suggestions": [] }
     },
     {
-      "name": "saved Google rows join the loaded ones, the loaded copy winning",
+      "name": "an old archived conversation is offered",
       "anchor": [{ "id": "messenger:sample", "title": "Jim Sample" }],
-      "loaded": [{ "id": "google-direct:old", "network": "Google Messages", "title": "Jim Sample", "minutes": 0 }],
-      "saved": [
-        { "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "minutes": -5256000 },
-        { "id": "google-direct:older", "network": "Google Messages", "title": "Older Sample", "minutes": -5256000 }
-      ],
-      "expect": {
-        "candidates": ["google-direct:old", "google-direct:older"],
-        "suggestions": [{ "id": "google-direct:old", "kind": "SameName", "score": 90 }]
-      }
+      "loaded": [{ "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "archived": true, "minutes": -5256000 }],
+      "expect": { "candidates": ["google-direct:old"], "suggestions": [{ "id": "google-direct:old", "kind": "SimilarName", "score": 80 }] }
     },
     {
-      "name": "a saved row alone is offered",
+      "name": "the first copy of a row listed twice is the one offered",
       "anchor": [{ "id": "messenger:sample", "title": "Jim Sample" }],
-      "saved": [{ "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "minutes": -5256000 }],
-      "expect": { "candidates": ["google-direct:old"], "suggestions": [{ "id": "google-direct:old", "kind": "SimilarName", "score": 80 }] }
+      "loaded": [
+        { "id": "google-direct:old", "network": "Google Messages", "title": "Jim Sample", "minutes": 0 },
+        { "id": "google-direct:old", "network": "Google Messages", "title": "James Sample", "minutes": -5256000 }
+      ],
+      "expect": { "candidates": ["google-direct:old"], "suggestions": [{ "id": "google-direct:old", "kind": "SameName", "score": 90 }] }
     },
     {
       "name": "the anchor, merged conversations, spam, groups, Hermes and empty rows are never offered",
@@ -353,6 +349,10 @@
       { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
       { "id": "messenger:p4", "title": "Synthetic person" },
       { "id": "instagram:p5", "network": "Instagram", "title": "Synthetic person", "people": [{ "id": "p5", "name": "Synthetic person" }] }
+    ], "expect": false },
+    { "name": "a conversation that lists nobody", "chats": [
+      { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },
+      { "id": "gvoice:p11", "network": "Google Voice", "title": "Synthetic person", "people": [] }
     ], "expect": false },
     { "name": "a third conversation with another number", "chats": [
       { "id": "google-direct:p1", "network": "Google Messages", "title": "Synthetic person", "people": [{ "id": "p1", "name": "Synthetic person", "phone": "+1 (555) 010-1234" }] },

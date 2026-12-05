@@ -40,6 +40,14 @@
       "expect": ["z", "x", "y", "w"]
     },
     {
+      "name": "the hour clocks fall back: the later moment comes first though its clock reads earlier",
+      "rows": [
+        { "id": "daylight", "time": "2026-11-01T01:50:00-04:00" },
+        { "id": "standard", "time": "2026-11-01T01:10:00-05:00" }
+      ],
+      "expect": ["standard", "daylight"]
+    },
+    {
       "name": "no activity goes last, by id",
       "rows": [
         { "id": "hermes:b", "time": null },

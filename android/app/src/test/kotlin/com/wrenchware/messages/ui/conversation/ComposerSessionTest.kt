@@ -27,7 +27,7 @@ class ComposerSessionTest {
     private val merged = Chat("merged:sam", "Synthetic Sam", emptyList(), listOf(messenger, google), messages = listOf(message("m1", "google-direct:sam")), draft = "draft words")
 
     private fun message(id: String, chatId: String) =
-        Message(id, false, null, Service.GoogleMessages, null, Body.Text("Words $id"), clock.minusMinutes(5), chatId = chatId)
+        Message(id, false, null, Service.GoogleMessages, null, Body.Text("Words $id"), clock.minusMinutes(5).atZone(java.time.ZoneId.systemDefault()).toInstant(), chatId = chatId)
 
     private class Box(override var text: String) : ComposerBox {
         override fun put(text: String) { this.text = text }

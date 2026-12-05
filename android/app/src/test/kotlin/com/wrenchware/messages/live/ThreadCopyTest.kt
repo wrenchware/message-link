@@ -118,7 +118,7 @@ class ThreadCopyTest {
 
     // What the open thread of [chats] draws, by id ([ThreadCopy.thread] over what [draw] says).
     private fun ThreadCopy.Drawn.thread() = ThreadCopy.thread(Chat("c", "Sample", emptyList(), emptyList(),
-        messages = messages.map { Message(it.id, false, null, Service.Messenger, null, Body.Text(it.id), java.time.LocalDateTime.of(2026, 12, 1, 12, 0)) },
+        messages = messages.map { Message(it.id, false, null, Service.Messenger, null, Body.Text(it.id), java.time.Instant.parse("2026-12-01T12:00:00Z")) },
         threadLeavesOut = leftOut, loaded = loaded)).messages.map { it.id }
 
     /**
@@ -211,7 +211,7 @@ class ThreadCopyTest {
     /** A send on its way or a scheduled message is drawn in a thread waiting for its page: they are this phone's, not the page's. */
     @Test
     fun aWaitingThreadDrawsOnlyWhatThisPhoneSends() {
-        fun message(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text(id), java.time.LocalDateTime.of(2026, 12, 1, 12, 0))
+        fun message(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text(id), java.time.Instant.parse("2026-12-01T12:00:00Z"))
         val later = message("s1").copy(scheduledFor = java.time.LocalDateTime.of(2026, 12, 2, 9, 0))
         val chat = Chat("c", "Sample", emptyList(), emptyList(), messages = listOf(message("line"), message(ThreadCopy.LOCAL_SEND + "1"), later), loaded = false)
         assertEquals(listOf(ThreadCopy.LOCAL_SEND + "1", "s1"), ThreadCopy.thread(chat).messages.map { it.id })
@@ -698,7 +698,7 @@ class ThreadCopyTest {
     /** The open thread leaves out the lines its copy holds back, every part of an album with its own. */
     @Test
     fun theThreadLeavesOutWhatItHoldsBack() {
-        fun message(id: String) = Message(id, false, null, Service.Messenger, null, Body.Text(id), java.time.LocalDateTime.of(2026, 11, 20, 12, 0))
+        fun message(id: String) = Message(id, false, null, Service.Messenger, null, Body.Text(id), java.time.Instant.parse("2026-11-20T12:00:00Z"))
         val chat = Chat("c", "Sample", emptyList(), emptyList(), messages = listOf(message("a"), message("line"), message("line" + ALBUM_PART + 1)))
         assertSame(chat, ThreadCopy.thread(chat))
         assertEquals(listOf("a"), ThreadCopy.thread(chat.copy(threadLeavesOut = setOf("line"))).messages.map { it.id })

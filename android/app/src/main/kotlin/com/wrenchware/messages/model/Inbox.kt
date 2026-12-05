@@ -1,6 +1,8 @@
 package com.wrenchware.messages.model
 
+import java.time.Instant
 import java.time.LocalDateTime
+import java.time.ZoneId
 
 // The shapes the phone draws from, filled by the live inbox (or the sample). They follow the PC's view models in what
 // they carry, not in how.
@@ -139,7 +141,8 @@ data class Message(
     val service: Service,
     val route: Route?,
     val body: Body,
-    val time: LocalDateTime,
+    /** When it was sent or came, as the server said: the instant, which orders conversations (InboxOrder) the same in every zone and across a clock change. */
+    val at: Instant,
     val reactions: List<String> = emptyList(),
     val replyTo: String? = null,
     val status: Status? = null,
@@ -173,7 +176,10 @@ data class Message(
     val notSent: NotSent? = null,
     /** On a message kept to send later: the photos and files still to go with it, each drawn as its own message, its words ([body]) after them. */
     val scheduledFiles: List<Message> = emptyList(),
-)
+) {
+    /** [at] on this phone's clock, for showing it. Worked out once, as the thread and the list read it at every draw. */
+    val time: LocalDateTime = LocalDateTime.ofInstant(at, ZoneId.systemDefault())
+}
 
 /**
  * Why a send from this phone was not sent, in its service's words when it gave any, and what its row offers: [canRetry], sending the same thing again from
@@ -292,9 +298,10 @@ data class Chat(
     val hermes get() = members.singleOrNull()?.service == Service.Hermes
     val encrypted get() = members.all { it.encrypted }
     /** When the newest message came; null with nothing in it yet (a conversation New chat just opened, a Hermes thread nothing was said in). */
-    val activity: java.time.LocalDateTime? get() = messages.lastOrNull { it.scheduledFor == null }?.time
-    /** [activity], or now with nothing in it yet. */
-    val lastTime: java.time.LocalDateTime get() = activity ?: java.time.LocalDateTime.now()
+    val activity: Instant? get() = newest?.at
+    /** [activity] on this phone's clock, or now with nothing in it yet, for showing it. */
+    val lastTime: LocalDateTime get() = newest?.time ?: LocalDateTime.now()
+    private val newest: Message? get() = messages.lastOrNull { it.scheduledFor == null }
     val services get() = members.map { it.service }.distinct()
     /** The member a message goes through when nothing else says: a merge's [route], else its first (one conversation's only) member. A merge's may be only
      * a guess while [routeWait]: it orders call buttons and the like, but a send goes by [sendRoute]. */

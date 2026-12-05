@@ -10,7 +10,7 @@ import java.time.LocalDateTime
 class NewArrivalsTest {
     private val at = LocalDateTime.of(2026, 11, 29, 9, 0)
     private fun message(id: String, minute: Long, outgoing: Boolean = false, deleted: Boolean = false) =
-        Message(id, outgoing, null, Service.GoogleMessages, null, Body.Text("Sample"), at.plusMinutes(minute), deleted = deleted)
+        Message(id, outgoing, null, Service.GoogleMessages, null, Body.Text("Sample"), at.plusMinutes(minute).atZone(java.time.ZoneId.systemDefault()).toInstant(), deleted = deleted)
 
     private val thread = listOf(message("a", 0), message("b", 1))
 

@@ -85,9 +85,9 @@ class PolishTest {
     // A conversation of [count] painted photos, handed to the viewer directly: nothing in it is read from a server.
     private fun photos(id: String, count: Int): Chat {
         val kim = Person("kim", "Kim Lee", 3)
-        val now = java.time.LocalDateTime.now()
+        val now = java.time.Instant.now()
         return Chat(id = id, title = kim.name, people = listOf(kim), members = listOf(Member(Service.Messenger)),
-            messages = (1..count).map { i -> Message("$id-$i", false, kim, Service.Messenger, null, Body.Photo(i), now.minusMinutes(10L - i)) })
+            messages = (1..count).map { i -> Message("$id-$i", false, kim, Service.Messenger, null, Body.Photo(i), now.minusSeconds((10L - i) * 60)) })
     }
 
     private fun openPhoto() {

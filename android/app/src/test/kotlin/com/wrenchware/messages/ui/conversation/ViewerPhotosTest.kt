@@ -13,16 +13,17 @@ import java.time.LocalDateTime
 /** What the full-screen viewer pages through: the photos sent, then those of messages kept to send later, as the thread draws them. */
 class ViewerPhotosTest {
     private val start = LocalDateTime.of(2026, 11, 30, 12, 0)
+    private val startAt = start.atZone(java.time.ZoneId.systemDefault()).toInstant()
 
     private fun photo(id: String, video: Boolean = false) =
-        Message(id, true, null, Service.Messenger, null, Body.Photo(1, video = video), start)
+        Message(id, true, null, Service.Messenger, null, Body.Photo(1, video = video), startAt)
 
-    private fun file(id: String) = Message(id, true, null, Service.Messenger, null, Body.File("notes.txt", 1024), start)
+    private fun file(id: String) = Message(id, true, null, Service.Messenger, null, Body.File("notes.txt", 1024), startAt)
 
-    private fun text(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text("hi"), start)
+    private fun text(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text("hi"), startAt)
 
     private fun kept(id: String, vararg parts: Message) =
-        Message(id, true, null, Service.Messenger, null, Body.Text(""), start, scheduledFor = start.plusDays(1), scheduledFiles = parts.toList())
+        Message(id, true, null, Service.Messenger, null, Body.Text(""), startAt, scheduledFor = start.plusDays(1), scheduledFiles = parts.toList())
 
     private fun chat(vararg messages: Message) = Chat("messenger:a", "Sample", emptyList(), emptyList(), messages = messages.toList())
 

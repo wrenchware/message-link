@@ -27,7 +27,7 @@ class ThreadLinesTest {
     private val sample = Person("person-1", "Sample Person", 0)
 
     private fun m(id: String, minutes: Long, chatId: String = google, sender: Person? = sample, outgoing: Boolean = false, status: Status? = null) =
-        Message(id, outgoing, sender, Service.GoogleMessages, Route.Rcs, Body.Text("Sample words"), nine.plusMinutes(minutes), status = status, chatId = chatId,
+        Message(id, outgoing, sender, Service.GoogleMessages, Route.Rcs, Body.Text("Sample words"), nine.plusMinutes(minutes).atZone(java.time.ZoneId.systemDefault()).toInstant(), status = status, chatId = chatId,
             sourceId = id)
 
     private fun chat(messages: List<Message>, fresh: Boolean = true) =

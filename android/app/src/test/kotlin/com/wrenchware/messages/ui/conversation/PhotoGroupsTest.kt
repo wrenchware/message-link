@@ -19,11 +19,11 @@ class PhotoGroupsTest {
 
     private fun photo(from: Person?, seconds: Long, caption: String? = null, video: Boolean = false, status: Status? = null, replyTo: String? = null,
         service: Service = Service.Messenger) =
-        Message("m${next++}", from == null, from, service, null, Body.Photo(1, caption, video = video), start.plusSeconds(seconds),
+        Message("m${next++}", from == null, from, service, null, Body.Photo(1, caption, video = video), start.plusSeconds(seconds).atZone(java.time.ZoneId.systemDefault()).toInstant(),
             status = status, replyTo = replyTo)
 
     private fun text(from: Person?, seconds: Long) =
-        Message("m${next++}", from == null, from, Service.Messenger, null, Body.Text("hi"), start.plusSeconds(seconds))
+        Message("m${next++}", from == null, from, Service.Messenger, null, Body.Text("hi"), start.plusSeconds(seconds).atZone(java.time.ZoneId.systemDefault()).toInstant())
 
     private fun sizes(messages: List<Message>) = photoRuns(messages).map { it.size }
 

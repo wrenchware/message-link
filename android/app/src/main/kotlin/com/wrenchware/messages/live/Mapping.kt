@@ -14,8 +14,6 @@ import com.wrenchware.messages.model.SharedLinks
 import com.wrenchware.messages.model.Status
 import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatSummary
-import java.time.LocalDateTime
-import java.time.ZoneId
 
 // How the server's records become what the screens draw (model/Inbox.kt), as the PC's view models read them.
 
@@ -154,7 +152,6 @@ fun messageOf(message: ChatMessage, chat: ChatSummary?, displayId: String = mess
         val id = senderId.ifEmpty { message.chatId }
         Person(id, name, tintOf(id), faceOf(message.chatId, id, listed?.avatarUrl))
     }
-    val time = LocalDateTime.ofInstant(message.timestamp, ZoneId.systemDefault())
     val attachment = message.attachments.firstOrNull()
     val text = message.text?.takeIf { it.isNotBlank() }
     val hermesLine = hermesLineOf(message)
@@ -206,7 +203,7 @@ fun messageOf(message: ChatMessage, chat: ChatSummary?, displayId: String = mess
         route = if (service != Service.GoogleMessages) null
             else routeOf(message.transport) ?: if (StandIns.isStandIn(message.id)) routeOf(chat?.expectedTransport) else null,
         body = body,
-        time = time,
+        at = message.timestamp,
         reactions = message.reactions.map { it.key },
         reactedBy = message.reactions.map { reactionBy(it, message, chat) },
         replyTo = message.replyToId,

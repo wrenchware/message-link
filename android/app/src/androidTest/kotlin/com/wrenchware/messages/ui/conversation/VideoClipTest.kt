@@ -104,7 +104,7 @@ class VideoClipTest {
         val opened = AtomicInteger()
         val message = com.wrenchware.messages.model.Message("video", true, null, com.wrenchware.messages.model.Service.GoogleMessages, null,
             com.wrenchware.messages.model.Body.Photo(0, picture = com.wrenchware.messages.model.Picture("sample-video",
-                com.wrenchware.messages.protocol.MessageAttachment(type = "video", mimeType = "video/mp4", id = "sample-video")), video = true), java.time.LocalDateTime.now())
+                com.wrenchware.messages.protocol.MessageAttachment(type = "video", mimeType = "video/mp4", id = "sample-video")), video = true), java.time.Instant.now())
         ActivityScenario.launch(ComponentActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> activity.setContent {
                 MaterialTheme {

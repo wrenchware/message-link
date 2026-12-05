@@ -47,7 +47,7 @@ fun ShareSheet(store: InboxStore, shared: InboxStore.Shared, onPick: (String) ->
     val words = query.trim()
     // Never a Hermes thread: nothing shared or forwarded reaches Hermes, so a share never hands what came from elsewhere to an assistant.
     val chats = store.chats.filter { !it.archived && !it.hermes && it.members.any { member -> member.blocked == null } && (words.isEmpty() || it.title.contains(words, true)) }
-        .sortedByDescending { it.lastTime }
+        .sortedByDescending { it.activity ?: java.time.Instant.MAX }
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = sheet, sheetState = rememberWholeSheetState()) {
         Text("Send to", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(start = Grid.margin + 8.dp))
         Text(

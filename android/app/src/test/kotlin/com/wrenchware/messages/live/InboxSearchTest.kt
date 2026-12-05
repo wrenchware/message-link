@@ -6,11 +6,10 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import java.time.Instant
-import java.time.LocalDateTime
 
 class InboxSearchTest {
     private fun message(id: String, body: Body, service: Service = Service.Messenger, chatId: String? = null) = Message(
-        id, false, null, service, null, body, LocalDateTime.of(2026, 10, 18, 10, 0), chatId = chatId)
+        id, false, null, service, null, body, java.time.Instant.parse("2026-10-18T10:00:00Z"), chatId = chatId)
     private fun chat(id: String = "messenger:a", messages: List<Message> = emptyList()) = Chat(id, "José Reed", emptyList(), listOf(Member(Service.Messenger, chatId = id)), messages = messages)
     private fun hit(id: String, chatId: String = "messenger:a") = SearchHit(ChatSummary(id = chatId, title = "Server name"),
         ChatMessage(id = id, chatId = chatId, text = "Café reservation", timestamp = Instant.parse("2026-10-17T12:00:00Z")))

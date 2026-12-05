@@ -1061,7 +1061,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
             val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays
             inView && (service == null || service in chat.services) && (q.isEmpty() || matcher.names(chat))
         }
-        return com.wrenchware.messages.live.InboxOrder.of(shown, filter.promoted) { com.wrenchware.messages.live.InboxOrder.Place(it.id, it.pinned, it.pinRank, it.activity) }
+        return com.wrenchware.messages.live.InboxOrder.of(shown, filter.promoted)
     }
 
     /** The conversation is on screen: the server's history for it is read, and it is marked read. */

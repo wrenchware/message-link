@@ -5,11 +5,10 @@ import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.MessageAttachment
 import org.junit.Assert.*
 import org.junit.Test
-import java.time.LocalDateTime
 
 class AlbumCopiesTest {
     private fun copy(id: String, pending: String? = null) = ChatMessage(id = id, chatId = "messenger:sample", isOutgoing = true, pendingId = pending)
-    private fun part(id: String) = Message(id, true, null, Service.Messenger, null, Body.Photo(0), LocalDateTime.of(2026, 10, 22, 12, 0))
+    private fun part(id: String) = Message(id, true, null, Service.Messenger, null, Body.Photo(0), java.time.Instant.parse("2026-10-22T12:00:00Z"))
 
     @Test fun receiptOrderWinsOverArrivalOrderAndPendingIdsCount() {
         val one = copy("real-one", "pending-one")

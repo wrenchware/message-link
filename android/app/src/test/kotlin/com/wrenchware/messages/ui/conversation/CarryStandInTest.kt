@@ -12,7 +12,7 @@ import java.time.LocalDateTime
 class CarryStandInTest {
     private val at = LocalDateTime.of(2026, 10, 27, 21, 0)
     private fun m(id: String, seconds: Long, outgoing: Boolean = false) =
-        Message(id, outgoing, null, Service.GoogleMessages, null, Body.Text("Sample"), at.plusSeconds(seconds))
+        Message(id, outgoing, null, Service.GoogleMessages, null, Body.Text("Sample"), at.plusSeconds(seconds).atZone(java.time.ZoneId.systemDefault()).toInstant())
 
     @Test fun theMessageThatReplacesTheStandInTakesItsRow() {
         val standIn = arrayOfNulls<Message>(1)

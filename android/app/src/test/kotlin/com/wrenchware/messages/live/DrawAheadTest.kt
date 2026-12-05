@@ -6,7 +6,7 @@ import org.junit.Test
 import java.time.LocalDateTime
 
 class DrawAheadTest {
-    private fun row(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text(id), LocalDateTime.of(2026, 10, 22, 12, 0))
+    private fun row(id: String) = Message(id, true, null, Service.Messenger, null, Body.Text(id), java.time.Instant.parse("2026-10-22T12:00:00Z"))
     private fun chat(vararg rows: Message) = Chat("chat", "Sample", emptyList(), emptyList(), messages = rows.toList())
 
     @Test fun twoQuickSendsSurviveAnUnrelatedInboxUpdate() {

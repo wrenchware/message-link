@@ -14,7 +14,7 @@ class ReactionsSheetTest {
     private val kim = Person("kim", "Kim", 0)
 
     private fun message(reactions: List<String>, by: List<ReactionBy>, id: String = "m") =
-        Message(id, false, sam, Service.Messenger, null, Body.Text("hi"), LocalDateTime.of(2026, 11, 1, 12, 0), reactions = reactions, reactedBy = by)
+        Message(id, false, sam, Service.Messenger, null, Body.Text("hi"), LocalDateTime.of(2026, 11, 1, 12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant(), reactions = reactions, reactedBy = by)
 
     @Test fun thisAccountComesFirst() {
         val rows = reactionRows(listOf(message(listOf("👍", "❤️"), listOf(ReactionBy("👍", sam), ReactionBy("❤️", null)))))

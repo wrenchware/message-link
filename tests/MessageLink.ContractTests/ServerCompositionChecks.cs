@@ -275,6 +275,13 @@ internal static class ServerCompositionChecks
                 Check(host.Identity is SpaceIdentity space && Holds(space, shared.Space), name + ": the shared rows are not filed under the space key");
                 Check(host.StatePublisher.Latest?.State.Limits is { FiresScheduled: true, Repeats: true }, name + ": the state does not say the server fires scheduled sends and keeps repeats");
             }
+            // Each real server loads its schedule as it starts, with no command asked, so a message kept from before a
+            // restart fires at its time. The sample's own seed asks a command, which loads it anyway.
+            foreach (var (name, host) in new[] { ("windows", windows.Host), ("linux", linux.Composed.Host) })
+            {
+                var engine = Reachable<ScheduledSendEngine>(host.Scheduled).Single();
+                await Until(() => Task.FromResult(Field<bool>(engine, "loaded")), name + "'s schedule to load at the start");
+            }
         }
         finally
         {

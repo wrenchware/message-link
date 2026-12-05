@@ -43,9 +43,8 @@ public interface IServerIdentity
 
     /// <summary>
     /// A sign-in finished or a service was added or removed here: the identity is read again now rather than at the
-    /// host's next look. On a server this drops what the Google profile had kept; in a client it asks the server to, and
-    /// returns once this client's answer has caught up (or a short wait has passed). A server that follows its own files
-    /// also does this by itself, so a failure here only costs the wait.
+    /// host's next look. On a server this drops what the Google profile had kept. In a client it does nothing: the server
+    /// follows its own files and pushes what it reads.
     /// </summary>
     Task RefreshAsync(CancellationToken cancellationToken = default);
 

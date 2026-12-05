@@ -28,6 +28,6 @@ internal sealed partial class ProtocolSeams
         // in this PC's media.db (ClientVideoStills).
         // Only for a server on the network: the server on this PC makes its stills itself, and asking it for the clip would copy it once more for nothing.
         var stills = remote ? ClientVideoStills.Create(provider.GetService<IVideoFrameExtractor>(), protector, serverId, AppLog.Write) : null;
-        return Over(link.Client, link.State, protector, provider.GetRequiredService<PrivateReading>(), null, link: link, serverId: serverId, stills: stills);
+        return Over(link.Client, link.State, protector, provider.GetRequiredService<PrivateReading>(), link: link, serverId: serverId, stills: stills);
     }
 }

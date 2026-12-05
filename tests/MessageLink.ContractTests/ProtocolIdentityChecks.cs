@@ -389,18 +389,12 @@ internal static class ProtocolIdentityChecks
             Check(new ServerIdentityPort(profile, () => GoogleSessionProfile.HasSavedSession, () => null, () => [], _ => Task.FromResult<IReadOnlyList<string>>([])).GooglePaired);
             protector.Failing = false;
 
-            // Loopback: the window's sign-in has the host read it again at once, and its client has the new key when
-            // that returns.
+            // A sign-in has the host read the identity again at once, and its client hears the new key from the state.
             File.Delete(KeptFile);
             profile.Invalidate();
             var hosted = new ServerIdentityPort(profile, () => GoogleSessionProfile.HasSavedSession, () => null, () => [], _ => Task.FromResult<IReadOnlyList<string>>([]));
             using var rig = new ProtocolStateChecks.Rig(identity: hosted);
-            using var client = new StateIdentity(rig.Cache, refresh: async token =>
-            {
-                await hosted.RefreshAsync(token);
-                await Task.Run(() => rig.Publisher.Refresh(), token);
-                return rig.Publisher.Latest?.State.Identity;
-            });
+            using var client = new StateIdentity(rig.Cache);
             using var stop = new CancellationTokenSource();
             var running = rig.Feed.RunAsync(new ProtocolStateChecks.Receiver().Receive, stop.Token);
             await Until(() => rig.Cache.HasState, "the first state");
@@ -411,10 +405,10 @@ internal static class ProtocolIdentityChecks
             // here), as before the sign-in returns.
             await WriteSession("device-two", "account-b", 9);
             Check(!rig.Publisher.Refresh() && (await client.ReadAsync()).LocalKey == KeyOf("device-one"), "the test would pass without a refresh");
-            await Within(client.RefreshAsync());
-            Check((await client.ReadAsync()).LocalKey == KeyOf("device-two"), "the client still has the old key after the refresh");
+            await Within(hosted.RefreshAsync());
+            Check(rig.Publisher.Refresh(), "the host's refresh changed nothing it publishes");
+            await Until(async () => (await client.ReadAsync()).LocalKey == KeyOf("device-two"), "the client to hear the new key");
             Check(await new IdentityAccessTokens(client).GetAsync() == KeyOf("device-two"));
-            // Over a real pipe the change notice can land a moment after the refresh returns.
             await Until(() => Volatile.Read(ref heard) >= 1, "the change being heard");
             Check(Volatile.Read(ref heard) == 1, "the change was heard more than once");
             stop.Cancel();
@@ -453,9 +447,6 @@ internal static class ProtocolIdentityChecks
             && !Regex.Replace(Source("src/MessageLink.App/MainWindow.GoogleVoice.cs"), "//[^\\r\\n]*", "").Contains("is GoogleSessionProfile", StringComparison.Ordinal)
             && !Source("src/MessageLink.App/MainWindow.GoogleVoice.cs").Contains("GoogleSessionProfile profile", StringComparison.Ordinal), "the window invalidates a store it no longer holds");
         Check(!File.Exists(Path.Combine(root, "src", "MessageLink.App", "MainWindow.GoogleSignIn.cs")));
-        // No server is in this process to refresh at once: the client of a server relies on the server following its
-        // own files.
-        Check(AppSource.Seams(root).Contains("provider.GetRequiredService<PrivateReading>(), null, link: link", StringComparison.Ordinal) && !AppSource.Seams(root).Contains("host.RefreshIdentityAsync", StringComparison.Ordinal));
         var authentication = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs");
         Check(authentication.IndexOf("await CommitSessionAsync(encrypted);", StringComparison.Ordinal) is var commit and > 0
             && authentication.IndexOf("if (tokens is GoogleSessionProfile profile) profile.Invalidate();", StringComparison.Ordinal) > commit, "the backend does not invalidate the profile after it replaces the session");

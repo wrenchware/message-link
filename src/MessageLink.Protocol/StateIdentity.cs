@@ -70,23 +70,16 @@ public sealed class StateIdentity : IServerIdentity, IDisposable
     private readonly LastKnownIdentity? memory;
     private readonly Action<string>? log;
     private readonly Task<ServerIdentity?> remembered;
-    private readonly Func<CancellationToken, Task<ServerIdentity?>>? refresh;
     private readonly object gate = new();
     private ServerIdentity? seen;
     private ServerIdentity? pending;
     private bool writing, disposed;
 
-    /// <param name="refresh">
-    /// Asks the server to read the identity again now and to publish it, returning what it will say (or none). A server
-    /// in this process gives it; a client with none relies on the server following its own files, which it does within
-    /// its next look.
-    /// </param>
-    public StateIdentity(ServerStateCache cache, LastKnownIdentity? memory = null, Action<string>? log = null, Func<CancellationToken, Task<ServerIdentity?>>? refresh = null)
+    public StateIdentity(ServerStateCache cache, LastKnownIdentity? memory = null, Action<string>? log = null)
     {
         this.cache = cache;
         this.memory = memory;
         this.log = log;
-        this.refresh = refresh;
         // On the pool, so that waiting for it from an interface thread (GooglePaired) cannot wait on that thread.
         remembered = memory is null ? Task.FromResult<ServerIdentity?>(null) : Task.Run(() => memory.LoadAsync());
         cache.IdentityChanged += Arrived;
@@ -103,27 +96,8 @@ public sealed class StateIdentity : IServerIdentity, IDisposable
 
     public event EventHandler? Changed;
 
-    public async Task RefreshAsync(CancellationToken cancellationToken = default)
-    {
-        if (refresh is null) return;
-        ServerIdentity? expected;
-        try { expected = await refresh(cancellationToken); }
-        catch (Exception) when (!cancellationToken.IsCancellationRequested) { return; }
-        if (expected is null) return;
-        // The server has published it; this client's cache has it once the state's frame has been read, a moment later.
-        var wanted = JsonSerializer.Serialize(expected, ProtocolJson.Options);
-        bool Reached() => Known() is { } known && string.Equals(JsonSerializer.Serialize(known, ProtocolJson.Options), wanted, StringComparison.Ordinal);
-        if (Reached()) return;
-        var caughtUp = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void Heard(object? sender, ServerIdentity identity) { if (Reached()) caughtUp.TrySetResult(); }
-        cache.IdentityChanged += Heard;
-        try
-        {
-            if (!Reached()) await caughtUp.Task.WaitAsync(TimeSpan.FromSeconds(2), cancellationToken);
-        }
-        catch (TimeoutException) { /* the state arrives on its own */ }
-        finally { cache.IdentityChanged -= Heard; }
-    }
+    /// <summary>Nothing to ask: the server follows its own files and pushes the identity it reads.</summary>
+    public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
 
     // The newest the server has said, in this run.
     private ServerIdentity? Known()

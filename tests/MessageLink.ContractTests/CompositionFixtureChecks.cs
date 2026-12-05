@@ -144,7 +144,7 @@ internal static class CompositionFixtureChecks
             collection.AddSingleton<PrivateReading>();
             collection.AddSingleton<IUiDispatcher, ProtocolLocalChecks.Dispatcher>();
             collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(root, "media.db"), sp.GetRequiredService<IStateProtector>()));
-            var composed = ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, cache, sp.GetRequiredService<IStateProtector>(), sp.GetRequiredService<PrivateReading>(), null,
+            var composed = ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, cache, sp.GetRequiredService<IStateProtector>(), sp.GetRequiredService<PrivateReading>(),
                 serverId: serverId));
             return new(composed, collection.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }));
         }
@@ -202,7 +202,7 @@ internal static class CompositionFixtureChecks
         var protector = new ClientProtector();
         using var client = new ProtocolClient(Offline.Connect, "0.0.0-test");
         var server = Container(collection => ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, new ServerStateCache(), sp.GetRequiredService<IStateProtector>(),
-            sp.GetRequiredService<PrivateReading>(), null, serverId: "disposal")));
+            sp.GetRequiredService<PrivateReading>(), serverId: "disposal")));
         var replica = await ReleasedAsync(server.Client, server.Provider, server.Services, composed => [composed.Replica, composed.ReplicaChatPreferences, composed.ReplicaContactNames,
             composed.ReplicaChatSnoozes, composed.Followers, composed.Scheduled, composed.Repeats, composed.ListFollower, composed.SavedMessages, composed.Outbox, composed.SendLater]);
         var sample = Container(MessageLink.App.SampleConversations.Configure);

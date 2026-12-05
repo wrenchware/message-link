@@ -56,12 +56,10 @@ internal sealed partial class ProtocolSeams : IDisposable
     public MessageLink.Storage.MediaDiskCache? StillsCache { get; private init; }
 
     /// <summary>
-    /// The client half over any connection. <paramref name="refreshServer"/> asks a server in this process to read the identity again at once; a client of
-    /// another process gives none and relies on the host following its own files and refreshing itself when a sign-in ends.
+    /// The client half over any connection. The host follows its own files and refreshes the identity itself when a sign-in ends.
     /// </summary>
     public static ProtocolSeams Over(ProtocolClient client, ServerStateCache state, IStateProtector protector, PrivateReading reading,
-        Func<CancellationToken, Task<ServerIdentity?>>? refreshServer, LocalLink? link = null, string? serverId = null,
-        ClientVideoStills? stills = null)
+        LocalLink? link = null, string? serverId = null, ClientVideoStills? stills = null)
     {
         var messaging = new MessagingProxy(client, state, log: AppLog.Write);
         // A picture the window itself drafted is the client's own (DraftMediaStore), so it answers for that before the server is asked. So is a
@@ -69,9 +67,7 @@ internal sealed partial class ProtocolSeams : IDisposable
         var media = new MediaProxy(client, state, attachment => DraftMediaStore.TryRead(attachment.SourceUrl, out _),
             draftBytes: attachment => DraftMediaStore.TryRead(attachment.SourceUrl, out var bytes) ? bytes : null, stills: stills is null ? null : stills.Answer);
         // The first frame draws from this PC's memory of the last identity, never from the server's first state.
-        var identity = new StateIdentity(state, new LastKnownIdentity(ClientLayout.WindowIdentity(AppPaths.DataRoot), protector), AppLog.Write,
-            // A sign-in the window just saw finish reaches a host in this process through its own port, not by waiting for the host's next look.
-            refreshServer);
+        var identity = new StateIdentity(state, new LastKnownIdentity(ClientLayout.WindowIdentity(AppPaths.DataRoot), protector), AppLog.Write);
         return new ProtocolSeams(client, link, state, messaging, ClientPorts.Over(client, state, messaging, media, identity), identity,
             // What the server acts on and only this client knows, stated to it (client.state): once now, and whenever one of the four changes.
             new ClientStateWiring(client, reading)) { ServerId = serverId ?? ReplicatedStateStore.LocalServer, StillsCache = stills?.Cache };

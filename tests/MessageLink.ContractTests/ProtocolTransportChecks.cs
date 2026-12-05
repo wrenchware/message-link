@@ -238,7 +238,7 @@ internal static class ProtocolTransportChecks
             var client = Protocol.Client;
             if (seamed)
             {
-                Seams = ProtocolSeams.Over(client, State, new ClientProtector(), new MessageLink.Presentation.Services.PrivateReading(), null);
+                Seams = ProtocolSeams.Over(client, State, new ClientProtector(), new MessageLink.Presentation.Services.PrivateReading());
                 // The port set's own proxies, under the types the fixture's callers read.
                 var ports = Seams.Ports;
                 Messaging = Seams.Messaging; Directory = (DirectoryProxy)ports.Contacts; Media = (MediaProxy)ports.MediaReader;

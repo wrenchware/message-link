@@ -399,7 +399,7 @@ internal static class ProtocolLocalChecks
         await server.ListenAsync();
         using var linked = new Linked(server);
         var reading = new PrivateReading();
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), reading, null, link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), reading, link: linked.Link);
         Check(ReferenceEquals(seams.Client, linked.Link.Client) && ReferenceEquals(seams.Link, linked.Link) && ReferenceEquals(seams.State, linked.Link.State));
         linked.Link.Begin();
         await Within(linked.Link.Ready);
@@ -699,7 +699,7 @@ internal static class ProtocolLocalChecks
         await using var server = new Server(version: "9.9.9");
         await server.ListenAsync();
         using var linked = new Linked(server, _ => throw new InvalidOperationException("a server of another version was replaced by starting one"), version: "0.0.0-test");
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), null, link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
         linked.Link.Begin();
         await Within(linked.Link.Ready);
         Check(linked.Link.Client.Refused && !linked.Link.Client.IsConnected && !linked.Link.State.HasState, "a server of another version was accepted");
@@ -761,7 +761,7 @@ internal static class ProtocolLocalChecks
         // The state is the server's to say; the cache has none until it does, and answers every question the
         // conservative way.
         using var linked = new Linked(server);
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), null, link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
         Check(!linked.Link.Ready.IsCompleted && !linked.Link.State.HasState && !seams.State.AnyConnected && !seams.Ports.MessengerAccount.State.Saved);
         // A connection lost before any state is not a state.
         linked.Link.State.MarkLost();
@@ -870,7 +870,7 @@ internal static class ProtocolLocalChecks
         // composition gives it, and the carried list and its reconcile made over that connection as the composed client
         // makes them (SendLater): a wrong wiring there fails this check.
         using var linked = new Linked(server);
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), null, link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
         var sender = new KnowsEverything();
         using var nowOutbox = new Outbox(sender, outcomes: linked.Link.Client, dispatcher: new Dispatcher());
         using var sendLater = new SendLater(nowOutbox, sender, state: state, dispatcher: new Dispatcher(), connection: linked.Link.Client);
@@ -932,7 +932,7 @@ internal static class ProtocolLocalChecks
         ClientPortRegistrations.AddLocal(collection, sp =>
         {
             var link = new LocalLink(server.Connector, "0.0.0-test", lines.Add, () => new ServerLaunch(false, "missing"), () => TimeSpan.Zero, QuickReconnect);
-            return ProtocolSeams.Over(link.Client, link.State, sp.GetRequiredService<IStateProtector>(), sp.GetRequiredService<PrivateReading>(), null, link: link);
+            return ProtocolSeams.Over(link.Client, link.State, sp.GetRequiredService<IStateProtector>(), sp.GetRequiredService<PrivateReading>(), link: link);
         });
         var backends = typeof(BackendServices).Assembly;
         // Not by what is asked for but by what is registered and what it makes: no service type, implementation type or

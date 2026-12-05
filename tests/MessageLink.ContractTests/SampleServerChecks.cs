@@ -302,7 +302,11 @@ internal static class SampleServerChecks
         Check((await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(chat)))).UnreadCount == 0);
         var archived = await Within(client.MutateAsync<ChatSetParams, ChatSummary>(ProtocolMethods.ChatsSet, new(ProtocolClient.NewOperationId(), chat, ChatSetting.Archived, true)));
         Check(archived.IsArchived);
-        Console.WriteLine("PASS The sample server marks a conversation read and archives one when asked");
+        // A message arriving in it returns it to the inbox, through the incoming unarchive every server assembles.
+        Check(run.Host.Provider.Arrive(chat, "Call me back") is not null, "the arrival");
+        await Until(async () => !(await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(chat)))).IsArchived,
+            "the server to return the conversation to the inbox");
+        Console.WriteLine("PASS The sample server marks a conversation read, archives one when asked, and returns it to the inbox when a message arrives");
     }
 
     private static async Task PicturesAsync(Run run)

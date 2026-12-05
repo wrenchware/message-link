@@ -152,9 +152,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// something will connect it again by itself, and gave up when nothing will. A later question is not asked once an
     /// earlier one answers.
     /// </summary>
-    public static AccountHealth Health(bool connected, bool saved, Func<string?> waitsOnSignIn, Func<bool> retrying) =>
+    public static AccountHealth Health(bool connected, Func<bool> saved, Func<string?> waitsOnSignIn, Func<bool> retrying) =>
         connected ? AccountHealth.Connected
-        : !saved ? AccountHealth.NotSetUp
+        : !saved() ? AccountHealth.NotSetUp
         : waitsOnSignIn() is { } reason ? AccountHealth.WaitsOnSignIn(reason)
         : retrying() ? AccountHealth.Reconnecting
         : AccountHealth.GaveUp;
@@ -162,7 +162,6 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     // The lock a connect holds while it replaces the helper, and a restart while it decides to.
 
     public Task EnterAsync(CancellationToken cancellationToken = default) => startLock.WaitAsync(cancellationToken);
-    public Task<bool> TryEnterAsync(TimeSpan patience) => startLock.WaitAsync(patience);
     public bool TryEnter() => startLock.Wait(0);
     public void Leave() => startLock.Release();
     /// <summary>Whether a connect (or anything else that replaces the helper) holds the lock now.</summary>

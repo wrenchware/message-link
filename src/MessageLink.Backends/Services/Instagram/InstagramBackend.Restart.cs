@@ -128,7 +128,7 @@ internal sealed partial class InstagramBackend
     private string? Refusal() => Helper.RefuseRestart(store.HasSession, recovering: helper is null && reconnectComing);
 
     // The account's health beside its helper.
-    internal AccountHealth Health => HelperSlot.Health(IsConnected, HasSavedSession, SignInStop,
+    internal AccountHealth Health => HelperSlot.Health(IsConnected, () => HasSavedSession, SignInStop,
         () => InstagramWaiting.Waits(helper is not null, reconnectComing, Helper.IsClosing, null));
 
     // Why only a new sign-in brings the account back, or null. A refusal kept across runs (HeldCode) still says why after

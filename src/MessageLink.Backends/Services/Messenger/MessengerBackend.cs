@@ -505,7 +505,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     internal void RestoreGaveUp() => restoreGaveUp = true;
 
     // The account's health beside its helper: connected, stopped for a sign-in, out of recoveries, or getting back.
-    internal AccountHealth Health => HelperSlot.Health(IsConnected, SessionSaved, () => signInStop,
+    internal AccountHealth Health => HelperSlot.Health(IsConnected, () => SessionSaved, () => signInStop,
         () => helper is not null || !restoreGaveUp && Volatile.Read(ref restarts) <= 3);
     // When the current helper finished connecting, in UTC ticks; 0 while it has not. A helper that dies before it was
     // ever ready has earned nothing back: measured from the last connect instead, every stop during a connect would

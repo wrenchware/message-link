@@ -138,7 +138,7 @@ internal static class HelperSlotChecks
 
         // The lock a connect holds while it replaces the helper.
         var locked = Messenger(helpers);
-        Check(!locked.Entered && locked.TryEnter() && locked.Entered && !locked.TryEnter() && !await locked.TryEnterAsync(TimeSpan.FromMilliseconds(20)));
+        Check(!locked.Entered && locked.TryEnter() && locked.Entered && !locked.TryEnter());
         locked.Leave();
         Check(!locked.Entered);
         Console.WriteLine("PASS A helper slot is down until its current helper is marked ready, down again once it is let go, never ready for another helper, and closing is a latch beside that state");
@@ -169,12 +169,12 @@ internal static class HelperSlotChecks
     private static void Health()
     {
         static string Never() => throw new InvalidOperationException("asked after an earlier answer");
-        Check(HelperSlot.Health(connected: true, saved: false, Never, () => Never() is null) == AccountHealth.Connected);
-        Check(HelperSlot.Health(connected: false, saved: false, Never, () => Never() is null) == AccountHealth.NotSetUp);
-        Check(HelperSlot.Health(connected: false, saved: true, () => AccountHealthReasons.SignedOut, () => Never() is null)
+        Check(HelperSlot.Health(connected: true, saved: () => Never() is null, Never, () => Never() is null) == AccountHealth.Connected);
+        Check(HelperSlot.Health(connected: false, saved: () => false, Never, () => Never() is null) == AccountHealth.NotSetUp);
+        Check(HelperSlot.Health(connected: false, saved: () => true, () => AccountHealthReasons.SignedOut, () => Never() is null)
             == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut));
-        Check(HelperSlot.Health(connected: false, saved: true, () => null, () => true) == AccountHealth.Reconnecting);
-        Check(HelperSlot.Health(connected: false, saved: true, () => null, () => false) == AccountHealth.GaveUp);
+        Check(HelperSlot.Health(connected: false, saved: () => true, () => null, () => true) == AccountHealth.Reconnecting);
+        Check(HelperSlot.Health(connected: false, saved: () => true, () => null, () => false) == AccountHealth.GaveUp);
         Console.WriteLine("PASS An account's health is connected, not set up, waiting on a sign-in, reconnecting or gave up, asked in that order");
     }
 

@@ -19,6 +19,8 @@ import java.util.concurrent.atomic.AtomicInteger
 /** The emulator's camera only, in an isolated activity: no server, saved conversation or picked media. */
 @RunWith(AndroidJUnit4::class)
 class CameraScreenTest {
+    /** A clip limit large enough that no test recording reaches it: Video is offered only with a limit. */
+    private val clipLimitForTests = 100L * 1024 * 1024
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)
 
@@ -29,7 +31,7 @@ class CameraScreenTest {
             scenario.onActivity { activity ->
                 access = CameraAccess(activity).also { it.answered(false) }
                 activity.setContent {
-                    MaterialTheme { CameraScreen(false, access!!, null, null, false, onShot = {}, onNotice = {}, onAllPhotos = {}, done = 0, onDismiss = {}) }
+                    MaterialTheme { CameraScreen(null, access!!, null, null, false, onShot = {}, onNotice = {}, onAllPhotos = {}, done = 0, onDismiss = {}) }
                 }
             }
             val settings = device.wait(Until.findObject(By.res("gallery.settings")), 10_000)
@@ -69,7 +71,7 @@ class CameraScreenTest {
                 MaterialTheme {
                     val show = androidx.compose.runtime.remember { mutableStateOf(true) }
                     val access = rememberCameraAccess()
-                    if (show.value) CameraScreen(video, access, null, null, false,
+                    if (show.value) CameraScreen(if (video) clipLimitForTests else null, access, null, null, false,
                         onShot = { shots.incrementAndGet() }, onNotice = {}, onAllPhotos = {}, done = 0,
                         onDismiss = { closed.incrementAndGet(); show.value = false })
                 }

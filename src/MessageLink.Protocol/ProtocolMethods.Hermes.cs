@@ -48,7 +48,7 @@ public sealed record RepeatCancelParams(string ClientOpId, string Id) : Mutation
 
 /// <summary>Status: <c>done</c>, or <c>refused</c> with a sentence for a person (not a Hermes thread, too many, an
 /// empty prompt).</summary>
-public sealed record RepeatAnswer(string Status, string? Id = null, string? Message = null, DateTimeOffset? NextDue = null);
+public sealed record RepeatAnswer(string Status, string? Id = null, Sentence? Message = null, DateTimeOffset? NextDue = null);
 
 public static class RepeatStatuses
 {

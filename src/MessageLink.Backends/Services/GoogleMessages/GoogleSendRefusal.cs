@@ -10,6 +10,15 @@ namespace MessageLink.App.Services.GoogleMessages;
 /// </summary>
 internal static class GoogleSendRefusal
 {
+    /// <summary>The helper's answer to <c>ui.sendPermission</c> (send.go) in the app's words: its reason is matched as a send's
+    /// is, never read as a sentence. Null (an answer that can't be read) is a refusal.</summary>
+    public static SendPermission Permission(HelperPermission? said) => said is null
+        ? new(false, $"Couldn't verify Google Messages send permission.")
+        : new(said.Allowed, said.Allowed ? Sentence.Of("") : Of(said.Reason), said.MaxTextLength);
+
+    /// <summary>The helper's <c>sendPermission</c> as it sends it.</summary>
+    public sealed record HelperPermission(bool Allowed, string? Reason, int? MaxTextLength);
+
     public static Sentence Of(string? said) => Known(said) ?? Sentence.Of("Google Messages rejected the message. Check the conversation before trying again.");
 
     public static Sentence? Known(string? said) => said switch

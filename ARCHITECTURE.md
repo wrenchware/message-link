@@ -93,7 +93,9 @@ project file.
 
 **Invariant:** an exception's message never reaches the wire. An error or a refusal carries a `Sentence` (Core), which
 only an interpolated string of numbers, services, contacts and other sentences, or a constant, can make, so the build
-refuses one made from a string held in a variable (CA1857). `ProtocolPrivateTextChecks` holds it over every
+refuses one made from a string held in a variable (CA1857). CA1857 checks calls as written, so code must not call
+`AppendLiteral` itself or pass `Sentence.Of` as a method group. An `account_failed` error carries a `CodeWord` instead,
+whose shape leaves no room for a path or a phone number. `ProtocolPrivateTextChecks` holds the rule over every
 transport.
 
 **Invariant:** enums travel as strings. Enforced by `ProtocolJson`, whose enum converter refuses integer values.

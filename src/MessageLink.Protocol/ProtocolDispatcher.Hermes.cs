@@ -15,9 +15,10 @@ public sealed partial class ProtocolDispatcher
             AccountMutation<IHermesAccount, HermesConfigureParams, Done>(s => s.HermesAccount, async (port, p, ct) =>
             {
                 try { await port.ConfigureAsync(p.Address, p.Profiles ?? [], ct).ConfigureAwait(false); }
-                catch (RefusedException refused)
+                // Hermes's own refusal says its words; any other argument check keeps its code, in the fixed words.
+                catch (ArgumentException refused)
                 {
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Sentence));
+                    throw refused is RefusedException own ? new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, own.Sentence)) : Invalid();
                 }
                 return new Done();
             }));
@@ -34,9 +35,10 @@ public sealed partial class ProtocolDispatcher
                 if (!HermesIds.Owns(p.ChatId) || HermesIds.ProfileOf(p.MessageId) != HermesIds.ProfileOf(p.ChatId))
                     throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"That isn't a Hermes conversation."));
                 try { return new HermesApprovalAnswer(await port.AnswerApprovalAsync(p.ChatId, p.MessageId, p.Approve, ct).ConfigureAwait(false)); }
-                catch (RefusedException refused)
+                // Hermes's own refusal says its words; any other argument check keeps its code, in the fixed words.
+                catch (ArgumentException refused)
                 {
-                    throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, refused.Sentence));
+                    throw refused is RefusedException own ? new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, own.Sentence)) : Invalid();
                 }
             });
         routes[ProtocolMethods.RepeatsCreate] = Mutation<IRepeatCommands, RepeatCreateParams, RepeatAnswer>(s => s.Repeats, (port, p, ct) => port.CreateAsync(p, ct));

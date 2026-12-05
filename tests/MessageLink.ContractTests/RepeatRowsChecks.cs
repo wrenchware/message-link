@@ -70,7 +70,7 @@ internal static class RepeatRowsChecks
         Check(await link.CreateAsync(Research, "Morning brief", RepeatRule.Weekdays, 7 * 60) == new RepeatResult(RepeatOutcome.Done, NextDue: due)
             && commands.Created.Single() is { ChatId: Research, Text: "Morning brief", Days: RepeatRule.Weekdays, Minute: 420 }, "a create");
         Check(await link.CancelAsync("repeat-1") is { Outcome: RepeatOutcome.Done } && commands.Cancelled.Single().Id == "repeat-1", "a cancel");
-        commands.Next = () => new RepeatAnswer(RepeatStatuses.Refused, Message: "You can have up to 20 repeats.");
+        commands.Next = () => new RepeatAnswer(RepeatStatuses.Refused, Message: $"You can have up to 20 repeats.");
         Check(await link.CancelAsync("repeat-1") == new RepeatResult(RepeatOutcome.Refused, "You can have up to 20 repeats."), "the server's refusal");
         commands.Next = () => new RepeatAnswer(RepeatStatuses.Refused);
         Check(await link.CancelAsync("repeat-1") == new RepeatResult(RepeatOutcome.Refused), "a refusal without words");

@@ -749,7 +749,8 @@ internal static class ProtocolAccountChecks
             var failure = await Catch(() => proxy.ConnectAsync(Cookies("m")));
             Check(failure is SendException { OutcomeUnknown: true } && !failure.Message.Contains(text.Length > 3 ? text : "\0", StringComparison.Ordinal), "'" + text + "' crossed as " + failure);
         }
-        Check(ProtocolDispatcher.IsCodeWord("login_failed") && ProtocolDispatcher.IsCodeWord("a") && !ProtocolDispatcher.IsCodeWord(null) && !ProtocolDispatcher.IsCodeWord("A") && !ProtocolDispatcher.IsCodeWord("a-b"));
+        Check(ProtocolDispatcher.IsCodeWord("login_failed") && ProtocolDispatcher.IsCodeWord("a") && !ProtocolDispatcher.IsCodeWord(null) && !ProtocolDispatcher.IsCodeWord("A") && !ProtocolDispatcher.IsCodeWord("a-b")
+            && ProtocolDispatcher.IsCodeWord("win32_12345") && !ProtocolDispatcher.IsCodeWord("customer_5550100"), "a phone number crossed as a code word");
         // A peer that sends the code with something else in it is not believed.
         Check(ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, $"login_failed")) is InvalidOperationException { Message: "login_failed" }
             && ProtocolErrors.ToException(new ProtocolError(ProtocolErrorCodes.AccountFailed, $"Not a word.")) is ProtocolException && ProtocolErrors.IsKnown(ProtocolErrorCodes.AccountFailed));

@@ -57,10 +57,10 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
     {
         var text = request.Text?.Trim() ?? "";
         var rule = new RepeatRule(request.Days, request.Minute);
-        if (!HermesIds.Owns(request.ChatId) || !prompts.Accepts(request.ChatId)) return Refused("Repeats are for Hermes conversations.");
-        if (text.Length == 0) return Refused("Enter what to ask.");
-        if (text.Length > MaxPromptLength) return Refused("That prompt is too long.");
-        if (!rule.Valid) return Refused("Choose at least one day and a time.");
+        if (!HermesIds.Owns(request.ChatId) || !prompts.Accepts(request.ChatId)) return Refused($"Repeats are for Hermes conversations.");
+        if (text.Length == 0) return Refused($"Enter what to ask.");
+        if (text.Length > MaxPromptLength) return Refused($"That prompt is too long.");
+        if (!rule.Valid) return Refused($"Choose at least one day and a time.");
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -91,7 +91,7 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
         finally { gate.Release(); }
     }
 
-    private static RepeatAnswer Refused(string words) => new(RepeatStatuses.Refused, Message: words);
+    private static RepeatAnswer Refused(Sentence words) => new(RepeatStatuses.Refused, Message: words);
 
     private void Wake() => Interlocked.Exchange(ref wake, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
 

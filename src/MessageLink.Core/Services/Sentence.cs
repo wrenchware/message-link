@@ -16,7 +16,8 @@ namespace MessageLink.Core.Services;
 /// <remarks>
 /// A literal goes to a parameter of this type as <c>$"..."</c>. In a conditional or a switch arm, where an
 /// interpolated string would be read as a plain string, a constant goes in as <see cref="Of"/> and a formatted one as
-/// <c>(Sentence)$"..."</c>.
+/// <c>(Sentence)$"..."</c>. The build checks calls as written, so code never calls <see cref="AppendLiteral"/> itself or
+/// passes <see cref="Of"/> as a method group, which would get a variable past it.
 /// </remarks>
 [InterpolatedStringHandler]
 [JsonConverter(typeof(WireConverter))]

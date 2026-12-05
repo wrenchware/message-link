@@ -46,6 +46,16 @@ internal static class GoogleDefaultSmsFrequentChecks
         Check(state.Forget() && state.IsDefault is null && !state.Forget());
         Pass("the default says nothing; a send refused for it is the same answer; a new pairing starts over unknown");
 
+        // The helper's send permission says why in its own words, which reach a person only as the app's same words.
+        GoogleSendRefusal.HelperPermission Said(string json) => JsonSerializer.Deserialize<GoogleSendRefusal.HelperPermission>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true })!;
+        Check(GoogleSendRefusal.Permission(Said("""{"allowed":false,"reason":"This conversation is read-only.","maxTextLength":65536}""")) is { Allowed: false, MaxTextLength: 65536 } readOnly
+            && readOnly.Reason.Text == "This conversation is read-only.");
+        Check(GoogleSendRefusal.Permission(Said("""{"allowed":false,"reason":"C:\\Users\\someone\\state.db for +1 555 0100"}""")).Reason.Text
+            == "Google Messages rejected the message. Check the conversation before trying again.");
+        Check(GoogleSendRefusal.Permission(Said("""{"allowed":true,"reason":"anything","maxTextLength":65536}""")) is { Allowed: true, MaxTextLength: 65536 } allowed && allowed.Reason.Text == "");
+        Check(GoogleSendRefusal.Permission(null) is { Allowed: false } unread && unread.Reason.Text == "Couldn't verify Google Messages send permission.");
+        Pass("the helper's send permission reaches a person in the app's words, and words the app doesn't know as its general line");
+
         // The composer shows a caution as a notice where it would otherwise show the quiet keyboard hint, and still
         // sends.
         var cautious = new Sender(new SendPermission(true, $"", 65536, Caution: GoogleDefaultSmsApp.ComposerNotice));

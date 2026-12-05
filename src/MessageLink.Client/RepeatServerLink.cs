@@ -81,7 +81,7 @@ internal sealed class RepeatServerLink : IDisposable
             return answer.Status switch
             {
                 RepeatStatuses.Done => new(RepeatOutcome.Done, NextDue: answer.NextDue),
-                RepeatStatuses.Refused => new(RepeatOutcome.Refused, Words(answer.Message)),
+                RepeatStatuses.Refused => new(RepeatOutcome.Refused, Words(answer.Message?.Text)),
                 _ => new(RepeatOutcome.Unknown),
             };
         }

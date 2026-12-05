@@ -11,7 +11,7 @@ using static ProtocolTransportChecks;
 internal static class ProtocolPrivateTextChecks
 {
     private const string Private = @"C:\Users\someone\AppData\Local\private.db is locked for +1 555 0100";
-    private static readonly string[] Marks = ["someone", "private.db", "555 0100"];
+    private static readonly string[] Marks = ["someone", "private.db", "555 0100", "5550100"];
 
     public static async Task RunAsync()
     {
@@ -25,6 +25,8 @@ internal static class ProtocolPrivateTextChecks
         new InvalidOperationException(Private), new ArgumentException(Private), new IOException(Private), new HttpRequestException(Private),
         new NotSupportedException(Private), new OperationCanceledException(Private), new KeyNotFoundException(Private),
         new Exception(Private, new InvalidOperationException(Private)),
+        // Shaped like the code word an account_failed error carries, with a phone number in it.
+        new InvalidOperationException("synthetic_5550100"),
     ];
 
     // Every read in the conformance catalogue, and a Hermes approval, whose port's own refusals cross in words.
@@ -57,6 +59,13 @@ internal static class ProtocolPrivateTextChecks
             asked++;
         }
         Clean(relay, asked);
+        // A Hermes argument check keeps the code it always had, in the fixed words.
+        hermes.Failure = new ArgumentException(Private);
+        await Catch(() => client.MutateAsync<HermesApprovalParams, HermesApprovalAnswer>(ProtocolMethods.AccountsHermesAnswerApproval,
+            new(ProtocolClient.NewOperationId(), "hermes:synthetic", "hermes:synthetic:card", true)));
+        string answered;
+        lock (relay.ToClient) answered = relay.ToClient.Last(frame => frame.Contains("\"t\":\"res\"", StringComparison.Ordinal));
+        Check(answered.Contains("\"code\":\"invalid_request\"", StringComparison.Ordinal), "a Hermes argument check answered " + answered);
         Console.WriteLine($"PASS {asked} replies to a backend's exception carrying a path and a phone number say neither, whatever its type");
     }
 

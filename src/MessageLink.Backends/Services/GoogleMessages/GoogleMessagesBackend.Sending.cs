@@ -32,7 +32,7 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                 await ConnectAsync(cancellationToken);
                 if (GoneFromList(chatId)) return new(false, Sentence.Of(GoneFromListWords));
                 var result = await ReadAsync("ui.sendPermission", new { chatId = Models.Native(chatId) }, cancellationToken);
-                return WithDefaultSmsCaution(result.Deserialize<SendPermission>(Json) ?? new(false,$"Couldn't verify Google Messages send permission."));
+                return WithDefaultSmsCaution(GoogleSendRefusal.Permission(result.Deserialize<GoogleSendRefusal.HelperPermission>(Json)));
             }
             catch (BackendException ex) when (ex.Failure == BackendFailure.Unavailable && attempt < 2)
             { await Task.Delay(TimeSpan.FromSeconds(attempt + 1), cancellationToken); }

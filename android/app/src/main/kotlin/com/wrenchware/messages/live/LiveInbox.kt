@@ -849,6 +849,7 @@ class LiveInbox(
             RealtimeKind.ChatChanged -> return (change.ids ?: listOfNotNull(change.chatId)).distinct().onEach { catchUp.changed(it) }
             RealtimeKind.ChatDeleted -> (change.ids ?: listOfNotNull(change.chatId)).forEach {
                 summaries.changedHere(it, null); threadCopy.forget(it, stale = false); catchUp.forget(it)
+                forgetSaved(it)
             }
             RealtimeKind.MessageChanged -> {
                 val chatId = change.chatId ?: return null
@@ -2377,6 +2378,7 @@ class LiveInbox(
         }
         log("live chat delete outcome=done")
         summaries.changedHere(id, null)
+        forgetSaved(id)
         threadCopy.forget(id, stale = false)
         labelsKey()?.let { key -> if (LabelEdits.book(replica[key]).assignments.containsKey(id)) writer.change(key) { LabelEdits.forget(it, id) } }
         publish("delete")
@@ -2611,11 +2613,12 @@ class LiveInbox(
     @Volatile private var savedGoogle: Saved? = null
 
     // One read of the server's memory per picker, as the PC's GoogleMessagesAccountProxy.KnownConversations reads it: no page of Google's is asked for. A copy
-    // younger than ten seconds answers again while the picker redraws for a conversation that came or went. Without one, the loaded rows are offered alone.
+    // younger than ten seconds answers again while the picker redraws for a conversation that came or went. With no connection within three seconds, or no
+    // answer, the loaded rows are offered alone, so a phone offline still lists them at once.
     private suspend fun savedGoogleRows(): Collection<ChatSummary> {
         savedGoogle?.takeIf { System.nanoTime() - it.at < java.util.concurrent.TimeUnit.SECONDS.toNanos(10) }?.let { return it.rows.values }
         return try {
-            val rows = session.read(Methods.AccountsGoogleKnownConversations, null, ListSerializer(ChatSummary.serializer()))
+            val rows = session.read(Methods.AccountsGoogleKnownConversations, null, ListSerializer(ChatSummary.serializer()), connectBy = Instant.now().plusSeconds(3))
             savedGoogle = Saved(rows.associateBy { it.id }, System.nanoTime())
             rows
         } catch (e: CancellationException) {
@@ -2624,6 +2627,11 @@ class LiveInbox(
             log("live merge saved google failed type=${e.javaClass.simpleName}")
             savedGoogle?.rows?.values ?: emptyList()
         }
+    }
+
+    // A conversation deleted here or on another device: a picker still open offers it no more to merge or addToMerge, which read the saved rows.
+    private fun forgetSaved(id: String) {
+        savedGoogle?.let { saved -> if (id in saved.rows) savedGoogle = Saved(saved.rows - id, saved.at) }
     }
 
     suspend fun mergeOptions(id: String): MergeChoices = withContext(confined) {

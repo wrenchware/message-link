@@ -98,38 +98,25 @@ public sealed class TextSearchIndex
     /// <summary>
     /// The words of a text, as the phone's SearchText.words splits them, held to merge-suggestion-cases.json's tokens:
     /// accents and every other combining mark dropped, letters and numbers of any plane kept whole, each lowered on its
-    /// own, and a word's last Σ after a letter lowered to ς, as Greek writes it at a word's end.
+    /// own, and a final ς written σ. So ΝΙΚΟΣ and Νίκος are one word, and ΟΣ still begins ΟΣΤΑ.
     /// </summary>
     public static IEnumerable<string> Words(string? text)
     {
         if (string.IsNullOrEmpty(text)) yield break;
         var word = new StringBuilder();
-        var lettered = false;
-        var finalSigma = -1;
         foreach (var rune in text.Normalize(NormalizationForm.FormD).EnumerateRunes())
         {
             var category = Rune.GetUnicodeCategory(rune);
             if (category is UnicodeCategory.NonSpacingMark or UnicodeCategory.SpacingCombiningMark or UnicodeCategory.EnclosingMark) continue;
-            var letter = category <= UnicodeCategory.OtherLetter;
-            if (letter || category is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
+            if (category <= UnicodeCategory.OtherLetter || category is UnicodeCategory.DecimalDigitNumber or UnicodeCategory.LetterNumber or UnicodeCategory.OtherNumber)
             {
-                finalSigma = rune.Value == 0x3A3 && lettered ? word.Length : -1;
                 var lower = Rune.ToLowerInvariant(rune);
-                if (lower.IsBmp) word.Append((char)lower.Value); else word.Append(lower.ToString());
-                lettered |= letter;
+                if (lower.Value == 'ς') word.Append('σ'); else if (lower.IsBmp) word.Append((char)lower.Value); else word.Append(lower.ToString());
                 continue;
             }
-            if (Ended(word, finalSigma) is { } ended) yield return ended;
-            lettered = false; finalSigma = -1;
+            if (word.Length is > 0 and <= MaxWordLength) yield return word.ToString();
+            word.Clear();
         }
-        if (Ended(word, finalSigma) is { } last) yield return last;
-    }
-
-    private static string? Ended(StringBuilder word, int finalSigma)
-    {
-        if (finalSigma >= 0) word[finalSigma] = 'ς';
-        var ended = word.Length is > 0 and <= MaxWordLength ? word.ToString() : null;
-        word.Clear();
-        return ended;
+        if (word.Length is > 0 and <= MaxWordLength) yield return word.ToString();
     }
 }

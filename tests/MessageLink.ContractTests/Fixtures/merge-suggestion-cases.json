@@ -338,7 +338,7 @@
       "expect": { "candidates": ["messenger:w4"], "suggestions": [{ "id": "messenger:w4", "kind": "SameName", "score": 90 }] }
     },
     {
-      "name": "a Greek name in capitals ends in a final sigma",
+      "name": "a Greek name in capitals is the same name in lower case",
       "anchor": [{ "id": "google-direct:w5", "network": "Google Messages", "title": "ΝΙΚΟΣ ΠΑΠΑΣ" }],
       "loaded": [{ "id": "messenger:w6", "title": "Νίκος Παπάς" }],
       "expect": { "candidates": ["messenger:w6"], "suggestions": [{ "id": "messenger:w6", "kind": "SameName", "score": 90 }] }
@@ -377,7 +377,8 @@
     { "name": "", "expect": [] },
     { "name": "राहुल शर्मा", "expect": ["रहल", "शरम"] },
     { "name": "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧", "expect": ["𝐀𝐥𝐞𝐱", "𝐌𝐨𝐫𝐠𝐚𝐧"] },
-    { "name": "ΟΔΥΣΣΕΑΣ Σ. ΠΑΠΑΣ", "expect": ["οδυσσεας", "σ", "παπας"] },
+    { "name": "ΟΔΥΣΣΕΑΣ Σ. ΠΑΠΑΣ", "expect": ["οδυσσεασ", "σ", "παπασ"] },
+    { "name": "Οδυσσέας Παπάς", "expect": ["οδυσσεασ", "παπασ"] },
     { "name": "Louis Ⅻ, Alex²", "expect": ["louis", "ⅻ", "alex²"] }
   ],
   "cautions": [

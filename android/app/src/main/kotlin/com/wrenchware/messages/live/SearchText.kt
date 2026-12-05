@@ -8,19 +8,17 @@ import java.text.Normalizer
 object SearchText {
     /**
      * The words of [text], as the PC's TextSearchIndex.Words splits them, held to merge-suggestion-cases.json's tokens: accents and every other combining
-     * mark dropped, letters and numbers of any plane kept whole, each lowered on its own, and a word's last Σ after a letter lowered to ς. Lowering code
-     * point by code point rather than with String.lowercase keeps the phone and this desktop JVM alike: each places a final ς by its own rule.
+     * mark dropped, letters and numbers of any plane kept whole, each lowered on its own, and a final ς written σ. So ΝΙΚΟΣ and Νίκος are one word, and
+     * ΟΣ still begins ΟΣΤΑ. Lowering code point by code point rather than with String.lowercase keeps the phone and this desktop JVM alike: each places
+     * a final ς by its own rule.
      */
     fun words(text: String?): List<String> {
         val source = Normalizer.normalize(text.orEmpty(), Normalizer.Form.NFD)
         val words = ArrayList<String>()
         val word = StringBuilder()
-        var lettered = false
-        var finalSigma = -1
         fun end() {
-            if (finalSigma >= 0) word.setCharAt(finalSigma, 'ς')
             if (word.length in 1..64) words += word.toString()
-            word.setLength(0); lettered = false; finalSigma = -1
+            word.setLength(0)
         }
         var at = 0
         while (at < source.length) {
@@ -28,15 +26,9 @@ object SearchText {
             at += Character.charCount(point)
             when (Character.getType(point).toByte()) {
                 Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> {}
-                Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER, Character.OTHER_LETTER -> {
-                    finalSigma = if (point == 0x3A3 && lettered) word.length else -1
-                    word.appendCodePoint(Character.toLowerCase(point))
-                    lettered = true
-                }
-                Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER -> {
-                    finalSigma = -1
-                    word.appendCodePoint(Character.toLowerCase(point))
-                }
+                Character.UPPERCASE_LETTER, Character.LOWERCASE_LETTER, Character.TITLECASE_LETTER, Character.MODIFIER_LETTER, Character.OTHER_LETTER,
+                Character.DECIMAL_DIGIT_NUMBER, Character.LETTER_NUMBER, Character.OTHER_NUMBER ->
+                    word.appendCodePoint(Character.toLowerCase(point).let { if (it == 0x3C2) 0x3C3 else it })
                 else -> end()
             }
         }

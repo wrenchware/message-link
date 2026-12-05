@@ -251,11 +251,29 @@ class LiveInboxTest {
         assertEquals(listOf("messenger:sam"), choices.merge.map { it.id })
         assertFalse("offering it lists nothing", carried(inbox.chats.value))
         assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
+        // A conversation offered, then deleted while the picker is open, is merged with nothing.
+        assertTrue(choices.options.any { it.chat.id == "google-direct:landlord" })
+        assertTrue(inbox.deleteChat("google-direct:landlord"))
+        inbox.merge(listOf("messenger:sam", "google-direct:landlord"), "Sam Okafor").join()
+        assertFalse(inbox.chats.value.any { chat -> chat.merged && chat.members.any { it.chatId == "messenger:sam" } })
         inbox.merge(listOf("messenger:sam", "google-direct:sam-old"), "Sam Okafor")
         val after = inbox.until("merged with the saved conversation") { list ->
             list.any { chat -> chat.merged && chat.members.map { it.chatId }.toSet() == setOf("messenger:sam", "google-direct:sam-old") }
         }
-        assertEquals(unread - "messenger:sam", after.filter { it.id in unread && it.id != "messenger:sam" }.associate { it.id to it.unread })
+        assertEquals(unread - "messenger:sam" - "google-direct:landlord", after.filter { it.id in unread && it.id != "messenger:sam" }.associate { it.id to it.unread })
+        inbox.close()
+    }
+
+    /** With the server gone, the picker still offers the conversations the phone has, within a few seconds, rather than waiting to reconnect. */
+    @Test fun mergePickerOffersLoadedConversationsWithoutTheServer() = runBlocking {
+        val inbox = LiveInbox(scope, joined(), "0.1-test")
+        inbox.start()
+        inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
+        server!!.destroy()
+        server!!.waitFor(5, TimeUnit.SECONDS)
+        val options = withTimeout(10_000) { inbox.mergeOptions("messenger:sam") }.options
+        assertTrue(options.any { it.chat.id == "google-direct:landlord" })
+        assertTrue(options.none { it.chat.id == "google-direct:sam-old" })
         inbox.close()
     }
 

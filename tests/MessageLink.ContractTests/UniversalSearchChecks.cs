@@ -152,13 +152,15 @@ internal static class UniversalSearchChecks
         Pass("repeated edits compact dead word postings without reviving old text");
 
         // Names split into words as the phone splits them (merge-suggestion-cases.json's tokens): a vowel sign stays inside
-        // its word, styled letters and Roman numerals are words, and a capital Greek name ends in ς as typed.
+        // its word, styled letters and Roman numerals are words, and a capital Greek name matches it in lower case, a
+        // prefix ending in Σ included.
         var names = new TextSearchIndex();
         foreach (var (id, name) in new[] { ("devanagari", "राहुल शर्मा"), ("other", "रमेश हलवाई"), ("styled", "𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧"), ("greek", "ΝΙΚΟΣ ΠΑΠΑΣ"), ("numeral", "Louis Ⅻ") })
             names.Set(id, name);
         Check(names.Query("राहुल").SequenceEqual(["devanagari"]) && names.Query("𝐀𝐥𝐞𝐱").SequenceEqual(["styled"]) &&
-            names.Query("Νίκος Παπάς").SequenceEqual(["greek"]) && names.Query("ⅻ").SequenceEqual(["numeral"]));
-        Check(MessageSearch.WordsMatch("ΝΙΚΟΣ ΠΑΠΑΣ", "παπάς") && MessageSearch.WordsMatch("𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧", "𝐌𝐨𝐫") &&
+            names.Query("Νίκος Παπάς").SequenceEqual(["greek"]) && names.Query("ΠΑΠΑΣ").SequenceEqual(["greek"]) &&
+            names.Query("ⅻ").SequenceEqual(["numeral"]));
+        Check(MessageSearch.WordsMatch("ΝΙΚΟΣ ΠΑΠΑΣ", "παπάς") && MessageSearch.WordsMatch("Οστά", "ΟΣ") && MessageSearch.WordsMatch("𝐀𝐥𝐞𝐱 𝐌𝐨𝐫𝐠𝐚𝐧", "𝐌𝐨𝐫") &&
             MessageSearch.WordsMatch("Louis Ⅻ", "Ⅻ") && !MessageSearch.WordsMatch("रमेश हलवाई", "राहुल"));
         Pass("Devanagari, styled-letter, Greek and Roman-numeral names are found by their own words");
         Console.WriteLine($"{count} universal search checks passed.");

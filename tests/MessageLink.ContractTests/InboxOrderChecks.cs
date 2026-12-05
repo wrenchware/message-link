@@ -62,6 +62,8 @@ internal static class InboxOrderChecks
         Console.WriteLine("PASS Inbox order: archiving the conversation New chat opened, or marking it spam, here or elsewhere, takes it out of Inbox");
     }
 
+    // A row's unsent, a send made here that did not go, has no part in the PC's row: the list reads the server's summary, whose time such a send
+    // never moves. The phone draws one in the conversation's messages and leaves it out of the time.
     private static ChatSummary Row(JsonElement row)
     {
         var time = row.GetProperty("time");

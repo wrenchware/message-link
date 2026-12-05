@@ -1,6 +1,8 @@
 package com.wrenchware.messages.live
 
 import com.wrenchware.messages.model.Chat
+import com.wrenchware.messages.model.NotSent
+import com.wrenchware.messages.model.Status
 import com.wrenchware.messages.protocol.ChatMessage
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
@@ -49,7 +51,12 @@ class InboxOrderTest {
         val time = row.getValue("time")
         val messages = if (time is JsonNull) emptyList() else listOfNotNull(
             messageOf(ChatMessage(id = "$id-newest", chatId = "google-direct:$id", timestamp = OffsetDateTime.parse(time.jsonPrimitive.content).toInstant(), text = "Sample"), null))
+        // A send of this phone's that did not go, after the server's messages as the live inbox lists its sends, Not sent on its row.
+        val unsent = row["unsent"]?.let { at ->
+            messageOf(ChatMessage(id = "local:$id", chatId = "google-direct:$id", timestamp = OffsetDateTime.parse(at.jsonPrimitive.content).toInstant(), text = "Sample",
+                isOutgoing = true), null, status = Status.Failed)!!.copy(notSent = NotSent(null, canRetry = true, canEdit = true, sendId = "local:$id"))
+        }
         return Chat(id, "Sample", emptyList(), emptyList(), pinned = row["pinned"]?.jsonPrimitive?.boolean ?: false,
-            pinRank = row["pinRank"]?.jsonPrimitive?.int ?: Int.MAX_VALUE, messages = messages)
+            pinRank = row["pinRank"]?.jsonPrimitive?.int ?: Int.MAX_VALUE, messages = messages + listOfNotNull(unsent))
     }
 }

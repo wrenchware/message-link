@@ -1831,6 +1831,30 @@ class LiveInboxTest {
     }
 
     /**
+     * A send that did not go never places its conversation in the list, as on the PC, whose list goes by the server's time: a reply after it puts the
+     * conversation by the reply, above one whose message came between them.
+     */
+    @Test
+    fun aReplyAfterASendThatDidNotGoPlacesItsConversation() = runBlocking {
+        val inbox = LiveInbox(scope, joined(), "0.1-test")
+        inbox.sendWaitMillis = 0
+        inbox.start()
+        val dad = inbox.until("the inbox") { list -> list.any { it.id == "google-direct:dad" } && list.any { it.id == "messenger:sam" } }
+            .single { it.id == "google-direct:dad" }
+        val local = inbox.send(dad.id, "Never went", dad.members.first(), null).ids.single()
+        inbox.until("Not sent on its row") { list -> list.single { it.id == dad.id }.messages.singleOrNull { it.id == local }?.notSent != null }
+        delay(20)
+        say("messenger:sam In between")
+        inbox.until("Sam's message") { list -> list.single { it.id == "messenger:sam" }.messages.any { (it.body as? Body.Text)?.text == "In between" } }
+        delay(20)
+        say("Dad After it")
+        val list = inbox.until("Dad's reply") { list -> list.single { it.id == dad.id }.messages.any { (it.body as? Body.Text)?.text == "After it" } }
+        val order = InboxOrder.of(list, null).map { it.id }
+        assertTrue("Dad's reply puts him above Sam: $order", order.indexOf(dad.id) < order.indexOf("messenger:sam"))
+        inbox.close()
+    }
+
+    /**
      * Past its wait for a connection a send is Not sent on its row (not back in the message box), with why and Retry, and never goes by itself when the
      * app next connects, however much later. A refusal by the service is NotSentTest's.
      */

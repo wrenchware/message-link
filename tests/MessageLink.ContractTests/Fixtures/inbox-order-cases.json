@@ -1,5 +1,5 @@
 {
-  "about": "Where each conversation sits in the conversation list. Pinned conversations come first, in the order the person gave them; then the conversation New chat opened; then the newest activity first, a conversation with none last; equal times by id, compared as plain characters. Held by the PC's InboxOrder (InboxOrderChecks) and the phone's (InboxOrderTest), so the two never list the same conversations differently. A row's pinRank is its place among the pinned, absent when none was saved.",
+  "about": "Where each conversation sits in the conversation list. Pinned conversations come first, in the order the person gave them; then the conversation New chat opened; then the newest activity first, a conversation with none last; equal times by id, compared as plain characters. Held by the PC's InboxOrder (InboxOrderChecks) and the phone's (InboxOrderTest), so the two never list the same conversations differently. A row's pinRank is its place among the pinned, absent when none was saved. A row's unsent is when this device made a send that did not go: it never places the conversation, as the PC's list goes by the server's time, which such a send does not move.",
   "cases": [
     {
       "name": "newest first",
@@ -140,6 +140,16 @@
         { "id": "plain", "time": "2026-12-01T12:00:00Z" }
       ],
       "expect": ["first", "second", "plain"]
+    },
+    {
+      "name": "a send that did not go never places its conversation, newer than its other messages or alone",
+      "rows": [
+        { "id": "replied", "time": "2026-12-01T10:30:00Z", "unsent": "2026-12-01T10:00:00Z" },
+        { "id": "between", "time": "2026-12-01T10:15:00Z" },
+        { "id": "after", "time": "2026-12-01T09:00:00Z", "unsent": "2026-12-01T11:00:00Z" },
+        { "id": "only", "time": null, "unsent": "2026-12-01T12:00:00Z" }
+      ],
+      "expect": ["replied", "between", "after", "only"]
     }
   ]
 }

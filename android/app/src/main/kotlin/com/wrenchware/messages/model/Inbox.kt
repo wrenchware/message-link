@@ -302,11 +302,17 @@ data class Chat(
     /** A Hermes profile's thread: never merged, so its one member says. */
     val hermes get() = members.singleOrNull()?.service == Service.Hermes
     val encrypted get() = members.all { it.encrypted }
-    /** When the newest message came; null with nothing in it yet (a conversation New chat just opened, a Hermes thread nothing was said in). */
+    /**
+     * When the newest message came, which places it in the list (InboxOrder); null with nothing in it yet (a conversation New chat just opened, a Hermes
+     * thread nothing was said in). A message kept for later and a send of this phone's that did not go never count: the PC's list goes by the server's
+     * time, which neither moves (inbox-order-cases.json).
+     */
     val activity: Instant? get() = newest?.at
-    /** [activity] on this phone's clock, or now with nothing in it yet, for showing it. */
-    val lastTime: LocalDateTime get() = newest?.time ?: LocalDateTime.now()
-    private val newest: Message? get() = messages.lastOrNull { it.scheduledFor == null }
+    /** The time of the row's last message, the one its preview shows, on this phone's clock; now with nothing in it yet. */
+    val lastTime: LocalDateTime get() = messages.lastOrNull { it.scheduledFor == null }?.time ?: LocalDateTime.now()
+    // The newest by its instant, whatever order [messages] holds them in: this phone's sends follow the server's messages, so a Not sent row stays after
+    // a reply that came later. Worked out once for each Chat, as the list reads it at every comparison.
+    private val newest: Message? by lazy(LazyThreadSafetyMode.PUBLICATION) { messages.asSequence().filter { it.scheduledFor == null && it.notSent == null }.maxByOrNull { it.at } }
     val services get() = members.map { it.service }.distinct()
     /** The member a message goes through when nothing else says: a merge's [route], else its first (one conversation's only) member. A merge's may be only
      * a guess while [routeWait]: it orders call buttons and the like, but a send goes by [sendRoute]. */

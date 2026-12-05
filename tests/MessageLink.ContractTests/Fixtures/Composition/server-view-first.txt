@@ -1,7 +1,7 @@
-first cold: kept@2=no kept@3=no kept@7=no preferences=files discard=asked reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
-first untold: kept@2=no kept@3=no kept@7=no preferences=rows discard=asked reading=unknown
-first told: kept@2=no kept@3=no kept@7=no preferences=files discard=asked reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
-first settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows discard=asked reading=rows | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
-first warm: kept@2=yes kept@3=yes kept@7=yes preferences=rows discard=asked reading=rows | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
-first again untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows discard=asked reading=rows
-first again settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows discard=asked reading=rows | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1
+first cold: kept@2=no kept@3=no kept@7=no preferences=files reading=unknown | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+1
+first untold: kept@2=no kept@3=no kept@7=no preferences=rows reading=unknown
+first told: kept@2=no kept@3=no kept@7=no preferences=files reading=unknown | heard knowledge+1 version+0 link+0 snoozes+0 reading-looks+0
+first settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows reading=rows | heard knowledge+1 version+1 link+1 snoozes+1 reading-looks+1
+first warm: kept@2=yes kept@3=yes kept@7=yes preferences=rows reading=rows | heard knowledge+0 version+0 link+0 snoozes+0 reading-looks+0
+first again untold: kept@2=yes kept@3=yes kept@7=yes preferences=rows reading=rows
+first again settled: kept@2=yes kept@3=yes kept@7=yes preferences=rows reading=rows | heard knowledge+2 version+0 link+0 snoozes+0 reading-looks+1

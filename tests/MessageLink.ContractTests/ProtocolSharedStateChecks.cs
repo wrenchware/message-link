@@ -184,7 +184,7 @@ internal static class ProtocolSharedStateChecks
         // Version 2, additive: a version 1 peer still speaks to a version 2 one, and a server made to speak 1 chooses
         // 1. Version 3 is additive the same way. Version 4 moved a duty, not a row: it brought no category. Version 5
         // brought the merges and labels.
-        Check(ProtocolVersion.Current == 38 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.RemoteSignIn == 12 && ProtocolVersion.StateImport == 11 && ProtocolVersion.ScheduledDiscard == 10 && ProtocolVersion.ServerScheduled == 9 && ProtocolVersion.Minimum == 25 && ProtocolVersion.SharedState == 2 && ProtocolVersion.SharedPreferences == 3 && ProtocolVersion.SharedDrafts == 6
+        Check(ProtocolVersion.Current == 38 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.StateImport == 11 && ProtocolVersion.ServerScheduled == 9 && ProtocolVersion.Minimum == 25 && ProtocolVersion.SharedState == 2 && ProtocolVersion.SharedPreferences == 3 && ProtocolVersion.SharedDrafts == 6
             && ProtocolVersion.SharedMerges == 5 && ProtocolVersion.SharedReading == 7 && ProtocolVersion.SharedSaved == 8);
         // A server refuses a client below 25; one made to speak less stands in for an older server and answers down to 1.
         Check(ProtocolVersion.Negotiate(2, 1) is null && ProtocolVersion.Negotiate(1) is null && ProtocolVersion.Negotiate(24) is null && ProtocolVersion.Negotiate(25) == 25 && ProtocolVersion.Negotiate(2, 1, highest: 1) == 1

@@ -14,15 +14,15 @@ namespace MessageLink.Client;
 /// <para><b>Where the choice is read from</b>, decided at each moment from what the replica knows of its server
 /// (<see cref="ReplicatedStateStore.ServerKnownAsync"/>: settling or no version is unknown):</para>
 /// <list type="bullet">
-/// <item><b>Rows</b> (the server keeps them: protocol 7 or later, and a connection has settled during this run): a
-/// service is private unless its row (<see cref="SharedCategories.PrivateReadingKey"/>) says it is not. <b>No row means
-/// private</b>, the same as an unreadable one. A change made in Settings writes that service's row, and another
-/// device's change arrives as a row. Every choice made this way is also kept in this app's saved choice
-/// (<c>app-preferences.json</c>), so a rollback or a server older than 7 finds the last shared
+/// <item><b>Rows</b> (the server keeps shared state, <see cref="ServerView.KeepsState"/>, and a connection has settled
+/// during this run): a service is private unless its row (<see cref="SharedCategories.PrivateReadingKey"/>) says it is
+/// not. <b>No row means private</b>, the same as an unreadable one. A change made in Settings writes that service's
+/// row, and another device's change arrives as a row. Every choice made this way is also kept in this app's saved
+/// choice (<c>app-preferences.json</c>), so a rollback or a server that keeps no shared state finds the last shared
 /// answer there and not a stale one.</item>
-/// <item><b>Files</b> (the server is older than 7): this device's own saved choice, and a change made here is saved
-/// there. A service is private if the saved choice or its last shared row says so; a change made here is also written
-/// to the row (held for a server that keeps it), so the person's own "not private" is not undone by a row from
+/// <item><b>Files</b> (the server keeps no shared state): this device's own saved choice, and a change made here is
+/// saved there. A service is private if the saved choice or its last shared row says so; a change made here is also
+/// written to the row (held for a server that keeps it), so the person's own "not private" is not undone by a row from
 /// before.</item>
 /// <item><b>Unknown</b>: every service private. That is the state until a connection has settled <i>during this run</i>
 /// (whatever the replica holds is last run's, and another device may have turned private reading on since), while a
@@ -241,7 +241,8 @@ internal sealed class SharedPrivateReading : IDisposable
         lock (sync) seen = knowledge;
         var view = await replica.ServerKnownAsync().ConfigureAwait(false);
         var profile = await NotificationIdentity.ProfileAsync(tokens).ConfigureAwait(false);
-        if (view.Settling || view.Version <= 0 || view.Version >= ProtocolVersion.SharedReading && profile is null)
+        var keeps = ServerView.KeepsState(view.Version);
+        if (view.Settling || view.Version <= 0 || keeps && profile is null)
         {
             lock (sync) { if (seen == knowledge) UnknownLocked(); }
             Log(Source.Unknown);
@@ -263,14 +264,14 @@ internal sealed class SharedPrivateReading : IDisposable
             replica.PrivateReading.Follow(keys.Keys, Taken);
         }
         if (AfterRead is { } between) await between().ConfigureAwait(false);
-        if (view.Version < ProtocolVersion.SharedReading)
+        if (!keeps)
         {
-            // A device that has been on a server of 7 or later cannot know the shared choice here: another device may
-            // have turned private on while it was away, and what it saved or last read is no longer that. Every service
-            // private, saved so, until it is on a server of 7 or later again; the person turns a service off again in
+            // A device that has shared the choice with a server cannot know it here: another device may have turned
+            // private on while it was away, and what it saved or last read is no longer that. Every service private,
+            // saved so, until it is on a server that keeps shared state again; the person turns a service off again in
             // Settings, which is saved here (and written to its row, held for such a server) and kept. A device that
             // never shared keeps its own saved choice.
-            if (await replica.PeakProtocolAsync().ConfigureAwait(false) >= ProtocolVersion.SharedReading)
+            if (ServerView.KeepsState(await replica.PeakProtocolAsync().ConfigureAwait(false)))
             {
                 saveLocal([.. PrivateReading.All]);
                 lock (sync) mirrored = null;
@@ -326,8 +327,8 @@ internal sealed class SharedPrivateReading : IDisposable
     }
 
     // Under the lock: the choice as it stands, this device's changes the replica has not been given over the rows'
-    // answer. From the rows: no row is private. From the files (a server older than 7): this PC's saved choice, and
-    // private also for a service whose last row says so.
+    // answer. From the rows: no row is private. From the files (a server that keeps no shared state): this PC's saved
+    // choice, and private also for a service whose last row says so.
     private List<ReadService> EffectiveLocked()
     {
         var saved = source == Source.Files ? new HashSet<ReadService>(local()) : null;
@@ -336,9 +337,9 @@ internal sealed class SharedPrivateReading : IDisposable
             : !rows.TryGetValue(service, out var state) || state.Explicit != false)];
     }
 
-    // The shared answer, kept in this app's saved choice as well: a server older than 7 and a rollback read it from
-    // there, and a stale "not private" kept there would be a receipt they sent on the strength of an answer the other
-    // devices no longer hold.
+    // The shared answer, kept in this app's saved choice as well: a server that keeps no shared state and a rollback
+    // read it from there, and a stale "not private" kept there would be a receipt they sent on the strength of an
+    // answer the other devices no longer hold.
     private void Mirror(IReadOnlyCollection<ReadService> on)
     {
         var word = string.Join("|", PrivateReading.All.Where(on.Contains).Select(PrivateReading.Word));

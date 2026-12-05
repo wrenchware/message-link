@@ -10,8 +10,8 @@ namespace MessageLink.Client;
 
 /// <summary>
 /// Where the stores that were files draw from in a client of a server (<c>local</c> and <c>remote</c>): the rows of the
-/// replica once its server speaks <see cref="ProtocolVersion.SharedPreferences"/>, and otherwise the files (a server of
-/// an older version keeps no such rows, and nothing kept there is lost). The sample never makes one: it keeps its
+/// replica once its server keeps shared state (<see cref="ServerView.KeepsState"/>), and otherwise the files (a server
+/// without the store keeps no such rows, and nothing kept there is lost). The sample never makes one: it keeps its
 /// files.
 /// </summary>
 /// <remarks>
@@ -30,7 +30,7 @@ internal sealed class ReplicaPreferenceSource(ReplicatedStateStore replica, Acti
     public async ValueTask<bool> RowsAsync(CancellationToken cancellationToken = default)
     {
         var version = await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false);
-        var rows = version >= ProtocolVersion.SharedPreferences;
+        var rows = ServerView.KeepsState(version);
         if (Interlocked.Exchange(ref last, rows ? 1 : 0) != (rows ? 1 : 0)) log?.Invoke($"shared preferences source={(rows ? "rows" : "files")} host_protocol={version}");
         return rows;
     }

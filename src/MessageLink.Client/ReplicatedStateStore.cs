@@ -119,8 +119,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     private int connected, syncWanted, flushWanted;
     // The newest commit an event has shown, so a sync that ends short of it goes on.
     private long seen;
-    // This connection's server keeps no shared state (version 1, or a server without the store); false again on the
-    // next connection.
+    // This connection's server keeps no shared state (a server without the store); false again on the next
+    // connection.
     private volatile bool hostLacks;
     // The last server version heard (ServerView.LastHeard), as the replica keeps it; -1 until read.
     private int hostProtocol = -1;
@@ -634,9 +634,9 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 var connection = Held();
                 using var transaction = connection.BeginTransaction();
-                // The highest version this replica has been on, before the version it keeps as the last heard is
-                // replaced (a replica made before this was kept starts it from that one).
-                Execute(connection, transaction, "UPDATE meta SET peak_protocol = MAX(COALESCE(peak_protocol, 0), COALESCE(host_protocol, 0), $version)", ("$version", version));
+                // The highest version this replica has been on (a replica made before this was kept started it from
+                // the last version heard, MoveOldVersions).
+                Execute(connection, transaction, "UPDATE meta SET peak_protocol = MAX(COALESCE(peak_protocol, 0), $version)", ("$version", version));
                 Execute(connection, transaction, "UPDATE meta SET host_protocol = $version WHERE host_protocol IS NULL OR host_protocol <> $version", ("$version", version));
                 // (All under the replica's gate, like ForgetPeakAsync and the first read.)
                 if (Volatile.Read(ref peakProtocol) is >= 0 and var peak && peak < version) Volatile.Write(ref peakProtocol, version);
@@ -650,8 +650,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
 
     /// <summary>
     /// The highest version this replica has been on (0 when none, or since <see cref="ForgetPeakAsync"/>): whether this
-    /// device has ever shared state with a server that keeps the private reading choice, which it cannot know below
-    /// version 7.
+    /// device has ever shared the private reading choice with a server (<see cref="ServerView.KeepsState"/>), which it
+    /// cannot know from one that keeps no shared state.
     /// </summary>
     internal async ValueTask<int> PeakProtocolAsync(CancellationToken cancellationToken = default)
     {
@@ -663,7 +663,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             known = await Task.Run(() =>
             {
                 var connection = Held();
-                return Convert.ToInt32(Scalar(connection, null, "SELECT MAX(COALESCE(peak_protocol, 0), COALESCE(host_protocol, 0)) FROM meta WHERE id = 1"));
+                return Convert.ToInt32(Scalar(connection, null, "SELECT COALESCE(peak_protocol, 0) FROM meta WHERE id = 1"));
             }, CancellationToken.None).ConfigureAwait(false);
         }
         finally { ReleaseGate(); }
@@ -671,8 +671,8 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         return Volatile.Read(ref peakProtocol);
     }
 
-    /// <summary>The peak is spent: a device that has been made private for every service below version 7 starts from
-    /// there, until a connection at 7 or later.</summary>
+    /// <summary>The peak is spent: a device that has been made private for every service on a server that keeps no
+    /// shared state starts from there, until a connection to one that keeps it.</summary>
     internal async Task ForgetPeakAsync(CancellationToken cancellationToken = default)
     {
         await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
@@ -948,7 +948,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
         {
             hostLacks = true;
             log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
-            await SettleAsync(number, ProtocolVersion.Original, token).ConfigureAwait(false);
+            await SettleAsync(number, ServerView.NoneKept, token).ConfigureAwait(false);
             return;
         }
         catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
@@ -1333,7 +1333,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             {
                 hostLacks = true;
                 log?.Invoke($"shared state unavailable host_protocol={connection.Version} reason=not_supported");
-                await SettleAsync(Volatile.Read(ref connections), ProtocolVersion.Original, token).ConfigureAwait(false);
+                await SettleAsync(Volatile.Read(ref connections), ServerView.NoneKept, token).ConfigureAwait(false);
                 return;
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !token.IsCancellationRequested)
@@ -1938,6 +1938,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
                     catch (SqliteException) when (ColumnPresent(command, table, column)) { }
                 }
                 RenameRefused(connection);
+                MoveOldVersions(connection);
                 Volatile.Write(ref metaReady, true);
             }
             return connection;
@@ -1949,6 +1950,24 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
             command.CommandText = $"SELECT COUNT(*) FROM pragma_table_info('{table}') WHERE name = '{column}'";
             return Convert.ToInt32(command.ExecuteScalar()) > 0;
         }
+    }
+
+    // A replica last settled on a server older than every server a client meets now (ProtocolVersion.OldestServer)
+    // keeps a version ServerView no longer tells apart, moved once a run onto one it reads the same way. The last
+    // version heard: from 3 that server kept the preference rows, which a launch drew from, so it becomes the oldest
+    // server's; 2 kept none of them, so a launch drew the files, as for a server that keeps no shared state. The
+    // highest version it has been on says only whether this device shared the private reading choice, which came at 7:
+    // the oldest server's if so, none if not. That one goes first, from the last version heard where a replica made
+    // before it was kept has none. Running again finds nothing.
+    private static void MoveOldVersions(SqliteConnection connection)
+    {
+        using var transaction = connection.BeginTransaction(deferred: false);
+        (string, object) oldest = ("$oldest", ProtocolVersion.OldestServer), none = ("$none", ServerView.NoneKept);
+        Execute(connection, transaction, "UPDATE meta SET peak_protocol = COALESCE(host_protocol, 0) WHERE peak_protocol IS NULL");
+        Execute(connection, transaction, "UPDATE meta SET peak_protocol = CASE WHEN peak_protocol >= 7 THEN $oldest ELSE 0 END WHERE peak_protocol > $none AND peak_protocol < $oldest", oldest, none);
+        Execute(connection, transaction, "UPDATE meta SET host_protocol = CASE WHEN host_protocol >= 3 THEN $oldest ELSE $none END WHERE host_protocol > $none AND host_protocol < $oldest",
+            oldest, none);
+        transaction.Commit();
     }
 
     // The refused sends were filed as outbox: until protocol 35 (SharedCategories.RefusedBefore): the record of this

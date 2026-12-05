@@ -73,7 +73,7 @@ public sealed class ThreadCopies : IThreadCopies
     /// </summary>
     public async Task<(int Same, int Differ, int Behind, int Unknown)?> CheckAsync(CancellationToken cancellationToken = default)
     {
-        if (!Enabled || client.Version is not >= ProtocolVersion.Feed || !client.HasEventFeed) return null;
+        if (!Enabled || !client.HasEventFeed) return null;
         List<HistoryCopyDigest> asked;
         lock (gate)
         {
@@ -132,7 +132,7 @@ public sealed class ThreadCopies : IThreadCopies
     public TimeSpan SaveDelay { get; set; } = TimeSpan.FromMilliseconds(500);
 
     /// <summary>Whether the server keeps the whole history this way; otherwise every read goes to the server.</summary>
-    public bool Enabled => client.Version >= ProtocolVersion.WholeHistory && Volatile.Read(ref unsupportedOn) != client.ConnectionNumber;
+    public bool Enabled => client.Version is not null && Volatile.Read(ref unsupportedOn) != client.ConnectionNumber;
 
     // The connection whose server answered that it keeps no whole history (a server built without one): nothing is
     // asked of it again, and its reads go to the server.

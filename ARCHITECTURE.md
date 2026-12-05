@@ -233,7 +233,8 @@ network door or the tailnet door, and keeps an inbox cache between runs. `docs/a
 Each side's first frame is `hello`. The client names its highest and lowest versions, and
 `ProtocolVersion.Negotiate` picks the highest both speak or refuses with `protocol_unsupported`. A server answers no
 client below `ProtocolVersion.Minimum` (25), and a client accepts no server below `ProtocolVersion.OldestServer` (25),
-so code for an older peer never runs. A feature newer than 25 checks its own minimum, such as
+so code for an older peer never runs. A version below 25 is read only by the catalogue (`ProtocolVersion`,
+`ProtocolMethods`, `Frames`), which `ProtocolChecks` holds. A feature newer than 25 checks its own minimum, such as
 `ProtocolVersion.ServerBackup`, so an older peer isn't given it. `ProtocolSupportWindowChecks` serves every client
 from `ProtocolVersion.Supported` (27) to `ProtocolVersion.Current` as it was, with one approved exception: a client
 below 38 reads no scheduled row, because the server, the PC and the phone update together. The app's version number is

@@ -93,7 +93,6 @@ internal static partial class ServerScheduledChecks
         await ReviewResetKeepsRetiredIdsAsync();
         await CancelOfStandInNeverMakesAMessageAsync();
         await EditOfStandInAfterALostAnswerKeepsTheWordsAsync();
-        await OlderHostNeverGetsADiscardAsync();
         await DiscardWithNoKeyChangesNothingAsync();
         await DoneIsNotRefusedAfterTheSaveAsync();
         await SendNowDoneIsNotRefusedAfterItWentAsync();
@@ -1935,24 +1934,6 @@ internal static partial class ServerScheduledChecks
             Check(device.Sends.Find(stand.Id) is null && host.Provider.Sends == 0 && (await host.RowsAsync()).Length == 0);
         }
         Console.WriteLine("PASS Scheduled sends: an edit or cancel of a stand-in whose answer was lost is the same command when pressed again, and the words come back");
-    }
-
-    // A server below 10 reads a rev of 0 as no row and answers conflict: a client does not send it a discard, keeps the
-    // stand-in and says why.
-    private static async Task OlderHostNeverGetsADiscardAsync()
-    {
-        using var host = new Host { Highest = ProtocolVersion.ScheduledDiscard - 1 };
-        await host.Scheduled!.StartAsync();
-        Hooked? hooked = null;
-        using var device = new Device(host, commands: proxy => hooked = new Hooked(proxy));
-        await device.ReadyAsync();
-        hooked!.LoseNextCreate = true;
-        var stand = await device.Sends.ScheduleAsync(Chat, Words, host.Clock.GetUtcNow().AddHours(1));
-        var cancel = await Assert.ThrowsAsync<InvalidOperationException>(() => device.Sends.CancelAsync(stand.Id));
-        var edit = await Assert.ThrowsAsync<InvalidOperationException>(() => device.Sends.TakeForEditAsync(stand.Id));
-        Check(cancel.Message == ScheduledServerLink.DiscardUnsupportedSentence && edit.Message == ScheduledServerLink.DiscardUnsupportedSentence, cancel.Message);
-        Check(device.Sends.Find(stand.Id) is not null && !await host.Store.IsRetiredAsync(stand.Id), "a stand-in was dropped, or its id closed, by a host that does not know the command");
-        Console.WriteLine("PASS Scheduled sends: a client does not send a discard to a host below version 10; it keeps the stand-in and says why");
     }
 
     // A server that cannot tell whose messages these are (signed out) loads nothing, so it cannot say "no such

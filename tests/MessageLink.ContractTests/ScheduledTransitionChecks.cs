@@ -365,7 +365,7 @@ internal static class ScheduledTransitionChecks
             ScheduledSends.NotConnectedSentence, "Sign in to a service before scheduling a message.", "Too many messages are scheduled. Send or cancel some first.",
             "Message Link can't tell which account this conversation belongs to yet. Try again in a moment.", "The server could not keep this message. Try again.",
             HostedScheduledSends.StandInNotKeptSentence, HostedScheduledSends.GoneSentence, FakeLink.RefusedSentence, ScheduledServerLink.UnsupportedSentence,
-            ScheduledServerLink.DiscardUnsupportedSentence, ScheduledServerLink.UnknownSentence, "There is nothing to schedule.", "Choose a time that hasn't passed yet.",
+            ScheduledServerLink.UnknownSentence, "There is nothing to schedule.", "Choose a time that hasn't passed yet.",
         };
 
         private static bool IsAnswer(Exception failure) => failure is IOException or ScheduledOfflineException

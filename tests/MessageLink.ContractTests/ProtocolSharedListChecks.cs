@@ -286,17 +286,17 @@ internal static class ProtocolSharedListChecks
     private static async Task SourceAsync()
     {
         using var root = new Folder();
-        using var host = new TestServer { Highest = 2 };
+        using var host = new TestServer { KeepsNone = true };
         using var b = new TestClient(host, root.Sub("b"));
-        await b.SyncedAsync();
-        // A server of version 2: the pin is kept in this PC's file, and the list draws it from there.
+        await b.ConnectedAsync(0);
+        // A server without the store: the pin is kept in this PC's file, and the list draws it from there.
         await b.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
         using var window = new Window(b, List);
         await window.OpenAsync();
         Check((await window.RowAsync("messenger:pin")).IsPinned);
-        // The server is upgraded: the stores draw from its rows now (none), and every loaded row is applied again at
+        // The server keeps it now: the stores draw from its rows (none), and every loaded row is applied again at
         // once.
-        host.Highest = ProtocolVersion.Current;
+        host.KeepsNone = false;
         host.Sever();
         await UntilRowAsync(window, "messenger:pin", chat => !chat.IsPinned, "the move to the rows on B's list");
         Check(b.Lines.Has("^shared list applied rows=0 chats=1 all=true ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));

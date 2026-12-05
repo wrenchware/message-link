@@ -1667,7 +1667,6 @@ internal static partial class WholeHistoryChecks
             events.Start();
             using var wire = ProtocolRig.Start(new ProtocolServices(Chats: history, Sender: history, WholeHistory: history, Events: events), "0.0-test");
             await wire.Client.ConnectAsync();
-            Check(ProtocolVersion.HeldSync == 34, "a held sync is protocol 34's");
 
             BackendFailure? refused = null;
             try { await wire.Client.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync, new(N, HeldOnly: true)); }

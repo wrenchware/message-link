@@ -18,7 +18,7 @@ using static SharedRig;
 
 // The shared state: the chat preferences, names, snoozes and pinned order as rows, protocol version 3. A client of a
 // server draws them from its replica (ReplicaChatPreferences, ReplicaContactNames, ReplicaChatSnoozes) once its server
-// keeps them, and from its files as before when the server is older; a server serves snoozes.* from its rows and takes
+// keeps them, and from its files when the server keeps none; a server serves snoozes.* from its rows and takes
 // its own snooze files in once. The server is the shared-state suites' one test server and each client a composed one
 // (SharedRig); nothing touches a provider, an account or the person's data.
 internal static class ProtocolSharedPreferenceChecks
@@ -28,7 +28,6 @@ internal static class ProtocolSharedPreferenceChecks
         Categories();
         await SameRowsAsync();
         await TwoClientsAsync();
-        await OldHostAsync();
         await LaunchAsync();
         await ImportAsync();
         await UnreadableImportAsync();
@@ -133,7 +132,7 @@ internal static class ProtocolSharedPreferenceChecks
         // and 12 brought methods, not categories; version 10 brought no category, only the meaning of a rev of 0 in a
         // scheduled cancel or edit; version 35 renamed one (outbox: to refused:) and brought none; version 37 brought
         // fields of the scheduled rows, not a category; version 38 wrote their state and reason as names.
-        Check(SharedCategories.All.Max(category => category.Since) == ProtocolVersion.Hermes && SharedCategories.All.Where(category => category.Since == ProtocolVersion.Hermes).Single().Category == SharedCategories.Repeat && ProtocolVersion.Current == ProtocolVersion.ScheduledNames && ProtocolVersion.ScheduledNames == ProtocolVersion.ScheduledFiles + 1 && ProtocolVersion.ScheduledFiles == ProtocolVersion.Heartbeat + 1 && ProtocolVersion.Heartbeat == ProtocolVersion.RefusedRows + 1 && ProtocolVersion.RefusedRows == ProtocolVersion.HeldSync + 1 && ProtocolVersion.HeldSync == ProtocolVersion.HeldHistory + 1 && ProtocolVersion.HeldHistory == ProtocolVersion.HermesApprovals + 1 && ProtocolVersion.HermesApprovals == ProtocolVersion.Hermes + 1 && ProtocolVersion.Hermes == ProtocolVersion.MultipleAccounts + 1 && ProtocolVersion.MultipleAccounts == ProtocolVersion.PhoneContacts + 1 && ProtocolVersion.PhoneContacts == ProtocolVersion.MovePassword + 1 && ProtocolVersion.ServerSignIn == ProtocolVersion.JoinLinks && ProtocolVersion.RemoteSignIn == ProtocolVersion.StateImport + 1 && ProtocolVersion.ScheduledDiscard == ProtocolVersion.StateImport - 1
+        Check(SharedCategories.All.Max(category => category.Since) == ProtocolVersion.Hermes && SharedCategories.All.Where(category => category.Since == ProtocolVersion.Hermes).Single().Category == SharedCategories.Repeat && ProtocolVersion.Current == ProtocolVersion.ScheduledNames && ProtocolVersion.ScheduledNames == ProtocolVersion.ScheduledFiles + 1 && ProtocolVersion.ScheduledFiles == ProtocolVersion.RefusedRows + 2 && ProtocolVersion.RefusedRows == ProtocolVersion.HeldHistory + 2 && ProtocolVersion.HeldHistory == ProtocolVersion.HermesApprovals + 1 && ProtocolVersion.HermesApprovals == ProtocolVersion.Hermes + 1 && ProtocolVersion.Hermes == ProtocolVersion.MultipleAccounts + 1 && ProtocolVersion.MultipleAccounts == ProtocolVersion.PhoneContacts + 1 && ProtocolVersion.PhoneContacts == ProtocolVersion.JoinLinks + 2
             && !SharedCategories.All.Any(category => category.Since == 4));
         // The keys are the files' own digests, under a prefix: a row and the file it replaces name the same thing.
         var digest = NotificationIdentity.Hash(Profile + "\n" + "messenger:pin");
@@ -186,18 +185,11 @@ internal static class ProtocolSharedPreferenceChecks
         Check(muteFile.SequenceEqual(muteRows), "a mute's row differs from its file");
         Check(device.Lines.Has($"^shared preferences source=rows host_protocol={ProtocolVersion.Current}$"));
 
-        // The design's measure: drawing the list asks the server for no snooze. A client on its files (a version 2
-        // server) asks once a conversation a draw.
+        // The design's measure: drawing the list asks the server for no snooze.
         var asked = device.Calls.Count(ProtocolMethods.SnoozesGet);
         for (var draw = 0; draw < 5; draw++) await DrawAsync(reader);
         Check(asked == 0 && device.Calls.Count(ProtocolMethods.SnoozesGet) == 0 && host.Served.Count(ProtocolMethods.SnoozesGet) == 0, "a draw asked the host for a snooze");
-        using var old = new TestServer(_ => new SealedChatSnoozeStore(root.Sub("old-host-snoozes"), protector)) { Highest = 2 };
-        using var before = new TestClient(old, root.Sub("before"), chats: new Chats(List));
-        await before.SyncedAsync();
-        var oldReader = before.Reader;
-        for (var draw = 0; draw < 5; draw++) await DrawAsync(oldReader);
-        Check(before.Calls.Count(ProtocolMethods.SnoozesGet) == 5 * List.Count, "a client on its files asked " + before.Calls.Count(ProtocolMethods.SnoozesGet));
-        Console.WriteLine($"PASS A list drawn from a client's rows is the list drawn from the files (pin, timed mute, marked unread, archive here, service mute set aside, snooze, name), the rows hold the files' JSON, and five draws ask snoozes.get 0 times where a client on its files asks {before.Calls.Count(ProtocolMethods.SnoozesGet)}");
+        Console.WriteLine("PASS A list drawn from a client's rows is the list drawn from the files (pin, timed mute, marked unread, archive here, service mute set aside, snooze, name), the rows hold the files' JSON, and five draws ask snoozes.get 0 times");
     }
 
     // ---- Two clients on one server ----
@@ -241,62 +233,6 @@ internal static class ProtocolSharedPreferenceChecks
         foreach (var line in a.Lines.All.Concat(b.Lines.All).Concat(host.Lines.All))
             Check(!line.Contains("Named", StringComparison.Ordinal) && !line.Contains("messenger:", StringComparison.Ordinal) && !Regex.IsMatch(line, "[0-9A-F]{40}"), line);
         Console.WriteLine("PASS Two clients on one host: A's pin, timed mute, marked unread, archive, snooze, name and pinned order reach B (into rows B already held), B's unpin, snooze end and cleared name reach A, two settings of one chat from two devices both stand, and no line names a key or a name");
-    }
-
-    // ---- A server from before protocol 3 ----
-
-    private static async Task OldHostAsync()
-    {
-        using var root = new Folder();
-        var protector = new Copying();
-        var hostSnoozes = new SealedChatSnoozeStore(root.Sub("host-snoozes"), protector);
-        using var host = new TestServer(_ => hostSnoozes) { Highest = 2 };
-        using var device = new TestClient(host, root.Sub("device"), chats: new Chats(List));
-        await device.SyncedAsync();
-        Check(device.Client.Version == 2);
-        await ChooseAsync(device.Preferences, device.Names, device.Snoozes);
-        Expected(await DrawAsync(device.Reader), "a client of a version 2 host");
-        // Exactly as before protocol 3: the preferences and names in this PC's files, the snooze in the server's own
-        // store through snoozes.set, and no row of them.
-        Check(Directory.GetFiles(Path.Combine(device.FilesFolder, "ChatPreferences-v1"), "*.json").Length == 5
-            && Directory.GetFiles(Path.Combine(device.FilesFolder, "ContactNames-v1"), "*.name").Length == 1, "a client of a version 2 host left its files");
-        Check((await hostSnoozes.ListAsync()).Single().ChatId == "messenger:snoozed" && host.Served.Count(ProtocolMethods.SnoozesSet) == 1);
-        foreach (var prefix in new[] { "chatpref:", "name:", "snooze:" }) Check((await device.Replica.KeysAsync(prefix)).Count == 0, prefix + " rows were written");
-        Check(device.Lines.Has("^shared preferences source=files host_protocol=2$") && !device.Lines.Has("source=rows"));
-
-        // The pinned order is a row of the replica in every mode: it stays here, queued but never sent to a server that
-        // would refuse it (and so drop it).
-        await device.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:pin" });
-        // Fixed: nothing signals that the row was not sent to a host that would refuse it.
-        await Task.Delay(100);
-        Check(await device.Replica.PendingCountAsync() == 1 && host.Served.Count(ProtocolMethods.StatePut) == 0, "a version 2 host was sent a version 3 row");
-        Check(await device.State.ReadAsync<string[]>(Profile, "preferences", "pinned-order") is ["messenger:pin"]);
-        // A reconnect's sync leaves it too.
-        var connection = device.Client.ConnectionNumber;
-        host.Sever();
-        await device.ConnectedAsync(connection);
-        Check(await device.State.ReadAsync<string[]>(Profile, "preferences", "pinned-order") is ["messenger:pin"] && host.Served.Count(ProtocolMethods.StatePut) == 0,
-            "a version 2 sync dropped or sent the pinned order");
-
-        // The server is upgraded: the held row goes, and the stores move to rows (this PC's files stay as they were,
-        // for the migration).
-        host.Highest = ProtocolVersion.Current;
-        host.Sever();
-        await Until(async () => await device.Replica.PendingCountAsync() == 0, "the held pinned order going to the upgraded host");
-        Check((await host.RowsAsync()).Single().Key == PrivateState.KeyOf(Profile, "preferences", "pinned-order") && host.Served.Count(ProtocolMethods.StatePut) == 1);
-        Check(await device.Source.RowsAsync() && Directory.GetFiles(Path.Combine(device.FilesFolder, "ChatPreferences-v1"), "*.json").Length == 5);
-        Check(device.Lines.Has($"^shared preferences source=rows host_protocol={ProtocolVersion.Current}$"));
-
-        // And back to an older server whose space was made anew: its snapshot drops only the rows of the categories it
-        // knows, so the pinned order (now settled, nothing pending) stays, and the stores go back to the files, which
-        // still hold everything.
-        host.Highest = 2;
-        host.Replace();
-        host.Sever();
-        await Until(() => device.Lines.Count("^shared sync reset=true") >= 2, "the version 2 snapshot");
-        Check(await device.State.ReadAsync<string[]>(Profile, "preferences", "pinned-order") is ["messenger:pin"], "a version 2 snapshot dropped a version 3 row");
-        Check(!await device.Source.RowsAsync() && (await device.Preferences.GetAsync(Profile, "messenger:pin")).Pinned, "the stores did not go back to the files");
-        Console.WriteLine("PASS A version 3 client of a version 2 host keeps its preferences and names in its files and its snoozes in the host's store, writes no row of them, holds its pinned order (unsent) until the host is upgraded, and a version 2 snapshot later leaves that row alone");
     }
 
     // ---- A launch before the connection ----

@@ -16,6 +16,7 @@ internal static class ProtocolChecks
         FrameShapes();
         Parsing();
         Versions();
+        OldVersionsOnlyInCatalogue();
         Errors();
         ErrorsOverTheWire();
         Conventions();
@@ -140,12 +141,35 @@ internal static class ProtocolChecks
 
     private static void Versions()
     {
-        Check(ProtocolVersion.Current == 38 && ProtocolVersion.ScheduledNames == 38 && ProtocolVersion.ScheduledFiles == 37 && ProtocolVersion.Heartbeat == 36 && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.HeldSync == 34 && ProtocolVersion.HeldHistory == 33 && ProtocolVersion.HermesApprovals == 32 && ProtocolVersion.Hermes == 31 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.PhoneContacts == 29 && ProtocolVersion.MovePassword == 28 && ProtocolVersion.ServerSignIn == 27 && ProtocolVersion.JoinLinks == 27 && ProtocolVersion.PushTest == 27 && ProtocolVersion.ServerBackup == 26 && ProtocolVersion.Feed == 25 && ProtocolVersion.WholeHistory == 24 && ProtocolVersion.ConversationSync == 23 && ProtocolVersion.JoinFinish == 22 && ProtocolVersion.JoinRequests == 21 && ProtocolVersion.ServerAdmin == 20 && ProtocolVersion.DeviceSchema == 19 && ProtocolVersion.ServerLogs == 18 && ProtocolVersion.AccountGuard == 17 && ProtocolVersion.AccountMove == 16 && ProtocolVersion.VoiceRemoteSignIn == 15 && ProtocolVersion.ChromeAge == 14 && ProtocolVersion.QrPairing == 13 && ProtocolVersion.ScheduledDiscard == 10 && ProtocolVersion.StateImport == 11 && ProtocolVersion.RemoteSignIn == 12 && ProtocolVersion.Minimum == 25 && ProtocolVersion.Supported == 27);
+        Check(ProtocolVersion.Current == 38 && ProtocolVersion.ScheduledNames == 38 && ProtocolVersion.ScheduledFiles == 37 && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.HeldHistory == 33 && ProtocolVersion.HermesApprovals == 32 && ProtocolVersion.Hermes == 31 && ProtocolVersion.MultipleAccounts == 30 && ProtocolVersion.PhoneContacts == 29 && ProtocolVersion.JoinLinks == 27 && ProtocolVersion.PushTest == 27 && ProtocolVersion.ServerBackup == 26 && ProtocolVersion.Feed == 25 && ProtocolVersion.WholeHistory == 24 && ProtocolVersion.ConversationSync == 23 && ProtocolVersion.JoinFinish == 22 && ProtocolVersion.JoinRequests == 21 && ProtocolVersion.ServerAdmin == 20 && ProtocolVersion.ServerLogs == 18 && ProtocolVersion.StateImport == 11 && ProtocolVersion.Minimum == 25 && ProtocolVersion.Supported == 27);
         // A server answers every client from 25 (Minimum) to its own version, and refuses one older, whatever its lowest.
         Check(Enumerable.Range(ProtocolVersion.Minimum, ProtocolVersion.Current - ProtocolVersion.Minimum + 1).All(version => ProtocolVersion.Negotiate(version) == version && ProtocolVersion.Negotiate(version, 1) == version)
             && Enumerable.Range(1, ProtocolVersion.Minimum - 1).All(version => ProtocolVersion.Negotiate(version) is null && ProtocolVersion.Negotiate(version, 1) is null)
             && ProtocolVersion.Negotiate(39, 1) == 38 && ProtocolVersion.Negotiate(-1) is null && ProtocolVersion.Negotiate(int.MaxValue) is null);
         Console.WriteLine("PASS Version negotiation accepts the supported range and nothing else");
+    }
+
+    // A version older than every peer a server or client takes (ProtocolVersion.Minimum) only says what an entry of the
+    // catalogue came with, so no code keeps a path for a peer that old. The catalogue is ProtocolVersion itself,
+    // ProtocolMethods (the methods and the shared categories) and Frames (the event kinds and the signals). A comment
+    // is not a read. The one rule a check reads from the source for, since a constant leaves nothing in what is built.
+    private static void OldVersionsOnlyInCatalogue()
+    {
+        var old = typeof(ProtocolVersion).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Where(field => field.IsLiteral && (int)field.GetRawConstantValue()! < ProtocolVersion.Minimum).Select(field => field.Name).ToArray();
+        Check(old.Contains(nameof(ProtocolVersion.Original)) && old.Contains(nameof(ProtocolVersion.WholeHistory)), "the old versions were not found");
+        var read = new Regex(@"\bProtocolVersion\.(" + string.Join("|", old) + @")\b");
+        var source = Path.Combine(TestKit.AppSourceRoot(), "src");
+        var protocol = Path.Combine(source, "MessageLink.Protocol");
+        static bool Built(string path) => path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}");
+        bool Catalogue(string path) => Path.GetDirectoryName(path) == protocol
+            && (Path.GetFileName(path) is "ProtocolVersion.cs" or "Frames.cs" || Path.GetFileName(path).StartsWith("ProtocolMethods.", StringComparison.Ordinal));
+        var reads = Directory.EnumerateFiles(source, "*.cs", SearchOption.AllDirectories).Where(path => !Built(path) && !Catalogue(path))
+            .SelectMany(path => File.ReadLines(path).Select((text, index) => (Path: path, Code: text.Split("//")[0], Line: index + 1)))
+            .Where(line => read.IsMatch(line.Code) || line.Code.Contains("using static MessageLink.Protocol.ProtocolVersion", StringComparison.Ordinal))
+            .Select(line => $"{Path.GetRelativePath(source, line.Path)}:{line.Line}").ToList();
+        Check(reads.Count == 0, "a version older than the oldest peer is read outside the catalogue: " + string.Join(", ", reads));
+        Console.WriteLine($"PASS The {old.Length} versions older than the oldest peer are read only by the catalogue");
     }
 
     private static void Errors()

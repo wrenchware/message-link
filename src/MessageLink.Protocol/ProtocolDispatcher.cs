@@ -418,7 +418,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private async Task GreetAsync(HelloFrame hello)
     {
-        if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol, HighestProtocol) is not { } version || version < (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Original))
+        if (ProtocolVersion.Negotiate(hello.Protocol, hello.MinProtocol, HighestProtocol) is not { } version || services.RequiredProtocol?.Invoke() is { } required && version < required)
         {
             log?.Invoke("protocol hello refused reason=version");
             await SendAsync(new HelloFrame(Math.Min(HighestProtocol, ProtocolVersion.Current), appVersion, Server: HelloFrame.ServerName, MinProtocol: ProtocolVersion.Minimum,
@@ -479,7 +479,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
 
     private bool Compatible()
     {
-        if (negotiated >= (services.RequiredProtocol?.Invoke() ?? ProtocolVersion.Original)) return true;
+        if (services.RequiredProtocol?.Invoke() is not { } required || negotiated >= required) return true;
         channel.Close();
         return false;
     }
@@ -523,7 +523,7 @@ public sealed partial class ProtocolDispatcher(IFrameChannel channel, ProtocolSe
             else if (route.Params != entry.Params || route.Result != entry.Result) problems.Add(entry.Name + " route types differ from the catalogue");
             else if (entry.Mutation != (route.Prepare is not null)) problems.Add(entry.Name + " is a mutation in one place and not in the other");
             else if (entry.Mutation && !(entry.Params?.IsAssignableTo(typeof(MutationParams)) ?? false)) problems.Add(entry.Name + " is a mutation whose params carry no clientOpId");
-            if (entry.Since is < ProtocolVersion.Original or > ProtocolVersion.Current) problems.Add($"{entry.Name} has no version it came with (since {entry.Since})");
+            if (!ProtocolVersion.Names(entry.Since)) problems.Add($"{entry.Name} has no version it came with (since {entry.Since})");
         }
         problems.AddRange(Routes.Keys.Where(name => !ProtocolMethods.All.Contains(name)).Select(name => name + " is not in the catalogue"));
         return problems;

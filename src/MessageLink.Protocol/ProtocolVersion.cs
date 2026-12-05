@@ -216,15 +216,9 @@ public static class ProtocolVersion
     /// <summary>The first version whose scheduled messages carry photos and files
     /// (<see cref="ScheduledCreateParams.Files"/>).</summary>
     public const int ScheduledFiles = 37;
-    /// <summary>The first version that sends the hourly heartbeat push to a phone that asks for it
-    /// (<see cref="PushRegisterParams.Heartbeat"/>).</summary>
-    public const int Heartbeat = 36;
     /// <summary>The first version that files the refused sends under <c>refused:</c> rather than <c>outbox:</c>
     /// (<see cref="SharedCategories.Refused"/>).</summary>
     public const int RefusedRows = 35;
-    /// <summary>The first version that answers a sync from what the server holds alone
-    /// (<see cref="HistorySyncParams.HeldOnly"/>).</summary>
-    public const int HeldSync = 34;
     /// <summary>The first version that answers an older read from the server's copy alone
     /// (<see cref="HistoryOlderParams.HeldOnly"/>).</summary>
     public const int HeldHistory = 33;
@@ -238,13 +232,8 @@ public static class ProtocolVersion
     /// <summary>The first version with contacts saved through the phone
     /// (<see cref="ProtocolMethods.PhoneContactsOffer"/> and the <c>phoneContacts</c> signal).</summary>
     public const int PhoneContacts = 29;
-    /// <summary>The first version with the password a move asks for (<c>accounts.move.authorize</c>).</summary>
-    public const int MovePassword = 28;
     /// <summary>The first version with the join link (<see cref="ProtocolMethods.DevicesJoinLink"/>).</summary>
     public const int JoinLinks = 27;
-    /// <summary>The first version with <c>accounts.remoteSignIn</c> for any service
-    /// (<c>ProtocolMethods.ServerSignInMethod</c>) and the Done input.</summary>
-    public const int ServerSignIn = 27;
     /// <summary>The first version with the test push's answer (<see cref="ProtocolMethods.PushTestShown"/>),
     /// <see cref="ProtocolMethods.PushStatusRead"/> and the <c>push</c> signal.</summary>
     public const int PushTest = 27;
@@ -269,9 +258,6 @@ public static class ProtocolVersion
     /// <summary>The first version with asking to join (<see cref="NetworkPairing.JoinHeader"/>) and
     /// <c>devices.joinRequests</c>, <c>approveJoin</c> and <c>denyJoin</c>.</summary>
     public const int JoinRequests = 21;
-    /// <summary>The first version that reports the Messenger device database's schema in the account-move status
-    /// (<c>deviceSchema</c>) and can resume a held account (<c>accounts.move.resume</c>).</summary>
-    public const int DeviceSchema = 19;
     /// <summary>The first version with the server's administration (<see cref="ProtocolMethods.ServerStatusRead"/> and
     /// the rest) and <c>devices.rename</c>.</summary>
     public const int ServerAdmin = 20;
@@ -286,24 +272,6 @@ public static class ProtocolVersion
     public const int Supported = 27;
     /// <summary>The first version with <c>host.logs</c> (<see cref="ProtocolMethods.ServerLogsRead"/>).</summary>
     public const int ServerLogs = 18;
-    /// <summary>The first version that moves Instagram's limits with its session (<c>guard</c>): the account check it
-    /// is held for and its hour of background reads.</summary>
-    public const int AccountGuard = 17;
-    /// <summary>The first version with <c>accounts.move.*</c> (<c>accounts.move.status</c>).</summary>
-    public const int AccountMove = 16;
-    /// <summary>The first version with the Google Voice sign-in in the server's own browser
-    /// (<c>ProtocolMethods.VoiceRemoteSignInMethod</c>, <c>ServerLimits.RemoteVoiceSignIn</c>).</summary>
-    public const int VoiceRemoteSignIn = 15;
-    /// <summary>The first version with pairing by QR code (<c>ProtocolMethods.QrPairingMethod</c>).</summary>
-    public const int QrPairing = 13;
-    /// <summary>The first version with <see cref="ServerLimits.ChromeOutOfDate"/>.</summary>
-    public const int ChromeAge = 14;
-    /// <summary>The first version with the sign-in in the server's own browser
-    /// (<c>ProtocolMethods.RemoteSignInMethod</c>).</summary>
-    public const int RemoteSignIn = 12;
-    /// <summary>The first version whose server reads a <c>scheduled.cancel</c> or <c>scheduled.edit</c> with
-    /// <c>IfRev</c> 0 as "discard a message the client never saw" (it answers <c>conflict</c> below).</summary>
-    public const int ScheduledDiscard = 10;
     /// <summary>The first version with <see cref="ProtocolMethods.StateImport"/>.</summary>
     public const int StateImport = 11;
     /// <summary>
@@ -349,6 +317,10 @@ public static class ProtocolVersion
     /// (<see cref="Current"/> unless a server is made to speak less). A server made to speak less than
     /// <see cref="Minimum"/> stands in for an older one in a check, and answers down to the first protocol as that one did.
     /// </summary>
+    /// <summary>Whether a catalogue entry's <c>Since</c> names a version there has been, from the first protocol to
+    /// <see cref="Current"/>.</summary>
+    public static bool Names(int version) => version is >= Original and <= Current;
+
     public static int? Negotiate(int clientVersion, int? clientMinimum = null, int highest = Current)
     {
         var low = Math.Max(clientMinimum ?? clientVersion, highest < Minimum ? Original : Minimum);

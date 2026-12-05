@@ -9,9 +9,7 @@ namespace MessageLink.Client;
 /// <summary>
 /// A client of a server schedules through this (<see cref="ScheduledSends"/>, the server's schedule): the server's
 /// scheduled sends are rows of the replica (<c>scheduled:&lt;H(profile, id)&gt;</c>, host-written), and the four
-/// changes are <c>scheduled.*</c> commands. Whether the server fires them is its protocol version
-/// (<see cref="ProtocolVersion.ServerScheduled"/>): the replica's, which is the connection's while there is one and the
-/// last heard otherwise.
+/// changes are <c>scheduled.*</c> commands.
 /// </summary>
 /// <remarks>
 /// <para><b>Nothing here is ever asked twice.</b> A command is made once, under one operation id. If its connection
@@ -202,15 +200,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         return Result(await AskAsync(request.ClientOpId, () => commands.CancelAsync(request, cancellationToken), cancellationToken).ConfigureAwait(false), _ => null);
     }
 
-    public const string DiscardUnsupportedSentence = "This server is too old to cancel or edit a message it hasn't confirmed. Update it, then try again: the message is still here.";
-
     public async Task<ScheduledCommandResult> DiscardUnseenAsync(string id, bool edit, string operationId, CancellationToken cancellationToken = default)
     {
-        // A server below 10 reads a rev of 0 as a row that is not there and answers conflict; it would never close the
-        // id, and a client that dropped its stand-in on that would have left a create that can still make the message.
-        // Unknown (0) is let through: with no connection the command fails as offline.
-        var version = await replica.RowsVersionAsync(cancellationToken).ConfigureAwait(false);
-        if (version > 0 && version < ProtocolVersion.ScheduledDiscard) throw new InvalidOperationException(DiscardUnsupportedSentence);
         var request = new ScheduledCommandParams(operationId, id, 0);
         if (edit)
         {

@@ -110,6 +110,18 @@ internal static class SharedRig
         /// <summary>What a connection's dispatcher serves state.* with; the store unless a test stands
         /// between.</summary>
         public ISharedState? Serving { get; set; }
+        /// <summary>A connection made from now on is served by a server without the store, which answers state.* not
+        /// supported and has no shared change to send: turned on, the event log starts again.</summary>
+        public bool KeepsNone
+        {
+            get => keepsNone;
+            set
+            {
+                if (value && !keepsNone) RestartLog();
+                keepsNone = value;
+            }
+        }
+        private volatile bool keepsNone;
         /// <summary>What a connection's dispatcher serves media.read with (the saved photos); none unless a check gives
         /// one.</summary>
         public IMediaReader? Media { get; set; }
@@ -178,7 +190,7 @@ internal static class SharedRig
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
             var (client, server) = LoopbackChannel.CreatePair();
-            var services = new ProtocolServices(Events: Log, SharedState: Serving ?? Store, Snoozes: Snoozes, Media: Media, VoiceAccounts: VoiceAccounts, AccountEnded: AccountEnded);
+            var services = new ProtocolServices(Events: Log, SharedState: KeepsNone ? null : Serving ?? Store, Snoozes: Snoozes, Media: Media, VoiceAccounts: VoiceAccounts, AccountEnded: AccountEnded);
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", Served, Lines.Add) { HighestProtocol = Highest }.Start();
             lock (open)
             {

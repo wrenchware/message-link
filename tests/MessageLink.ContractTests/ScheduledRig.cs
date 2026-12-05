@@ -422,7 +422,7 @@ internal sealed class ScheduledRig : IDisposable
                 await DoorAsync(verb);
                 if (Offline || answer == Answer.Offline) throw new ScheduledOfflineException(ScheduledServerLink.OfflineSentence);
                 if (answer == Answer.Unsupported)
-                    throw new InvalidOperationException(verb == Verb.Discard ? ScheduledServerLink.DiscardUnsupportedSentence : ScheduledServerLink.UnsupportedSentence);
+                    throw new InvalidOperationException(ScheduledServerLink.UnsupportedSentence);
                 if (answer == Answer.LostUnreached) throw unknown();
                 Journaled outcome;
                 lock (gate)

@@ -302,14 +302,16 @@ internal static partial class WholeHistoryChecks
             var edge = copies.Where(copy => copy.MoreOlder).Select(copy => copy.Messages[0].Timestamp).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
             return [.. copies.SelectMany(copy => copy.Messages).Where(m => m.Timestamp >= edge).OrderBy(m => m.Timestamp).Select(m => m.Id)];
         }
-        Check(Drawn().Length is > 0 and < 120 && Drawn().SequenceEqual(Composed()) && history.HasMore,
+        // The open draws the newest DrawnRows of that; Load earlier draws more of what is held before it reads.
+        bool NewestHeld() => Composed() is var held && Drawn().SequenceEqual(held.TakeLast(Drawn().Length));
+        Check(Drawn().Length == Math.Min(ConversationViewModel.DrawnRows, Composed().Length) && NewestHeld() && history.HasMore,
             $"the merge drawn from its members' copies down to where both reach: {Drawn().Length} rows, {string.Join(",", Drawn().Take(4))}");
         Check(Drawn().SequenceEqual(order.TakeLast(Drawn().Length)), "with no gap in either member");
         Check(proxy.Copies.Copy(A)!.Revision != proxy.Copies.Copy(B)!.Revision, "each member at its own revision");
         for (var loads = 0; loads < 30 && history.HasMore && !history.OlderLoadFailed; loads++)
         {
             await history.LoadOlderCommand.ExecuteAsync(null);
-            Check(Drawn().SequenceEqual(Composed()) && Drawn().SequenceEqual(order.TakeLast(Drawn().Length)), "every page back drawn from the copies, with no gap");
+            Check(NewestHeld() && Drawn().SequenceEqual(order.TakeLast(Drawn().Length)), "every page back drawn from the copies, with no gap");
         }
         Check(Drawn().SequenceEqual(order) && !history.HasMore && !history.OlderLoadFailed,
             $"reading back the member holding the rest back draws every row once, in order: {Drawn().Length}");

@@ -67,6 +67,19 @@ internal static class KeepAheadChecks
         ahead.Wake(reconnect: true);
         var third = await ahead.RunPassAsync(CancellationToken.None);
         Check(third is { Wanted: 10, Kept: 10 } && copies.AskedAhead.Contains("c3"), "after a reconnect every one is asked again, the refused one too");
+
+        // One refused leaves the top and comes back once the server holds it: it is a newcomer again.
+        var c6 = rows.Single(row => row.Id == "c6");
+        copies.Hold("c6", [], fresh: false);
+        copies.AheadAnswer = id => id == "c6" ? ReadAhead.Refused : ReadAhead.Kept;
+        Check(await ahead.RunPassAsync(CancellationToken.None) is { Refused: 1 }, "refused");
+        rows.Remove(c6);
+        await ahead.RunPassAsync(CancellationToken.None);
+        rows.Insert(0, c6);
+        copies.AheadAnswer = _ => ReadAhead.Kept;
+        copies.AskedAhead.Clear();
+        var back = await ahead.RunPassAsync(CancellationToken.None);
+        Check(copies.AskedAhead.SequenceEqual(["c6"]) && back is { Kept: 1 }, "back at the top, it is asked again: " + string.Join(",", copies.AskedAhead));
         Console.WriteLine("PASS Keep ahead: a refused conversation waits for the next reconnect, and a newcomer to the top is asked alone");
     }
 

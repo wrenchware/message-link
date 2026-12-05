@@ -14,7 +14,7 @@ namespace MessageLink.Presentation.Services;
 /// pass.</para>
 /// <para>Which: the first <see cref="Limits.Conversations"/> rows of the list as it is shown, pins included, a merge as the
 /// conversations its history reads. A copy already current is not asked again, and one the server refused (it does not
-/// hold the conversation yet) is not asked again until the next reconnect.</para>
+/// hold the conversation yet) is not asked again until the next reconnect, or until it leaves the top and comes back.</para>
 /// <para>How: one at a time, with a pause after each. Nothing opens a conversation or marks one read, and a held read reaches
 /// only the server, never Google Messages, Messenger, Google Voice or Instagram. A server too old to read ahead is asked
 /// nothing. Logs counts only, never ids.</para>
@@ -82,6 +82,9 @@ public sealed class KeepAhead(
         var watch = System.Diagnostics.Stopwatch.StartNew();
         var top = (await listed(token)).Take(Math.Max(0, bounds.Conversations))
             .SelectMany(chat => members?.Invoke(chat) ?? [chat.Id]).Distinct(StringComparer.Ordinal).ToArray();
+        // A refusal holds only while its conversation stays at the top: one that comes back is a newcomer, which the
+        // server may hold by then.
+        refused.IntersectWith(top);
         int wanted = 0, kept = 0, refusedNow = 0;
         foreach (var chatId in top)
         {

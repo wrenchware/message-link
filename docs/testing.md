@@ -145,6 +145,11 @@ so continuous integration doesn't run it.
 - **When the full harness runs.** Before merging code changes into `main` and before a Windows release. A change to the
   Windows app's look alone needs only its own suites (`Release.ps1 -Suites`).
 - **A bug fix starts with a failing test.** Write the check that goes red on the bug, then fix it.
+- **Checks drive a module through its interface.** A check asserts what a caller or a person sees, never the text of
+  the source. Repository-wide rules (names, private words, dashes, provenance) are the one exception. A change that
+  keeps behavior and still fails a check shows the check is wrong: rewrite it through the interface in the same change.
+  The harness's fakes (`FakeHelper`, `IHelperLauncher`, the sample providers) are the seams to drive. A window's
+  behavior is checked by its view model or a native probe.
 - **SLOW at 5 s.** A check that takes over 5 s fails the run with `SLOW`. Set the timer the check waits on short
   (`Quick.cs`, or the timer's property in the check) instead of raising the budget.
 - **Flaky checks.** Timed harness checks can fail under heavy load, which is why a run stays alone. Probes fail with

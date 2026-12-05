@@ -6,6 +6,8 @@ here.
 
 Each project below ends with an **Invariant:** line, mostly about what the project deliberately doesn't do, followed by
 how the rule is enforced. "Not enforced" means no type, check or hook stops a change that breaks it, so take care.
+A new invariant comes with what enforces it: a type, a project reference or a check. One that can't be enforced yet
+is written as not enforced and gets an open `architecture` issue.
 
 ## Bird's-eye view
 
@@ -220,10 +222,39 @@ network door or the tailnet door, and keeps an inbox cache between runs. `docs/a
 ### Protocol version negotiation
 
 Each side's first frame is `hello`. The client names its highest and lowest versions, and
-`ProtocolVersion.Negotiate` picks the highest both speak or refuses with `protocol_unsupported`. Each later feature
-checks its own minimum, such as `ProtocolVersion.SharedDrafts`, so an older peer simply isn't given those rows.
-`ProtocolSupportWindowChecks` serves every client from `ProtocolVersion.Supported` to `ProtocolVersion.Current`. The
-app's version number is separate.
+`ProtocolVersion.Negotiate` picks the highest both speak or refuses with `protocol_unsupported`. A server answers no
+client below `ProtocolVersion.Minimum` (25), and a client accepts no server below `ProtocolVersion.OldestServer` (25),
+so code for an older peer never runs. A feature newer than 25 checks its own minimum, such as
+`ProtocolVersion.ServerBackup`, so an older peer isn't given it. `ProtocolSupportWindowChecks` serves every client
+from `ProtocolVersion.Supported` (27) to `ProtocolVersion.Current` as it was, with one approved exception: a client
+below 38 reads no scheduled row, because the server, the PC and the phone update together. The app's version number is
+separate.
+
+### Adding a protocol method
+
+1. A constant and an `Entry` with its `Since` version in `ProtocolMethods`.
+2. A route in the matching `Add...Routes` of `ProtocolDispatcher`. `ProtocolDispatcher.Mismatches` checks routes
+   against the catalogue.
+3. The port in `ProtocolServices`, filled by `ProtocolServer.Create`. Nothing checks that a server fills it: a port
+   left out answers `not_supported` at run time.
+4. The client's proxy in `Proxies.cs` and its member in `ClientPorts`. A proxy or sample left out fails the build.
+5. The Android client, if the phone uses it.
+6. `docs/protocol.md`, which `ProtocolDocChecks` holds to the catalogue, and the wire fixture when the version
+   changes (`ProtocolWire`).
+
+### Rules more than one client shows
+
+Windows, mlink and Android draw the same server state. A rule that decides what more than one of them shows has one
+owner, chosen in this order:
+
+1. The server, when the rule decides shared state or must hold while every client is closed. The clients draw its
+   result.
+2. A JSON case table in the contract harness's `Fixtures`, read by a Windows check and an Android test, when each
+   client must work the rule out itself: `account-health.json`, `thread-copy-cases.json`, `send-answers.json`,
+   `shown-unread-cases.json`.
+3. One client, when only that client shows it.
+
+A comment saying a rule works "as the PC does" is not an owner.
 
 ### Rate limits
 

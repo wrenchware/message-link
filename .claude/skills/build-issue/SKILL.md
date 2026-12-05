@@ -39,7 +39,8 @@ the brief has a check or a live step that will show it.
 
 One independent review (a different agent or model from the builder), briefed with the goal, the diff range, the
 risks you see and the bar below, never your conclusions. Every review brief also asks: does this change add another
-copy of steps or a rule that already exists elsewhere?
+copy of steps or a rule that already exists elsewhere, an invariant nothing enforces, or a check that reads source
+text?
 
 **The bar.** A finding counts when it loses or doubles a message, acts on the wrong conversation or account, breaks a
 safety bound (a rate limit, a live account, privacy), crashes, loses saved data, or shows a person a glitch. A race that needs two rare events
@@ -63,9 +64,8 @@ A fix's comment says why, never which review or reviewer found it.
 
 - In this order: probes per AGENTS.md (a probe fix changes the tree, so they go before the checks); rebase onto
   `origin/main`; outside `android/`, rebuild `MessageLink.slnx` (a rebase leaves the binaries older than their source,
-  which the harness fails); then the checks AGENTS.md "Build and test" names for this change (docs alone: none;
-  `android/` alone: its two scripts; the Windows app's look alone: its suites; else the full harness, in the
-  background).
+  which the harness fails); then the checks `docs/testing.md`'s Policy names for this change, a full harness run in the
+  background.
 - Push only after they pass, a full harness's push inside the `if` on its `ALL <n> checks passed` line. A failure:
   rerun once, then stop and report. If `origin/main` moved again before the push: a move only in `android/` or docs
   needs nothing (the push hook accepts it); any other move means rebase, rebuild and the harness again.

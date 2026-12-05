@@ -51,8 +51,10 @@ Words with a meaning of their own in this project, such as [replica](GLOSSARY.md
 
 Every frame is one JSON object in one WebSocket text message, UTF-8.
 
-- Property names are camelCase.
-- Enums are camelCase strings. A number in place of an enum is refused.
+- Property names are camelCase. A shared row's value is the exception: its property names are PascalCase, as in
+  `Fixtures/android-shared-rows.json`.
+- Enums are camelCase strings. A number in place of an enum is refused. Scheduled rows name their state and reason
+  from protocol 38; before that they were numbers.
 - Dates are ISO-8601 strings with an offset, such as `2026-12-04T15:20:00+00:00`.
 - A property whose value is null is left out. A reader MUST treat a missing optional property as its default (null,
   false, 0 or an empty list).
@@ -1143,7 +1145,7 @@ and changes only through its own methods.
 | `avatar-v2` | 8 | clients | A custom picture for a conversation or a person. |
 | `scheduled` | 9 | server | One [scheduled send](#scheduled-sends-and-repeats). The in-process app's own `all` row is not shared. |
 | `repeat` | 31 | server | One repeating send in a Hermes thread. |
-| `refused` | 35 | server | A send that failed or whose outcome is unknown, until a client dismisses it. Named `outbox` on a connection below 35. The in-process app's `unsettled` row is not shared. |
+| `refused` | 9 | server | A send that failed or whose outcome is unknown, until a client dismisses it. Named `outbox` on a connection below 35. The in-process app's `unsettled` row is not shared. |
 
 `state.import` moves a PC's choices onto a server (protocol 11). The PC uploads a move bundle like a file, then names it.
 The import adds rows where the store holds nothing for a key, and never replaces one.
@@ -1969,7 +1971,7 @@ version they speak in `hello`, and the server picks the highest both speak.
 | 13 | QR pairing. |
 | 14 | The age of the server's Chrome. |
 | 15 | Google Voice sign-in on the server. |
-| 16 | Moving accounts between servers. |
+| 16 | Moving accounts between servers. Retired: a server answers `accounts.move.*` as an unknown method. |
 | 17 | The account guard. |
 | 18 | `host.logs`. |
 | 19 | The device schema. |

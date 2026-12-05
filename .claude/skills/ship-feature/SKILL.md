@@ -18,6 +18,10 @@ holds over every step here; its "Code design" section is the philosophy each des
 - Name the module that will own each rule the change adds (AGENTS.md "One owner per rule"). Read the code it joins: if
   the same steps are written out by hand in three or more places, the first unit (or sub-issue) deepens that module,
   and the feature goes on top of it.
+- For a rule that more than one client shows (Windows, mlink, Android), choose its owner by ARCHITECTURE.md's "Rules
+  more than one client shows" and write it in the spec.
+- Read ARCHITECTURE.md's recipe for the kind of change, if there is one ("Adding a protocol method"). When the recipe
+  is longer than the change should need, name the deepening that would shorten it.
 
 ## 2. Ask (the maintainer's decisions only)
 

@@ -180,7 +180,7 @@ internal static class ServerViewFixtureChecks
             // The last run: its replica settled on `from`, which it keeps as the last version heard.
             server.Highest = from;
             using var earlier = Client(server);
-            using var last = new ReplicatedStateStore(path, protector, earlier, new SharedStateProxy(earlier), tokens);
+            using var last = new ReplicatedStateStore(path, protector, earlier.View, new SharedStateProxy(earlier), tokens);
             await earlier.ConnectAsync();
             await SettledAsync(earlier, last, "the last run settling");
             server.Sever();
@@ -200,7 +200,7 @@ internal static class ServerViewFixtureChecks
         {
             if (Interlocked.Exchange(ref probe, null) is { } ask) untold.TrySetResult(ask());
         };
-        using var replica = new ReplicatedStateStore(path, protector, client, new SharedStateProxy(client), tokens);
+        using var replica = new ReplicatedStateStore(path, protector, client.View, new SharedStateProxy(client), tokens);
         var source = new ReplicaPreferenceSource(replica);
         using var snoozes = new ReplicaChatSnoozes(source, new SnoozeProxy(client));
         var commands = new Commands();

@@ -55,7 +55,7 @@ internal static class ProtocolSharedStateChecks
         RealData();
         await StorageAsync();
         Composition();
-        NoPathToMutations();
+        await NoPathToMutationsAsync();
         await ServerAsync();
     }
 
@@ -477,6 +477,8 @@ internal static class ProtocolSharedStateChecks
         await Until(async () => await a.Replica.PendingCountAsync() == 0, "A's write leaving its queue");
         // A's own commit came back to it as an event too, and changed nothing it would tell its window about.
         Check(!a.HeardKey(QuickKey), "A was told of its own write as a remote change");
+        // As composed, nothing the replica holds is the protocol client (NoPathToMutationsAsync).
+        Check(HoldsNoClient(a.Replica), "the composed replica holds the protocol client");
 
         // B writes over it: the last writer wins, and A follows.
         await b.Book.SaveAsync(profile!, [.. await b.Book.LoadAsync(profile!), new QuickReply("", "Second", "Two")]);
@@ -1334,23 +1336,37 @@ internal static class ProtocolSharedStateChecks
     // (IConnectionView), and the shared state, which writes rows (ISharedState). It takes nothing else of the protocol,
     // and no field of it or of a type nested in it (its closures and state machines too) holds the client or anything
     // made over it, so nothing it keeps leads to a provider's mutation.
-    private static void NoPathToMutations()
+    private static async Task NoPathToMutationsAsync()
     {
         var replica = typeof(ReplicatedStateStore);
         Check(replica.GetConstructors() is [var constructor] && constructor.GetParameters().Select(parameter => parameter.ParameterType)
             .SequenceEqual([typeof(string), typeof(IStateProtector), typeof(IConnectionView), typeof(ISharedState), typeof(IAccessTokenStore), typeof(Action<string>), typeof(string)]),
             "the replica's constructor takes more than the connection's view and the shared state");
-        static IEnumerable<Type> Within(Type type) => [type, .. type.GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).SelectMany(Within)];
+        static IEnumerable<Type> Nested(Type type) => [type, .. type.GetNestedTypes(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic).SelectMany(Nested)];
         static bool OverClient(Type type) => type == typeof(ProtocolClient) ||
             type.GetConstructors(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
                 .Any(made => made.GetParameters().Any(parameter => parameter.ParameterType == typeof(ProtocolClient)));
-        var held = Within(replica).SelectMany(type => type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
+        var held = Nested(replica).SelectMany(type => type.GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic
             | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Static)).ToArray();
         Check(held.Length > 20, "the look at the replica's fields found " + held.Length);
         var leading = held.Where(field => OverClient(field.FieldType)).Select(field => field.DeclaringType!.Name + "." + field.Name).ToArray();
         Check(leading.Length == 0, "the replica holds the client or something made over it: " + string.Join(", ", leading));
-        Console.WriteLine($"PASS The replica is made from the connection's view and the shared state alone, and none of its {held.Length} fields holds the client or anything made over it");
+        // The view a client hands out is not the client, and what it raises names the view, so neither leads back to it.
+        var (near, far) = LoopbackChannel.CreatePair();
+        _ = new ProtocolDispatcher(far, new ProtocolServices(), "0.0.0-test").Start();
+        using var client = new ProtocolClient(near, "0.0.0-test");
+        var senders = new List<object?>();
+        client.View.Connected += (sender, _) => { lock (senders) senders.Add(sender); };
+        await Within(client.ConnectAsync());
+        await Until(() => { lock (senders) return senders.Count == 1; }, "the view's Connected");
+        Check((object)client.View is not ProtocolClient && ReferenceEquals(senders[0], client.View), "the view is the client, or names it as its sender");
+        Console.WriteLine($"PASS The replica is made from the connection's view and the shared state alone, none of its {held.Length} fields holds the client or anything made over it, and the view is not the client");
     }
+
+    // Whether no field of this replica, as it was made, holds the protocol client itself.
+    private static bool HoldsNoClient(ReplicatedStateStore replica) =>
+        typeof(ReplicatedStateStore).GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)
+            .All(field => field.GetValue(replica) is not ProtocolClient);
 
     private static void Composition()
     {

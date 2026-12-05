@@ -65,7 +65,7 @@ internal sealed class ComposedClient : IDisposable
         {
             // A root that was used in process keeps its sends of unknown outcome: they are copied, read-only, when the
             // replica is made.
-            replicaPart = new(this, () => new ReplicatedStateStore(layout.State, host.Protector, from.Client, new MessageLink.Protocol.SharedStateProxy(from.Client), tokens, host.Log, layout.CarryFrom));
+            replicaPart = new(this, () => new ReplicatedStateStore(layout.State, host.Protector, from.Client.View, new MessageLink.Protocol.SharedStateProxy(from.Client), tokens, host.Log, layout.CarryFrom));
             store = new(this, () => wrapReplica?.Invoke(Replica!) ?? Replica!);
             // The chat preferences, names and snoozes: rows of the replica, shared with the server's other clients,
             // once the server keeps them (protocol version 3); before that, and with an older server, this PC's own

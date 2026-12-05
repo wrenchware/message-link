@@ -29,7 +29,7 @@ namespace MessageLink.Protocol;
 /// the loss are asked about with <c>ops.status</c> once the new connection is up, and the server's answers come out of
 /// <see cref="Reconciled"/>.</para>
 /// </remarks>
-public sealed class ProtocolClient : IDisposable, IOperationOutcomes, IConnectionView
+public sealed class ProtocolClient : IDisposable, IOperationOutcomes
 {
     public const string LostSentence = "The connection to the server was lost.";
     public const string FailedSentence = "The server could not complete that request.";
@@ -98,7 +98,12 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes, IConnectio
         // stands in for an older build, and accepts the version it speaks.
         this.minProtocol = minProtocol ?? Math.Min(ProtocolVersion.OldestServer, protocol);
         first = new Lazy<Task<Link>>(OpenFirstAsync, LazyThreadSafetyMode.ExecutionAndPublication);
+        View = new ConnectionView(this);
     }
+
+    /// <summary>This connection as a replica of the shared state follows it, which asks the server nothing
+    /// (<see cref="IConnectionView"/>).</summary>
+    public IConnectionView View { get; }
 
     /// <summary>The pause before the first background attempt after a loss; each failed attempt doubles it up to
     /// <see cref="MaxReconnectDelay"/>.</summary>

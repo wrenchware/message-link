@@ -141,6 +141,7 @@ class HermesTest {
     }
 
     @Test fun theHostSaysWhatHermesIsAndWhetherItRepeats() {
+        // An older server still sends canConfigure, always false; the phone reads past it.
         val state = WireJson.decodeFromString(HostState.serializer(),
             """{"scopes":[{"scope":"hermes:","connected":true,"configured":true}],"limits":{"firesScheduled":true,"repeats":true},
                "hermes":{"address":"http://hermes:8642","agents":[{"name":"default","title":"hermes-4","status":"connected","hasKey":true},
@@ -149,7 +150,6 @@ class HermesTest {
         assertEquals(listOf("default", "work"), state.hermes!!.agents.map { it.name })
         assertEquals("key_rejected", state.hermes!!.agents[1].status)
         assertNull(state.hermes!!.agents[1].title)
-        assertFalse(state.hermes!!.canConfigure)
         // A host from before 31 says neither.
         val older = WireJson.decodeFromString(HostState.serializer(), """{"scopes":[],"limits":{"firesScheduled":true}}""")
         assertFalse(older.limits!!.repeats)

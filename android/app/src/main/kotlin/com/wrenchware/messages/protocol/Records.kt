@@ -260,9 +260,9 @@ data class HostState(
 @Serializable
 data class HermesAgentState(val name: String = "", val title: String? = null, val status: String = "", val hasKey: Boolean = true)
 
-/** [canConfigure]: the host takes the address and profiles from a client; a server takes them on its own page, so the phone never does. */
+/** Hermes as the server's page set it up: the address and each profile. Never a key. */
 @Serializable
-data class HermesAccountState(val address: String? = null, val agents: List<HermesAgentState> = emptyList(), val canConfigure: Boolean = false)
+data class HermesAccountState(val address: String? = null, val agents: List<HermesAgentState> = emptyList())
 
 /** Whether the host passes on the typing of others ([canReceive]) and this device's ([canSend]). Absent is neither. */
 @Serializable

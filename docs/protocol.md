@@ -318,7 +318,7 @@ A client moves through these states in order. The server's side of each is the s
 - The server accepts at most 256 unanswered calls per connection. One more is answered `unavailable` with `transient`,
   before anything runs.
 - A method newer than the connection's version is answered `not_supported`, before its params are read.
-- Some methods are the server page's alone: account sign-in and removal, Hermes settings, backups, new pairing codes and
+- Some methods are the server page's alone: account sign-in and removal, backups, new pairing codes and
   join links. On a server with paired devices, a device that calls one is answered `forbidden`. The tables below mark
   them **page**.
 
@@ -1283,7 +1283,6 @@ server's page, so the sign-in methods are **page**.
 | `accounts.voice.restore` | 1 | mutation | AccountOpParams | string[] |
 | `accounts.voice.add` | 1 | mutation, page | VoiceAddParams | GoogleVoiceAccountState |
 | `accounts.voice.signOut` | 1 | mutation, page | VoiceSignOutParams | `{}` |
-| `accounts.hermes.configure` | 31 | mutation, page | HermesConfigureParams | `{}` |
 | `accounts.hermes.newConversation` | 31 | mutation | HermesChatParams | `{}` |
 | `accounts.hermes.answerApproval` | 32 | mutation | HermesApprovalParams | HermesApprovalAnswer |
 
@@ -1303,8 +1302,6 @@ A connect or resume answers how many conversations joined. A refusal with a fixe
 | VoiceAddParams | `cookies` | map<string,string> | yes | The sign-in's cookies. |
 | | `profileId` | string | yes | The sign-in browser's profile. |
 | VoiceSignOutParams | `key` | string | yes | The Voice account's key. |
-| HermesConfigureParams | `address` | string | no | Hermes's address. |
-| | `profiles` | HermesProfileInput[] | yes | Each profile: `name` (string, required), `key` (string, may be null) and `title` (string, optional). |
 | HermesChatParams | `chatId` | string | yes | The Hermes thread to start over on a fresh session. |
 | HermesApprovalParams | `chatId` | string | yes | The Hermes thread. |
 | | `messageId` | string | yes | The approval request. |
@@ -1791,7 +1788,7 @@ log it.
 | `typing` | object | yes | `canReceive` and `canSend` (booleans, optional). |
 | `revisions` | object | yes | `messenger`, `instagram`, `google` and `voice` (integers, optional): how often each account changed in this run, so a change the state doesn't show still arrives. |
 | `identity` | object | no | `googlePaired` (boolean), `localKey` (string, may be null) and `savedScopes` (each an `accountId` and `scope`). |
-| `hermes` | object | no | Protocol 31: `address` (may be null), `canConfigure`, and `agents`, each with `name`, `title`, `status` and `hasKey`. Never a key. |
+| `hermes` | object | no | Protocol 31: `address` (may be null) and `agents`, each with `name`, `title`, `status` and `hasKey`. Never a key. An older server also sends `canConfigure`, always false, which a client ignores. |
 
 The scope prefixes are `google-direct:`, `messenger:`, `instagram:`, `hermes:`, and `gvoice:` followed by the Voice
 account's key and a colon.
@@ -1986,7 +1983,7 @@ version they speak in `hello`, and the server picks the highest both speak.
 | 28 | The move password. |
 | 29 | Phone contacts. |
 | 30 | More than one account of a service. A server holding one refuses older clients. |
-| 31 | Hermes and repeats. |
+| 31 | Hermes and repeats. Hermes is set up on the server's page alone: `accounts.hermes.configure` is retired and answered as an unknown method, and the state's `canConfigure`, which every server sent as false, is gone. |
 | 32 | Hermes approvals. |
 | 33 | `heldOnly` on `history.older`. |
 | 34 | `heldOnly` on `history.sync`. |

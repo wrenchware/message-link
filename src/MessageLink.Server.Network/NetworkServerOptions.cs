@@ -179,11 +179,11 @@ internal sealed record NetworkServerOptions(string DataFolder, IStateProtector P
     public Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? DesktopAccountSignIn { get; init; }
 
     /// <summary>
-    /// Hermes as the page sets it up (its address and each profile's key): the host's own backend, which its clients
-    /// may not configure on a server. Null shows no Hermes on the page. A server started from a <c>ProtocolServer</c>
-    /// takes the one it runs.
+    /// Hermes as the page sets it up (its address and each profile's key): the host's own backend, the only way to set
+    /// it up, since the protocol has none. Null shows no Hermes on the page. A server started from a
+    /// <c>ProtocolServer</c> takes the one it runs.
     /// </summary>
-    internal IHermesAccount? Hermes { get; init; }
+    internal MessageLink.App.Services.Hermes.HermesBackend? Hermes { get; init; }
 
     /// <summary>The report route (<c>/v1/reports</c>): an agent's token puts a message in its own thread. Null serves
     /// no reports. A server started from a <c>ProtocolServer</c> takes its Hermes backend's.</summary>

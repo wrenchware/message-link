@@ -158,8 +158,8 @@ internal sealed class ProtocolServer : IDisposable
     // The providers' catch-ups, which only the real server announces.
     private BackendCaughtUp? caughtUp;
 
-    /// <summary>Hermes as the server's page sets it up: the backend itself, since a server's clients may not
-    /// (ServerHermesAccount). Null where Hermes does not run.</summary>
+    /// <summary>Hermes as the server's page sets it up: the backend itself, since the protocol has no way to.
+    /// Null where Hermes does not run.</summary>
     internal MessageLink.App.Services.Hermes.HermesBackend? HermesSetup { get; }
     /// <summary>The way out through the server's tailnet door, which the door opens for each of its runs (TailnetDoor).
     /// Null where no server composed it.</summary>
@@ -330,9 +330,9 @@ internal sealed class ProtocolServer : IDisposable
         var scheduled = new ServerScheduledSends(shared, history, history, conversations.Chats, identity, journal, unsettled, core.Scheduled, log,
             core.Scheduled.Files is { } scheduledFiles ? new ScheduledFilePorts(scheduledFiles, uploads, readBack, readBack) : null);
         log("scheduled sends via=host");
-        // Hermes (protocol 31): its account as clients see it. The server takes the address and keys on its own page, as
-        // it does every account. Its repeats are rows of the shared state.
-        IHermesAccount? hermesAccount = core.Hermes is { } hermesBackend ? new ServerHermesAccount(hermesBackend) : null;
+        // Hermes (protocol 31): its account as clients see it, which has no way to set the address and keys. The server
+        // takes those on its own page, as it does every account. Its repeats are rows of the shared state.
+        IHermesAccount? hermesAccount = core.Hermes;
         var repeats = core.Hermes is { } prompts ? new ServerRepeats(shared, prompts, log: log) : null;
         var statePublisher = new StatePublisher(eventLog, core.State(new ServerParts(identity, hermesAccount, repeats is not null)), write: log);
         publisher = statePublisher;

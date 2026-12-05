@@ -35,11 +35,10 @@ public static class HermesIds
 public sealed record HermesAgentState(string Name, string? Title, string Status, bool HasKey = true);
 
 /// <summary>
-/// What a client may know of Hermes: the address, and each profile's name, title and state. Never a key.
-/// <paramref name="CanConfigure"/>: this host takes the address and profiles from this client. No server does: a server
-/// takes them on its own page, where every account is set up.
+/// What a client may know of Hermes: the address, and each profile's name, title and state. Never a key. The address
+/// and profiles are set on the server's page, where every account is set up.
 /// </summary>
-public sealed record HermesAccountState(string? Address, IReadOnlyList<HermesAgentState> Agents, bool CanConfigure = false)
+public sealed record HermesAccountState(string? Address, IReadOnlyList<HermesAgentState> Agents)
 {
     public static HermesAccountState None { get; } = new(null, []);
 }
@@ -56,9 +55,6 @@ public interface IHermesAccount
 {
     HermesAccountState State { get; }
     event EventHandler? Changed;
-    /// <summary>Saves the address and profiles, then checks each. Throws <see cref="ArgumentException"/> with a
-    /// sentence for a person for an address or profile that cannot be used.</summary>
-    Task ConfigureAsync(string? address, IReadOnlyList<HermesProfileInput> profiles, CancellationToken cancellationToken = default);
     /// <summary>Starts the thread over on a fresh Hermes session. The scrollback stays; a line marks where the new
     /// conversation begins.</summary>
     Task NewConversationAsync(string chatId, CancellationToken cancellationToken = default);

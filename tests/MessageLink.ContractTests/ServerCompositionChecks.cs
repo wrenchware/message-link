@@ -265,7 +265,7 @@ internal static class ServerCompositionChecks
                 Check(ReferenceEquals(services.Events, host.EventLog) && ReferenceEquals(services.State, host.StatePublisher) && services.TypingFeed is not null && services.Uploads is not null,
                     name + ": the log, the state, the typing feed or the uploads");
                 Check(ReferenceEquals(services.SharedState, shared) && ReferenceEquals(services.Scheduled, host.Scheduled) && services.Imports is ServerStateImport
-                    && services.AccountEnded is not null && services.HermesAccount is ServerHermesAccount && services.Repeats is not null && ReferenceEquals(services.Repeats, host.Repeats),
+                    && services.AccountEnded is not null && host.HermesSetup is not null && ReferenceEquals(services.HermesAccount, host.HermesSetup) && services.Repeats is not null && ReferenceEquals(services.Repeats, host.Repeats),
                     name + ": the shared state, the schedule, imports, an account's end, Hermes or repeats");
                 // The incoming unarchive in the log's source reads the shared state's merges and Instagram archives, and
                 // the rows are filed under the space key.

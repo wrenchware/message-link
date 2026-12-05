@@ -75,7 +75,7 @@ internal static class HermesClientChecks
             MessageLink.App.Services.Hermes.HermesBackend.DefaultTitle("research") == HermesThreads.DefaultTitle("research"), "titles");
         // Hermes is shown only once a profile is set up on the server's page; a server that runs Hermes with none shows
         // no card and no filter.
-        Check(!HermesThreads.Shown(null) && !HermesThreads.Shown(HermesAccountState.None) && !HermesThreads.Shown(new("http://hermes:8642", [], CanConfigure: true)) &&
+        Check(!HermesThreads.Shown(null) && !HermesThreads.Shown(HermesAccountState.None) && !HermesThreads.Shown(new("http://hermes:8642", [])) &&
             HermesThreads.Shown(new(null, [new("default", null, "connected")])), "shown only with a profile");
         Check(!MessageLink.Presentation.Help.TourSteps.All[0].Body.Contains("Hermes", StringComparison.Ordinal), "the tour does not name Hermes");
     }

@@ -9,20 +9,6 @@ public sealed partial class ProtocolDispatcher
 {
     private static Dictionary<string, Route> AddHermesRoutes(Dictionary<string, Route> routes)
     {
-        // Keys cross only here, and only from a device the server takes them from: a server refuses every device (its
-        // page has the form).
-        routes[ProtocolMethods.AccountsHermesConfigure] = PageOnly(ProtocolMethods.AccountsHermesConfigure,
-            AccountMutation<IHermesAccount, HermesConfigureParams, Done>(s => s.HermesAccount, async (port, p, ct) =>
-            {
-                try { await port.ConfigureAsync(p.Address, p.Profiles ?? [], ct).ConfigureAwait(false); }
-                // Hermes's own refusal says its words; any other argument check keeps its code, in fixed words.
-                catch (ArgumentException refused)
-                {
-                    throw refused is RefusedException own ? new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, own.Sentence))
-                        : Invalid($"Hermes couldn't use these settings. Check them and try again.");
-                }
-                return new Done();
-            }));
         routes[ProtocolMethods.AccountsHermesNewConversation] = AccountMutation<IHermesAccount, HermesChatParams, Done>(s => s.HermesAccount,
             async (port, p, ct) =>
             {

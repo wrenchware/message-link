@@ -233,7 +233,7 @@ internal static class SampleServerChecks
         var feed = await Within(client.SubscribeEventsAsync(null, null));
         ServerState? state = null;
         while (state is null) state = (await Within(feed.ReadAsync()))?.State;
-        Check(state.Limits.Repeats && state.Hermes is { CanConfigure: false } hermes && hermes.Agents.Select(a => a.Name).SequenceEqual(["default", SampleHermes.Research])
+        Check(state.Limits.Repeats && state.Hermes is { } hermes && hermes.Agents.Select(a => a.Name).SequenceEqual(["default", SampleHermes.Research])
             && hermes.Address == SampleHermes.Address + "/", "repeats kept, and Hermes as a server shows it: " + JsonSerializer.Serialize(state.Hermes, ProtocolJson.Options) + " repeats=" + state.Limits.Repeats);
         Check(!JsonSerializer.Serialize(state, ProtocolJson.Options).Contains("sample-hermes-", StringComparison.Ordinal), "no key in the state");
         var messages = (await Within(client.CallAsync<MessagesPageParams, Page<ChatMessage>>(ProtocolMethods.MessagesPage, new(SampleHermes.DefaultChat, null)))).Items;

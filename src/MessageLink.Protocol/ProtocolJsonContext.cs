@@ -87,7 +87,6 @@ namespace MessageLink.Protocol;
 [JsonSerializable(typeof(MessageLink.Protocol.HermesApprovalAnswer))]
 [JsonSerializable(typeof(MessageLink.Protocol.HermesApprovalParams))]
 [JsonSerializable(typeof(MessageLink.Protocol.HermesChatParams))]
-[JsonSerializable(typeof(MessageLink.Protocol.HermesConfigureParams))]
 [JsonSerializable(typeof(MessageLink.Protocol.HistoryChange))]
 [JsonSerializable(typeof(MessageLink.Protocol.HistoryChangesParams))]
 [JsonSerializable(typeof(MessageLink.Protocol.HistoryChangesResult))]

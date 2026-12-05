@@ -342,7 +342,7 @@ internal static partial class ServerPageChecks
 
         public static async Task<Site> StartAsync(string? password, string? root = null, Clock? clock = null, int perAddress = 2, TailnetBoard? tailnet = null,
             ProtocolServices? services = null, HttpMessageHandler? google = null, ServerPageBackups? backups = null, Func<string?, bool>? onceSignIn = null, bool desktopTrust = false,
-            Func<string, bool>? desktopSignIn = null, Admin? admin = null, TimeSpan? passwordGrace = null, MessageLink.Core.Services.IHermesAccount? hermes = null,
+            Func<string, bool>? desktopSignIn = null, Admin? admin = null, TimeSpan? passwordGrace = null, MessageLink.App.Services.Hermes.HermesBackend? hermes = null,
             Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? desktopAccountSignIn = null,
             Func<ServerPageParts, ServerPageParts>? parts = null)
         {

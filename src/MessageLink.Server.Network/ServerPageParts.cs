@@ -56,7 +56,7 @@ internal sealed record ServerPageParts(string KeysFolder, DeviceRegistry Devices
     public Func<string, string?, Func<bool>, Task<MessageLink.App.Services.NativeAuthenticationStart>>? DesktopAccountSignIn { get; init; }
 
     /// <summary>Hermes as the page sets it up (<see cref="NetworkServerOptions.Hermes"/>); null shows none.</summary>
-    public IHermesAccount? Hermes { get; init; }
+    public MessageLink.App.Services.Hermes.HermesBackend? Hermes { get; init; }
 
     /// <summary>The report tokens the page turns on and off (<see cref="NetworkServerOptions.Reports"/>); null shows no
     /// Reports line.</summary>

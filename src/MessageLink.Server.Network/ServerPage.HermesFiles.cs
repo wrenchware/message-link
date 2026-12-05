@@ -26,7 +26,7 @@ internal sealed partial class ServerPage
     // holds in practice.
     private const int FilesDeleteBody = 1024 * 1024;
 
-    private IHermesFiles? HermesFiles => parts.Hermes as IHermesFiles;
+    private IHermesFiles? HermesFiles => parts.Hermes;
 
     private static bool HasFiles(ServerPage page) => page.HermesFiles is not null;
 

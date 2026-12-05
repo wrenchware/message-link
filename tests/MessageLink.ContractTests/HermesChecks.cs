@@ -16,13 +16,12 @@ internal static class HermesChecks
 {
 
     /// <summary>The Hermes and repeat methods: the other protocol suites leave them to these.</summary>
-    public static bool Owns(string method) => method is MessageLink.Protocol.ProtocolMethods.AccountsHermesConfigure or MessageLink.Protocol.ProtocolMethods.AccountsHermesNewConversation
+    public static bool Owns(string method) => method is MessageLink.Protocol.ProtocolMethods.AccountsHermesNewConversation
         or MessageLink.Protocol.ProtocolMethods.RepeatsCreate or MessageLink.Protocol.ProtocolMethods.RepeatsCancel
         or MessageLink.Protocol.ProtocolMethods.AccountsHermesAnswerApproval;
 
     internal static IEnumerable<(Type Type, object Value)> Samples()
     {
-        yield return (typeof(MessageLink.Protocol.HermesConfigureParams), new MessageLink.Protocol.HermesConfigureParams("op-1", "http://hermes.test:8642/", [new("mltest", "synthetic-key"), new("default", null)]));
         yield return (typeof(MessageLink.Protocol.HermesChatParams), new MessageLink.Protocol.HermesChatParams("op-2", "hermes:mltest"));
         yield return (typeof(MessageLink.Protocol.RepeatCreateParams), new MessageLink.Protocol.RepeatCreateParams("op-3", "hermes:mltest", "Morning brief é 😀", RepeatRule.Weekdays, 420));
         yield return (typeof(MessageLink.Protocol.RepeatCancelParams), new MessageLink.Protocol.RepeatCancelParams("op-4", "0123abcd"));
@@ -49,6 +48,7 @@ internal static class HermesChecks
         await ImagesAsync();
         await RefusedNoteUnsavedAsync();
         await ConfigureAsync();
+        await SetUpOnThePageAloneAsync();
         await PrivacyLineAsync();
         await KeysNeverLoggedAsync();
         await UncertainAsync();
@@ -1121,6 +1121,22 @@ internal static class HermesChecks
         // Fixed: the ignored late answer leaves nothing to wait on, only time for it to be wrongly applied.
         await Task.Delay(300);
         Check(rig.Backend.State.Agents.Single().Status == "connected", "the old key's late 401 is ignored");
+    }
+
+    // Hermes is set up on the server's page alone. A client that still asks to set it up is answered as an unknown
+    // method, and the state a client reads says nothing about setting it up.
+    private static async Task SetUpOnThePageAloneAsync()
+    {
+        await using var rig = await Rig.StartAsync();
+        using var raw = new ProtocolTransportChecks.Raw();
+        await raw.SendAsync(new MessageLink.Protocol.HelloFrame(MessageLink.Protocol.ProtocolVersion.Current, "1.0.0"));
+        Check(await raw.NextAsync() is MessageLink.Protocol.HelloFrame { Error: null }, "the hello");
+        var asked = await ProtocolTransportChecks.AskAsync(raw, "c1", "accounts.hermes.configure",
+            """{"clientOpId":"op-c","address":"http://hermes.test:8642","profiles":[{"name":"mltest","key":"synthetic-key"}]}""");
+        Check(asked.Error?.Code == MessageLink.Protocol.ProtocolErrorCodes.UnknownMethod, "setting Hermes up from a client was answered: " + asked.Error?.Code);
+        var state = System.Text.Json.JsonSerializer.Serialize(rig.Backend.State, MessageLink.Protocol.ProtocolJson.Options);
+        Check(state.Contains("\"agents\"", StringComparison.Ordinal) && !state.Contains("canConfigure", StringComparison.OrdinalIgnoreCase), "the state says whether a client may set Hermes up: " + state);
+        Console.WriteLine("PASS Hermes: a client asking to set Hermes up is answered as an unknown method, and its state says nothing of setting it up");
     }
 
     // A client below 31 knows nothing of Hermes and offers its thread as a forward target, so the server refuses what

@@ -78,7 +78,6 @@ internal static partial class SampleConversations
         public HermesAccountState State { get; } = new("http://hermes.sample:8642", StoreShots ? [new HermesAgentState("default", null, "connected")]
             : [new HermesAgentState("research", "Research", "connected"), new HermesAgentState("default", null, "connected")]);
         public event EventHandler? Changed { add { } remove { } }
-        public Task ConfigureAsync(string? address, IReadOnlyList<HermesProfileInput> profiles, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task NewConversationAsync(string chatId, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<string> AnswerApprovalAsync(string chatId, string messageId, bool approve, CancellationToken cancellationToken = default) =>
             Task.FromResult(approve ? MessageLink.Core.Messaging.AgentApprovalStates.Approved : MessageLink.Core.Messaging.AgentApprovalStates.Denied);

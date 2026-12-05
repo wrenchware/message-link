@@ -169,7 +169,7 @@ namespace MessageLink.Protocol;
 /// a PC of 29 reads as "no phone saves contacts".</para>
 /// <para>31 adds Hermes Agent, a thread a Hermes profile: <c>ServerState.Hermes</c> (the address and each profile's
 /// name, title and state, never a key), the <c>hermes:</c> scope, <c>accounts.hermes.newConversation</c>,
-/// <c>accounts.hermes.configure</c> (page-only on a server), <see cref="TypingParticipant.Status"/> (what Hermes is
+/// <c>accounts.hermes.configure</c> (page-only on a server, since retired), <see cref="TypingParticipant.Status"/> (what Hermes is
 /// doing while it works), and the repeats: <c>repeats.create</c>, <c>repeats.cancel</c>, the host-owned <c>repeat:</c>
 /// rows and <c>ServerLimits.Repeats</c>. Additive: a client below 31 never calls them, is never given the rows, and a
 /// server answers the methods as not supported to it. Such a client still lists a Hermes thread, as a service it does

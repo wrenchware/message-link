@@ -130,12 +130,11 @@ internal static partial class SampleConversations
         public Task SignOutAsync(string key) => Task.CompletedTask;
     }
 
-    // Hermes as Settings shows it with no profile: offered, and refused here (PreviewHermes has the development preview's two).
+    // Hermes as Settings shows it with no profile; anything asked of it is refused here (PreviewHermes has the development preview's two).
     private sealed class NoHermes : IHermesAccount
     {
-        public HermesAccountState State { get; } = new(null, [], CanConfigure: true);
+        public HermesAccountState State => HermesAccountState.None;
         public event EventHandler? Changed { add { } remove { } }
-        public Task ConfigureAsync(string? address, IReadOnlyList<HermesProfileInput> profiles, CancellationToken cancellationToken = default) => RefuseSignIn<bool>();
         public Task NewConversationAsync(string chatId, CancellationToken cancellationToken = default) => Refuse();
         public Task<string> AnswerApprovalAsync(string chatId, string messageId, bool approve, CancellationToken cancellationToken = default) => Refuse<string>();
     }

@@ -120,8 +120,7 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
     private bool Has(string profile) => settings.Profiles.Any(p => p.Name == profile);
 
     public HermesAccountState State => new(settings.Address,
-        [.. settings.Profiles.Select(p => new HermesAgentState(p.Name, Title(p.Name), Word(p.Name), p.Key.Length > 0))],
-        CanConfigure: true);
+        [.. settings.Profiles.Select(p => new HermesAgentState(p.Name, Title(p.Name), Word(p.Name), p.Key.Length > 0))]);
 
     private readonly object loading = new();
     // The settings or the report tokens a load found there but couldn't read (HermesStore holds the file). Counted as
@@ -178,8 +177,10 @@ internal sealed partial class HermesBackend : IChatReader, IRealtimeFeed, IMessa
         Resume(resumes);
     }
 
-    // ---- IHermesAccount ----
+    // ---- Setup, from the server's page (HermesSetup) ----
 
+    /// <summary>Saves the address and profiles, then checks each. Throws <see cref="ArgumentException"/> with a
+    /// sentence for a person for an address or profile that cannot be used.</summary>
     public Task ConfigureAsync(string? address, IReadOnlyList<HermesProfileInput> profiles, CancellationToken cancellationToken = default) =>
         ConfigureAsync(_ => (address, profiles), null, null, cancellationToken);
 

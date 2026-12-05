@@ -123,8 +123,7 @@ internal static class SampleCompositionChecks
                 && voice.Accounts.Count == 0 && voice.KnownAccountKeys.Count == 0 && !await messenger.HasUsableSavedSessionAsync(), "a sample account says it is signed in");
             Check(await Refused(() => messenger.ConnectAsync(null)) == SampleConversations.NoSignIn && await Refused(() => instagram.ConnectAsync(new())) == SampleConversations.NoSignIn
                 && await Refused(() => voice.AddAsync(new(), "profile")) == SampleConversations.NoSignIn
-                && await Refused(() => google.SignInAsync(new Dictionary<string, string>(), new Progress<string>(), CancellationToken.None)) == SampleConversations.NoSignIn
-                && await Refused(() => provider.GetRequiredService<IHermesAccount>().ConfigureAsync("http://hermes.sample:8642", [])) == SampleConversations.NoSignIn, "a sample sign-in is not refused");
+                && await Refused(() => google.SignInAsync(new Dictionary<string, string>(), new Progress<string>(), CancellationToken.None)) == SampleConversations.NoSignIn, "a sample sign-in is not refused");
             var identity = provider.GetRequiredService<IServerIdentity>();
             Check(!identity.GooglePaired && (await identity.ReadAsync()) is { GooglePaired: false, LocalKey: null, SavedScopes.Count: 0 }, "the sample's identity names an account");
             Check((await provider.GetRequiredService<IServerDiagnostics>().ReadAsync()) is { Helpers.Count: 0, Holdings.Count: 0 }, "the sample reports a helper");

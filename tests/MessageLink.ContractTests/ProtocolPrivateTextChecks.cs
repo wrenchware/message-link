@@ -140,7 +140,6 @@ internal static class ProtocolPrivateTextChecks
         public Exception Failure = new InvalidOperationException();
         public HermesAccountState State => HermesAccountState.None;
         public event EventHandler? Changed { add { } remove { } }
-        public Task ConfigureAsync(string? address, IReadOnlyList<HermesProfileInput> profiles, CancellationToken cancellationToken = default) => Task.FromException(Failure);
         public Task NewConversationAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromException(Failure);
         public Task<string> AnswerApprovalAsync(string chatId, string messageId, bool approve, CancellationToken cancellationToken = default) => Task.FromException<string>(Failure);
     }

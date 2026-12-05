@@ -170,7 +170,7 @@ internal sealed class SampleHost : IAsyncDisposable
         new TypingState(true, true),
         new AccountRevisions(),
         identity,
-        hermes is null ? null : hermes.State with { CanConfigure = false });
+        hermes?.State);
 
     public async ValueTask DisposeAsync()
     {

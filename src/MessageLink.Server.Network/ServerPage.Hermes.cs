@@ -5,14 +5,14 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server.Network;
 
 // Hermes Agent on the server's page (protocol 31): where its address and each profile's key are set, as every account
-// is set up here rather than from a client (ServerHermesAccount refuses a server's clients). Its line sits after
+// is set up here rather than from a client (the protocol has no way to set it up). Its line sits after
 // Instagram in Accounts and opens /manage/hermes, which says how each profile stands; the form is a page of its own
 // (/hermes) so the status page can look again by itself without wiping what is being typed. A key is never written back
 // into a page, a log line or an error: a saved one shows only as a placeholder, and a blank key keeps it.
 internal sealed partial class ServerPage
 {
     /// <summary>Hermes as this page sets it up (<see cref="NetworkServerOptions.Hermes"/>); null shows none.</summary>
-    internal IHermesAccount? Hermes => parts.Hermes;
+    internal MessageLink.App.Services.Hermes.HermesBackend? Hermes => parts.Hermes;
 
     private const string HermesSection = "hermes";
 
@@ -41,7 +41,7 @@ internal sealed partial class ServerPage
 
     // The replies Hermes is working on and Stop: this page's alone, so the server's Hermes is asked for them as itself,
     // not through a protocol.
-    private IHermesReplies? Replies => parts.Hermes as IHermesReplies;
+    private IHermesReplies? Replies => parts.Hermes;
 
     // Reports and adding an assistant need both of Hermes's parts.
     private static bool HasHermesReports(ServerPage page) => page.Hermes is not null && page.Reports is not null;

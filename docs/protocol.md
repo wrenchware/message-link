@@ -1133,7 +1133,7 @@ and changes only through its own methods.
 
 | Category | Since | Written by | Holds |
 | --- | --- | --- | --- |
-| `preferences` | 2 | clients | Rows fixed by id: the quick replies, the pinned order (3), the read-here marks (`read-here`, 7) and each service's private reading choice (`private-reading.<service>`, 7). |
+| `preferences` | 2 | clients | Rows fixed by id: the quick replies (`quick-replies`), the pinned order (`pinned-order`, 3), the read-here marks (`read-here`, 7) and each service's private reading choice (`private-reading.<service>`, 7). |
 | `chatpref` | 3 | clients | One setting of one conversation. |
 | `name` | 3 | clients | A name kept for a person or a group. |
 | `snooze` | 3 | clients | One conversation's snooze. |

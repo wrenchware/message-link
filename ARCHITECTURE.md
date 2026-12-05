@@ -255,6 +255,22 @@ separate.
 6. `docs/protocol.md`, which `ProtocolDocChecks` holds to the catalogue, and the wire fixture when the version
    changes (`ProtocolWire`).
 
+### Adding a shared category
+
+1. An entry in `SharedCategories` (Core) with its name, its fixed row if it has one, its policy and the new
+   `ProtocolVersion` that brings it. The entry also says whether only the server writes the rows, whether a store
+   follows them in memory, whether a server's backup carries them, and which row an older version kept under the same
+   prefix. Add it to `SharedCategories.All`.
+2. A `SharedRowCodec` beside the row's type when the server reads or writes the rows (`store.View(codec)`) or a
+   client reads them from its replica (`ReplicaCategory.Shared(codec)`). A store over `PrivateState` names the rows
+   through the entry.
+3. A row sample in `ProtocolSharedCatalogChecks`, then `MESSAGES_CATEGORY_FIXTURE_WRITE=1` to write
+   `shared-categories.json`.
+4. The same entry in the phone's `SharedKeys`, where `SharedCategoriesTest` holds the list and reads the sample with
+   the phone's reader. A row the phone writes goes into `android-shared-rows.json` too (`AndroidSharedRowsChecks`).
+5. `docs/protocol.md`: the category table and the row's shape under "Row shapes", which `ProtocolDocChecks` holds to
+   the catalogue.
+
 ### Rules more than one client shows
 
 Windows, mlink and Android draw the same server state. A rule that decides what more than one of them shows has one

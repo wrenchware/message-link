@@ -28,12 +28,36 @@ internal static class ProtocolDocChecks
         var words = typeof(ProtocolMethods).Assembly.GetTypes()
             .Where(type => type is { IsPublic: true, IsAbstract: true, IsSealed: true } && !NotWire.Contains(type.Name))
             .Append(typeof(AccountHealthReasons)).Append(typeof(AgentApprovalStates)).Append(typeof(SharedCategories))
-            .SelectMany(Words).Where(word => !word.Any(char.IsWhiteSpace)).ToArray();
+            .SelectMany(Words).Concat(CategoryWords()).Where(word => !word.Any(char.IsWhiteSpace)).ToArray();
 
         var missing = methods.Concat(enums).Concat(words).Where(word => !named.Contains(word)).Distinct().Order(StringComparer.Ordinal).ToArray();
         Check(missing.Length == 0, "docs/protocol.md does not name: " + string.Join(", ", missing));
         Console.WriteLine($"PASS Protocol doc names all {methods.Length} methods, {enums.Length} enum values and {words.Length} fixed words");
+
+        var text = File.ReadAllText(path).ReplaceLineEndings("\n");
+        var start = text.IndexOf("#### Row shapes\n", StringComparison.Ordinal);
+        Check(start >= 0, "docs/protocol.md has no Row shapes section");
+        var shapes = text[start..text.IndexOf("\n### ", start, StringComparison.Ordinal)];
+        var unshaped = SharedCategories.All.Where(entry => !text.Contains($"| `{entry.Category}` | {SharedCategories.All.Where(other => other.Category == entry.Category).Min(other => other.Since)} |", StringComparison.Ordinal) || !shapes.Contains(Shape(entry), StringComparison.Ordinal))
+            .Select(entry => entry.Row is null ? entry.Category : entry.Category + "/" + entry.Row).Distinct().ToArray();
+        Check(unshaped.Length == 0, "docs/protocol.md lists no version or row shape for: " + string.Join(", ", unshaped));
+        Console.WriteLine($"PASS Protocol doc gives each of the {SharedCategories.All.Count} shared categories its version and its row's shape");
     }
+
+    // A category's name and the names of its rows, as the catalogue gives them (a private reading row is named by its
+    // prefix and the service's word, which the doc lists apart).
+    private static IEnumerable<string> CategoryWords() => SharedCategories.All
+        .SelectMany(entry => new[] { entry.Category, entry.Row is { } row && row.StartsWith(SharedCategories.PrivateReadingRowPrefix, StringComparison.Ordinal) ? null : entry.Row, entry.LegacyRow })
+        .OfType<string>();
+
+    // What the Row shapes section says of a category's row: a fixed row by its key, any other by the category's name.
+    private static string Shape(SharedCategory entry) => entry.Row switch
+    {
+        null => $"`{entry.Category}`",
+        var row when row.StartsWith(SharedCategories.PrivateReadingRowPrefix, StringComparison.Ordinal) =>
+            $"`{entry.Category}:<H(profile, \"{SharedCategories.PrivateReadingRowPrefix}<word>\")>`",
+        var row => $"`{entry.Category}:<H(profile, \"{row}\")>`",
+    };
 
     private static IEnumerable<string> Words(Type type) => type.GetFields(BindingFlags.Public | BindingFlags.Static)
         .Where(field => field is { IsLiteral: true } && field.FieldType == typeof(string)).Select(field => (string)field.GetRawConstantValue()!);

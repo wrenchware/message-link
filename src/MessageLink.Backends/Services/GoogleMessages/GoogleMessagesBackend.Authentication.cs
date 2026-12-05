@@ -64,6 +64,11 @@ internal sealed partial class GoogleMessagesBackend
                 Helper.Release();
                 if (previousHelper is not null) await previousHelper.DisposeAsync();
                 while (realtime.Reader.TryRead(out _)) { }
+                // What clients hold was handed out by the helper just closed, and the next read connects one that has
+                // handed out nothing. Told as a resync of Google Messages, in the feed before any such read can be
+                // answered. A disconnect would show under a refusal held for an invisible renewal, and every connect
+                // drains the channel (GoogleFeedOutlet).
+                if (previousHelper is not null && await feedOutlet.TellAsync(new(RealtimeKind.ResyncRequired))) GoogleMessagesLog.Write("sign_in helper=replaced told=resync");
                 await using var renewal = await Helper.LaunchAsync(null, Slot.HelperEnvironment, token);
                 JsonElement result;
                 // Whether Google issued new sign-in cookies, which is what restarts its two-hour clock

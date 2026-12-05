@@ -30,6 +30,7 @@ internal static class HelperRestartPictureChecks
         {
             await NotYetAfterRestartAsync(Path.Combine(root, "reconnected"));
             await NotYetWhileReconnectingAsync(Path.Combine(root, "reconnecting"));
+            await NotYetAfterHeldRenewalAsync(Path.Combine(root, "renewed"));
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
@@ -93,6 +94,42 @@ internal static class HelperRestartPictureChecks
         Console.WriteLine("PASS A picture asked while the server's Google helper reconnects, whose read starts the new helper, is not yet, not gone");
     }
 
+    // Google refuses the sign-in while the window can renew it invisibly, so the refusal is held and nothing is said;
+    // the renewal then replaces the helper. A picture asked after the renewal and before anything reconnects reaches the
+    // helper its read starts itself, which has handed nothing out. Nothing on the way may say "disconnected".
+    private static async Task NotYetAfterHeldRenewalAsync(string root)
+    {
+        await using var server = await Server.StartAsync(root);
+        await using var window = await Window.StartAsync(server, Path.Combine(root, "window"));
+        await Until(() => server.Google.Helper.IsReady && window.Synced, "Google connected and the window following it");
+        server.Say(0, "chat", new { id = "restart-chat", title = "Someone", participants = Array.Empty<object>(), preview = "", at = DateTimeOffset.UtcNow, unread = true, group = false });
+        server.Say(0, "message", new { id = "restart-message", chatId = "restart-chat", sender = "p", text = "", at = DateTimeOffset.UtcNow, status = "INCOMING_COMPLETE" });
+        await Until(() => window.News.NamedBefore(Chat, [Message], window.News.Sequence), "the window hearing the message handed out");
+
+        // The keeper listens for refusals, so the notice is held while it renews (GoogleSignInKeeper). Nothing reconnects
+        // by itself meanwhile: only the read does.
+        server.Google.SignInRefused += (_, _) => { };
+        server.Google.ReconnectPause = TimeSpan.FromMinutes(5);
+        var (connected, disconnected, refused) = (window.Connections, window.Disconnections, window.Refusals);
+        server.Say(0, "connection", new { state = "signed_out", reason = "ping" });
+        await Until(() => server.Google.SignInHeld, "the refusal held for the renewal");
+
+        // The renewal the keeper runs: the saved pairing kept, only the sign-in new.
+        await server.Google.SignInAsync(new Dictionary<string, string>(), new Progress<string>(), CancellationToken.None, renewOnly: true);
+        Check(!server.Google.SignInExpired && server.Helpers.Started.Count == 2 && server.Helpers.Started[1].Asked.Contains("reauthenticate"),
+            "the held sign-in was not renewed");
+
+        var tile = window.Tile(new MessageAttachment("photo.jpg", "img", "image/jpeg", 10, false, false, false, Id: "google-media:restart-photo"));
+        tile.Shown();
+        await Until(() => tile.State.Kind is MediaTileKind.NotYet or MediaTileKind.Gone, "the picture's answer");
+        Check(server.Helpers.Started.Count == 3 && server.Helpers.Started[2].Asked.Contains("ui.mediaRead") && window.Connections == connected,
+            "the read did not reach a helper it started itself before the window heard a connection");
+        Check(tile.State.Kind == MediaTileKind.NotYet && window.GoneRaised == 0,
+            $"a picture asked after a held sign-in renewal was called {tile.State.Kind} on the last session's word");
+        Check(window.Disconnections == disconnected && window.Refusals == refused, "the window was told Google disconnected during a held renewal");
+        Console.WriteLine("PASS A picture asked after a held Google sign-in renewal, whose read starts the new helper, is not yet, not gone, and nothing says disconnected");
+    }
+
     private static void Check(bool value, string what, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at HelperRestartPictureChecks.cs:{line} {what}");
@@ -125,6 +162,8 @@ internal static class HelperRestartPictureChecks
                 "ui.mediaRead" => throw new InvalidOperationException("media_unavailable"),
                 "ui.mediaRelearn" => Task.FromResult<object?>(new { outcome = "missing" }),
                 "ui.chatList" => Task.FromResult<object?>(Array.Empty<object>()),
+                // A renewal Google accepts hands back the same pairing.
+                "reauthenticate" => Task.FromResult<object?>(new { mobile = new { userID = "synthetic-device", sourceID = "synthetic-account" } }),
                 _ => Task.FromResult<object?>(new { }),
             });
             Google.Helper.Launcher = Helpers;
@@ -188,14 +227,15 @@ internal static class HelperRestartPictureChecks
         private readonly ChatListViewModel list;
         private readonly Loop loop = new();
         private readonly MediaProxy media;
-        private int connections, disconnections, resyncs;
+        private int connections, disconnections, refusals, resyncs;
         public MediaNews News { get; } = new();
         public ConnectionHealth Health { get; } = new();
         private readonly List<string> lines = [];
         public int GoneRaised;
-        // Google's connections and disconnections the window has heard, once its media news has.
+        // Google's connections, disconnections and refused sign-ins the window has heard, once its media news has.
         public int Connections => Volatile.Read(ref connections);
         public int Disconnections => Volatile.Read(ref disconnections);
+        public int Refusals => Volatile.Read(ref refusals);
 
         private sealed class Counted(IRealtimeFeed inner, Window window) : IRealtimeFeed
         {
@@ -204,6 +244,7 @@ internal static class HelperRestartPictureChecks
                 {
                     if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Connected) Interlocked.Increment(ref window.connections);
                     if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Disconnected) Interlocked.Increment(ref window.disconnections);
+                    if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.AuthenticationRequired) Interlocked.Increment(ref window.refusals);
                     return receive(change, token);
                 }, cancellationToken);
         }

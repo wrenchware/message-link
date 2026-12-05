@@ -20,6 +20,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
     private readonly ConcurrentDictionary<string, GoogleMessage> messages = new();
     internal int HeldMessages => messages.Count;
     private readonly Channel<RealtimeEvent> realtime = Channel.CreateBounded<RealtimeEvent>(256);
+    private readonly GoogleFeedOutlet feedOutlet = new();
     private TypingChannel? typingChannel;
     private object? typingChannelLock;
     // Others' typing only. This account's goes out as starts alone, each with its own end the phone keeps to, since
@@ -444,6 +445,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         // Each run says a refusal afresh: a restarted synchronization forgets what the last one was told, and a sign-in
         // still refused after a dialog or a refresh that restarted it would otherwise go unsaid.
         signIn.ResetAnnouncement();
+        using var feed = feedOutlet.Open(receive, cancellationToken);
         while(!cancellationToken.IsCancellationRequested)
         {
             // Not set up (ThrowIfNotSetUp): nothing to connect, retry or say. Synchronization leaves this loop out
@@ -459,11 +461,11 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             try
             {
                 on = await ConnectAsync(cancellationToken);
-                await receive(new(RealtimeKind.Connected),cancellationToken);
+                await feed.DeliverAsync(new(RealtimeKind.Connected),cancellationToken);
                 GoogleMessagesLog.Write("realtime connected");
                 StartHistoryIndexing();
                 while(connected && await realtime.Reader.WaitToReadAsync(cancellationToken))
-                    while(realtime.Reader.TryRead(out var item)) await receive(item,cancellationToken);
+                    await feed.DeliverQueuedAsync(realtime.Reader,cancellationToken);
             }
             catch(OperationCanceledException) when(cancellationToken.IsCancellationRequested) { break; }
             // Said once, not every three seconds for as long as nobody pairs, and not while the window's invisible
@@ -472,9 +474,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             catch(BackendException ex) when(ex.Failure == BackendFailure.AuthenticationRequired)
             {
                 ConnectionLost(on);
-                if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await receive(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
+                if (signIn.Announce(DateTimeOffset.UtcNow)) { GoogleMessagesLog.Write("realtime authentication_required"); await feed.DeliverAsync(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired),cancellationToken); }
             }
-            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); ConnectionLost(on); await receive(new(RealtimeKind.Disconnected),cancellationToken); }
+            catch(Exception failure) { GoogleMessagesLog.Write($"realtime disconnected reason={GoogleMessagesLog.Reason(failure)}"); ConnectionLost(on); await feed.DeliverAsync(new(RealtimeKind.Disconnected),cancellationToken); }
             // Not before the pause after a failed attempt, which a call in the meantime would only be refused.
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }

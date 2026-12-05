@@ -34,7 +34,7 @@ public sealed partial class ConversationViewModel
 
     // On the drawing thread, as the history is drawn.
     private void WatchCopies() =>
-        Volatile.Write(ref watched, copies is null || ActiveChatId is not { } id ? [] : IsMerged && merges is not null ? [.. Paged(id)] : [id]);
+        Volatile.Write(ref watched, copies is null || ActiveChatId is not { } id ? [] : IsMerged && merges is not null ? [.. merges.HistoryMembers(id)] : [id]);
 
     // Off the drawing thread: one redraw at a time is asked for, however many changes come.
     private void CopyChanged(string chatId)
@@ -75,7 +75,7 @@ public sealed partial class ConversationViewModel
             if (!MergedConversations.IsMerged(chat.Id) || merges is null)
                 return await copies.RecallAsync(chat.Id, token) is { Messages.Count: > 0 } held && Copied(new(chat, [], null, false, new HashSet<string>())) is { } drawn
                     ? (drawn, held.Fresh) : null;
-            var members = Paged(chat.Id).ToArray();
+            var members = merges.HistoryMembers(chat.Id).ToArray();
             var recalled = await Task.WhenAll(members.Select(member => copies.RecallAsync(member, token)));
             if (recalled.Any(held => held is null)) return null;
             return Copied(new(chat, [], null, false, new HashSet<string>())) is { Messages.Count: > 0 } composed
@@ -83,10 +83,6 @@ public sealed partial class ConversationViewModel
         }
         catch (Exception failure) when (failure is not OperationCanceledException) { return null; }
     }
-
-    // A merge's members read as conversations of their own: every one but a call record, whose row is its summary.
-    private IEnumerable<string> Paged(string mergeId) =>
-        merges!.Members(mergeId).Where(member => !(MergedConversations.IsCall(member) && member.Preview is not null)).Select(member => member.Id);
 
     // The history as the thread copies hold it now, over basis (its details and what its read said). A merge is each
     // member's copy, and a call record's summary, down to where every member with older pages still reaches: below the
@@ -124,7 +120,7 @@ public sealed partial class ConversationViewModel
     {
         (string? Member, ChatMessage? Oldest, bool Full) edge = (null, null, false);
         if (copies is null || merges is null) return edge;
-        foreach (var member in Paged(mergeId))
+        foreach (var member in merges.HistoryMembers(mergeId))
             if (copies.Copy(member) is { MoreOlder: true, Messages.Count: > 0 } held && (edge.Oldest is null || Order(held.Messages[0], edge.Oldest) > 0))
                 edge = (member, held.Messages[0], held.Full);
         return edge;
@@ -158,7 +154,7 @@ public sealed partial class ConversationViewModel
             ReconsiderLinkPreviews();
             return;
         }
-        var members = IsMerged ? Paged(id).ToHashSet(StringComparer.Ordinal) : [id];
+        var members = IsMerged ? merges!.HistoryMembers(id).ToHashSet(StringComparer.Ordinal) : [id];
         var named = relevant.SelectMany(HistoryEvents.Names).Where(members.Contains).ToHashSet(StringComparer.Ordinal);
         var detailsChanged = relevant.Any(e => e.Kind == RealtimeKind.ChatChanged || IsMerged && !e.ReceiptOnly);
         var read = Details.BeginRead();

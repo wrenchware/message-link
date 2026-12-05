@@ -139,6 +139,8 @@ order.
   is loaded, fresh (read from the server since it was opened) and has older pages. On Windows and in mlink,
   `ThreadCopies` (Protocol, `IThreadCopies` in Core) keeps it, takes each change by `ThreadRevision.Take`, and saves it
   with its revision as the PC's cached copy (64 conversations at most); the conversation view draws what it holds, and a
-  merged conversation from its members' copies.
+  merged conversation from its members' copies. The Windows app reads the copies of the top 10 rows of the list ahead
+  of their opening, from what the server already holds (`KeepAhead`, a held `history.sync`). It does this after launch,
+  after each reconnect and when a conversation moves into the top 10, so their first opening draws a fresh copy.
 - **Unconfirmed change** is a change this device made to a shared row that the server hasn't saved yet. It is kept as
   an operation so it can be applied again to the server's newer row.

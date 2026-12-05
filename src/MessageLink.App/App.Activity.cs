@@ -23,6 +23,7 @@ public partial class App
         StartIncomingPhotos(provider);
         StartKeptHistory(provider);
         StartRecentPhotos(provider);
+        StartKeepAhead(provider);
         if (provider.GetService<ActivityStream>() is not { } stream || provider.GetService<IUiDispatcher>() is not { } ui) return;
         var token = snoozeLifetime.Token;
         // The tap is raised on the interface thread, which is where Offer reads the conversation cache.

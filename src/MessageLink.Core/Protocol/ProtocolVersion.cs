@@ -219,6 +219,9 @@ public static class ProtocolVersion
     /// <summary>The first version that files the refused sends under <c>refused:</c> rather than <c>outbox:</c>
     /// (<see cref="SharedCategories.Refused"/>).</summary>
     public const int RefusedRows = 35;
+    /// <summary>The first version that answers a sync from the server's copy alone
+    /// (<see cref="HistorySyncParams.HeldOnly"/>).</summary>
+    public const int HeldSync = 34;
     /// <summary>The first version that answers an older read from the server's copy alone
     /// (<see cref="HistoryOlderParams.HeldOnly"/>).</summary>
     public const int HeldHistory = 33;

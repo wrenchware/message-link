@@ -688,7 +688,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         {
             // A copy let go while drawn here comes back from this device first. One with no copy at all (its read went to the
             // server's page) reads on from that page, below.
-            foreach (var paged in IsMerged ? Paged(snapshot.Chat.Id).ToArray() : [snapshot.Chat.Id])
+            foreach (var paged in IsMerged ? merges!.HistoryMembers(snapshot.Chat.Id).ToArray() : [snapshot.Chat.Id])
                 if (copies.Copy(paged) is null) await copies.RecallAsync(paged, token);
             if (IsMerged || copies.Copy(snapshot.Chat.Id) is not null)
             {

@@ -332,6 +332,8 @@ internal sealed partial class HistoryLayoutProbe
         public Task<ThreadCopyView?> RecallAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Copy(chatId));
         public Task<IReadOnlyList<ChatMessage>?> KeptAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Copy(chatId)?.Messages);
         public Task<ThreadCopyView?> OlderAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Copy(chatId));
+        // No server to read ahead from.
+        public Task<ReadAhead> ReadAheadAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(ReadAhead.NotSupported);
         public void Forget(string chatId) => held.Remove(chatId);
 #pragma warning disable CS0067 // Nothing changes a copy here once it is held.
         public event Action<string>? Changed;

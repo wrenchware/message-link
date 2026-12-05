@@ -285,6 +285,7 @@ internal static class SuiteCatalogue
         Of(EndedAccountChecks.Run, 0.1),
         Of(SavedPhotoChecks.RunAsync, 0.7),
         Of(RecentPhotoChecks.RunAsync, 0.1),
+        Of(KeepAheadChecks.RunAsync, 0.1),
         Of(HistoryPolishChecks.RunAsync, 0.6),
         Of(LocalPreferenceExtraChecks.RunAsync, 0.2),
         Of(ComposerExtrasChecks.RunAsync, 6.2),

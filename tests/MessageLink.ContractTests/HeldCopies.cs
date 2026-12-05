@@ -47,6 +47,22 @@ internal sealed class HeldCopies : IThreadCopies
         }
     }
 
+    // Each conversation read ahead, in order, and what the server answers for it (kept unless the check says otherwise). A
+    // copy kept is current from then on.
+    public readonly List<string> AskedAhead = [];
+    public Func<string, ReadAhead> AheadAnswer = _ => ReadAhead.Kept;
+    // While set, a read ahead waits for it, as one out to the server does.
+    public TaskCompletionSource? AheadHold;
+    public async Task<ReadAhead> ReadAheadAsync(string chatId, CancellationToken cancellationToken = default)
+    {
+        lock (held) AskedAhead.Add(chatId);
+        if (AheadHold is { } hold) await hold.Task.WaitAsync(cancellationToken);
+        var answer = AheadAnswer(chatId);
+        if (answer == ReadAhead.Kept)
+            lock (held) held[chatId] = held.TryGetValue(chatId, out var copy) ? copy with { Fresh = true } : new([], false, false, true, "check.1");
+        return answer;
+    }
+
     public void Forget(string chatId) { lock (held) held.Remove(chatId); }
 #pragma warning disable CS0067 // Nothing here changes a copy by itself: a check holds it again.
     public event Action<string>? Changed;

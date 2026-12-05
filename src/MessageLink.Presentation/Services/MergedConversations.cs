@@ -175,6 +175,10 @@ public sealed partial class MergedConversations
         return count;
     }
     public IReadOnlyList<ChatSummary> Members(string id) => id is not null && Current().Members.TryGetValue(id, out var members) ? members : [];
+    /// <summary>The conversations a row's history is read from, each with a thread copy of its own: a merge's members but a
+    /// call record, whose row is its summary; any other row, itself.</summary>
+    public IEnumerable<string> HistoryMembers(string id) =>
+        IsMerged(id) ? Members(id).Where(member => !(IsCall(member) && member.Preview is not null)).Select(member => member.Id) : [id];
     // Every merge's members the given rows leave out, as the merges hold them (their copy from when they were last seen, or their saved one).
     public IEnumerable<ChatSummary> MembersNotIn(IReadOnlySet<string> listed)
     {

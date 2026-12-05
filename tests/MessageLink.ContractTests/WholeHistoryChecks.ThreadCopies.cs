@@ -24,6 +24,7 @@ internal static partial class WholeHistoryChecks
             await WindowDrawsCopiesAsync(Path.Combine(folder, "window"));
             await MergedFromMembersAsync(Path.Combine(folder, "merged"));
             await LateChangeAsync(Path.Combine(folder, "late"));
+            await ReadAheadAsync(Path.Combine(folder, "ahead"));
         }
         finally { try { Directory.Delete(folder, recursive: true); } catch (Exception) { } }
     }
@@ -405,7 +406,7 @@ internal static partial class WholeHistoryChecks
 
         public Task Opened => History.Opened;
 
-        public (ProtocolClient Client, MessagingProxy Proxy, SharedRig.Door Door) Client(MemoryRows? rows)
+        public (ProtocolClient Client, MessagingProxy Proxy, SharedRig.Door Door) Client(MemoryRows? rows, int protocol = ProtocolVersion.Current)
         {
             var door = new SharedRig.Door(token =>
             {
@@ -413,7 +414,7 @@ internal static partial class WholeHistoryChecks
                 _ = new ProtocolDispatcher(serverEnd, services, "0.0-test", new ProtocolCallStats("protocol served", null)).Start();
                 return Task.FromResult<IFrameChannel>(clientEnd);
             });
-            var client = new ProtocolClient(door.ConnectAsync, "0.0-test")
+            var client = new ProtocolClient(door.ConnectAsync, "0.0-test", protocol: protocol)
             {
                 ReconnectDelay = TimeSpan.FromMilliseconds(5), MaxReconnectDelay = TimeSpan.FromMilliseconds(40), CallRetryInterval = TimeSpan.FromMilliseconds(5),
             };
@@ -446,9 +447,13 @@ internal static partial class WholeHistoryChecks
         public (HistorySyncParams Asked, HistorySyncResult Answer) Last(string chatId) { lock (answered) return answered.Last(item => item.Asked.ChatId == chatId); }
         public void ReleaseSync() => heldSync?.TrySetResult();
         public void ReleaseOlder() => heldOlder?.TrySetResult();
+        // Every sync asked, answered or refused, in order.
+        private readonly List<HistorySyncParams> asked = [];
+        public HistorySyncParams[] Asked(string chatId) { lock (asked) return [.. asked.Where(item => item.ChatId == chatId)]; }
 
         public async Task<HistorySyncResult> SyncAsync(HistorySyncParams request, CancellationToken cancellationToken = default)
         {
+            lock (asked) asked.Add(request);
             var answer = await inner.SyncAsync(request, cancellationToken);
             if (Interlocked.Exchange(ref HoldSync, null) is { } hold)
             {

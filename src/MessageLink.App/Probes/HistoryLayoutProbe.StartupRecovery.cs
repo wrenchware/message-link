@@ -279,6 +279,8 @@ internal sealed partial class HistoryLayoutProbe
         public Task<IReadOnlyList<ChatMessage>?> KeptAsync(string chatId, CancellationToken cancellationToken = default) =>
             Task.FromResult(Of(chatId)?.Messages);
         public Task<ThreadCopyView?> OlderAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Of(chatId));
+        // No server to read ahead from.
+        public Task<ReadAhead> ReadAheadAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(ReadAhead.NotSupported);
         public void Forget(string chatId) { }
 #pragma warning disable CS0067 // The probe draws again by its own events.
         public event Action<string>? Changed;

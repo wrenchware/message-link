@@ -157,6 +157,8 @@ public sealed class ThreadCopies : IThreadCopies
         // meanwhile wait for its answer.
         public Task<bool>? Sync;
         public long SyncMarks;
+        // The sync in flight is a read ahead (held only): a read ahead waits on any sync, but an opening asks its own.
+        public bool SyncHeldOnly;
         public List<HistoryChange>? Held;
         // While an older page is being read for it: what changes said of messages below its oldest, which it cannot
         // apply itself (null for one removed), so the page is brought up to them before it is kept.
@@ -241,13 +243,21 @@ public sealed class ThreadCopies : IThreadCopies
         if (!Enabled) return null;
         // Its saved copy first, so the sync asks only for what changed since that copy's revision.
         await RecalledAsync(chatId, cancellationToken).ConfigureAwait(false);
-        var copy = await SyncedAsync(chatId, cancellationToken).ConfigureAwait(false);
+        var copy = await SyncedAsync(chatId, heldOnly: false, cancellationToken).ConfigureAwait(false);
         lock (gate)
         {
             if (copy is null) { Count(ref forwarded); return null; }
             Count(ref synced);
             return Newest(copy);
         }
+    }
+
+    public async Task<ReadAhead> ReadAheadAsync(string chatId, CancellationToken cancellationToken = default)
+    {
+        // A server below 34 ignores heldOnly and fills the conversation from its service: it is asked nothing.
+        if (!Enabled || client.Version is not >= ProtocolVersion.HeldSync) return ReadAhead.NotSupported;
+        await RecalledAsync(chatId, cancellationToken).ConfigureAwait(false);
+        return await SyncedAsync(chatId, heldOnly: true, cancellationToken).ConfigureAwait(false) is null ? ReadAhead.Refused : ReadAhead.Kept;
     }
 
     /// <summary>
@@ -414,25 +424,31 @@ public sealed class ThreadCopies : IThreadCopies
 
     // The copy once a sync asked no earlier than every event this read has seen has answered (one already running
     // serves if no event came after it was asked; otherwise this read asks again once it is done); null when the server
-    // could not say.
-    private async Task<Entry?> SyncedAsync(string chatId, CancellationToken cancellationToken)
+    // could not say. A held one (a read ahead) asks only what the server holds. An opening never takes a read ahead's
+    // answer for its own: only its own sync has the server read a stale conversation again behind the answer, so it waits
+    // for the read ahead to finish, then asks.
+    private async Task<Entry?> SyncedAsync(string chatId, bool heldOnly, CancellationToken cancellationToken)
     {
         long wanted = -1;
+        var waitedAhead = false;
         for (var round = 0; round < 3; round++)
         {
             Task<bool> waiting;
             TaskCompletionSource<bool>? mine = null;
             string? since = null;
-            long asked, run = 0;
+            long asked = 0, run = 0;
+            Task<bool>? ahead = null;
             lock (gate)
             {
                 var copy = Take(chatId);
                 if (wanted < 0) wanted = copy.Marks;
-                if (copy.Sync is { } running) (waiting, asked) = (running, copy.SyncMarks);
+                if (copy.Sync is { } running && copy.SyncHeldOnly && !heldOnly) waiting = ahead = running;
+                else if (copy.Sync is { } shared) (waiting, asked) = (shared, copy.SyncMarks);
                 else
                 {
                     mine = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
                     copy.Sync = waiting = mine.Task;
+                    copy.SyncHeldOnly = heldOnly;
                     // A copy that holds nothing asks for the newest, not for what changed: left empty at a revision it
                     // would stay empty while the server held the whole conversation.
                     since = copy.Messages.Count > 0 || copy.Current ? copy.Revision : null;
@@ -441,7 +457,14 @@ public sealed class ThreadCopies : IThreadCopies
                     run = generation;
                 }
             }
-            if (mine is not null) _ = SyncAsync(chatId, since, asked, run, mine);
+            if (ahead is not null)
+            {
+                await ahead.WaitAsync(cancellationToken).ConfigureAwait(false);
+                // Waiting is not a round of its own, once: the opening still gets every ask it would have had.
+                if (!waitedAhead) { waitedAhead = true; round--; }
+                continue;
+            }
+            if (mine is not null) _ = SyncAsync(chatId, since, asked, run, heldOnly, mine);
             if (!await waiting.WaitAsync(cancellationToken).ConfigureAwait(false)) return null;
             lock (gate)
             {
@@ -454,13 +477,14 @@ public sealed class ThreadCopies : IThreadCopies
     }
 
     // One sync of a copy, shared by every read waiting on it: a read given up does not give it up for the others.
-    private async Task SyncAsync(string chatId, string? since, long marks, long run, TaskCompletionSource<bool> done)
+    private async Task SyncAsync(string chatId, string? since, long marks, long run, bool heldOnly, TaskCompletionSource<bool> done)
     {
         HistorySyncResult? result = null;
         var elapsed = System.Diagnostics.Stopwatch.StartNew();
         try
         {
-            result = await client.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync, new(chatId, since, PageSize)).ConfigureAwait(false);
+            result = await client.CallAsync<HistorySyncParams, HistorySyncResult>(ProtocolMethods.HistorySync,
+                new(chatId, since, PageSize, heldOnly ? true : null)).ConfigureAwait(false);
         }
         catch (NotSupportedException) { Volatile.Write(ref unsupportedOn, client.ConnectionNumber); }
         catch (Exception) { }
@@ -471,6 +495,7 @@ public sealed class ThreadCopies : IThreadCopies
                 if (copies.TryGetValue(chatId, out var copy) && ReferenceEquals(copy.Sync, done.Task))
                 {
                     copy.Sync = null;
+                    copy.SyncHeldOnly = false;
                     var waiting = copy.Held;
                     copy.Held = null;
                     if (result is null || !Took(chatId, copy, result, since)) copy.Current = false;

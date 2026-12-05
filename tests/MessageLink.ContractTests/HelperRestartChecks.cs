@@ -8,9 +8,9 @@ using MessageLink.App.Services.Messenger;
 using MessageLink.App.Services.Helpers;
 
 // Connection health's Restart: it waits for sends on that helper, asks past fifteen seconds, is refused while the
-// service signs in, runs one at a time per helper, spends Instagram's recovery budget rather than one of its own, and
-// each provider's restart is its saved-session resume rather than a pairing or a sign-in. Fake helpers and a clock that
-// moves only when something waits on it; no process, session or account is involved.
+// service signs in, runs one at a time per helper, and spends Instagram's recovery budget rather than one of its own.
+// What each service's restart asks its helper, and its refusal in each state, are in RestartCaseChecks. Fake helpers and
+// a clock that moves only when something waits on it; no process, session or account is involved.
 internal static class HelperRestartChecks
 {
     public static async Task RunAsync()
@@ -26,7 +26,6 @@ internal static class HelperRestartChecks
         await BusyWithoutSendAsync();
         InstagramBudget();
         await SealRefusesUnderSendAsync();
-        RestoreOnly();
         await InstagramResumeFailsAsync();
         await InstagramRefusedSealRefundsAsync();
         await InstagramRefundAfterBudgetReturnedAsync();
@@ -1149,41 +1148,6 @@ internal static class HelperRestartChecks
         public event Action<bool>? Changed { add { } remove { } }
     }
 
-    // Each provider's restart is its saved-session resume, the one its own recovery uses, through its helper slot's
-    // seal-then-replace; none reaches a pairing, a renewal, a sign-in window or an account add, and neither does the
-    // slot.
-    private static void RestoreOnly()
-    {
-        var root = RepositoryRoot();
-        string Source(string path) => File.ReadAllText(Path.Combine(root, path));
-        string[] never = ["SignInAsync", "SignInWindow", "pair.start", "pair.finish", "reauthenticate", "AddAsync", "CreateProfileAsync", "EnableEncrypted", "ConnectAsync(Dictionary",
-            // Voice's renewal from the kept browser profile, which only its own recovery runs.
-            "RecoverOwnedAsync", "FromBrowserAsync"];
-        var files = new Dictionary<string, string[]>
-        {
-            ["src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs"] = ["ConnectAsync(CancellationToken.None)", "Helper.ReplaceAsync(force, through,", "slot.Serve(RestartRefusal, RestartAsync)"],
-            ["src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs"] = ["ReadSavedSessionAsync()", "ConnectLockedAsync(cookies, adoptLegacy: true)", "Helper.ReplaceAsync(force, through,", "slot.Serve(RestartRefusal, RestartAsync)"],
-            ["src/MessageLink.Backends/Services/Instagram/InstagramBackend.Restart.cs"] = ["ResumeLockedAsync(StartLockedAsync, automatic: true,", "Helper.TryEnter()", "TakeForUser(", "Helper.ReplaceAsync(force, through,"],
-            ["src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.Restart.cs"] = ["ReadAsync(Path.Combine(Root, account.Key, \"session.protected\"))", "account.Helper.ReplaceAsync(force, through,", "owner.RestartAsync(key, force, through)"],
-            ["src/MessageLink.Backends/Services/Helpers/HelperSlot.cs"] = ["SealThrough(through)", "SealIfIdle()"],
-            ["src/MessageLink.Backends/Services/HelperRestartTargets.cs"] = ["(google.Helper, () => account.Keeper!.Recovering)", "(messenger.Helper, () => signingIn)", "(instagram.Helper, () => signingIn)", "voice.RestartTarget(", "HelperRestartTargets.For(", "found.SigningIn"],
-            ["src/MessageLink.App/MainWindow.HelperRestart.cs"] = ["HelperRestarter", "HelperRestartStages.RunAsync("],
-        };
-        foreach (var (path, needed) in files)
-        {
-            var text = Source(path);
-            Check(needed.All(part => text.Contains(part, StringComparison.Ordinal)));
-            Check(!never.Any(part => text.Contains(part, StringComparison.Ordinal)));
-        }
-        Check(Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs").Contains("Helper.Serve(RestartRefusal, RestartAsync);", StringComparison.Ordinal));
-        // A Voice account's helper is let go only inside the seal-then-replace, once it is sealed.
-        var voice = Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.Restart.cs");
-        var replace = voice.IndexOf("account.Helper.ReplaceAsync(force, through, async sealedHelper =>", StringComparison.Ordinal);
-        Check(replace > 0 && voice.IndexOf("if (sealedHelper is not null) await account.LetGoForRestartAsync(sealedHelper);", StringComparison.Ordinal) > replace
-            && voice.Split("LetGoForRestartAsync(").Length == 2);
-        Console.WriteLine("PASS Every service's Restart resumes the saved session its own recovery uses, and none reaches pairing or signing in");
-    }
-
     internal sealed class FakeTarget(string name) : IHelperRestartTarget
     {
         public required SteppingClock Clock { get; init; }
@@ -1273,13 +1237,6 @@ internal static class HelperRestartChecks
             public void Dispose() { }
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

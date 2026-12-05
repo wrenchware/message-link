@@ -358,6 +358,7 @@ internal static class SuiteCatalogue
         Of(ShownUnreadChecks.RunAsync, 0.1),
         Of(SharedFileChecks.RunAsync, 0.1),
         Of(HelperRestartChecks.RunAsync, 0.9),
+        Of(RestartCaseChecks.RunAsync, 0.5),
         Of(HelperSlotChecks.RunAsync, 0.3),
         Of(SignInStopChecks.RunAsync, 0.2),
         Of(VoiceSignOutChecks.RunAsync, 0.2),

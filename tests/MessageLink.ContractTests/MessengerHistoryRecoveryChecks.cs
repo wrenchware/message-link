@@ -14,7 +14,6 @@ internal static class MessengerHistoryRecoveryChecks
         await DedupAndBudgetAsync();
         await ShutdownAndReplacementAsync();
         await FailedRestartAsync();
-        BackendWiring();
     }
 
     private static async Task PendingSendAsync()
@@ -139,32 +138,6 @@ internal static class MessengerHistoryRecoveryChecks
         Console.WriteLine("PASS A failed history reconnect spends its bounded attempt and does not trigger an immediate login loop");
     }
 
-    private static void BackendWiring()
-    {
-        var root = RepositoryRoot();
-        var backend = File.ReadAllText(Path.Combine(root, "src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs"));
-        var restart = File.ReadAllText(Path.Combine(root, "src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs"));
-        var binding = backend.IndexOf("else if (kind == \"history_stalled\") HistoryStalled(started);", StringComparison.Ordinal);
-        Check(binding > 0 && backend[..binding].LastIndexOf("Helper.Adopt(started, new(Received: (_, kind, data) =>", StringComparison.Ordinal) > 0);
-        Check(restart.Contains("() => !Helper.IsClosing && !recovering && ReferenceEquals(helper, started)", StringComparison.Ordinal));
-        Check(restart.Contains("RestartSavedAsync(force: false, expected: started)", StringComparison.Ordinal));
-        var entered = restart.IndexOf("if (!Helper.TryEnter())", StringComparison.Ordinal);
-        var sealedAt = restart.IndexOf("Helper.ReplaceAsync(force, through,", StringComparison.Ordinal);
-        var connected = restart.IndexOf("await ConnectLockedAsync(cookies, adoptLegacy: true)", StringComparison.Ordinal);
-        var released = restart.IndexOf("Helper.Leave()", StringComparison.Ordinal);
-        var announced = restart.IndexOf("AnnounceConnected();", StringComparison.Ordinal);
-        Check(entered >= 0 && entered < sealedAt && sealedAt < connected && connected < released && released < announced);
-        // Both regular connect and recovery keep the same notifications which invalidate the open conversation page.
-        var announceBody = backend[backend.IndexOf("private void AnnounceConnected()", StringComparison.Ordinal)..];
-        Check(announceBody.Contains("RealtimeKind.Connected", StringComparison.Ordinal));
-        Check(announceBody.Contains("RealtimeKind.ChatChanged", StringComparison.Ordinal));
-        Check(announceBody.Contains("chats.Select(chat => Models.Qualify(chat.Id)).ToArray()", StringComparison.Ordinal));
-        Check(backend.Contains("if (Helper.IsClosing || !Helper.IsCurrent(started)) throw new OperationCanceledException", StringComparison.Ordinal));
-        Check(backend.Contains("if (!Helper.IsClosing && Helper.MarkReady(started))", StringComparison.Ordinal));
-        Check(restart.Contains("reason=history_stalled forced=false", StringComparison.Ordinal));
-        Console.WriteLine("PASS Messenger binds a stall to its exact helper, seals and reconnects under one gate, and refreshes media and conversation pages after recovery");
-    }
-
     private sealed class Clock : TimeProvider
     {
         private long ticks;
@@ -190,13 +163,6 @@ internal static class MessengerHistoryRecoveryChecks
             public void Dispose() { }
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
         }
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

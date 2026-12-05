@@ -39,20 +39,15 @@ internal static class NewcomerSignInChecks
             && Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs").Contains("MessengerEncryptedAuto.Skip(newSignIn: true, EncryptionEnabled, MessengerEncryptedAuto.DeviceLost(EncryptedState))", StringComparison.Ordinal));
         Console.WriteLine("PASS Messenger turns encrypted conversations on only after a new sign-in that has not turned them on");
 
-        // The launch restore, a recovery after a helper stopped and a restart from Connection health never reach it.
+        // The launch restore, a recovery after a helper stopped and a restart from Connection health never reach it
+        // (RestartCaseChecks drives them), and neither does the window.
         var window = Source("src/MessageLink.App/MainWindow.Messenger.cs");
         var backend = Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs");
         foreach (var forbidden in new[] { "EnableEncrypted", "TurnOnEncrypted", "MessengerEncryptedAuto" })
         {
             // The window turns nothing on: a new sign-in on the server's page does.
             Check(!window.Contains(forbidden, StringComparison.Ordinal));
-            Check(!Body(backend, "internal async Task RecoverAsync(").Contains(forbidden, StringComparison.Ordinal));
-            Check(!Body(backend, "private async Task<int> ConnectCoreAsync(").Contains(forbidden, StringComparison.Ordinal));
-            Check(!Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.Restart.cs").Contains(forbidden, StringComparison.Ordinal));
-            Check(!Source("src/MessageLink.Backends/Services/Messenger/MessengerRestore.cs").Contains(forbidden, StringComparison.Ordinal));
         }
-        // Connecting only reconnects what was turned on before; it registers nothing new by itself.
-        Check(Body(backend, "private async Task RestoreEncryptedAsync(").Contains("if (!EncryptionEnabled) return;", StringComparison.Ordinal));
         // One caller, the server's finish of a new sign-in on its page.
         Check(Source("src/MessageLink.Protocol/RemoteSignInFinish.cs").Contains("await messenger.EnableEncryptedAfterSignInAsync()", StringComparison.Ordinal));
         var app = new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }.SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories))
@@ -161,8 +156,7 @@ internal static class NewcomerSignInChecks
         Check(instagram.Contains("instagram connect start_failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal)
             && instagram.Contains("throw new HelperStartException(HelperStartFailure.Missing);", StringComparison.Ordinal));
         var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? $\"Google Messages couldn't connect.", StringComparison.Ordinal)
-            && Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Restart.cs").Contains("HelperStartFailure.OutOfDateSentence", StringComparison.Ordinal));
+        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? $\"Google Messages couldn't connect.", StringComparison.Ordinal));
         // Definite: the launch restore does not try a blocked helper three times.
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
             Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));

@@ -1110,6 +1110,7 @@ internal static partial class MergedConversationChecks
         await DrawnFloorAsync();
         await SameReadAsync();
         await SlowRenderLineAsync();
+        await ManyMemberLabelsAsync();
     }
 
     // A chat event in one linked service reads that service's newest page and puts it among the rows already loaded,

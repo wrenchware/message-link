@@ -198,7 +198,28 @@ internal sealed partial class HistoryLayoutProbe
                     return chat;
                 }).ToArray();
                 pending.Add(("Synthetic merged " + letter, members));
+                // Voice lists each call as a conversation of its own, and a merge takes in every one with its Voice member's
+                // person: the laptop's slowest merge had 227 members. Each is drawn from its call line, older than the texts.
+                if (letter == "A")
+                {
+                    var voice = members.Single(member => member.Network == "Google Voice" && !member.IsCallHistory);
+                    known.AddRange(Enumerable.Range(0, VoiceCallRecords).Select(k =>
+                    {
+                        var id = $"synthetic:switch-gvcall-{letter}-{k:D3}";
+                        var at = Now.AddDays(-30).AddHours(-k);
+                        return Chat(id, voice.Title, "Google Voice", calls: true) with
+                        {
+                            Participants = voice.Participants,
+                            Preview = new ChatMessage(id + "-call", id, voice.Participants[0].Id, voice.Title, at, "0000", null, "system", false, false,
+                                false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()), CallKind: k % 2 == 0 ? "missed" : "incoming"),
+                        };
+                    }));
+                }
             }
+            // The other conversations the PC knows, from two accounts per service, which a merge's labels count accounts among.
+            var services = new[] { "Google Messages", "Messenger", "Google Voice", "Instagram" };
+            known.AddRange(Enumerable.Range(0, KnownConversations).Select(k =>
+                Chat($"synthetic:switch-known-{k:D4}", $"Synthetic known {k}", services[k % services.Length]) with { AccountId = k % 8 < 4 ? "synthetic" : "synthetic-2" }));
             foreach (var number in new[] { 1, 2, 3 })
             {
                 var chat = Chat($"synthetic:switch-single-{number}", "Synthetic single " + number, "Messenger");
@@ -207,14 +228,18 @@ internal sealed partial class HistoryLayoutProbe
             }
         }
 
+        private const int VoiceCallRecords = 220, KnownConversations = 3000;
+        private readonly List<ChatSummary> known = [];
+
         public async Task MergeAsync(MergedConversations merged)
         {
             merges = merged;
             foreach (var (title, members) in pending) Merged.Add(merged.Summary(await merged.MergeAsync(title, members)));
+            merged.Observe(known);
         }
 
         public ChatMessage Newest(string chatId) => MergedConversations.IsMerged(chatId)
-            ? merges!.Members(chatId).Select(member => Copies.Copy(member.Id)!.Messages[^1]).MaxBy(message => message.Timestamp)!
+            ? merges!.Members(chatId).Select(member => Copies.Copy(member.Id)?.Messages[^1]).OfType<ChatMessage>().MaxBy(message => message.Timestamp)!
             : Copies.Copy(chatId)!.Messages[^1];
 
         private ChatSummary Chat(string id, string title, string network, bool calls = false)
@@ -273,7 +298,7 @@ internal sealed partial class HistoryLayoutProbe
         {
             await Task.Delay(SwitchReadDelayMs, cancellationToken);
             var ids = MergedConversations.IsMerged(chatId) ? merges!.Members(chatId).Select(member => member.Id) : [chatId];
-            var rows = ids.SelectMany(id => Copies.Copy(id)!.Messages.TakeLast(50)).OrderBy(m => m.Timestamp).ToArray();
+            var rows = ids.SelectMany(id => Copies.Copy(id)?.Messages.TakeLast(50) ?? []).OrderBy(m => m.Timestamp).ToArray();
             return new Page<ChatMessage>(rows, true, null, null);
         }
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new SendPermission(false, "Synthetic read-only history"));

@@ -40,8 +40,8 @@ icon's menu, and its Quit ends the server.
     run includes it.
   - `-From switch` is the switch benchmark: 24 switches between merged conversations and single conversations of 50
     rows, each read answered after 150 ms. Each merge has five members, Google Voice twice (texts and calls), with
-    reactions, read receipts, replies, photo sets and link previews; one holds 88 rows and two hold 1,000 messages per
-    text member. Its `SWITCH` lines give the median and worst reveal time, renders, settling passes, `history_ms`,
+    reactions, read receipts, replies, photo sets and link previews; one holds 88 rows and takes in 220 of its person's
+    Voice call records (225 members), and two hold 1,000 messages per text member. 3,000 other conversations are known. Its `SWITCH` lines give the median and worst reveal time, renders, settling passes, `history_ms`,
     stalls and processor time per open, and the slowest render's `history render` line. Every full run includes it.
   - `-CpuShare` holds the launched probe to that percent of one processor core with a job object's CPU rate cap, as a
     slower PC's processor; the GPU is not slowed. `-CpuShare 10` puts the switch benchmark near a slow laptop's numbers.

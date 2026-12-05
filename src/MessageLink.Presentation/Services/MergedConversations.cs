@@ -66,7 +66,11 @@ public sealed partial class MergedConversations
     public IReadOnlyList<string> StillRefreshing(string id) => refreshing.TryGetValue(id, out var members) ? members : [];
     public string ServiceRouteLabel(ChatSummary chat)
     {
-        var accounts = KnownChats().Where(c => c.Network == chat.Network).Select(c => c.AccountId).Append(chat.AccountId).Distinct().Order(StringComparer.Ordinal).ToArray();
+        // Each service's accounts come from the membership, worked out once per change to the known conversations: a merged
+        // header labels every member, and a Voice person's call records can make a merge of hundreds.
+        var known = Current().Accounts.GetValueOrDefault(chat.Network) ?? [];
+        var accounts = Array.BinarySearch(known, chat.AccountId, StringComparer.Ordinal) >= 0 ? known
+            : [.. known.Append(chat.AccountId).Order(StringComparer.Ordinal)];
         var account = accounts.Length > 1 ? accountNames.GetValueOrDefault(chat.AccountId) ?? "Account " + (Array.IndexOf(accounts, chat.AccountId) + 1) : null;
         // A Voice account is named "Google Voice (202) 555-0100"; after the service it is only the number, not
         // "Google Voice · Google Voice (202) 555-0100".
@@ -220,6 +224,8 @@ public sealed partial class MergedConversations
         // each merge in turn would answer.
         public readonly Dictionary<string, string> Display = new(StringComparer.Ordinal);
         public readonly Dictionary<string, ChatSummary> Sources = new(StringComparer.Ordinal);
+        // Every known conversation's account, by service, each once and in ordinal order (ServiceRouteLabel).
+        public readonly Dictionary<string, string[]> Accounts;
         private IReadOnlySet<string>? ids;
         public IReadOnlySet<string> Ids => ids ??= System.Collections.Frozen.FrozenSet.ToFrozenSet(Display.Keys, StringComparer.Ordinal);
 
@@ -227,6 +233,13 @@ public sealed partial class MergedConversations
         {
             Groups = groups;
             Version = version;
+            var accounts = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            foreach (var chat in owner.KnownChats())
+            {
+                if (!accounts.TryGetValue(chat.Network, out var held)) accounts[chat.Network] = held = new(StringComparer.Ordinal);
+                held.Add(chat.AccountId);
+            }
+            Accounts = accounts.ToDictionary(pair => pair.Key, pair => pair.Value.Order(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
             foreach (var group in groups)
             {
                 // Two merges with one id answer as the first, as Find does.

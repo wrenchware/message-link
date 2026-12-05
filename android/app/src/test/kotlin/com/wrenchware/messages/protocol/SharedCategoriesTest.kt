@@ -43,7 +43,7 @@ class SharedCategoriesTest {
 
     /**
      * One row of each category as the PC or the server writes it (the fixture's rows), read by the phone's own reader. The phone reads no quick replies and
-     * no draft owners, and the saved messages are held by SavedRowsTest to the PC's own fixture (android-saved-pc.json).
+     * no draft owners.
      */
     @Test
     fun thePcsRowsReadHere() {
@@ -67,6 +67,7 @@ class SharedCategoriesTest {
         assertEquals(listOf("op-sample"), view.unsettled.map { it.operationId })
         assertEquals(listOf("repeat-sample"), view.repeats.map { it.second.id })
         assertTrue(view.avatar("chat:$CHAT") is AvatarRows.Choice.Photo)
+        assertEquals(listOf("dad-m1"), view.saved(mapOf("google-direct:paired" to "google-direct:")).map { it.message.id })
     }
 
     @Test

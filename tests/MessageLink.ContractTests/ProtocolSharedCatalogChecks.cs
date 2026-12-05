@@ -75,7 +75,7 @@ internal static class ProtocolSharedCatalogChecks
         var marker = typeof(PrivateState).Assembly.GetType("MessageLink.Presentation.Services.DraftOwnerMarker")!;
         var avatar = typeof(LocalAvatarRows).GetNestedType("Saved", BindingFlags.NonPublic)!;
         var saved = JsonSerializer.Deserialize<SavedMessage>(
-            """{"Scope":"google-direct:","Chat":{"Id":"google-direct:dad","Title":"Dad","Network":"google","Type":"single"},"Message":{"Id":"dad-m1","ChatId":"google-direct:dad","SenderId":"p:dad","Timestamp":"2026-10-16T15:00:00+00:00","SortKey":"1","Text":"See you at 6"},"SavedAt":"2026-10-16T16:00:00+00:00"}""")!;
+            """{"Scope":"google-direct:","Chat":{"Id":"google-direct:dad","AccountId":"google-direct:paired","Title":"Dad","Network":"google","Type":"single"},"Message":{"Id":"dad-m1","ChatId":"google-direct:dad","SenderId":"p:dad","Timestamp":"2026-10-16T15:00:00+00:00","SortKey":"1","Text":"See you at 6"},"SavedAt":"2026-10-16T16:00:00+00:00"}""")!;
         return
         [
             (SharedCategories.QuickReplies, SharedCategories.QuickReplies.KeyOf(Profile), JsonSerializer.SerializeToUtf8Bytes(new[] { new QuickReply("q1", "Late", "Running late") }, state)),

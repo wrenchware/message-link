@@ -1170,7 +1170,7 @@ A `chatpref` key ends in a dot and the setting it holds: `Pinned`, `Muted`, `Mar
 | `Version` | integer | Always 1. |
 | `Value` | boolean | Whether the setting is on. |
 | `At` | integer | Archived here: when, in Unix milliseconds. Left out otherwise. |
-| `Until` | integer | Muted: when a timed mute ends, in Unix milliseconds. Off: a service's own mute set aside, by when it was seen. Left out otherwise. |
+| `Until` | integer | Muted: when a timed mute ends, in Unix milliseconds. Off: the end of the service's own mute set aside, in Unix milliseconds, or -1 for one that lasts until turned off. Left out otherwise. |
 
 A `name` row is a JSON string, the name itself, trimmed and at most 128 characters.
 
@@ -1213,8 +1213,8 @@ them. The row an older version kept as a whole list under the same prefix, `sche
 | `CreatedAt` | string | When it was made. |
 | `ReplyToId` | string or null | The message it replies to. |
 | `ReplyPreview` | string or null | That message's words as the composer showed them. |
-| `State` | string | `waiting`, `sending` or `notSent`. Below protocol 38, an integer in that order. |
-| `Reason` | string | Why it was not sent: `none`, `closed`, `offline`, `refused`, `late`, `account`, `scheduling`, `moved` or `unconfirmed`. Below protocol 38, an integer in that order. |
+| `State` | string | `waiting`, `sending` or `notSent`. A server before protocol 38 wrote an integer in that order; a server of 38 writes its saved rows again as names. |
+| `Reason` | string | Why it was not sent: `none`, `closed`, `offline`, `refused`, `late`, `account`, `scheduling`, `moved` or `unconfirmed`. A server before protocol 38 wrote an integer in that order. |
 | `SendingAt` | string or null | When the server began sending it. |
 | `Scope` | string or null | The account it was scheduled from. |
 | `Attempt` | integer | Which hand-over this is, in the operation id `sched:<id>:<n>`. Left out when 0. |
@@ -1227,7 +1227,7 @@ them. The row an older version kept as a whole list under the same prefix, `sche
 | --- | --- | --- |
 | `OperationId` | string | The send's operation id, which the key is the digest of. |
 | `ChatId` | string | The conversation. A client draws no row without one. |
-| `Text` | null | The server never writes the words. |
+| `Text` | string or null | The words of a scheduled message whose send's outcome is unknown; null for any other send, whose words the server never writes. |
 | `State` | string | `unknown` or `failed`. |
 | `CreatedAt` | string | When the send began. |
 | `ScheduledId` | string or null | The scheduled message it was sent for. |

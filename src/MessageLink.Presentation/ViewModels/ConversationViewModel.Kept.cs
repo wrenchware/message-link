@@ -14,6 +14,8 @@ public sealed partial class ConversationViewModel
     // opening and keeps its usual words.
     private readonly Dictionary<string, ChatMessage> quotes = new(StringComparer.Ordinal);
     private readonly HashSet<string> quoteMisses = new(StringComparer.Ordinal);
+    // How many quotes have been found, so a render can tell whether one came since it drew (SameAsDrawn).
+    private int quotesFound;
     private const int QuotesPerDrawing = 24, QuotesKept = 500;
     // A drawing never waits longer than this for them; the rest keep their words and are asked again on the next drawing.
     private static readonly TimeSpan QuoteWait = TimeSpan.FromMilliseconds(100);
@@ -64,7 +66,7 @@ public sealed partial class ConversationViewModel
             if (bound.IsCancellationRequested && !token.IsCancellationRequested) break;
             if (version != generation) return;
             asked++;
-            if (message is { } whole && whole.ChatId == chat && whole.Id == id) { quotes[key] = whole; found++; }
+            if (message is { } whole && whole.ChatId == chat && whole.Id == id) { quotes[key] = whole; found++; quotesFound++; }
             else quoteMisses.Add(key);
         }
         if (asked > 0)

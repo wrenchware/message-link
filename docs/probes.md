@@ -38,10 +38,11 @@ icon's menu, and its Quit ends the server.
   - `-From drag` drags the scroll bar thumb with the real mouse, then flicks and taps with injected touch. It moves the
     pointer for about 20 s, and stops if the probe's window is not in front or another window covers it. Every full
     run includes it.
-  - `-From switch` is the switch benchmark: 24 switches between merged conversations whose thread copies hold 1,000
-    messages per service and single conversations of 50 rows, each read answered after 150 ms. Its `SWITCH` lines give
-    the median and worst reveal time, renders, settling passes, `history_ms`, stalls and processor time per open. Every
-    full run includes it.
+  - `-From switch` is the switch benchmark: 24 switches between merged conversations and single conversations of 50
+    rows, each read answered after 150 ms. Each merge has five members, Google Voice twice (texts and calls), with
+    reactions, read receipts, replies, photo sets and link previews; one holds 88 rows and two hold 1,000 messages per
+    text member. Its `SWITCH` lines give the median and worst reveal time, renders, settling passes, `history_ms`,
+    stalls and processor time per open, and the slowest render's `history render` line. Every full run includes it.
   - `-CpuShare` holds the launched probe to that percent of one processor core with a job object's CPU rate cap, as a
     slower PC's processor; the GPU is not slowed. `-CpuShare 10` puts the switch benchmark near a slow laptop's numbers.
   - Startup recovery, reading changes, the composer's switch, collages, badges and the date pill run only in a full

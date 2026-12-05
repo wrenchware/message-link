@@ -333,7 +333,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         current = null;
         // A service filter belongs to one visit to one merged conversation; opening anything, this one included, ends it.
         ResetSourceFilter(); ClearRouteNotice(); ResetFloor();
-        Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
+        Messages.Clear(); drawnFrom = null; Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
         // A merged conversation names its services from the first frame. Its summary's "N conversations" belongs to the
         // list; shown here it would stand until the first render replaced it.
         if (merges is not null && MergedConversations.IsMerged(chat.Id)) (Subtitle, SubtitleDetail) = MergedHeader(chat.Id);
@@ -513,10 +513,20 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         if (IsMerged) UpdateMergedRecoveryState();
         // Over a copy drawn while it ran, the read is taken as its arrivals: messages the copy was missing arrive at the end
         // like live ones, a reader who has scrolled meanwhile keeps their place, and a read that changes no drawn row draws
-        // nothing again, so the rows and the scroll position stay as they are.
+        // nothing again, so the rows and the scroll position stay as they are. One that brought the very messages drawn
+        // derives nothing either (a render of a big merge can take a slow PC a fifth of a second): only what is shown besides
+        // the rows is brought up to date, the link previews the copy could not ask for among it. A read whose details are new
+        // still renders, quietly, since a single conversation's rows are drawn against them.
         var overCopy = IsShowingSavedHistory;
         IsShowingSavedHistory = IsShowingStaleHistory = false;
-        if (!overCopy) Render(false, providerRefreshing);
+        var same = overCopy && !providerRefreshing && SameAsDrawn(current);
+        if (same)
+        {
+            CancelInitialFailureDelay();
+            lastRenderChanges = default;
+            ShowHistoryState(current, drawnFrom!.Value.Visible, ShownChatIds(), null);
+        }
+        else if (!overCopy) Render(false, providerRefreshing);
         else
         {
             IsLiveRender = true;
@@ -532,8 +542,9 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var cards = cardsKept; cardsKept = 0;
         // Changed: what the fresh copy's render did to the rows already on screen, updated/inserted/moved/removed. All
         // zero after a held copy means the read changed nothing, and nothing was drawn again. Drawn: the rows the first render
-        // drew (DrawnRows of what was held, or more to reach the first unread message).
-        Timed?.Invoke(this, $"history open read_ms={Ms(readStarted, readDone)} render_after_read_ms={Ms(readDone, rendered)} cards={cards} refresh={refresh} first={firstDrawn} held={heldRows} drawn={drawnRows} changed={changed.Updated}/{changed.Inserted}/{changed.Moved}/{changed.Removed}");
+        // drew (DrawnRows of what was held, or more to reach the first unread message). Same: the read brought the messages
+        // drawn, and nothing was rendered again.
+        Timed?.Invoke(this, $"history open read_ms={Ms(readStarted, readDone)} render_after_read_ms={Ms(readDone, rendered)} cards={cards} refresh={refresh} first={firstDrawn} held={heldRows} drawn={drawnRows} changed={changed.Updated}/{changed.Inserted}/{changed.Moved}/{changed.Removed} same={(same ? 1 : 0)}");
         static long Ms(long from, long to) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(from, to).TotalMilliseconds;
     }
 
@@ -766,26 +777,29 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     private void Render(bool preserveAnchor, bool preserveRecovery = false, bool quietIfUnchanged = false)
     {
         var rendering = UiActivity.Start();
-        try { RenderCore(preserveAnchor, preserveRecovery, quietIfUnchanged); }
+        try { RenderCore(preserveAnchor, preserveRecovery, quietIfUnchanged, new RenderSteps()); }
         finally { UiActivity.History(rendering); }
     }
     // One source conversation's encryption as far as its own loaded messages and saved switch show it. Unknown stays
     // null, so Message details says nothing rather than "not encrypted".
     private static ChatSummary WithEncryption(ChatSummary source, IEnumerable<ChatMessage> messages) =>
         source with { IsEncrypted = ConversationEncryption.Decide(source, messages).Encrypted };
-    private void RenderCore(bool preserveAnchor, bool preserveRecovery, bool quietIfUnchanged)
+    private void RenderCore(bool preserveAnchor, bool preserveRecovery, bool quietIfUnchanged, RenderSteps steps)
     {
         if (current is null) return;
         KeepFloor(current);
         WatchCopies();
+        steps.Ended(RenderStep.Floor);
         OnPropertyChanged(nameof(Accounts));
         if (!preserveRecovery) CancelInitialFailureDelay();
         RefreshMergedRoutes();
         UpdateSourceChoices();
+        steps.Ended(RenderStep.Routes);
         ExpectedTransport = IsMerged ? SendChat?.ExpectedTransport : current.Chat.ExpectedTransport;
         if (IsMerged && merges is not null) (Subtitle, SubtitleDetail) = MergedHeader(current.Chat.Id);
         else { Subtitle = ConversationHeaderText.Subtitle(current.Chat, current.Chat.ExpectedTransport); SubtitleDetail = null; }
         UpdateHeaderBadge();
+        steps.Ended(RenderStep.Header);
         // A provider that says who read each message but not where each reader stopped gets its faces placed here. One
         // service shown on its own (SourceFilter) leaves every other member's rows out, system lines included.
         var shown = ShownChatIds();
@@ -795,6 +809,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var keys = Array.ConvertAll(visible, message => MessageFacts.Of(message).Key);
         // Reactions, receipts and edits must not be treated as newly arriving messages.
         IsContentOnlyUpdate = IsLiveRender && Messages.Count == keys.Length && Messages.Select(m => m.Key).SequenceEqual(keys, StringComparer.Ordinal);
+        steps.Ended(RenderStep.Marks);
         ChatMessage? previous = null;
         var desired = new List<MessageRow>(visible.Length);
         var newest=visible.LastOrDefault(m=>!m.IsDeleted && m.Type!="system" && !ScheduledSendRows.Is(m));
@@ -804,6 +819,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var chat=WithEncryption(current.Chat, current.Messages);
         var sourceChats = IsMerged ? visible.Select(m => m.ChatId).Distinct().ToDictionary(id => id, id =>
             WithEncryption(MessageSource(current, id), current.Messages.Where(m => m.ChatId == id))) : null;
+        steps.Ended(RenderStep.Encryption);
         // One receipt, on your newest sent message (the phone's too). A reply after it retires it once
         // it is known to have arrived; while it says only Sent or Sending it stays, since the reply proves nothing of it. A
         // merged conversation is one conversation on screen: one receipt across every linked service, in that message's own
@@ -824,8 +840,11 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 mediaReloadVersion: mediaReloadVersion));
             previous=message;
         }
+        steps.Ended(RenderStep.Rows);
         PhotoGroups.Apply(desired, IsMerged ? null : chat.Network, exactPhotoBatches);
+        steps.Ended(RenderStep.Photos);
         PlaceUnreadDivider(visible, desired);
+        steps.Ended(RenderStep.Divider);
         if (quietIfUnchanged && Drawn(desired)) lastRenderChanges = default;
         else
         {
@@ -833,15 +852,60 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             HistoryChanged?.Invoke(this, preserveAnchor);
             lastRenderChanges = Draw(desired);
         }
-        var heldBelow = window is null && HeldBelowFloor(current);
-        HasMore = window?.MoreOlder ?? (current.HasMore || heldBelow);
+        steps.Ended(RenderStep.Draw);
+        var against = DrawnAgainst(current);
+        drawnFrom = (current, visible, against, quotesFound);
+        ShowHistoryState(current, visible, shown, steps);
+        if (steps.Line(current.Messages.Count, desired.Count, Messages.Count, against.Count) is { } slow) Timed?.Invoke(this, slow);
+    }
+
+    // What the last render derived its rows from: the history, the messages it drew, the conversations it drew them against
+    // and how many quotes had been found.
+    private (HistorySnapshot History, ChatMessage[] Visible, IReadOnlyList<ChatSummary> Against, int QuotesFound)? drawnFrom;
+
+    // What a render draws rows, the header and the accounts against: a merge's members (the read of a merge brings each one's
+    // details anew), or a single conversation's own details.
+    private IReadOnlyList<ChatSummary> DrawnAgainst(HistorySnapshot history) =>
+        IsMerged && merges is not null ? merges.Members(history.Chat.Id) : [history.Chat];
+
+    // Whether a read brought what the last render drew from: the same messages, drawn against conversations whose details
+    // say the same, with no quote found since. The rows it would derive are then the ones on screen. Compared on the
+    // messages, which a thread copy that did not change hands back as they were, rather than on rows, which only a render
+    // derives.
+    private bool SameAsDrawn(HistorySnapshot read)
+    {
+        if (drawnFrom is not { } drawn || drawn.QuotesFound != quotesFound || drawn.History.Chat.Id != read.Chat.Id ||
+            drawn.History.Messages.Count != read.Messages.Count) return false;
+        for (var i = 0; i < read.Messages.Count; i++)
+            if (!Equals(drawn.History.Messages[i], read.Messages[i])) return false;
+        var against = DrawnAgainst(read);
+        if (against.Count != drawn.Against.Count) return false;
+        for (var i = 0; i < against.Count; i++)
+            if (!SameDetails(drawn.Against[i], against[i])) return false;
+        return true;
+    }
+
+    // Two copies of a conversation's details that draw the same, the lists in them compared item by item: a read brings
+    // new ones each time. The list's preview line is left out: rows are drawn from the messages, and the route that reads
+    // previews is worked out again after every open's read (OpenAsync).
+    private static bool SameDetails(ChatSummary drawn, ChatSummary read) =>
+        ReferenceEquals(drawn, read) ||
+        drawn.Participants.SequenceEqual(read.Participants) && drawn.MemberChatIds.SequenceEqual(read.MemberChatIds, StringComparer.Ordinal) &&
+        MergedConversations.IsCall(drawn) == MergedConversations.IsCall(read) &&
+        drawn with { Participants = read.Participants, MemberChatIds = read.MemberChatIds, Preview = read.Preview } == read;
+
+    // What a render shows besides its rows: whether there is more, the notice and the link previews of what it drew.
+    private void ShowHistoryState(HistorySnapshot history, ChatMessage[] visible, HashSet<string>? shown, RenderSteps? steps)
+    {
+        var heldBelow = window is null && HeldBelowFloor(history);
+        HasMore = window?.MoreOlder ?? (history.HasMore || heldBelow);
         // A count of what loaded is useful when debugging and meaningless to anyone reading a conversation, so it never
         // reaches the notice bar. A history that will not advance, or that has nothing in it, still does.
         if (IsMerged && mergedRecoveryExpired) Actionable(mergedRecoveryWarning ?? MergedRecoveryFailure);
         else if (IsMerged && needsRecovery) Advisory("Updating conversation…");
         else if (window is not null) Advisory($"{visible.Length} older messages shown · Latest returns to the newest");
-        else if (current.PaginationStalled) Status = "Couldn't load earlier messages. Refresh to try again.";
-        else if (current.AtLimit && !heldBelow) Advisory("1,000 messages loaded. Refresh to return to recent history.");
+        else if (history.PaginationStalled) Status = "Couldn't load earlier messages. Refresh to try again.";
+        else if (history.AtLimit && !heldBelow) Advisory("1,000 messages loaded. Refresh to return to recent history.");
         else if (visible.Length == 0 && shown is not null)
         {
             // Earlier pages are being read for it, or can be (the list's own link); only a history with none at all says so.
@@ -850,8 +914,11 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         }
         else if (visible.Length == 0) Status = HasMore ? "No messages to show here yet. Load earlier messages." : "No messages available in this conversation.";
         else Advisory($"{visible.Length} messages loaded" + (HasMore ? " · Earlier messages available" : " · End of available history"));
+        steps?.Ended(RenderStep.Notice);
         LoadVisibleLinkPreviews(visible);
+        steps?.Ended(RenderStep.Previews);
         OnPropertyChanged(nameof(ShowInitialLoading)); OnPropertyChanged(nameof(ShowRecoveryLoading));
+        steps?.Ended(RenderStep.Notice);
     }
 
     // Puts the rows a render derived on screen: a drawn row whose derivation draws the same is left alone, one that changed
@@ -1044,7 +1111,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         generation++; openings++; GiveUpWaitingOpening(); CancelInitialFailureDelay(); selection?.Cancel(); current = null; window = null; Details.Close(); openedFrom = null; ActiveChatId = null; IsShowingSavedHistory = IsShowingStaleHistory = false; DrawEverything(); needsRecovery = false; awaitingProviderRefresh = false;
         mergedRecoveryExpired = false; mergedRecoveryWarning = null;
         ResetSourceFilter(); ClearRouteNotice();
-        Messages.Clear(); Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false;
+        Messages.Clear(); drawnFrom = null; Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false;
         HasConversation = false; IsBusy = false; AvatarUrl = AvatarChatId = AvatarOverrideId = null; Subtitle = "Choose a chat to read its history."; SubtitleDetail = null; SubtitleService = null; LinkedCount = 0; Status = "";
         OnPropertyChanged(nameof(Accounts));
     }

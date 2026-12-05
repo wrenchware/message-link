@@ -141,7 +141,7 @@ internal static class ViewModelFixChecks
         history.Timed += (_, line) => lines.Add(line);
         await history.OpenAsync(reader.Chats["c"]);
         Check(!history.IsBusy && lines.Count == 1 && lines[0].StartsWith("history open read_ms=", StringComparison.Ordinal) &&
-            lines[0].Contains(" render_after_read_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 drawn={history.Messages.Count} changed=0/{history.Messages.Count}/0/0", StringComparison.Ordinal));
+            lines[0].Contains(" render_after_read_ms=") && lines[0].EndsWith($" refresh=False first=none held=0 drawn={history.Messages.Count} changed=0/{history.Messages.Count}/0/0 same=0", StringComparison.Ordinal));
         await history.OpenAsync(reader.Chats["new"] = Chat("new", minutes: 1));
         await history.OpenAsync(reader.Chats["c"]);
         Check(lines.Count == 2);

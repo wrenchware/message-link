@@ -510,8 +510,9 @@ internal static class ServerPipeChecks
         // It is opened before the restore, and a server that cannot take it ends with the refusal's exit code.
         Check(run.IndexOf("ServeAsync(composed, shell)", StringComparison.Ordinal) < run.IndexOf("composed.RestoreAsync", StringComparison.Ordinal) && run.Contains("Volatile.Write(ref exitCode, 3)", StringComparison.Ordinal));
         Check(Read("src", "MessageLink.Server.Windows", "Program.cs").Contains("run.ExitCode", StringComparison.Ordinal));
-        // The provider gate is still the server's alone: only the restore opens it, and the pipe code never names it.
-        Check(!Read("src", "MessageLink.Server.Windows", "ServerPipe.cs").Contains("Gated", StringComparison.Ordinal) && Read("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs").Contains("if (!stop.IsCancellationRequested) server.OpenFeed();", StringComparison.Ordinal));
+        // The provider gate is still the server's alone: the pipe code never names it, and only the restore opens it
+        // (asked of the composed servers, ServerCompositionChecks).
+        Check(!Read("src", "MessageLink.Server.Windows", "ServerPipe.cs").Contains("Gated", StringComparison.Ordinal));
         // Nothing the pipe code logs carries a name, a token or an id: its lines are fixed words.
         foreach (var file in new[] { "ServerPipe.cs", "OwnerWatch.cs" })
             foreach (Match line in Regex.Matches(Read("src", "MessageLink.Server.Windows", file), "log\\(\\$?\"([^\"]*)\"\\)"))

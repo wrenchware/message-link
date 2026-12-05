@@ -89,38 +89,16 @@ internal sealed partial class LinuxServerStartup
     }
 
     /// <summary>
-    /// The Windows server's restore order: the keeper first, so a refusal the launch's connect hears is renewed;
-    /// Messenger and Instagram alongside and not awaited before Google, so a stale Google sign-in never holds it up;
-    /// each once (<see cref="RestoreOnce"/>); then the feed is let go.
+    /// Google's part of the start's restore, at the point the Windows server starts its keeper: the keeper first, so a
+    /// refusal the launch's connect hears is renewed, then the browser the renewals use. Google Voice's saved accounts
+    /// are restored beside the others when it runs here, each through its own helper, a stale sign-in first renewed from
+    /// its own Chrome profile.
     /// </summary>
-    private async Task RestoreWithGoogleAsync(CancellationToken stop)
+    private IStartupSignIn StartGoogle(CancellationToken stop)
     {
-        try
-        {
-            var signIn = StartSignInKeeper(stop);
-            StartChrome(stop);
-            if (stop.IsCancellationRequested)
-            {
-                foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
-                signIn.EndStartupLoad();
-                return;
-            }
-            var others = server.RestoreMessengerAndInstagramAsync(stop);
-            // Google Voice's saved accounts alongside, when it runs here, as the Windows server restores them: each
-            // through its own helper, a stale sign-in first renewed from its own Chrome profile.
-            var voices = google?.VoiceRuns == true ? server.RestoreVoiceAsync(stop) : Task.CompletedTask;
-            try
-            {
-                // Held for the connect, so a renewal that ends meanwhile does not connect again beside it.
-                await server.RestoreGoogleAsync(stop, signIn.BeginConnect);
-            }
-            // However it ended, or never began: a renewal that waited for the launch's connect goes on.
-            finally { signIn.EndStartupLoad(); }
-            if (!stop.IsCancellationRequested) server.OpenFeed();
-            await others;
-            await voices;
-        }
-        finally { server.EndRestores(); }
+        var signIn = StartSignInKeeper(stop);
+        StartChrome(stop);
+        return signIn;
     }
 
     /// <summary>The word Google Voice's restore is logged with, as on the Windows server.</summary>

@@ -68,7 +68,7 @@ internal sealed class SerialQueue : IDisposable
 /// re-reads after the helper swap.
 /// </summary>
 internal sealed class LinuxSignInHost(SerialQueue queue, ServerClientState clients, Func<CancellationToken, Task> connect, CancellationToken stop,
-    Action<string> log, Action? resync = null) : IGoogleSignInHost
+    Action<string> log, Action? resync = null) : IGoogleSignInHost, IStartupSignIn
 {
     private readonly TaskCompletionSource startupLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int connecting;

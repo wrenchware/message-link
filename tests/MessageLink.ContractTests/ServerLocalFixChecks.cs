@@ -741,10 +741,9 @@ internal static class ServerLocalFixChecks
         // own through the same slots.
         Check(run.Contains("WindowsServerStartup.Compose(AppLog.Write, shell.Sta ?? throw new InvalidOperationException(\"no_sta\"), options.Connects)", StringComparison.Ordinal));
         Check(startup.Contains("restore ? RestoreOnce.ForAll() : RestoreOnce.None,", StringComparison.Ordinal));
-        // Each provider's step goes through its slot (asked of the composed servers, ServerCompositionChecks), and the
-        // slots are ended however the restore ends.
-        var restoring = startup[startup.IndexOf("public async Task RestoreAsync", StringComparison.Ordinal)..startup.IndexOf("// Google's sign-in renewal: the keeper", StringComparison.Ordinal)];
-        Check(restoring.Contains("finally { server.EndRestores(); }", StringComparison.Ordinal) && run.Contains("else composed.EndRestores();", StringComparison.Ordinal));
+        // Each provider's step goes through its slot, and the slots are ended however the restore ends (both asked of
+        // the composed servers, ServerCompositionChecks), or when it never runs.
+        Check(run.Contains("else composed.EndRestores();", StringComparison.Ordinal));
         // The routes ask the slot; nothing else in the dispatcher restores.
         var accounts = Source("src", "MessageLink.Protocol", "ProtocolDispatcher.Accounts.cs");
         Check(Regex.Matches(accounts, "RestoreMutation<").Count >= 3 && !Regex.IsMatch(accounts, "AccountMutation<I(Messenger|Instagram)Account, AccountOpParams, AccountRestore>"));

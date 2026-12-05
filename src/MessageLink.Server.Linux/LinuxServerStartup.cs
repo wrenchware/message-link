@@ -112,34 +112,18 @@ internal sealed partial class LinuxServerStartup : IDisposable
     }
 
     /// <summary>
-    /// The start's restore: Messenger's and Instagram's saved sessions, each once (<see cref="RestoreOnce"/>) and side
-    /// by side as the Windows server restores them, and then the feed is let go. Logged as words and counts only.
+    /// The start's restore, in the Windows server's order (<see cref="ComposedServer.RestoreAsync"/>): every saved
+    /// account once (<see cref="RestoreOnce"/>), Messenger's and Instagram's side by side, Google Messages' with its
+    /// keeper and Google Voice's beside it where they run here (<see cref="StartGoogle"/>), and then the feed is let go.
+    /// Logged as words and counts only.
     /// </summary>
     public async Task RestoreAsync(CancellationToken stop)
     {
-        try
-        {
-            // Inside the try: a stop during the added accounts' restore still answers a client waiting on the server's,
-            // rather than holding the stop's drain.
-            await server.RestoreAddedAccountsAsync(stop);
-            if (google is not null) { await RestoreWithGoogleAsync(stop).ConfigureAwait(false); return; }
-            if (stop.IsCancellationRequested)
-            {
-                foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
-                return;
-            }
-            var restoring = server.RestoreMessengerAndInstagramAsync(stop);
-            // Let go while the restore runs, as the Windows server does once the others have started: a client then
-            // sees the connection as it comes up.
-            if (!stop.IsCancellationRequested) server.OpenFeed();
-            await restoring;
-        }
+        try { await server.RestoreAsync(stop, google is null ? null : () => StartGoogle(stop), voice: google?.VoiceRuns == true).ConfigureAwait(false); }
         catch (OperationCanceledException) when (stop.IsCancellationRequested)
         {
             foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
         }
-        // However it ended, a client waiting on the server's restore is answered (skipped) rather than left waiting.
-        finally { server.EndRestores(); }
     }
 
     /// <summary>The providers this server restores, by the words its log names them with.</summary>

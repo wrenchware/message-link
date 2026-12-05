@@ -30,7 +30,7 @@ namespace MessageLink.Server.Windows;
 /// </list>
 /// </summary>
 internal sealed class ServerSignInHost(IStaQueue sta, ServerClientState clients, Func<CancellationToken, Task> connect, CancellationToken stop,
-    Action<string> log, Action? resync = null) : IGoogleSignInHost
+    Action<string> log, Action? resync = null) : IGoogleSignInHost, IStartupSignIn
 {
     private readonly TaskCompletionSource startupLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private int connecting;

@@ -256,11 +256,8 @@ internal static class ServerHostChecks
         var cancel = stopAsync.IndexOf("stop.Cancel();", StringComparison.Ordinal);
         Check(cancel > 0 && cancel < stopAsync.IndexOf("HelperConnection.RefuseStarts = true;", StringComparison.Ordinal)
             && stopAsync.IndexOf("HelperConnection.RefuseStarts = true;", StringComparison.Ordinal) < stopAsync.IndexOf("starting.WaitAsync", StringComparison.Ordinal));
-        var startup = Source("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs");
-        // Voice and Google restored by the PC's restore, the feed shut once the stop has begun; a step begun after the
-        // stop starts nothing (asked of the composed servers, ServerCompositionChecks).
-        Check(startup.Contains("server.RestoreVoiceAsync(stop)", StringComparison.Ordinal) && startup.Contains("server.RestoreGoogleAsync(stop, signIn.BeginConnect)", StringComparison.Ordinal)
-            && startup.Contains("if (!stop.IsCancellationRequested) server.OpenFeed();", StringComparison.Ordinal));
+        // The restore's order, its stop and the feed it lets go are asked of the composed servers
+        // (ServerCompositionChecks).
 
         var shell = Source("src", "MessageLink.Server.Windows", "ServerShell.cs");
         // One stop, however many paths ask; the end of the session blocks and pumps as the app's does; only the stop's

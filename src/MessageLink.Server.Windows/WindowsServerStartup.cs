@@ -78,35 +78,17 @@ internal sealed partial class WindowsServerStartup : IDisposable
     }
 
     /// <summary>
-    /// The launch's restore, in the app's order: the other providers start first and are not awaited before the phone,
-    /// so a stale Google session never holds them up, and each is restored once, so Messenger and Instagram never log
-    /// in twice. Then the feed is let go.
+    /// The launch's restore, in the app's order (<see cref="ComposedServer.RestoreAsync"/>): the other providers start
+    /// first and are not awaited before the phone, so a stale Google session never holds them up, and each is restored
+    /// once, so Messenger and Instagram never log in twice. Then the feed is let go. The window starts the keeper as it
+    /// is built, ahead of the launch's connect, so a refusal that connect hears is renewed; the restore starts it at the
+    /// same point. Google Voice is restored beside the others.
     /// </summary>
     public async Task RestoreAsync(CancellationToken stop)
     {
-        try
-        {
-            // Inside the try: a stop during the added accounts' restore still answers a client waiting on the server's,
-            // rather than holding the stop's drain.
-            await server.RestoreAddedAccountsAsync(stop);
-            // The window starts the keeper as it is built, ahead of the launch's connect, so a refusal that connect
-            // hears is renewed. Same here.
-            var signIn = StartSignInKeeper(stop);
-            var others = Task.WhenAll(server.RestoreMessengerAndInstagramAsync(stop), server.RestoreVoiceAsync(stop));
-            // Held for the connect, as the window's Connect command is busy for its own: a renewal that ends meanwhile
-            // does not connect again beside it.
-            try { await server.RestoreGoogleAsync(stop, signIn.BeginConnect); }
-            // However it ended, or never began: a renewal that waited for the launch's connect goes on.
-            finally { signIn.EndStartupLoad(); }
-            // A feed let go connects Google's saved pairing by itself, so a stop that has begun leaves it shut.
-            if (!stop.IsCancellationRequested) server.OpenFeed();
-            await others;
-        }
+        try { await server.RestoreAsync(stop, () => StartSignInKeeper(stop), voice: true); }
         // A stop is not a failed start: logged as the restore's outcome, as the Linux server's is.
         catch (OperationCanceledException) when (stop.IsCancellationRequested) { log("server restore outcome=stopped"); }
-        // However the restore ended, a client waiting on a provider it never reached is answered (skipped) rather than
-        // left waiting.
-        finally { server.EndRestores(); }
     }
 
     /// <summary>The server's restore will not run (the server was stopped first): a client waiting on it is answered

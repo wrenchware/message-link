@@ -288,14 +288,9 @@ internal static class ServerSignInChecks
         Check(!compose.Contains("Start(", StringComparison.Ordinal) && !compose.Contains("SignInHost", StringComparison.Ordinal), "composing the server starts the sign-in keeper");
         Check(Regex.Matches(startup, "GoogleSignInKeeper>\\(\\)\\.Start\\(").Count == 1, "the keeper is started other than once");
         Check(Regex.Matches(startup, "StartSignInKeeper\\(").Count == 2, "StartSignInKeeper is used other than by the restore");
-        var restore = startup[startup.IndexOf("public async Task RestoreAsync", StringComparison.Ordinal)..];
-        restore = restore[..restore.IndexOf("private ServerSignInHost StartSignInKeeper", StringComparison.Ordinal)];
-        var keeper = restore.IndexOf("StartSignInKeeper(stop)", StringComparison.Ordinal);
-        // Before the launch's connect and the other providers, as the window starts it as it is built; the launch's
-        // connect holds the mark and ends the load.
-        Check(keeper > 0 && keeper < restore.IndexOf("server.RestoreMessengerAndInstagramAsync(stop)", StringComparison.Ordinal) && keeper < restore.IndexOf("server.RestoreGoogleAsync(stop", StringComparison.Ordinal));
-        Check(restore.Contains("server.RestoreGoogleAsync(stop, signIn.BeginConnect)", StringComparison.Ordinal) && Regex.IsMatch(restore, "finally \\{ signIn\\.EndStartupLoad\\(\\); \\}"));
-        // Nothing else in the server starts it, or runs a restore.
+        // Where the restore starts it (before the launch's connect and the other providers, as the window starts it as
+        // it is built), and the launch's connect holding its mark and ending the load, are asked of the composed servers
+        // (ServerCompositionChecks). Nothing else in the server starts it, or runs a restore.
         foreach (var source in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Windows"), "*.cs", SearchOption.AllDirectories)
                      .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
         {

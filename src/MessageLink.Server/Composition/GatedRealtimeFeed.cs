@@ -24,7 +24,8 @@ namespace MessageLink.Server;
 /// </summary>
 internal sealed class GatedRealtimeFeed : MessageLink.Core.Services.IRealtimeFeed
 {
-    private readonly MessageLink.Core.Services.IRealtimeFeed inner;
+    // Null for a gate alone (Shut), which only lets go the feeds it is holding.
+    private readonly MessageLink.Core.Services.IRealtimeFeed? inner;
     private readonly GatedRealtimeFeed? connecting;
     private readonly Func<bool>? runs;
     private readonly TaskCompletionSource open;
@@ -32,7 +33,11 @@ internal sealed class GatedRealtimeFeed : MessageLink.Core.Services.IRealtimeFee
     public GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting = null, Func<bool>? runs = null)
         : this(inner, connecting, runs, new(TaskCreationOptions.RunContinuationsAsynchronously)) { }
 
-    private GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed inner, GatedRealtimeFeed? connecting, Func<bool>? runs, TaskCompletionSource open)
+    /// <summary>A gate with no feed of its own (Google's, which holds every Google Messages account's feed alike): run
+    /// what it is <see cref="Holding"/>, never the gate itself.</summary>
+    public static GatedRealtimeFeed Shut() => new(null, null, null, new(TaskCreationOptions.RunContinuationsAsynchronously));
+
+    private GatedRealtimeFeed(MessageLink.Core.Services.IRealtimeFeed? inner, GatedRealtimeFeed? connecting, Func<bool>? runs, TaskCompletionSource open)
     {
         this.inner = inner;
         this.connecting = connecting;
@@ -61,8 +66,8 @@ internal sealed class GatedRealtimeFeed : MessageLink.Core.Services.IRealtimeFee
         await open.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
         // Not run yet: asked again until it does, without ending (an ended feed is said as a disconnect). Held until
         // the end instead, a first pairing made after the gate opened would be saved and never connected for the rest
-        // of the run. The question is a file on disk, so asking it again touches no service.
+        // of the run. The question is a file on disk or the restore's own state, so asking it again touches no service.
         while (runs is not null && !runs()) await Task.Delay(RunsRecheck, cancellationToken).ConfigureAwait(false);
-        await inner.RunAsync(receive, cancellationToken).ConfigureAwait(false);
+        await (inner ?? throw new InvalidOperationException("A gate alone has no feed of its own.")).RunAsync(receive, cancellationToken).ConfigureAwait(false);
     }
 }

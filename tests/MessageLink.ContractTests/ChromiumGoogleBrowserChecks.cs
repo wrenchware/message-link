@@ -672,7 +672,8 @@ internal static class ChromiumGoogleBrowserChecks
         // The feed is asked of the composed server above; Messenger's and Instagram's restore beside Google's is the
         // server's own (VoiceServerChecks restores one). The keeper is started by the restore alone.
         Check(System.Text.RegularExpressions.Regex.Matches(startup, "\\.Start\\(").Count == 1 && System.Text.RegularExpressions.Regex.Matches(startup, "StartSignInKeeper\\(").Count == 2
-            && startup.IndexOf("StartSignInKeeper(stop)", StringComparison.Ordinal) > startup.IndexOf("private async Task RestoreWithGoogleAsync", StringComparison.Ordinal));
+            && startup.IndexOf("StartSignInKeeper(stop)", StringComparison.Ordinal) > startup.IndexOf("private IStartupSignIn StartGoogle(", StringComparison.Ordinal)
+            && startup.Contains("private IStartupSignIn StartGoogle(", StringComparison.Ordinal));
         Console.WriteLine("PASS The Linux host runs Google Messages only with MESSAGES_GOOGLE=1, its restore and a browser beside it; then its account keeps profiles, its connect, restore and restart are its own, Instagram runs as without it, Voice stays refused, and only its restore starts the sign-in keeper");
     }
 

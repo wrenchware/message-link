@@ -63,10 +63,7 @@ internal static class ServerComposition
         step.Took("container");
 
         var protector = platform.Protector;
-        // What the administration asks of the server itself (Google's connection) exists only once the server does.
-        ProtocolServer? built = null;
-        var backends = new ServerBackends(services, platform,
-            () => built?.StatePublisher.Latest?.State.Scopes.Any(scope => scope.Scope == ProviderScopes.Google && scope.Connected) == true);
+        var backends = new ServerBackends(services, platform);
         var google = backends.Google;
         var messenger = backends.Messenger;
         var instagram = backends.Instagram;
@@ -127,7 +124,6 @@ internal static class ServerComposition
             BrowserOutOfDate = platform.BrowserOutOfDate,
         };
         var host = ProtocolServer.Create(options);
-        built = host;
         // Each change in how the backup stands is a signal in the server's sequence, so a client of 26 reads the status
         // again.
         backup.Changed += status => host.Services.Events?.AppendSignal(new AccountSignal(AccountSignals.Backup, !status.Stale));

@@ -65,7 +65,7 @@ internal sealed record RemoteSignIns(IRemoteSignInHost? Messages, IRemoteSignInH
 
 /// <summary>The composed backends, handed to the platform's parts that need them (its administration and the Linux
 /// image's ports).</summary>
-internal sealed class ServerBackends(ServiceProvider services, ServerPlatform platform, Func<bool> googleConnected)
+internal sealed class ServerBackends(ServiceProvider services, ServerPlatform platform)
 {
     private GoogleMessagesAccountPort? googleAccount;
     private GoogleVoiceAccountsPort? voicePort;
@@ -83,8 +83,6 @@ internal sealed class ServerBackends(ServiceProvider services, ServerPlatform pl
     public GoogleMessagesAccountPort GoogleAccount => googleAccount ??= new(Google, services.GetRequiredService<GoogleMediaBackend>());
     /// <summary>Google Voice's accounts as a port, one for the whole host.</summary>
     public IGoogleVoiceAccounts VoicePort => voicePort ??= new(Voice);
-    /// <summary>Whether Google Messages is connected now, as the server's state says.</summary>
-    public Func<bool> GoogleConnected => googleConnected;
     /// <summary>Each account's health by its scope, as the server's state says it (MessagingRouter).</summary>
     public Func<string, AccountHealth> Health => scope => services.GetRequiredService<MessagingRouter>().Health(scope);
     /// <summary>Each provider's first account's lifecycle lock (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>

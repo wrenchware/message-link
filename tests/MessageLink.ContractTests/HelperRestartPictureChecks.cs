@@ -110,7 +110,7 @@ internal static class HelperRestartPictureChecks
         // by itself meanwhile: only the read does.
         server.Google.SignInRefused += (_, _) => { };
         server.Google.ReconnectPause = TimeSpan.FromMinutes(5);
-        var (connected, disconnected, refused) = (window.Connections, window.Disconnections, window.Refusals);
+        var (connected, disconnected, refused, told) = (window.Connections, window.Disconnections, window.Refusals, window.GoogleResyncs);
         server.Say(0, "connection", new { state = "signed_out", reason = "ping" });
         await Until(() => server.Google.SignInHeld, "the refusal held for the renewal");
 
@@ -118,6 +118,9 @@ internal static class HelperRestartPictureChecks
         await server.Google.SignInAsync(new Dictionary<string, string>(), new Progress<string>(), CancellationToken.None, renewOnly: true);
         Check(!server.Google.SignInExpired && server.Helpers.Started.Count == 2 && server.Helpers.Started[1].Asked.Contains("reauthenticate"),
             "the held sign-in was not renewed");
+        // The window hears the swap before it reads. The server's events and its answers travel apart, and only the
+        // first is this backend's to order: the read must start a helper, connect it and ask the phone before it answers.
+        await Until(() => window.GoogleResyncs > told, "the window hearing Google's helper replaced");
 
         var tile = window.Tile(new MessageAttachment("photo.jpg", "img", "image/jpeg", 10, false, false, false, Id: "google-media:restart-photo"));
         tile.Shown();
@@ -227,15 +230,16 @@ internal static class HelperRestartPictureChecks
         private readonly ChatListViewModel list;
         private readonly Loop loop = new();
         private readonly MediaProxy media;
-        private int connections, disconnections, refusals, resyncs;
+        private int connections, disconnections, refusals, googleResyncs, resyncs;
         public MediaNews News { get; } = new();
         public ConnectionHealth Health { get; } = new();
         private readonly List<string> lines = [];
         public int GoneRaised;
-        // Google's connections, disconnections and refused sign-ins the window has heard, once its media news has.
+        // Google's connections, disconnections, refused sign-ins and resyncs the window has heard, once its media news has.
         public int Connections => Volatile.Read(ref connections);
         public int Disconnections => Volatile.Read(ref disconnections);
         public int Refusals => Volatile.Read(ref refusals);
+        public int GoogleResyncs => Volatile.Read(ref googleResyncs);
 
         private sealed class Counted(IRealtimeFeed inner, Window window) : IRealtimeFeed
         {
@@ -245,6 +249,7 @@ internal static class HelperRestartPictureChecks
                     if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Connected) Interlocked.Increment(ref window.connections);
                     if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.Disconnected) Interlocked.Increment(ref window.disconnections);
                     if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.AuthenticationRequired) Interlocked.Increment(ref window.refusals);
+                    if (change.Scope == ProviderScopes.Google && change.Kind == RealtimeKind.ResyncRequired) Interlocked.Increment(ref window.googleResyncs);
                     return receive(change, token);
                 }, cancellationToken);
         }

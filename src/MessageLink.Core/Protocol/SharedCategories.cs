@@ -47,6 +47,20 @@ public sealed record SharedCategory(string Category, string? Row, SharedConflict
     /// <summary>The key of the row <paramref name="id"/> names under <paramref name="profile"/>
     /// (<see cref="SharedCategories.KeyOf"/>).</summary>
     public string KeyOf(string profile, string id) => SharedCategories.KeyOf(profile, Category, id);
+
+    /// <summary>The id of the row an older version kept under the same prefix (a whole list, where the category now
+    /// has a row an item). It is no part of the category: <see cref="SharedCategories.Match"/> leaves it out, so a
+    /// replica never sends it, never drops it for a snapshot and never takes a server's row over it.</summary>
+    public string? LegacyRow { get; init; }
+
+    /// <summary>Whether a server's backup carries the category's rows. A send of unknown outcome is never replayed on
+    /// another server, so the refused sends stay out.</summary>
+    public bool InBackup { get; init; } = true;
+
+    /// <summary>Whether <paramref name="key"/> is the older version's row (<see cref="LegacyRow"/>) under
+    /// <paramref name="profile"/>.</summary>
+    public bool IsLegacy(string key, string profile) =>
+        LegacyRow is { } legacy && string.Equals(key, KeyOf(profile, legacy), StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -81,6 +95,10 @@ public sealed class SharedRowCodec<T>(SharedCategory category, Func<T, string?>?
     /// <summary>The key <paramref name="value"/>'s row has under <paramref name="profile"/>, or null when the value is
     /// not one of the category's.</summary>
     public string? KeyOf(string profile, T value) => IdOf(value) is { } id ? category.KeyOf(profile, id) : null;
+
+    /// <summary>The same rows read by <paramref name="read"/> instead: for a reader that takes fewer of them than the
+    /// writer does (a client takes only the rows it can draw), with the same ids and the same spelling.</summary>
+    public SharedRowCodec<T> ReadingWith(Func<byte[], T?> read) => new(category, idOf, encode, read);
 }
 
 /// <summary>
@@ -133,24 +151,22 @@ public static class SharedCategories
     /// <summary>The rows noting who owns what (DraftOwners): <c>draft-owner:&lt;H(profile, id)&gt;</c>, the attribution
     /// marker, the conversations taken over and the accounts seen.</summary>
     public const string DraftOwner = "draft-owner";
-    /// <summary>
-    /// A scheduled send: <c>scheduled:&lt;H(profile, id)&gt;</c>, one <c>ScheduledSend</c> a row, written by the server
-    /// alone (<see cref="SharedCategory.HostOwned"/>). The one row of an older version's own schedule,
-    /// <c>scheduled:&lt;H(profile, "all")&gt;</c> (a whole list, kept by a PC that fired its own), is no part of it:
-    /// <see cref="Match"/> leaves it out, so a replica never sends it, never drops it for a snapshot and never takes a
-    /// server's row over it.
-    /// </summary>
-    public const string Scheduled = "scheduled";
-    public const string ScheduledLegacyRow = "all";
+    /// <summary>A scheduled send: <c>scheduled:&lt;H(profile, id)&gt;</c>, one <c>ScheduledSend</c> a row
+    /// (<c>ScheduledRowJson.Rows</c>), written by the server alone (<see cref="SharedCategory.HostOwned"/>). The one
+    /// row of an older version's own schedule, <c>scheduled:&lt;H(profile, "all")&gt;</c> (a whole list, kept by a PC
+    /// that fired its own), is no part of it (<see cref="SharedCategory.LegacyRow"/>).</summary>
+    public static SharedCategory Scheduled { get; } =
+        new("scheduled", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.ServerScheduled, HostOwned: true) { LegacyRow = "all" };
     /// <summary>
     /// The server's record of a send refused or of unknown outcome: <c>refused:&lt;H(profile, operation id)&gt;</c>,
-    /// one <c>SharedUnsettledSend</c> a row, written by the server alone and removed by its <c>outbox.dismiss</c>. The
-    /// record an older version's app kept, <c>refused:&lt;H(profile, "unsettled")&gt;</c> (a whole list), shares the
-    /// prefix and is no part of it (<see cref="Match"/>). Filed as <see cref="RefusedBefore"/> below protocol 35, and
-    /// still so on the wire to a peer below it (<see cref="ToWire(string, int)"/>).
+    /// one <c>SharedUnsettledSend</c> a row (<c>SharedUnsettledSend.Rows</c>), written by the server alone and removed
+    /// by its <c>outbox.dismiss</c>. The record an older version's app kept, <c>refused:&lt;H(profile,
+    /// "unsettled")&gt;</c> (a whole list), shares the prefix and is no part of it. Filed as
+    /// <see cref="RefusedBefore"/> below protocol 35, and still so on the wire to a peer below it
+    /// (<see cref="ToWire(string, int)"/>).
     /// </summary>
-    public const string Refused = "refused";
-    public const string RefusedLegacyRow = "unsettled";
+    public static SharedCategory Refused { get; } =
+        new("refused", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.ServerScheduled, HostOwned: true) { LegacyRow = "unsettled", InBackup = false };
     /// <summary>
     /// The refused sends' category below <see cref="ProtocolVersion.RefusedRows"/> (protocol 35), where "outbox" names
     /// them as well as a client's sends on their way. Only the wire to a peer below 35 says it, and the one-time
@@ -168,8 +184,9 @@ public static class SharedCategories
     /// person)&gt;</c>, a 256 px picture or the choice to use the provider's (LocalAvatarRows).</summary>
     public const string Avatar = "avatar-v2";
     /// <summary>A repeating scheduled send (protocol 31): <c>repeat:&lt;H(profile, id)&gt;</c>, one
-    /// <c>RepeatingSend</c> a row, written by the server alone (ServerRepeats). Hermes threads only.</summary>
-    public const string Repeat = "repeat";
+    /// <c>RepeatingSend</c> a row (<c>HermesThreads.RepeatRows</c>), written by the server alone (ServerRepeats).
+    /// Hermes threads only.</summary>
+    public static SharedCategory Repeat { get; } = new("repeat", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.Hermes, HostOwned: true);
 
     public static IReadOnlyList<SharedCategory> All { get; } =
     [
@@ -204,11 +221,11 @@ public static class SharedCategories
         new(DraftOwner, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedDrafts),
         // The server's scheduled sends. Every row is the server's own write and the policy is never consulted (a client
         // cannot put one); last writer is the server's.
-        new(Scheduled, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.ServerScheduled, HostOwned: true),
+        Scheduled,
         // A send of unknown outcome, or failed, on the server: one row, written and removed by the server alone; every
         // client draws it as "may not have sent". Filed as outbox: below 35, and handed to a peer below 35 under that
         // name (ToWire), which is why it keeps the version that brought it.
-        new(Refused, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.ServerScheduled, HostOwned: true),
+        Refused,
         // Protocol 8. A saved message is one row of its own. Saving it is a create-only write (ifRev 0: "already saved"
         // counts as done, as it does on one device) made by SavedMessages through ISharedRows.WriteIfAsync, and
         // unsaving deletes; the reminder time and the moment it was raised are written without a condition, last writer
@@ -219,7 +236,7 @@ public static class SharedCategories
         new(Avatar, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedSaved),
         // Protocol 31. The server's repeats, written by it alone like the scheduled sends; a client changes them only
         // through repeats.create and repeats.cancel.
-        new(Repeat, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.Hermes, HostOwned: true),
+        Repeat,
     ];
 
     /// <summary>
@@ -251,11 +268,8 @@ public static class SharedCategories
     {
         foreach (var category in All)
         {
-            if (category.Since > protocol || !key.StartsWith(category.Category + ":", StringComparison.Ordinal)) continue;
-            // An older version's whole-list schedule row shares the prefix and is not a scheduled send's row (see
-            // Scheduled).
-            if (profile is not null && (category.Category == Scheduled && string.Equals(key, KeyOf(profile, Scheduled, ScheduledLegacyRow), StringComparison.Ordinal)
-                || category.Category == Refused && string.Equals(key, KeyOf(profile, Refused, RefusedLegacyRow), StringComparison.Ordinal))) continue;
+            if (category.Since > protocol || !category.Holds(key)) continue;
+            if (profile is not null && category.IsLegacy(key, profile)) continue;
             if (category.Row is null) return category;
             if (profile is not null && string.Equals(key, KeyOf(profile, category.Category, category.Row), StringComparison.Ordinal)) return category;
         }
@@ -275,19 +289,19 @@ public static class SharedCategories
     /// profile and the id, not the category), so a row keeps its identity across the rename.
     /// </summary>
     public static string ToWire(string key, int protocol) =>
-        protocol < ProtocolVersion.RefusedRows && key.StartsWith(Refused + ":", StringComparison.Ordinal) ? RefusedBefore + key[Refused.Length..] : key;
+        protocol < ProtocolVersion.RefusedRows && Refused.Holds(key) ? RefusedBefore + key[Refused.Category.Length..] : key;
 
     /// <summary>A key a peer of <paramref name="protocol"/> named, as this build files it: below 35
     /// <see cref="RefusedBefore"/> is a refused send's key.</summary>
     public static string FromWire(string key, int protocol) =>
-        protocol < ProtocolVersion.RefusedRows && key.StartsWith(RefusedBefore + ":", StringComparison.Ordinal) ? Refused + key[RefusedBefore.Length..] : key;
+        protocol < ProtocolVersion.RefusedRows && key.StartsWith(RefusedBefore + ":", StringComparison.Ordinal) ? Refused.Category + key[RefusedBefore.Length..] : key;
 
     /// <summary>Whether a key's category holds any shared row at all: a cheap test that needs no profile, for the many
     /// keys that are never shared.</summary>
     public static bool MayBeShared(string key)
     {
         foreach (var category in All)
-            if (key.StartsWith(category.Category + ":", StringComparison.Ordinal)) return true;
+            if (category.Holds(key)) return true;
         return false;
     }
 

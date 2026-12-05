@@ -182,7 +182,7 @@ internal static partial class ServerBackupChecks
         // that must not travel, and a retired id.
         var shared = new SharedStateStore(paths.Shared, protector, log.Add);
         var now = DateTimeOffset.UtcNow;
-        string Scheduled(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, id);
+        string Scheduled(string id) => SharedCategories.Scheduled.KeyOf(Profile, id);
         byte[] Item(string id, DateTimeOffset due, ScheduledSendState state) => JsonSerializer.SerializeToUtf8Bytes(new ScheduledSend(id, "messenger:chat-1", "SYNTHETIC", due, now.AddDays(-1), State: state));
         var draftKey = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "messenger:chat-1");
         await shared.WriteOwnBatchAsync([
@@ -190,7 +190,7 @@ internal static partial class ServerBackupChecks
             (Scheduled("due"), Item("due", now.AddHours(-2), ScheduledSendState.Waiting)),
             (Scheduled("later"), Item("later", now.AddDays(2), ScheduledSendState.Waiting)),
             (Scheduled("sending"), Item("sending", now.AddMinutes(-1), ScheduledSendState.Sending)),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-1"), "{\"operationId\":\"op-1\"}"u8.ToArray()),
+            (SharedCategories.Refused.KeyOf(Profile, "op-1"), "{\"operationId\":\"op-1\"}"u8.ToArray()),
         ], retire: ["gone-id"]);
         var sharedEpoch = SharedEpoch(paths.Shared);
         await ServerRestore.WritePrivateAsync(paths.Space, await protector.ProtectAsync(JsonSerializer.SerializeToUtf8Bytes(new { Version = 1, LocalKey })));
@@ -263,7 +263,7 @@ internal static partial class ServerBackupChecks
         Check(manifest.Count(ServerBackupArchive.Parts.State) == 1 && manifest.Count(ServerBackupArchive.Parts.HistoryMessages) == 2 && manifest.Count(ServerBackupArchive.Parts.Photos) == 1
             && manifest.Count(ServerBackupArchive.Parts.Archive) == 1 && manifest.Count(ServerBackupArchive.Parts.ScheduledFiles) == 4 && manifest.Count(ServerBackupArchive.Parts.Retired) == 1 && manifest.Count("devices") == 2);
         var sharedKeys = contents.ReadPart<PlainRow>(ServerBackupArchive.Parts.Shared).Select(row => row.Key).ToList();
-        Check(sharedKeys.Count == 4 && !sharedKeys.Any(key => key.StartsWith(SharedCategories.Refused + ":", StringComparison.Ordinal)), "the refused sends went into the backup");
+        Check(sharedKeys.Count == 4 && !sharedKeys.Any(key => key.StartsWith(SharedCategories.Refused.Prefix, StringComparison.Ordinal)), "the refused sends went into the backup");
         Check(contents.ReadPart<PlainRow>(ServerBackupArchive.Parts.State).Single().Key.StartsWith("labels:", StringComparison.Ordinal));
         var identity = contents.ReadIdentity();
         Check(identity is { JoinPaused: true, SpaceKey: LocalKey, Certificate.Length: > 0, CertificateKey.Length: > 0, FirebaseSettings.Length: > 0 } && identity.Devices.Count == 2
@@ -304,7 +304,7 @@ internal static partial class ServerBackupChecks
         Check(SharedEpoch(paths.Shared) != made.SharedEpoch, "the shared state kept its epoch");
         var shared = new SharedStateStore(paths.Shared, protector);
         var rows = (await shared.LiveRowsAsync("")).ToDictionary(row => row.Key, row => row.Value, StringComparer.Ordinal);
-        Check(rows.Count == 4 && rows.ContainsKey(made.Draft) && !rows.Keys.Any(key => key.StartsWith(SharedCategories.Refused + ":", StringComparison.Ordinal)));
+        Check(rows.Count == 4 && rows.ContainsKey(made.Draft) && !rows.Keys.Any(key => key.StartsWith(SharedCategories.Refused.Prefix, StringComparison.Ordinal)));
         ScheduledSend? Read(string key) => ScheduledRowJson.Read(rows[key]);
         Check(Read(made.LaterKey) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.None } && Read(made.DueKey) is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed }
             && Read(made.SendingKey) is { State: ScheduledSendState.NotSent, SendingAt: null } && outcome!.Held == 3, "the scheduled sends were not held");

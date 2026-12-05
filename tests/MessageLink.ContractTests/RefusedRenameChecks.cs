@@ -23,7 +23,7 @@ internal static class RefusedRenameChecks
     // unchanged.
     private static void Names()
     {
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-1");
+        var key = SharedCategories.Refused.KeyOf(Profile, "op-1");
         var older = SharedCategories.KeyOf(Profile, SharedCategories.RefusedBefore, "op-1");
         var draft = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat");
         Check(older == "outbox:" + key["refused:".Length..] && ProtocolVersion.RefusedRows == 35 && ProtocolVersion.Current >= ProtocolVersion.RefusedRows);
@@ -31,9 +31,9 @@ internal static class RefusedRenameChecks
         Check(SharedCategories.FromWire(older, 34) == key && SharedCategories.FromWire(older, 35) == older && SharedCategories.FromWire(key, 34) == key);
         // The category is the one it was, with the version that brought it, so a client below 35 is handed its rows as
         // before; the older name is no category.
-        Check(SharedCategories.Match(key, Profile) is { Category: SharedCategories.Refused, HostOwned: true, Since: ProtocolVersion.ServerScheduled } && SharedCategories.Match(older, Profile) is null);
+        Check(SharedCategories.Match(key, Profile) is { Category: "refused", HostOwned: true, Since: ProtocolVersion.ServerScheduled } && SharedCategories.Match(older, Profile) is null);
         // The in-process app's own whole-list row shares the prefix and is still no part of it.
-        Check(SharedCategories.Match(SharedCategories.KeyOf(Profile, SharedCategories.Refused, SharedCategories.RefusedLegacyRow), Profile) is null);
+        Check(SharedCategories.Match(SharedCategories.Refused.KeyOf(Profile, SharedCategories.Refused.LegacyRow!), Profile) is null);
         Console.WriteLine("PASS The refused sends are refused: from protocol 35 and outbox: below it, translated by key alone (same digest), and nothing else is renamed");
     }
 
@@ -45,8 +45,8 @@ internal static class RefusedRenameChecks
         using var first = new Root();
         var lines = new List<string>();
         var store = New(first, lines);
-        var live = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-live");
-        var gone = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-gone");
+        var live = SharedCategories.Refused.KeyOf(Profile, "op-live");
+        var gone = SharedCategories.Refused.KeyOf(Profile, "op-gone");
         await store.WriteOwnBatchAsync([(live, "{\"OperationId\":\"op-live\"}"u8.ToArray()), (gone, "{}"u8.ToArray())]);
         await store.WriteOwnBatchAsync([(gone, null)]);
         var revs = Revs(first.Shared);
@@ -60,7 +60,7 @@ internal static class RefusedRenameChecks
         SqliteConnection.ClearAllPools();
         File.Copy(first.Shared, second.Shared);
         var reopened = New(second, lines);
-        Check((await reopened.LiveRowsWithRevAsync(SharedCategories.Refused + ":")).Single() is var row && row.Key == live && row.Rev == revs[live], "the live row was not renamed with its rev");
+        Check((await reopened.LiveRowsWithRevAsync(SharedCategories.Refused.Prefix)).Single() is var row && row.Key == live && row.Rev == revs[live], "the live row was not renamed with its rev");
         Check((await reopened.LiveRowsWithRevAsync(SharedCategories.RefusedBefore + ":")).Count == 0);
         Check(Revs(second.Shared).OrderBy(pair => pair.Key).SequenceEqual(revs.OrderBy(pair => pair.Key)), "the rows, tombstone included, did not keep their keys' new names and revs");
         Check(lines.Count(line => line == "shared store renamed refused n=2") == 1, string.Join(" | ", lines));
@@ -87,7 +87,7 @@ internal static class RefusedRenameChecks
     {
         using var root = new Root();
         var store = New(root, []);
-        var live = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-wire");
+        var live = SharedCategories.Refused.KeyOf(Profile, "op-wire");
         var value = "{\"OperationId\":\"op-wire\"}"u8.ToArray();
         var draft = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat-wire");
         await store.WriteOwnBatchAsync([(live, value), (draft, "{\"text\":\"x\"}"u8.ToArray())]);

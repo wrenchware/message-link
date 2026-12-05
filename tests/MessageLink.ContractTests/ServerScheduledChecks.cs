@@ -521,7 +521,7 @@ internal static partial class ServerScheduledChecks
 
     // The records of sends that may not have gone, as the server keeps them in the shared state.
     private static async Task<SharedUnsettledSend[]> Unsettled(Host host) =>
-        [.. (await host.Store.LiveRowsWithRevAsync(SharedCategories.Refused + ":")).Select(row => JsonSerializer.Deserialize<SharedUnsettledSend>(row.Value)!).OrderBy(send => send.CreatedAt)];
+        [.. (await host.Store.LiveRowsWithRevAsync(SharedCategories.Refused.Prefix)).Select(row => JsonSerializer.Deserialize<SharedUnsettledSend>(row.Value)!).OrderBy(send => send.CreatedAt)];
 
     private static async Task ReviewOrdinaryUnknownIsSharedAsync()
     {
@@ -795,15 +795,15 @@ internal static partial class ServerScheduledChecks
 
     private static void Categories()
     {
-        var category = SharedCategories.All.Single(found => found.Category == SharedCategories.Scheduled);
+        var category = SharedCategories.All.Single(found => found == SharedCategories.Scheduled);
         Check(category is { Row: null, HostOwned: true, Since: ProtocolVersion.ServerScheduled }, "scheduled rows are the server's, from version 9");
-        Check(SharedCategories.All.Count(found => found.HostOwned) == 3 && SharedCategories.All.Single(found => found.Category == SharedCategories.Repeat) is { Row: null, HostOwned: true, Since: ProtocolVersion.Hermes } && SharedCategories.All.Single(found => found.Category == SharedCategories.Refused) is { Row: null, HostOwned: true, Since: ProtocolVersion.ServerScheduled });
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "host:scheduled:op");
+        Check(SharedCategories.All.Count(found => found.HostOwned) == 3 && SharedCategories.All.Single(found => found == SharedCategories.Repeat) is { Row: null, HostOwned: true, Since: ProtocolVersion.Hermes } && SharedCategories.All.Single(found => found == SharedCategories.Refused) is { Row: null, HostOwned: true, Since: ProtocolVersion.ServerScheduled });
+        var key = SharedCategories.Scheduled.KeyOf(Profile, "host:scheduled:op");
         Check(SharedCategories.Match(key, Profile) is { HostOwned: true } && SharedCategories.Match(key, Profile, protocol: 8) is null && SharedCategories.MayBeShared(key));
         // The in-process schedule's whole-list row shares the prefix and is no part of it: a replica never sends it,
         // drops it for a snapshot or takes a server's row over it.
         var legacy = PrivateState.KeyOf(Profile, "scheduled", "all");
-        Check(legacy == SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, SharedCategories.ScheduledLegacyRow) && SharedCategories.Match(legacy, Profile) is null,
+        Check(legacy == SharedCategories.Scheduled.KeyOf(Profile, SharedCategories.Scheduled.LegacyRow!) && SharedCategories.Match(legacy, Profile) is null,
             "the in-process schedule's row is a shared row");
         Console.WriteLine("PASS Scheduled sends: the rows are a host-owned category from version 9, and the in-process schedule's own row is not one");
     }
@@ -1264,7 +1264,7 @@ internal static partial class ServerScheduledChecks
             "words too long were " + tooLong.Status);
         host.Provider.MaxTextLength = null;
         // A client cannot write a scheduled row by state.put, whatever its value: the rows are the server's.
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "host:scheduled:forged");
+        var key = SharedCategories.Scheduled.KeyOf(Profile, "host:scheduled:forged");
         var forged = await host.Store.PutAsync(new StatePutParams("put-forged", [new SharedWrite(key, JsonSerializer.SerializeToElement(new ScheduledSend("host:scheduled:forged", Chat, "forged", Start.AddMinutes(-1), Start)))]));
         Check(forged.Results.Single().Status == SharedWriteStatus.Refused && (await host.RowsAsync()).Length == 1 && host.Provider.Sends == 0);
         host.Clock.Advance(TimeSpan.FromHours(3));
@@ -1375,7 +1375,7 @@ internal static partial class ServerScheduledChecks
     private static async Task ManyNumberedRowsNamedAsync()
     {
         using var host = new Host();
-        string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, id);
+        string Key(string id) => SharedCategories.Scheduled.KeyOf(Profile, id);
         var items = Enumerable.Range(0, SharedLimits.PageRows + 1)
             .Select(i => new ScheduledSend($"host:scheduled:many-{i:D4}", Chat, Words, Start.AddDays(2), Start.AddDays(-1))).ToList();
         var bare = new ScheduledSend("host:scheduled:long", Chat, Words, Start.AddDays(2), Start.AddDays(-1), ReplyPreview: "");
@@ -1398,7 +1398,7 @@ internal static partial class ServerScheduledChecks
         using var host = new Host();
         var late = new ScheduledSend("host:scheduled:numbered", Chat, Words, Start.AddMinutes(-30), Start.AddDays(-1), State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Late);
         var waiting = new ScheduledSend("host:scheduled:numbered-later", Chat, Words, Start.AddDays(2), Start.AddDays(-1));
-        string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, id);
+        string Key(string id) => SharedCategories.Scheduled.KeyOf(Profile, id);
         var numbered = JsonSerializer.SerializeToUtf8Bytes(late);
         Check(ScheduledRowJson.Read(numbered) is null && ScheduledRowJson.ReadSaved(numbered) == late, "a numbered row read as a client reads one");
         await host.Store.WriteOwnBatchAsync([(Key(late.Id), numbered), (Key(waiting.Id), JsonSerializer.SerializeToUtf8Bytes(waiting))], pin: true, makes: [late.Id, waiting.Id]);
@@ -1820,7 +1820,7 @@ internal static partial class ServerScheduledChecks
         // And the commit that would make the row refuses it by itself, whatever looked before it: the look and the
         // commit are one transaction.
         var row = new ScheduledSend(made.Id!, Chat, Words, Start.AddDays(900), Start);
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, row.Id);
+        var key = SharedCategories.Scheduled.KeyOf(Profile, row.Id);
         await Assert.ThrowsAsync<RetiredIdException>(() => host.Store.WriteOwnBatchAsync([(key, JsonSerializer.SerializeToUtf8Bytes(row))], pin: true, makes: [row.Id]));
         Check((await host.RowsAsync()).Length == 0);
         Console.WriteLine("PASS Scheduled sends: a retired id stays retired however long a restart is after it");

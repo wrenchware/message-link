@@ -1193,7 +1193,7 @@ public sealed class SharedStateStore : ISharedState
     {
         using var transaction = connection.BeginTransaction(deferred: false);
         var renamed = Execute(connection, transaction, "UPDATE OR REPLACE rows SET key = $now || substr(key, $from) WHERE key >= $before AND key < $after",
-            ("$now", SharedCategories.Refused + ":"), ("$from", SharedCategories.RefusedBefore.Length + 2),
+            ("$now", SharedCategories.Refused.Prefix), ("$from", SharedCategories.RefusedBefore.Length + 2),
             ("$before", SharedCategories.RefusedBefore + ":"), ("$after", SharedCategories.RefusedBefore + ";"));
         transaction.Commit();
         if (renamed > 0) log?.Invoke($"shared store renamed refused n={renamed}");

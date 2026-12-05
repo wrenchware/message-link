@@ -331,7 +331,7 @@ internal static class StateImportChecks
         var bad = new[]
         {
             new MoveRow(SharedCategories.KeyOf(Profile, "scheduled", "x"), Json("{}")),                                  // only a host writes these
-            new MoveRow(SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op"), Json("{}")),
+            new MoveRow(SharedCategories.Refused.KeyOf(Profile, "op"), Json("{}")),
             new MoveRow(SharedCategories.KeyOf(Profile, "cache", "chats"), Json("[]")),                                   // not a shared kind
             new MoveRow(SharedCategories.KeyOf(Profile, "draft-unfiled", "messenger:1"), Json("{}")),
             new MoveRow(SharedCategories.KeyOf(other, "preferences", "quick-replies"), Json("[]")),                       // a fixed row of another profile

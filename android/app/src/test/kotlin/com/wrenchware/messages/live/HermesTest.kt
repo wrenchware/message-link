@@ -175,11 +175,11 @@ class HermesTest {
         val evening = row("""{"Id":"r2","ChatId":"hermes:default","Text":"Evening wrap-up\nwith details","Days":127,"Minute":1230,"CreatedAt":"2026-11-14T08:00:00-05:00",
             "NextDue":"2026-11-14T20:30:00-05:00","LastAt":"2026-11-13T20:30:00-05:00","LastOutcome":"sent"}""")
         val view = SharedView(mapOf(
-            SharedKeys.keyOf(profile, SharedKeys.Repeat, "r1") to mine,
-            SharedKeys.keyOf(profile, SharedKeys.Repeat, "r2") to evening,
+            SharedKeys.Repeat.keyOf(profile, "r1") to mine,
+            SharedKeys.Repeat.keyOf(profile, "r2") to evening,
             // Another profile's row, or one filed under another id, is not this one's.
-            SharedKeys.keyOf("OTHER", SharedKeys.Repeat, "r3") to mine,
-            SharedKeys.keyOf(profile, SharedKeys.Repeat, "r9") to mine,
+            SharedKeys.Repeat.keyOf("OTHER", "r3") to mine,
+            SharedKeys.Repeat.keyOf(profile, "r9") to mine,
         ), profile, null)
         val repeats = view.repeats.map { it.second }.sortedBy { it.minute }
         assertEquals(listOf("r1", "r2"), repeats.map { it.id })

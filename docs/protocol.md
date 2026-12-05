@@ -1171,6 +1171,52 @@ A `name` row is a JSON string, the name itself, trimmed and at most 128 characte
 | `ChatId` | string | The conversation, which the key's digest can't give back. |
 | `Until` | string | When the reminder fires. A moment already past still counts until a client ends it. |
 
+The server alone writes the `scheduled`, `refused` and `repeat` rows. A row without an id or a conversation isn't one of
+them. The row an older version kept as a whole list under the same prefix, `scheduled:<H(profile, "all")>` or
+`refused:<H(profile, "unsettled")>`, is no part of its category.
+
+| `scheduled` row | Type | Meaning |
+| --- | --- | --- |
+| `Id` | string | The row's id, which its key is the digest of. |
+| `ChatId` | string | The conversation. |
+| `Text` | string | The words. |
+| `Due` | string | When it is sent. |
+| `CreatedAt` | string | When it was made. |
+| `ReplyToId` | string or null | The message it replies to. |
+| `ReplyPreview` | string or null | That message's words as the composer showed them. |
+| `State` | string | `waiting`, `sending` or `notSent`. Below protocol 38, an integer in that order. |
+| `Reason` | string | Why it was not sent: `none`, `closed`, `offline`, `refused`, `late`, `account`, `scheduling`, `moved` or `unconfirmed`. Below protocol 38, an integer in that order. |
+| `SendingAt` | string or null | When the server began sending it. |
+| `Scope` | string or null | The account it was scheduled from. |
+| `Attempt` | integer | Which hand-over this is, in the operation id `sched:<id>:<n>`. Left out when 0. |
+| `Files` | array or null | The photos and files it carries (protocol 37): `Name`, `MimeType`, `Length`, `IsVoiceNote`, `DurationSeconds`, `Width`, `Height`. Left out when none. |
+| `SentFiles` | integer | How many of `Files` went. Left out when 0. |
+| `TextSent` | boolean | Whether the words went. Left out when false. |
+| `Asking` | object or null | The piece asked of its service now: `Number`, `Files`, `Words`, `At`. Left out when none. |
+
+| `refused` row | Type | Meaning |
+| --- | --- | --- |
+| `OperationId` | string | The send's operation id, which the key is the digest of. |
+| `ChatId` | string | The conversation. A client draws no row without one. |
+| `Text` | null | The server never writes the words. |
+| `State` | string | `unknown` or `failed`. |
+| `CreatedAt` | string | When the send began. |
+| `ScheduledId` | string or null | The scheduled message it was sent for. |
+| `RecordedAt` | string or null | When the server wrote the row, which its week is counted from. |
+
+| `repeat` row | Type | Meaning |
+| --- | --- | --- |
+| `Id` | string | The row's id, which the key is the digest of. |
+| `ChatId` | string | The Hermes conversation. |
+| `Text` | string | What is asked each time. |
+| `Days` | integer | The days it runs, bit 0 Sunday. |
+| `Minute` | integer | The minute of the day in the server's time zone. |
+| `CreatedAt` | string | When it was made. |
+| `NextDue` | string | When it next runs. |
+| `LastAt` | string or null | When it last ran. |
+| `LastOutcome` | string or null | `sent`, `skipped` or `failed`. |
+| `Rule` | object | `Days` and `Minute` again, with `Valid`. No reader reads it. |
+
 `state.import` moves a PC's choices onto a server (protocol 11). The PC uploads a move bundle like a file, then names it.
 The import adds rows where the store holds nothing for a key, and never replaces one.
 

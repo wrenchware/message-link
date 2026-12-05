@@ -57,7 +57,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
 
     /// <summary>Whether a shared row's key is one of the schedule's (its category; the whole-list row an older version's
     /// app kept is one too, and is no message).</summary>
-    internal static bool IsRowKey(string key) => key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal);
+    internal static bool IsRowKey(string key) => SharedCategories.Scheduled.Holds(key);
 
     /// <summary>
     /// A scheduled message's row as a restore brings it back: held as not sent, never sent by the restored server by
@@ -588,7 +588,7 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // The whole-list row an older version's app kept (scheduled:<H(profile, "all")>) is an array, not a message: not
         // one of these.
         private readonly SharedSpaceView<ScheduledSend> scheduled =
-            store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, RowValue, ScheduledRowJson.ReadSaved);
+            store.View(ScheduledRowJson.Rows);
 
         public async Task<string?> ProfileAsync() => (await scheduled.FiledAsync().ConfigureAwait(false))?.Profile;
 

@@ -79,7 +79,7 @@ class Replica(private val call: suspend (String, kotlinx.serialization.json.Json
     private fun <T> renamed(kept: Map<String, T>): Map<String, T> {
         val before = SharedKeys.RefusedBefore + ":"
         if (kept.keys.none { it.startsWith(before) }) return kept
-        return kept.mapKeys { (key, _) -> if (key.startsWith(before)) SharedKeys.Refused + ":" + key.substring(before.length) else key }
+        return kept.mapKeys { (key, _) -> if (key.startsWith(before)) SharedKeys.Refused.prefix + key.substring(before.length) else key }
     }
 
     /** The revs of the rows held, kept with the list so a conditional write after a restart still names the right one. */
@@ -169,11 +169,11 @@ class Replica(private val call: suspend (String, kotlinx.serialization.json.Json
 
     private fun namedKey(key: String): String {
         val before = SharedKeys.RefusedBefore + ":"
-        return if (key.startsWith(before)) SharedKeys.Refused + ":" + key.substring(before.length) else key
+        return if (key.startsWith(before)) SharedKeys.Refused.prefix + key.substring(before.length) else key
     }
 
     private fun spellings(key: String): List<String> {
-        val now = SharedKeys.Refused + ":"
+        val now = SharedKeys.Refused.prefix
         return if (key.startsWith(now)) listOf(key, SharedKeys.RefusedBefore + ":" + key.substring(now.length)) else listOf(key)
     }
 

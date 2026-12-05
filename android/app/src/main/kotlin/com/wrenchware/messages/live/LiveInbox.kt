@@ -467,7 +467,7 @@ class LiveInbox(
             override fun bytesOf(key: String) = pixels.bytesOf(key)
             override fun posterOf(key: String, video: ByteArray) = pixels.posterOf(key, video)
             override fun row(rowId: String) = shared().scheduled.firstOrNull { it.second.id == rowId }?.second
-            override fun rev(rowId: String) = profile?.let { replica.rev(SharedKeys.keyOf(it, SharedKeys.Scheduled, rowId)) } ?: 0
+            override fun rev(rowId: String) = profile?.let { replica.rev(SharedKeys.Scheduled.keyOf(it, rowId)) } ?: 0
             override fun shownId(real: String) = aliases[real] ?: real
         },
         memory, scope, log,

@@ -455,12 +455,12 @@ internal static class ProtocolSupportWindowChecks
         foreach (var table in new[] { "rows", "rowUses", "rowSamples", "keySamples", "categories" })
         {
             if (served[table] is not JsonObject members) continue;
-            foreach (var name in members.Select(pair => pair.Key).Where(name => name == SharedCategories.Refused || name.StartsWith(SharedCategories.Refused + "|", StringComparison.Ordinal)).ToList())
+            foreach (var name in members.Select(pair => pair.Key).Where(name => name == SharedCategories.Refused.Category || name.StartsWith(SharedCategories.Refused.Category + "|", StringComparison.Ordinal)).ToList())
             {
                 var value = members[name]!.DeepClone();
                 members.Remove(name);
                 if (table == "keySamples") value = SharedCategories.ToWire(value.GetValue<string>(), version);
-                members[SharedCategories.RefusedBefore + name[SharedCategories.Refused.Length..]] = value;
+                members[SharedCategories.RefusedBefore + name[SharedCategories.Refused.Category.Length..]] = value;
             }
         }
         return served;

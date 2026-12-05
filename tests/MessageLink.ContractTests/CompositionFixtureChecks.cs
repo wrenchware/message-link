@@ -127,7 +127,7 @@ internal static class CompositionFixtureChecks
         // Planted where the client reads them: a send of unknown outcome in the root's own state.db, which the replica
         // carries over once as it is made, and the identity this PC remembered, which the window draws its first frame
         // from.
-        var carried = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "paths-carried");
+        var carried = SharedCategories.Refused.KeyOf(Profile, "paths-carried");
         await new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector).WriteAsync(carried,
             JsonSerializer.SerializeToUtf8Bytes(new SharedUnsettledSend("paths-carried", "messenger:paths", "words", UnsettledStates.Unknown, DateTimeOffset.UnixEpoch)));
         await new LastKnownIdentity(Path.Combine(root, "LastKnownHost-v1", "identity.protected"), protector).SaveAsync(new ServerIdentity(false, LocalKey, []));

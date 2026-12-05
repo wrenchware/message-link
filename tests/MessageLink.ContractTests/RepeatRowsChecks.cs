@@ -36,7 +36,7 @@ internal static class RepeatRowsChecks
             (Key("repeat-no-days"), Row("repeat-no-days", Research, "No days", 0, 8 * 60)),
             (Key("repeat-no-text"), Row("repeat-no-text", Research, null, RepeatRule.Everyday, 9 * 60)),
             (Key("repeat-not-hermes"), Row("repeat-not-hermes", "messenger:alex", "Not Hermes", RepeatRule.Everyday, 10 * 60)),
-            (SharedCategories.KeyOf(OtherProfile, SharedCategories.Repeat, "repeat-theirs"), Row("repeat-theirs", Research, "Theirs", RepeatRule.Everyday, 11 * 60)),
+            (SharedCategories.Repeat.KeyOf(OtherProfile, "repeat-theirs"), Row("repeat-theirs", Research, "Theirs", RepeatRule.Everyday, 11 * 60)),
         ]);
         await Until(() => Volatile.Read(ref changed) > 0, "the server's rows raising the change");
         IReadOnlyList<RepeatingSend> read = [];
@@ -118,7 +118,7 @@ internal static class RepeatRowsChecks
         if (!value) throw new Exception($"Repeat rows assertion failed at RepeatRowsChecks.cs:{line} {what}");
     }
 
-    private static string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Repeat, id);
+    private static string Key(string id) => SharedCategories.Repeat.KeyOf(Profile, id);
 
     private static byte[] Row(string id, string chatId, string? text, int days, int minute) =>
         JsonSerializer.SerializeToUtf8Bytes(new RepeatingSend(id, chatId, text!, days, minute, DateTimeOffset.UnixEpoch.AddDays(19_990), DateTimeOffset.UnixEpoch.AddDays(20_000)));

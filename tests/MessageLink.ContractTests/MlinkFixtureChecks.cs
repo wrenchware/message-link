@@ -71,7 +71,7 @@ internal static class MlinkFixtureChecks
         {
             // A send of unknown outcome in a state.db at the top of the terminal's folder, where the window would carry
             // one from: mlink carries nothing.
-            var planted = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "mlink-planted");
+            var planted = SharedCategories.Refused.KeyOf(Profile, "mlink-planted");
             await new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(folder, "state.db"), protector).WriteAsync(planted,
                 JsonSerializer.SerializeToUtf8Bytes(new SharedUnsettledSend("mlink-planted", Alex, "planted", UnsettledStates.Unknown, DateTimeOffset.UnixEpoch)));
             SqliteConnection.ClearAllPools();
@@ -111,10 +111,10 @@ internal static class MlinkFixtureChecks
         // profile, and one of each under another.
         await host.Store.WriteOwnBatchAsync(
         [
-            (SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "queue-scheduled"), Scheduled("queue-scheduled", "later")),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Refused, "queue-unsettled"), Unsettled("queue-unsettled", "maybe")),
-            (SharedCategories.KeyOf(OtherProfile, SharedCategories.Scheduled, "other-scheduled"), Scheduled("other-scheduled", "theirs")),
-            (SharedCategories.KeyOf(OtherProfile, SharedCategories.Refused, "other-unsettled"), Unsettled("other-unsettled", "theirs too")),
+            (SharedCategories.Scheduled.KeyOf(Profile, "queue-scheduled"), Scheduled("queue-scheduled", "later")),
+            (SharedCategories.Refused.KeyOf(Profile, "queue-unsettled"), Unsettled("queue-unsettled", "maybe")),
+            (SharedCategories.Scheduled.KeyOf(OtherProfile, "other-scheduled"), Scheduled("other-scheduled", "theirs")),
+            (SharedCategories.Refused.KeyOf(OtherProfile, "other-unsettled"), Unsettled("other-unsettled", "theirs too")),
         ]);
         await Until(() => session.Host.Queue.Count(item => item.Text is "later" or "maybe") == 2, "both of the profile's sends in /queue");
         // Fixed: nothing signals that the terminal made no second read of /queue.
@@ -136,11 +136,11 @@ internal static class MlinkFixtureChecks
         // and one of another profile's.
         await host.Store.WriteOwnBatchAsync(
         [
-            (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "repeat-kept"), Repeat("repeat-kept", Research, "Morning brief", RepeatRule.Everyday, 7 * 60)),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "repeat-no-days"), Repeat("repeat-no-days", Research, "No days", 0, 8 * 60)),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "repeat-no-text"), Repeat("repeat-no-text", Research, null, RepeatRule.Everyday, 9 * 60)),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "repeat-not-hermes"), Repeat("repeat-not-hermes", Alex, "Not Hermes", RepeatRule.Everyday, 10 * 60)),
-            (SharedCategories.KeyOf(OtherProfile, SharedCategories.Repeat, "repeat-theirs"), Repeat("repeat-theirs", Research, "Theirs", RepeatRule.Everyday, 11 * 60)),
+            (SharedCategories.Repeat.KeyOf(Profile, "repeat-kept"), Repeat("repeat-kept", Research, "Morning brief", RepeatRule.Everyday, 7 * 60)),
+            (SharedCategories.Repeat.KeyOf(Profile, "repeat-no-days"), Repeat("repeat-no-days", Research, "No days", 0, 8 * 60)),
+            (SharedCategories.Repeat.KeyOf(Profile, "repeat-no-text"), Repeat("repeat-no-text", Research, null, RepeatRule.Everyday, 9 * 60)),
+            (SharedCategories.Repeat.KeyOf(Profile, "repeat-not-hermes"), Repeat("repeat-not-hermes", Alex, "Not Hermes", RepeatRule.Everyday, 10 * 60)),
+            (SharedCategories.Repeat.KeyOf(OtherProfile, "repeat-theirs"), Repeat("repeat-theirs", Research, "Theirs", RepeatRule.Everyday, 11 * 60)),
         ]);
         // The rows came in one commit, so the one every reader keeps being there means they all are.
         var research = await Until(() => session.Host.RepeatsAsync(Research), list => list.Any(r => r.Id == "repeat-kept"), "the repeats reaching the terminal");

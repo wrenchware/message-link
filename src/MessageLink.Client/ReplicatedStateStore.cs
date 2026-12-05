@@ -87,7 +87,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     public const string UnpinnedServer = "unpinned";
     /// <summary>What is copied from the root's <c>state.db</c> when the replica is made: InterruptedSends'
     /// category.</summary>
-    public const string CarriedCategory = SharedCategories.Refused + ":";
+    public static string CarriedCategory => SharedCategories.Refused.Prefix;
     // As SqlitePrivateStateStore: expendable copies trimmed oldest first, and nothing larger than a value the PC keeps.
     private const int CacheLimit = 64;
     private const int MaxValue = 16 * 1024 * 1024;

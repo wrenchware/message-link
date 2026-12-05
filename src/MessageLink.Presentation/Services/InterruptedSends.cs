@@ -23,9 +23,9 @@ public sealed record InterruptedSend(string LocalId, string ChatId, DateTimeOffs
 public sealed class InterruptedSends : IDisposable
 {
     private static readonly TimeSpan Retention = TimeSpan.FromDays(7);
-    // SharedCategories.Refused and its RefusedLegacyRow: filed as outbox: before protocol 35, and moved in place by the stores that hold it (SqlitePrivateStateStore,
-    // ReplicatedStateStore).
-    private const string Category = "refused", Id = "unsettled";
+    // The refused sends' category and its older version's row (SharedCategory.LegacyRow), which is this list: filed as outbox: before protocol 35, and moved in
+    // place by the stores that hold it (SqlitePrivateStateStore, ReplicatedStateStore).
+    private static readonly string Category = MessageLink.Protocol.SharedCategories.Refused.Category, Id = MessageLink.Protocol.SharedCategories.Refused.LegacyRow!;
     private readonly Outbox outbox;
     private readonly IMessageSender sender;
     private readonly PrivateState? state;

@@ -252,9 +252,9 @@ internal static class SampleServerChecks
         Check(bytes.AsSpan().SequenceEqual(SampleHermes.TideTable), "and reads back byte for byte");
         var profile = NotificationIdentity.ProfileOf(SampleHost.LocalKey)!;
         var sync = await Within(client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new()));
-        var repeat = sync.Rows.Where(row => row.Key.StartsWith(SharedCategories.Repeat + ":", StringComparison.Ordinal) && row.Value is not null)
+        var repeat = sync.Rows.Where(row => row.Key.StartsWith(SharedCategories.Repeat.Prefix, StringComparison.Ordinal) && row.Value is not null)
             .Select(row => (row.Key, Item: row.Value!.Value.Deserialize<RepeatingSend>()!)).Single();
-        Check(repeat.Key == PrivateState.KeyOf(profile, SharedCategories.Repeat, repeat.Item.Id) && repeat.Item is { Text: SampleHermes.RepeatText, Days: RepeatRule.Weekdays, Minute: 420 }
+        Check(repeat.Key == SharedCategories.Repeat.KeyOf(profile, repeat.Item.Id) && repeat.Item is { Text: SampleHermes.RepeatText, Days: RepeatRule.Weekdays, Minute: 420 }
             && repeat.Item.ChatId == SampleHermes.DefaultChat, "the seeded repeat, weekdays at 7:00");
         // A message: in the thread at once, then the reply fills in under one id and is told as new once, whole.
         var receipt = await Within(client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new(ProtocolClient.NewOperationId(), SampleHermes.ResearchChat, "How tall is the tallest tree?")));
@@ -341,9 +341,9 @@ internal static class SampleServerChecks
         async Task<List<(string Key, ScheduledSend Item, long Rev)>> Rows()
         {
             var sync = await Within(client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new()));
-            return [.. sync.Rows.Where(row => row.Key.StartsWith(SharedCategories.Scheduled + ":", StringComparison.Ordinal) && row.Value is not null)
+            return [.. sync.Rows.Where(row => row.Key.StartsWith(SharedCategories.Scheduled.Prefix, StringComparison.Ordinal) && row.Value is not null)
                 .Select(row => (row.Key, Item: ScheduledRowJson.Read(System.Text.Encoding.UTF8.GetBytes(row.Value!.Value.GetRawText()))!, row.Rev))
-                .Where(row => row.Key == PrivateState.KeyOf(profile, SharedCategories.Scheduled, row.Item.Id))];
+                .Where(row => row.Key == SharedCategories.Scheduled.KeyOf(profile, row.Item.Id))];
         }
         // The phone's birthday message for Leo is kept from the start, waiting for eight o'clock.
         var seed = (await Rows()).Single();

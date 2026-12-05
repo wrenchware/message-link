@@ -33,11 +33,11 @@ internal sealed class ServerUnsettledSends(SharedStateStore store, TimeProvider?
 
     /// <summary>A send's warning as its row holds it, in System.Text.Json's default spelling, which every client reads
     /// it in (ScheduledServerLink): the support window holds the bytes.</summary>
-    internal static byte[] RowValue(SharedUnsettledSend send) => JsonSerializer.SerializeToUtf8Bytes(send);
+    internal static byte[] RowValue(SharedUnsettledSend send) => SharedUnsettledSend.Rows.Encode(send);
 
     /// <summary>The <c>refused:</c> rows, one a send, by its operation id.</summary>
     internal static SharedSpaceView<SharedUnsettledSend> Rows(SharedStateStore store) =>
-        store.View<SharedUnsettledSend>(SharedCategories.Refused, send => send is { OperationId.Length: > 0 } ? send.OperationId : null, RowValue);
+        store.View(SharedUnsettledSend.Rows);
 
     /// <summary>
     /// What a server does with these at its start: its journal publishes through this

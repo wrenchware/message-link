@@ -33,7 +33,7 @@ internal sealed class RepeatServerLink : IDisposable
 {
     /// <summary>The server's repeats among the replica's rows (<see cref="HermesThreads.ReadRow"/>), each under the key
     /// its own id gives it.</summary>
-    internal static readonly ReplicaCategory<RepeatingSend> Repeats = ReplicaCategory<RepeatingSend>.Shared(SharedCategories.Repeat, HermesThreads.ReadRow, repeat => repeat.Id);
+    internal static readonly ReplicaCategory<RepeatingSend> Repeats = ReplicaCategory<RepeatingSend>.Shared(HermesThreads.RepeatRows.ReadingWith(HermesThreads.ReadRow));
     private readonly ReplicatedStateStore replica;
     private readonly IAccessTokenStore tokens;
     private readonly IRepeatCommands commands;

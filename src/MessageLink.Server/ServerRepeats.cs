@@ -43,7 +43,7 @@ internal sealed class ServerRepeats : IRepeatCommands, IDisposable
     public ServerRepeats(SharedStateStore store, IHermesPrompts prompts, TimeProvider? clock = null,
         TimeZoneInfo? zone = null, Action<string>? log = null)
     {
-        space = store.View<RepeatingSend>(SharedCategories.Repeat, repeat => repeat is { Id.Length: > 0, ChatId.Length: > 0 } ? repeat.Id : null);
+        space = store.View(HermesThreads.RepeatRows);
         this.prompts = prompts;
         this.clock = clock ?? TimeProvider.System;
         // The server's own time zone (the container's TZ on Unraid).

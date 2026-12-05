@@ -16,13 +16,12 @@ internal sealed record ReplicaRow<T>(T Value, long Rev);
 /// </summary>
 /// <param name="prefix">The category's key prefix, with its colon.</param>
 /// <param name="read">A row's value, or null when it is not one of the category's.</param>
-/// <param name="keyOf">The key a value's row has under a profile.</param>
-internal sealed class ReplicaCategory<T>(string prefix, Func<byte[], T?> read, Func<string, T, string> keyOf) where T : class
+/// <param name="keyOf">The key a value's row has under a profile, or null when the value is none of the category's.</param>
+internal sealed class ReplicaCategory<T>(string prefix, Func<byte[], T?> read, Func<string, T, string?> keyOf) where T : class
 {
-    /// <summary>A category of shared rows: each under <see cref="SharedCategories.KeyOf"/> of the profile and the id
-    /// <paramref name="idOf"/> gives its value.</summary>
-    public static ReplicaCategory<T> Shared(string category, Func<byte[], T?> read, Func<T, string> idOf) =>
-        new(category + ":", read, (profile, value) => SharedCategories.KeyOf(profile, category, idOf(value)));
+    /// <summary>A category of shared rows, read and filed by its codec: each under the key its value's id gives it
+    /// under the profile.</summary>
+    public static ReplicaCategory<T> Shared(SharedRowCodec<T> rows) => new(rows.Category.Prefix, rows.Decode, rows.KeyOf);
 
     public string Prefix => prefix;
 

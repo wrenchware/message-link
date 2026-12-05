@@ -57,9 +57,11 @@ internal static class StateBackup
 /// under a new epoch, every scheduled send held.</summary>
 internal static class SharedBackup
 {
-    // Sends whose outcome is unknown are never replayed elsewhere. Under the name before protocol 35 as well, which a
-    // backup made by an older server holds them under if it holds them at all.
-    private static readonly string[] LeftOut = [Protocol.SharedCategories.Refused + ":", Protocol.SharedCategories.RefusedBefore + ":"];
+    // The categories whose entry keeps them out (SharedCategory.InBackup: the sends whose outcome is unknown, which are
+    // never replayed elsewhere). The refused sends under their name before protocol 35 as well, which a backup made by
+    // an older server holds them under if it holds them at all.
+    private static readonly string[] LeftOut =
+        [.. Protocol.SharedCategories.All.Where(category => !category.InBackup).Select(category => category.Prefix).Distinct(), Protocol.SharedCategories.RefusedBefore + ":"];
     private static bool Carries(string key) => !LeftOut.Any(prefix => key.StartsWith(prefix, StringComparison.Ordinal));
 
     public static void Export(BackupWriting writing, string store)

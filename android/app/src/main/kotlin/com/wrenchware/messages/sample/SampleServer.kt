@@ -650,11 +650,11 @@ class SampleServer(
     private val retired = HashSet<String>()
     private val timers = HashMap<String, Job>()
 
-    private fun scheduledRow(id: String) = rows[shared(SharedKeys.Scheduled, id)]?.takeIf { it.value != null }
+    private fun scheduledRow(id: String) = rows[SharedKeys.Scheduled.keyOf(profile, id)]?.takeIf { it.value != null }
     private fun scheduledOf(row: Row) = RowJson.decodeFromJsonElement(ScheduledRow.serializer(), row.value!!)
 
     private fun writeScheduled(row: ScheduledRow): Long {
-        val rev = commit(listOf(shared(SharedKeys.Scheduled, row.id) to RowJson.encodeToJsonElement(ScheduledRow.serializer(), row)))
+        val rev = commit(listOf(SharedKeys.Scheduled.keyOf(profile, row.id) to RowJson.encodeToJsonElement(ScheduledRow.serializer(), row)))
         timers.remove(row.id)?.cancel()
         if (row.state == "waiting") timers[row.id] = scope.launch {
             delay(Duration.between(clock(), row.due).toMillis().coerceAtLeast(0))

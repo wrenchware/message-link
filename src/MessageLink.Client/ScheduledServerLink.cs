@@ -24,8 +24,8 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
     // A row counts only under the key its own id gives it under this profile: an older version's whole-list schedule
     // row, its own record of unsettled sends (refused:<H(profile, "unsettled")>, a list) and another profile's rows are
     // not this server's for this client.
-    private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(SharedCategories.Scheduled, ScheduledRowJson.Read, item => item.Id);
-    private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedCategories.Refused, ReadUnsettled, send => send.OperationId);
+    private static readonly ReplicaCategory<ScheduledSend> Scheduled = ReplicaCategory<ScheduledSend>.Shared(ScheduledRowJson.Rows.ReadingWith(ScheduledRowJson.Read));
+    private static readonly ReplicaCategory<SharedUnsettledSend> Unsettled = ReplicaCategory<SharedUnsettledSend>.Shared(SharedUnsettledSend.Rows.ReadingWith(SharedUnsettledSend.ReadDrawn));
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";
     public const string UnsupportedSentence = "This server can't send scheduled messages.";
     public const string UnknownSentence = "The connection to the server was lost before it answered. The message may or may not have been changed; check the conversation.";
@@ -117,12 +117,6 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
 
     private async Task<IReadOnlyList<SharedUnsettledSend>> ReadUnsettledAsync(string profile, CancellationToken cancellationToken) =>
         [.. (await Unsettled.RowsAsync(replica, profile, cancellationToken).ConfigureAwait(false)).Select(row => row.Value)];
-
-    private static SharedUnsettledSend? ReadUnsettled(byte[] value)
-    {
-        try { return JsonSerializer.Deserialize<SharedUnsettledSend>(value) is { OperationId.Length: > 0, ChatId.Length: > 0 } send ? send : null; }
-        catch (JsonException) { return null; }
-    }
 
     // Journaled by an operation id of its own, so a repeat is the first answer; it removes the shared record and asks
     // no provider for anything.

@@ -24,7 +24,7 @@ public sealed partial class ProtocolDispatcher
                 // and a key at the length limit is passed on as sent (renamed it would be one character over).
                 if (version >= ProtocolVersion.RefusedRows || p.Keys is not { Count: > 0 and <= SharedLimits.GetKeys } keys
                     || keys.Any(key => key is not { Length: > 0 and <= SharedLimits.KeyLength })) return await port.GetAsync(p, version, ct).ConfigureAwait(false);
-                List<string> meant = [.. keys.Where(key => !key.StartsWith(SharedCategories.Refused + ":", StringComparison.Ordinal))
+                List<string> meant = [.. keys.Where(key => !SharedCategories.Refused.Holds(key))
                     .Select(key => key.Length >= SharedLimits.KeyLength ? key : SharedCategories.FromWire(key, version))];
                 // Nothing left to ask: answered as the store answers, with none of the rows it found.
                 if (meant.Count == 0) return (await port.GetAsync(p, version, ct).ConfigureAwait(false)) with { Rows = [] };

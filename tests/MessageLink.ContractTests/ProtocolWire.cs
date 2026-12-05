@@ -49,8 +49,8 @@ internal static class ProtocolWire
     /// </summary>
     public static IReadOnlyDictionary<string, (Type Type, RowUse Use)> ServerRows { get; } = new Dictionary<string, (Type, RowUse)>(StringComparer.Ordinal)
     {
-        [SharedCategories.Scheduled] = (typeof(ScheduledSend), RowUse.Read),
-        [SharedCategories.Refused] = (typeof(SharedUnsettledSend), RowUse.Read),
+        [SharedCategories.Scheduled.Category] = (typeof(ScheduledSend), RowUse.Read),
+        [SharedCategories.Refused.Category] = (typeof(SharedUnsettledSend), RowUse.Read),
         [SharedCategories.Snooze.Category] = (typeof(SharedRows).GetNestedType("SnoozeEntry", BindingFlags.NonPublic)!, RowUse.Both),
         [SharedCategories.Merges] = (typeof(MergedConversation[]), RowUse.Sent),
         // The saved messages: the clients write them, and the server reads them to keep their photos
@@ -172,8 +172,8 @@ internal static class ProtocolWire
         var refused = new SharedUnsettledSend("op-sample", "chat-sample", "Sample words", UnsettledStates.Unknown, due.AddDays(-1), "host:scheduled:sample", due);
         return new JsonObject
         {
-            [SharedCategories.Scheduled] = JsonNode.Parse(Written("MessageLink.Server.ServerScheduledSends", scheduled)),
-            [SharedCategories.Refused] = JsonNode.Parse(Written("MessageLink.Server.ServerUnsettledSends", refused)),
+            [SharedCategories.Scheduled.Category] = JsonNode.Parse(Written("MessageLink.Server.ServerScheduledSends", scheduled)),
+            [SharedCategories.Refused.Category] = JsonNode.Parse(Written("MessageLink.Server.ServerUnsettledSends", refused)),
             [SharedCategories.Snooze.Category] = JsonNode.Parse(SharedRows.Snoozes.Encode(new ChatSnooze("profile-sample", "chat-sample", due))),
             [SharedCategories.ContactName.Category] = JsonNode.Parse(SharedRows.Names.Encode("Sample name")),
             [SharedCategories.Saved] = JsonNode.Parse((byte[])typeof(SavedMessages).GetMethod("Serialize", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [SavedSample()])!),
@@ -216,8 +216,8 @@ internal static class ProtocolWire
             [SharedCategories.Snooze.Category] = SharedCategories.Snooze.KeyOf(Profile, "chat-sample"),
             [SharedCategories.ChatPreference.Category] = SharedCategories.ChatPreferenceKey(Profile, "chat-sample", "muted"),
             [SharedCategories.ContactName.Category] = SharedCategories.ContactName.KeyOf(Profile, "person-sample"),
-            [SharedCategories.Scheduled] = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "host:scheduled:sample"),
-            [SharedCategories.Refused] = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-sample"),
+            [SharedCategories.Scheduled.Category] = SharedCategories.Scheduled.KeyOf(Profile, "host:scheduled:sample"),
+            [SharedCategories.Refused.Category] = SharedCategories.Refused.KeyOf(Profile, "op-sample"),
             [SharedCategories.Merges] = SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),
             [SharedCategories.Labels] = SharedCategories.KeyOf(Profile, SharedCategories.Labels, SharedCategories.LabelsRow),
             [SharedCategories.Draft] = SharedCategories.KeyOf(Profile, SharedCategories.Draft, "chat-sample"),
@@ -293,6 +293,7 @@ internal static class ProtocolWire
                 {
                     constants[list] = entry.Category;
                     if (entry.Row is { } row) constants[list + "Row"] = row;
+                    if (entry.LegacyRow is { } legacy) constants[list + "LegacyRow"] = legacy;
                 }
             words[shortName] = constants;
         }

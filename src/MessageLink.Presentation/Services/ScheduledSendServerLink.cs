@@ -75,7 +75,16 @@ public sealed record StandInRecord(ScheduledSend Item, string OperationId);
 /// the server's to keep; no client draws them. <see cref="State"/> is one of <see cref="UnsettledStates"/>.
 /// <see cref="CreatedAt"/> is when the send began (shown); <see cref="RecordedAt"/> is when the server wrote this record, which is what it is kept by: a send interrupted days before a restart is recorded at the restart.
 /// </summary>
-public sealed record SharedUnsettledSend(string OperationId, string ChatId, string? Text, string State, DateTimeOffset CreatedAt, string? ScheduledId = null, DateTimeOffset? RecordedAt = null);
+public sealed record SharedUnsettledSend(string OperationId, string ChatId, string? Text, string State, DateTimeOffset CreatedAt, string? ScheduledId = null, DateTimeOffset? RecordedAt = null)
+{
+    /// <summary>The rows as the server writes and reads them, in System.Text.Json's default spelling. A client reads only those that name a
+    /// conversation (<see cref="ReadDrawn"/>).</summary>
+    public static MessageLink.Protocol.SharedRowCodec<SharedUnsettledSend> Rows { get; } =
+        new(MessageLink.Protocol.SharedCategories.Refused, send => send is { OperationId.Length: > 0 } ? send.OperationId : null);
+
+    /// <summary>A row a client can draw, or null.</summary>
+    public static SharedUnsettledSend? ReadDrawn(byte[] value) => Rows.Decode(value) is { OperationId.Length: > 0, ChatId.Length: > 0 } send ? send : null;
+}
 
 public static class UnsettledStates
 {

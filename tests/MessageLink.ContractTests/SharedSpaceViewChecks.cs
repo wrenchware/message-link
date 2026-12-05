@@ -38,21 +38,20 @@ internal static class SharedSpaceViewChecks
         var outbox = new SharedUnsettledSend("op-a", "messenger:chat", null, UnsettledStates.Unknown, At, RecordedAt: At);
         var snooze = new ChatSnooze(Other, "gm:snoozed", At.AddDays(2));
         await store.WriteOwnBatchAsync([
-            (SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, send.Id), JsonSerializer.SerializeToUtf8Bytes(send)),
-            (SharedCategories.KeyOf(Other, SharedCategories.Scheduled, "sched-other"), JsonSerializer.SerializeToUtf8Bytes(send with { Id = "sched-other" })),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, SharedCategories.ScheduledLegacyRow), JsonSerializer.SerializeToUtf8Bytes(new[] { send })),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Repeat, repeat.Id), JsonSerializer.SerializeToUtf8Bytes(repeat)),
-            (SharedCategories.KeyOf(Profile, SharedCategories.Refused, outbox.OperationId), JsonSerializer.SerializeToUtf8Bytes(outbox)),
+            (SharedCategories.Scheduled.KeyOf(Profile, send.Id), JsonSerializer.SerializeToUtf8Bytes(send)),
+            (SharedCategories.Scheduled.KeyOf(Other, "sched-other"), JsonSerializer.SerializeToUtf8Bytes(send with { Id = "sched-other" })),
+            (SharedCategories.Scheduled.KeyOf(Profile, SharedCategories.Scheduled.LegacyRow!), JsonSerializer.SerializeToUtf8Bytes(new[] { send })),
+            (SharedCategories.Repeat.KeyOf(Profile, repeat.Id), JsonSerializer.SerializeToUtf8Bytes(repeat)),
+            (SharedCategories.Refused.KeyOf(Profile, outbox.OperationId), JsonSerializer.SerializeToUtf8Bytes(outbox)),
             (SharedCategories.Snooze.KeyOf(Other, snooze.ChatId), SharedRows.Snoozes.Encode(snooze)),
         ]);
-        var scheduled = await store.View<ScheduledSend>(SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null,
-            ServerScheduledSends.RowValue, ScheduledRowJson.ReadSaved).FiledAsync();
+        var scheduled = await store.View(ScheduledRowJson.Rows).FiledAsync();
         var rows = await scheduled!.RowsAsync();
         Check(rows is [{ Id: "sched-a" }], "a scheduled row, alone of its profile");
         var only = rows[0];
         Check(only.Bytes.SequenceEqual(JsonSerializer.SerializeToUtf8Bytes(send)) && only.Value.Text == send.Text && only.Rev > 0, "a scheduled row reads back as it was");
         Check(await scheduled.RevAsync("sched-a") == only.Rev && await scheduled.RevAsync("none") == 0, "a row's rev");
-        var repeats = await (await store.View<RepeatingSend>(SharedCategories.Repeat, item => item.Id).FiledAsync())!.RowsAsync();
+        var repeats = await (await store.View(HermesThreads.RepeatRows).FiledAsync())!.RowsAsync();
         Check(repeats is [{ Value: var readRepeat }] && readRepeat == repeat, "a repeat reads back as it was");
         var unsettled = await (await ServerUnsettledSends.Rows(store).FiledAsync())!.RowsAsync();
         Check(unsettled is [{ Value: var readOutbox }] && readOutbox == outbox, "an unsettled send reads back as it was");
@@ -63,7 +62,7 @@ internal static class SharedSpaceViewChecks
         // Written through the view: the key and the bytes each feature wrote itself.
         var changed = send with { Text = "Other synthetic words" };
         Check(await scheduled.WriteAsync([(changed.Id, changed)], pin: true) > 0, "a write commits");
-        Check((await store.ReadLiveAsync(SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, changed.Id)))!.SequenceEqual(ServerScheduledSends.RowValue(changed)),
+        Check((await store.ReadLiveAsync(SharedCategories.Scheduled.KeyOf(Profile, changed.Id)))!.SequenceEqual(ServerScheduledSends.RowValue(changed)),
             "a write keeps the old key and bytes");
         var later = snooze with { Until = At.AddDays(3) };
         await snoozes.Under(Other).WriteAsync([(later.ChatId, later)]);
@@ -80,7 +79,7 @@ internal static class SharedSpaceViewChecks
     {
         using var space = new Space();
         var bare = space.Store;
-        var view = bare.View<RepeatingSend>(SharedCategories.Repeat, item => item.Id);
+        var view = bare.View(HermesThreads.RepeatRows);
         Check(await Throws<InvalidOperationException>(() => view.FiledAsync()), "an unattached store names no profile");
         var live = new StateImportChecks.Live(null);
         bare.AttachSpace(null, live);
@@ -136,11 +135,11 @@ internal static class SharedSpaceViewChecks
         live.Key = OtherKey;
         Check((await fresh.Store.View<LabelBook>(SharedCategories.Labels).FiledAsync())?.Profile == Other, "a write that did not hold pinned the space");
         live.Key = Key;
-        var repeats = (await fresh.Store.View<RepeatingSend>(SharedCategories.Repeat, item => item.Id).FiledAsync())!;
+        var repeats = (await fresh.Store.View(HermesThreads.RepeatRows).FiledAsync())!;
         await repeats.WriteAsync([("rep-a", new RepeatingSend("rep-a", "hermes:mltest", "Brief", RepeatRule.Weekdays, 420, At, At))], pin: true);
         Check(await fresh.Store.ReadLiveAsync(SharedCategories.PrivateReadingKey(Profile, SharedCategories.PrivateReadingWords[0])) is null, "the host's own row gives no defaults");
         // Held to a rev is not the same as written as a client would: the host's own row held to one gives none either.
-        await fresh.Store.WriteOwnBatchAsync([(SharedCategories.KeyOf(Profile, SharedCategories.Repeat, "rep-b"),
+        await fresh.Store.WriteOwnBatchAsync([(SharedCategories.Repeat.KeyOf(Profile, "rep-b"),
             JsonSerializer.SerializeToUtf8Bytes(new RepeatingSend("rep-b", "hermes:mltest", "Brief", RepeatRule.Weekdays, 420, At, At)))], pin: true, ifRevs: [0]);
         Check(await fresh.Store.ReadLiveAsync(SharedCategories.PrivateReadingKey(Profile, SharedCategories.PrivateReadingWords[0])) is null, "the host's own row held to a rev gives no defaults");
         Check(await book.WriteIfAsync(SharedCategories.LabelsRow, first, 0)

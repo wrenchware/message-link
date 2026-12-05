@@ -107,6 +107,11 @@ public static class HermesThreads
     /// A replica row's repeat: a <see cref="RepeatingSend"/> in the default JSON shape, in a Hermes thread, with days and a time that make sense; null for
     /// anything else, which is not a repeat (the replica's category keeps only those under the key their own id gives them, <c>RepeatServerLink</c>).
     /// </summary>
+    /// <summary>The repeats' rows as the server writes and reads them, in the default JSON shape. A client reads them
+    /// <c>ReadingWith(</c><see cref="ReadRow"/><c>)</c>.</summary>
+    public static MessageLink.Protocol.SharedRowCodec<RepeatingSend> RepeatRows { get; } =
+        new(MessageLink.Protocol.SharedCategories.Repeat, repeat => repeat is { Id.Length: > 0, ChatId.Length: > 0 } ? repeat.Id : null);
+
     public static RepeatingSend? ReadRow(byte[] value)
     {
         RepeatingSend? repeat;

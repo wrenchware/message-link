@@ -14,6 +14,10 @@ public static class ScheduledRowJson
 {
     private static readonly JsonSerializerOptions Named = Options(numbers: false), Saved = Options(numbers: true);
 
+    /// <summary>The rows as the server writes and reads them. A client reads them <c>ReadingWith(</c><see cref="Read"/><c>)</c>.</summary>
+    public static MessageLink.Protocol.SharedRowCodec<ScheduledSend> Rows { get; } =
+        new(MessageLink.Protocol.SharedCategories.Scheduled, item => item is { Id.Length: > 0, ChatId.Length: > 0 } ? item.Id : null, Write, ReadSaved);
+
     public static byte[] Write(ScheduledSend item) => JsonSerializer.SerializeToUtf8Bytes(item, Named);
 
     /// <summary>A row as a client reads it from its server, or null when it is no message.</summary>

@@ -226,18 +226,18 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
     /** The messages the server keeps for later, each with its row's key: only a row under the key its own id gives it here (the PC's whole-list row and another profile's are not). */
     val scheduled: List<Pair<String, ScheduledRow>> by lazy {
         val base = profile ?: return@lazy emptyList()
-        rows.entries.filter { it.key.startsWith(SharedKeys.Scheduled + ":") }.mapNotNull { (key, value) ->
+        rows.entries.filter { SharedKeys.Scheduled.holds(it.key) }.mapNotNull { (key, value) ->
             val row = runCatching { RowJson.decodeFromJsonElement(ScheduledRow.serializer(), value) }.getOrNull() ?: return@mapNotNull null
-            if (row.id.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.keyOf(base, SharedKeys.Scheduled, row.id)) null else key to row
+            if (row.id.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.Scheduled.keyOf(base, row.id)) null else key to row
         }
     }
 
     /** The server's repeating prompts, each with its row's key: only a row under the key its own id gives it here, as the scheduled ones are read. */
     val repeats: List<Pair<String, RepeatRow>> by lazy {
         val base = profile ?: return@lazy emptyList()
-        rows.entries.filter { it.key.startsWith(SharedKeys.Repeat + ":") }.mapNotNull { (key, value) ->
+        rows.entries.filter { SharedKeys.Repeat.holds(it.key) }.mapNotNull { (key, value) ->
             val row = runCatching { RowJson.decodeFromJsonElement(RepeatRow.serializer(), value) }.getOrNull() ?: return@mapNotNull null
-            if (row.id.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.keyOf(base, SharedKeys.Repeat, row.id)) null else key to row
+            if (row.id.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.Repeat.keyOf(base, row.id)) null else key to row
         }
     }
 
@@ -247,9 +247,9 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
      */
     val unsettled: List<UnsettledRow> by lazy {
         val base = profile ?: return@lazy emptyList()
-        rows.entries.filter { it.key.startsWith(SharedKeys.Refused + ":") }.mapNotNull { (key, value) ->
+        rows.entries.filter { SharedKeys.Refused.holds(it.key) }.mapNotNull { (key, value) ->
             val row = runCatching { RowJson.decodeFromJsonElement(UnsettledRow.serializer(), value) }.getOrNull() ?: return@mapNotNull null
-            if (row.operationId.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.keyOf(base, SharedKeys.Refused, row.operationId)) null else row
+            if (row.operationId.isEmpty() || row.chatId.isEmpty() || key != SharedKeys.Refused.keyOf(base, row.operationId)) null else row
         }
     }
 

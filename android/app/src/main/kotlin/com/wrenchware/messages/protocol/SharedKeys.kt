@@ -24,11 +24,11 @@ object SharedKeys {
     const val PrivateReadingRowPrefix = "private-reading."
     const val Draft = "draft"
     /** A message kept to send later, one a row, written by the server alone (ServerScheduledSends). */
-    const val Scheduled = "scheduled"
+    val Scheduled = SharedCategory("scheduled", since = 9, hostOwned = true)
     /** A repeating prompt in a Hermes thread, one a row, written by the server alone (ServerRepeats; protocol 31). */
-    const val Repeat = "repeat"
+    val Repeat = SharedCategory("repeat", since = 31, hostOwned = true)
     /** A send the server holds as refused or of unknown outcome (ServerUnsettledSends), one a row under its operation id, written by the server alone. */
-    const val Refused = "refused"
+    val Refused = SharedCategory("refused", since = 9, hostOwned = true)
     /** [Refused]'s name before protocol 35, which a copy kept from an earlier run may still hold (Replica.seed renames it). */
     const val RefusedBefore = "outbox"
 
@@ -52,11 +52,11 @@ object SharedKeys {
     ) + PrivateReadingWords.map { SharedCategory(Preferences, PrivateReadingRowPrefix + it, since = 7) } + listOf(
         SharedCategory(Draft, since = 6),
         SharedCategory("draft-owner", since = 6),
-        SharedCategory(Scheduled, since = 9, hostOwned = true),
-        SharedCategory(Refused, since = 9, hostOwned = true),
+        Scheduled,
+        Refused,
         SharedCategory("saved", since = 8),
         SharedCategory("avatar-v2", since = 8),
-        SharedCategory(Repeat, since = 31, hostOwned = true),
+        Repeat,
     )
 
     /** A chat preference's key: the conversation's key, a dot and the setting's name ("Pinned", "Muted", "MarkedUnread", "Archived"), as the PC keys it. */

@@ -873,7 +873,7 @@ internal static class ProtocolSharedStateChecks
         using var host = NewHost();
         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData("profile\nop-old"u8.ToArray()));
         string Old(string what) => SharedCategories.RefusedBefore + ":" + what;
-        string New(string what) => SharedCategories.Refused + ":" + what;
+        string New(string what) => SharedCategories.Refused.Prefix + what;
         void Raw(string file, string sql)
         {
             using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = file, Pooling = false }.ToString());
@@ -980,7 +980,7 @@ internal static class ProtocolSharedStateChecks
         var feed = new RealtimeFeedProxy(client) { RetryDelay = TimeSpan.FromMilliseconds(20) }.RunAsync((_, _) => Task.CompletedTask, stop.Token);
         await client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new StateSyncParams());
         Check(client.Version == ProtocolVersion.RefusedRows - 1);
-        var key = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-event");
+        var key = SharedCategories.Refused.KeyOf(Profile, "op-event");
         var older = SharedCategories.ToWire(key, ProtocolVersion.RefusedRows - 1);
         await host.Store.WriteOwnBatchAsync([(key, "{\"OperationId\":\"op-event\"}"u8.ToArray())]);
         await Until(() => { lock (heard) return heard.Contains(key); }, "the refused send's event");

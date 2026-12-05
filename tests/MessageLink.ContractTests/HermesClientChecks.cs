@@ -128,14 +128,14 @@ internal static class HermesClientChecks
         var created = DateTimeOffset.UnixEpoch;
         var brief = new RepeatingSend("r1", "hermes:default", "Morning brief", RepeatRule.Weekdays, 7 * 60, created, created.AddDays(1));
         var evening = new RepeatingSend("r0", "hermes:work", "Evening wrap-up", RepeatRule.Everyday, 21 * 60 + 30, created, created.AddDays(1), created, "skipped");
-        string Key(string id) => SharedCategories.KeyOf(Profile, SharedCategories.Repeat, id);
+        string Key(string id) => SharedCategories.Repeat.KeyOf(Profile, id);
         // The server writes the default (PascalCase) shape.
         Check(JsonDocument.Parse(Row(brief)).RootElement.TryGetProperty("NextDue", out _), "the row's shape");
         var rows = new List<(string, byte[])>
         {
             (Key("r0"), Row(evening)),
             (Key("r1"), Row(brief)),
-            (SharedCategories.KeyOf("another-profile", SharedCategories.Repeat, "r2"), Row(brief with { Id = "r2" })),
+            (SharedCategories.Repeat.KeyOf("another-profile", "r2"), Row(brief with { Id = "r2" })),
             (Key("r3"), Row(brief with { Id = "r3", ChatId = "google-direct:conversation-1" })),
             (Key("r4"), Row(brief with { Id = "r4", Days = 0 })),
             (Key("r5"), "not json"u8.ToArray()),

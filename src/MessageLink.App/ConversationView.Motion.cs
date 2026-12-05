@@ -209,6 +209,9 @@ public sealed partial class ConversationView
         StopLatestReveal();
         latestRevealClock.Stop();
         revealPending = false;
+#if DEBUG
+        ProbeRevealedAt = System.Diagnostics.Stopwatch.GetTimestamp();
+#endif
         layoutWatch?.Revealed(Motion.Enabled ? RevealSlide : TimeSpan.Zero);
         // Shown outright when there is nothing to fade with: FadeIn does nothing with animation effects off, and the
         // list was hidden by opacity, so leaving it to the fade would leave it hidden for good.
@@ -246,6 +249,9 @@ public sealed partial class ConversationView
     }
 #if DEBUG
     internal bool ProbeHistoryHidden => revealPending;
+    // When the history was last revealed (Stopwatch ticks), and how many settling passes began: the switch benchmark's.
+    internal long ProbeRevealedAt;
+    internal int ProbeSettles;
     internal bool ProbeAdjustingScroll => adjustingScroll;
     // What Enter and the jump button do, for the history probe's sends and new-message counts.
     internal Task ProbeSendAsync() => SendComposerAsync();

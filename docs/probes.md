@@ -31,13 +31,19 @@ icon's menu, and its Quit ends the server.
   wakes them with a one-pixel mouse nudge and keeps them on for the run. A probe launched any other way needs the
   screens awake first. The script takes these parameters:
   - `-From` runs one part of the history probe alone. The parts are quote, cold, tall, photo, stale, leak, restore,
-    lock, window, history-window, gif, details, private, incoming, pixel, scheduled, short and drag. Only `quote`
-    continues past its own part, through every extra case after it.
+    lock, window, history-window, gif, details, private, incoming, pixel, scheduled, short, drag and switch. Only
+    `quote` continues past its own part, through every extra case after it.
   - `-From window` covers both kept history around a search result and reopened conversation windows. `restore` runs
     only the reopened windows, and `history-window` only the search-result history.
   - `-From drag` drags the scroll bar thumb with the real mouse, then flicks and taps with injected touch. It moves the
     pointer for about 20 s, and stops if the probe's window is not in front or another window covers it. Every full
     run includes it.
+  - `-From switch` is the switch benchmark: 24 switches between merged conversations whose thread copies hold 1,000
+    messages per service and single conversations of 50 rows, each read answered after 150 ms. Its `SWITCH` lines give
+    the median and worst reveal time, renders, settling passes, `history_ms`, stalls and processor time per open. Every
+    full run includes it.
+  - `-CpuShare` holds the launched probe to that percent of one processor core with a job object's CPU rate cap, as a
+    slower PC's processor; the GPU is not slowed. `-CpuShare 10` puts the switch benchmark near a slow laptop's numbers.
   - Startup recovery, reading changes, the composer's switch, collages, badges and the date pill run only in a full
     run. A full run stops at its first failure.
   - `-Only` runs named parts of the merged probe, which the script lists.

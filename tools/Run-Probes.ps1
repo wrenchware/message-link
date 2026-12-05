@@ -15,12 +15,15 @@ param(
     [string[]]$Probe = @('history', 'merged', 'message', 'navigation'),
     # History parts (MESSAGELINK_PROBE_FROM). window runs search-result history AND reopened windows;
     # restore runs only reopened windows, history-window only search-result history. Never a release check.
-    [ValidateSet('photo', 'quote', 'cold', 'tall', 'stale', 'leak', 'pixel', 'incoming', 'lock', 'details', 'restore', 'private', 'window', 'history-window', 'gif', 'scheduled', 'short', 'drag')]
+    [ValidateSet('photo', 'quote', 'cold', 'tall', 'stale', 'leak', 'pixel', 'incoming', 'lock', 'details', 'restore', 'private', 'window', 'history-window', 'gif', 'scheduled', 'short', 'drag', 'switch')]
     [string]$From,
     # Parts of the merged probe alone (MESSAGELINK_PROBE_ONLY), comma-separated: merged, instagram, pindrop, labels, switcher,
     # startup, saved, search, links, cards, colours, hovertime, rows, loading. Never a release check.
     [string]$Only,
     [int]$Repeat = 1,
+    # Holds each launched probe to this share of one processor core, in percent, with a job object's CPU rate cap: a
+    # slower PC's processor, for the switch benchmark (history -From switch). The GPU is not slowed.
+    [ValidateRange(1, 100)][int]$CpuShare,
     # Keeps each run's scratch data root (its app.log holds the layout watch lines) instead of removing a passing one.
     [switch]$KeepData,
     # Each probe's launched exe is a client of the solution-built MessageLinkServer.exe (MESSAGELINK_PROTOCOL=local), which it
@@ -76,10 +79,11 @@ foreach ($name in $Probe) {
         $data = Join-Path ([IO.Path]::GetTempPath()) ("messagelink-probe-" + [Guid]::NewGuid().ToString('N').Substring(0, 12))
         $protocolState = Enter-ProbeProtocol $Protocol $repo
         New-Item -ItemType Directory -Force $data | Out-Null
-        $saved = @{ Root = $env:MESSAGELINK_DATA_ROOT; From = $env:MESSAGELINK_PROBE_FROM; Only = $env:MESSAGELINK_PROBE_ONLY }
+        $saved = @{ Root = $env:MESSAGELINK_DATA_ROOT; From = $env:MESSAGELINK_PROBE_FROM; Only = $env:MESSAGELINK_PROBE_ONLY; Cpu = $env:MESSAGELINK_PROBE_CPU_SHARE }
         $env:MESSAGELINK_DATA_ROOT = $data
         $env:MESSAGELINK_PROBE_FROM = $(if ($name -eq 'history' -and $From) { $From } else { $null })
         $env:MESSAGELINK_PROBE_ONLY = $(if ($name -eq 'merged' -and $Only) { $Only } else { $null })
+        $env:MESSAGELINK_PROBE_CPU_SHARE = $(if ($CpuShare) { "$CpuShare" } else { $null })
         $started = Get-Date
         $clock = [Diagnostics.Stopwatch]::StartNew()
         $process = $null
@@ -88,10 +92,11 @@ foreach ($name in $Probe) {
             # The probe ends its own app; a server it started is asked to quit while the scratch root is still set.
             Stop-ProbeServer $protocolState.Server $data @($(if ($process) { $process.Id }))
             Exit-ProbeProtocol $protocolState
-            $env:MESSAGELINK_DATA_ROOT = $saved.Root; $env:MESSAGELINK_PROBE_FROM = $saved.From; $env:MESSAGELINK_PROBE_ONLY = $saved.Only }
+            $env:MESSAGELINK_DATA_ROOT = $saved.Root; $env:MESSAGELINK_PROBE_FROM = $saved.From; $env:MESSAGELINK_PROBE_ONLY = $saved.Only; $env:MESSAGELINK_PROBE_CPU_SHARE = $saved.Cpu }
         $label = if ($Repeat -gt 1) { "$name $run/$Repeat" } else { $name }
         if ($From -and $name -eq 'history') { $label += " (from $From)" }
         if ($Only -and $name -eq 'merged') { $label += " (only $Only)" }
+        if ($CpuShare) { $label += " (CPU $CpuShare% of one core)" }
         $lines = if ((Test-Path -LiteralPath $result) -and (Get-Item -LiteralPath $result).LastWriteTime -ge $started) { @(Get-Content -LiteralPath $result) } else { @() }
         $passes = @($lines | Where-Object { $_ -match '^PASS' }).Count
         $failures = @($lines | Where-Object { $_ -match '^FAIL' -or $_ -match '^RUNNING ' })

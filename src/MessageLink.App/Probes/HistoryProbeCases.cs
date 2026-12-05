@@ -17,6 +17,7 @@ internal static class HistoryProbeCases
             "scheduled" => ["ExtraCaseScheduledSendAsync"],
             "short" => ["ExtraCaseShortHistoryAsync"],
             "drag" => ["ExtraCaseScrollBarDragAsync"],
+            "switch" => ["ExtraCaseSwitchBenchmarkAsync"],
             _ => throw new ArgumentException("Unknown history extra-case selection.", nameof(only)),
         };
         // A missing registration must fail a partial run, not produce a misleading PASS with the check omitted.

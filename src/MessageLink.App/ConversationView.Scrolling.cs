@@ -321,6 +321,9 @@ public sealed partial class ConversationView
     private void SettleLatestBeforeReveal(long revision, string? chatId)
     {
         if (closed || revision != scrollRevision || History.ActiveChatId != chatId) return;
+#if DEBUG
+        ProbeSettles++;
+#endif
         ScrollToLatest();
         latestRevealRevision = revision;
         latestRevealChatId = chatId;

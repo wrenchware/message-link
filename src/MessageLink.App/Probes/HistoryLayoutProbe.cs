@@ -71,6 +71,7 @@ internal sealed partial class HistoryLayoutProbe : App
                 // toolbar takes its column's width: a photo drew 416 px wide rather than 420 with nothing wrong.
                 var moved = AwayFromPointer(window!);
                 report.AppendLine($"Probe window {root.ActualWidth:0}x{root.ActualHeight:0} at scale {root.XamlRoot?.RasterizationScale:0.##}{(moved ? ", moved from under the pointer" : "")}");
+                if (ProbeCpuCap.Apply() is { } capped) report.AppendLine(capped);
                 // For working on one part only: MESSAGELINK_PROBE_FROM=quote runs the jump to a quote, =cold the cold
                 // conversations, =window both window cases, =restore only the reopened conversation window, and
                 // =history-window only kept history around a search result. A full run (the release check)
@@ -155,6 +156,12 @@ internal sealed partial class HistoryLayoutProbe : App
                 if (only == "drag")
                 {
                     report.AppendLine("PARTIAL run of the scroll bar drag, flick and second pointer while older pages land");
+                    await RunExtraCasesAsync(only);
+                    return;
+                }
+                if (only == "switch")
+                {
+                    report.AppendLine("PARTIAL run of the conversation switch benchmark");
                     await RunExtraCasesAsync(only);
                     return;
                 }

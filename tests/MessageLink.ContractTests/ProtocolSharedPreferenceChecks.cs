@@ -124,14 +124,14 @@ internal static class ProtocolSharedPreferenceChecks
         var added = SharedCategories.All.Where(category => category.Since == ProtocolVersion.SharedPreferences).ToList();
         Check(added.Count == 4 && added.All(category => category.Policy == SharedConflictPolicy.LastWriterWins)
             && added.Any(category => category is { Category: "preferences", Row: "pinned-order" })
-            && added.Count(category => category.Row is null && (category.Category is SharedCategories.ChatPreference or SharedCategories.ContactName || category == SharedCategories.Snooze)) == 3);
+            && added.Count(category => category.Row is null && (category == SharedCategories.ChatPreference || category == SharedCategories.ContactName || category == SharedCategories.Snooze)) == 3);
         // The keys are the files' own digests, under a prefix: a row and the file it replaces name the same thing.
         var digest = NotificationIdentity.Hash(Profile + "\n" + "messenger:pin");
-        Check(SharedRows.ChatPreferenceKey(Profile, "messenger:pin", nameof(ChatSetting.Pinned)) == "chatpref:" + digest + ".Pinned", "a preference's key is not its file's digest");
-        Check(SharedCategories.Snooze.KeyOf(Profile, "messenger:pin") == "snooze:" + digest && SharedRows.ContactNameKey(Profile, "messenger:pin") == "name:" + digest);
+        Check(SharedCategories.ChatPreferenceKey(Profile, "messenger:pin", nameof(ChatSetting.Pinned)) == "chatpref:" + digest + ".Pinned", "a preference's key is not its file's digest");
+        Check(SharedCategories.Snooze.KeyOf(Profile, "messenger:pin") == "snooze:" + digest && SharedCategories.ContactName.KeyOf(Profile, "messenger:pin") == "name:" + digest);
         var pinnedOrder = PrivateState.KeyOf(Profile, "preferences", "pinned-order");
         // Shared from version 3 only: a version 2 peer is never given these rows, and a client of one keeps them.
-        foreach (var key in new[] { SharedRows.ChatPreferenceKey(Profile, "c", "Muted"), SharedCategories.Snooze.KeyOf(Profile, "c"), SharedRows.ContactNameKey(Profile, "contact:x"), pinnedOrder })
+        foreach (var key in new[] { SharedCategories.ChatPreferenceKey(Profile, "c", "Muted"), SharedCategories.Snooze.KeyOf(Profile, "c"), SharedCategories.ContactName.KeyOf(Profile, "contact:x"), pinnedOrder })
         {
             Check(SharedCategories.Match(key, Profile, protocol: 2) is null && SharedCategories.Match(key, Profile, protocol: 3) is not null, key[..10] + " is shared below version 3");
             Check(SharedCategories.SinceOf(key, Profile) == 3);
@@ -495,7 +495,7 @@ internal static class ProtocolSharedPreferenceChecks
         await Until(() => !device.Client.IsConnected, "the device noticing");
         // A version 3 row a connection to a version 3 server left to be read back (noted, nothing pending): a version 2
         // server would answer it missing.
-        var key = SharedRows.ChatPreferenceKey(Profile, "messenger:pin", nameof(ChatSetting.Pinned));
+        var key = SharedCategories.ChatPreferenceKey(Profile, "messenger:pin", nameof(ChatSetting.Pinned));
         await using (var connection = new SqliteConnection(new SqliteConnectionStringBuilder
         {
             DataSource = Path.Combine(folder, ReplicatedStateStore.FolderName, ReplicatedStateStore.LocalServer, ReplicatedStateStore.FileName), Pooling = false,

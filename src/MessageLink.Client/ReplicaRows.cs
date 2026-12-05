@@ -51,10 +51,10 @@ internal sealed class ReplicaRows : IDisposable
     private readonly SemaphoreSlim gate = new(1, 1);
     private volatile ConcurrentDictionary<string, byte[]>? rows;
 
-    public ReplicaRows(ReplicatedStateStore replica, string category)
+    public ReplicaRows(ReplicatedStateStore replica, SharedCategory category)
     {
         this.replica = replica;
-        prefix = category + ":";
+        prefix = category.Prefix;
         replica.RemoteChanged += OnRemoteChanged;
     }
 
@@ -150,7 +150,7 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
     /// (SharedListChanges).</summary>
     public ReplicaRows Rows => rows;
 
-    private static string Key(string profile, string chatId, ChatSetting setting) => SharedRows.ChatPreferenceKey(profile, chatId, setting.ToString());
+    private static string Key(string profile, string chatId, ChatSetting setting) => SharedCategories.ChatPreferenceKey(profile, chatId, setting.ToString());
 
     public async Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
     {
@@ -256,8 +256,8 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
     {
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await files.GetAsync(profile, identity, cancellationToken).ConfigureAwait(false);
         // As a file: a name that is not one is no name, and the conversation keeps the provider's own.
-        return await rows.ReadAsync(SharedRows.ContactNameKey(profile, identity), cancellationToken).ConfigureAwait(false) is { } value
-            && SharedRows.ReadName(value) is { Length: > 0 and <= LocalContactNameStore.MaxNameLength } name ? name : null;
+        return await rows.ReadAsync(SharedCategories.ContactName.KeyOf(profile, identity), cancellationToken).ConfigureAwait(false) is { } value
+            && SharedRows.Names.Decode(value) is { Length: > 0 and <= LocalContactNameStore.MaxNameLength } name ? name : null;
     }
 
     public async Task SetAsync(string profile, string identity, string? name, CancellationToken cancellationToken = default)
@@ -268,14 +268,14 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
             return;
         }
         var trimmed = name?.Trim();
-        var key = SharedRows.ContactNameKey(profile, identity);
+        var key = SharedCategories.ContactName.KeyOf(profile, identity);
         if (string.IsNullOrEmpty(trimmed))
         {
             await rows.WriteAsync(key, null, cancellationToken).ConfigureAwait(false);
             return;
         }
         if (trimmed.Length > LocalContactNameStore.MaxNameLength) throw new ArgumentException("That name is too long.", nameof(name));
-        await rows.WriteAsync(key, SharedRows.NameValue(trimmed), cancellationToken).ConfigureAwait(false);
+        await rows.WriteAsync(key, SharedRows.Names.Encode(trimmed), cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>The Google reset's sweep (<see cref="LocalContactNameStore.Forget"/>), from wherever the names are kept
@@ -285,7 +285,7 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
         if (!await source.RowsAsync(cancellationToken).ConfigureAwait(false)) return await Task.Run(() => files.Forget(profile, identities), cancellationToken).ConfigureAwait(false);
         var held = (await rows.AllAsync(cancellationToken).ConfigureAwait(false)).Select(row => row.Key).ToHashSet(StringComparer.Ordinal);
         var removed = 0;
-        foreach (var key in identities.Select(identity => SharedRows.ContactNameKey(profile, identity)).Distinct(StringComparer.Ordinal).Where(held.Contains))
+        foreach (var key in identities.Select(identity => SharedCategories.ContactName.KeyOf(profile, identity)).Distinct(StringComparer.Ordinal).Where(held.Contains))
         {
             await rows.WriteAsync(key, null, cancellationToken).ConfigureAwait(false);
             removed++;
@@ -310,7 +310,7 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     public ReplicaChatSnoozes(ReplicaPreferenceSource source, IChatSnoozes host)
     {
         this.source = source; this.host = host;
-        rows = new(source.Replica, SharedCategories.Snooze.Category);
+        rows = new(source.Replica, SharedCategories.Snooze);
         // Another device's snooze, and the move between the server's store and the rows, reach the reminders
         // (NotificationSnoozeService, through ObservedChatSnoozes) as a snooze set here does: Windows keeps one only
         // while some store says so.

@@ -230,7 +230,7 @@ internal sealed class SharedListChanges : IDisposable
         foreach (var key in burst.Keys)
         {
             if (Digest(key, SharedCategories.ChatPreference) is { } preference) chats.Add(preference[..Math.Max(0, preference.LastIndexOf('.'))]);
-            else if (Digest(key, SharedCategories.Snooze.Category) is { } snooze) chats.Add(snooze);
+            else if (Digest(key, SharedCategories.Snooze) is { } snooze) chats.Add(snooze);
             else if (Digest(key, SharedCategories.ContactName) is { } name) names.Add(name);
         }
         var pinnedOrder = burst.Keys.Contains(PrivateState.KeyOf(profile, "preferences", "pinned-order"), StringComparer.Ordinal);
@@ -361,8 +361,8 @@ internal sealed class SharedListChanges : IDisposable
         return rows;
     }
 
-    private static string? Digest(string key, string category) =>
-        key.Length > category.Length + 1 && key.StartsWith(category, StringComparison.Ordinal) && key[category.Length] == ':' ? key[(category.Length + 1)..] : null;
+    private static string? Digest(string key, SharedCategory category) =>
+        key.Length > category.Prefix.Length && category.Holds(key) ? key[category.Prefix.Length..] : null;
 
     public void Dispose()
     {

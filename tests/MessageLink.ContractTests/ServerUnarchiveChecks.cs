@@ -399,7 +399,7 @@ internal static class ServerUnarchiveChecks
                 ? System.Text.Json.JsonSerializer.Deserialize<MergedConversation[]>(value.GetRawText())?.SingleOrDefault() : null;
 
         // A chat preference row as a client's replica writes it (LocalChatPreferenceStore's entry), and whether it is there now.
-        public string PreferenceKey(string chatId, string setting) => SharedRows.ChatPreferenceKey(Profile, chatId, setting);
+        public string PreferenceKey(string chatId, string setting) => SharedCategories.ChatPreferenceKey(Profile, chatId, setting);
         public Task PreferAsync(string chatId, string setting, DateTimeOffset? at = null) => Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [new SharedWrite(PreferenceKey(chatId, setting), System.Text.Json.JsonSerializer.SerializeToElement(
                 new LocalChatPreferenceStore.Entry(1, true, At: at?.ToUnixTimeMilliseconds()), LocalChatPreferenceStore.Writing))]));

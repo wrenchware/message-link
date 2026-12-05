@@ -95,7 +95,7 @@ internal static partial class ServerBackupChecks
         const int count = 700;
         var rows = new List<SharedStateStore.SealedRow>();
         for (var i = 0; i < count; i++)
-            rows.Add(new(SharedRows.ChatPreferenceKey(Profile, $"messenger:{i:D4}", "Muted"), await protector.ProtectAsync("""{"Version":1,"Value":true}"""u8.ToArray()), 1));
+            rows.Add(new(SharedCategories.ChatPreferenceKey(Profile, $"messenger:{i:D4}", "Muted"), await protector.ProtectAsync("""{"Version":1,"Value":true}"""u8.ToArray()), 1));
         SharedStateStore.CreateRestored(file, rows, _ => 26, [], DateTimeOffset.UtcNow);
         var store = new SharedStateStore(file, protector);
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -786,7 +786,7 @@ internal static partial class ServerBackupChecks
         Task<(string, int, int, int)> Import(MoveBundle bundle, CancellationToken _) { taken = bundle; return Task.FromResult((StateImportStatuses.Done, bundle.Rows.Count, 0, 0)); }
         Check(await PendingImports.TryPcLocalAsync(paths, protector, _ => Task.FromResult<string?>(null), Import, log.Add) == "waiting" && taken is null);
         Check(await PendingImports.TryPcLocalAsync(paths, protector, _ => Task.FromResult<string?>(LocalKey), Import, log.Add) == "imported");
-        Check(taken is { LocalKey: LocalKey } bundle && bundle.Rows.Single().Key == SharedCategories.ContactName + ":" + new string('C', 64) && bundle.Rows.Single().Value.GetString() == "Synthetic Name");
+        Check(taken is { LocalKey: LocalKey } bundle && bundle.Rows.Single().Key == SharedCategories.ContactName.Prefix + new string('C', 64) && bundle.Rows.Single().Value.GetString() == "Synthetic Name");
         Check(PendingImports.Waiting(paths) == (0, false) && !log.All.Any(line => line.Contains("Synthetic", StringComparison.Ordinal)));
         Console.WriteLine("PASS A PC's backup restores onto a server with no identity: its Messenger pages go in once Messenger is signed in, and its choices once the server has a key to file them under");
     }

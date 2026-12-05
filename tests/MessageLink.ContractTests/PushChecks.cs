@@ -728,10 +728,10 @@ internal static class PushChecks
     internal sealed class Rows(string profile) : ISharedState
     {
         private readonly ConcurrentDictionary<string, string> rows = new(StringComparer.Ordinal);
-        public void Muted(string chatId) => rows[SharedRows.ChatPreferenceKey(profile, chatId, "Muted")] = """{"Version":1,"Value":true}""";
-        public void SetAside(string chatId, ServiceMute mute) => rows[SharedRows.ChatPreferenceKey(profile, chatId, "Muted")] = $$"""{"Version":1,"Value":false,"Until":{{mute.Key}}}""";
+        public void Muted(string chatId) => rows[SharedCategories.ChatPreferenceKey(profile, chatId, "Muted")] = """{"Version":1,"Value":true}""";
+        public void SetAside(string chatId, ServiceMute mute) => rows[SharedCategories.ChatPreferenceKey(profile, chatId, "Muted")] = $$"""{"Version":1,"Value":false,"Until":{{mute.Key}}}""";
         public void ArchivedHere(string chatId, DateTimeOffset at) =>
-            rows[SharedRows.ChatPreferenceKey(profile, chatId, "Archived")] = $$"""{"Version":1,"Value":true,"At":{{at.ToUnixTimeMilliseconds()}}}""";
+            rows[SharedCategories.ChatPreferenceKey(profile, chatId, "Archived")] = $$"""{"Version":1,"Value":true,"At":{{at.ToUnixTimeMilliseconds()}}}""";
         public void Snoozed(string chatId, DateTimeOffset until) =>
             rows[SharedCategories.Snooze.KeyOf(profile, chatId)] = Encoding.UTF8.GetString(SharedRows.Snoozes.Encode(new ChatSnooze(profile, chatId, until)));
         public void Merged(params MergedConversation[] merges) =>

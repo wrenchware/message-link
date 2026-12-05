@@ -37,7 +37,7 @@ internal static class SharedRowReads
     {
         public async Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default)
         {
-            var keys = LocalChatPreferenceStore.Local.Select(setting => SharedRows.ChatPreferenceKey(profile, chatId, setting.ToString())).ToArray();
+            var keys = LocalChatPreferenceStore.Local.Select(setting => SharedCategories.ChatPreferenceKey(profile, chatId, setting.ToString())).ToArray();
             var rows = await SharedRowReads.GetAsync(shared, keys, cancellationToken).ConfigureAwait(false);
             var read = keys.Select(key => Decode(ValueOf(rows, key))).ToArray();
             return LocalChatPreferenceStore.Combine(read[0], read[1], read[2], read[3]);

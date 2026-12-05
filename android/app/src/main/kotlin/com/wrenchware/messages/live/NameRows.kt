@@ -15,7 +15,7 @@ object NameRows {
     /** The longest name kept, as the PC keeps one (LocalContactNameStore.MaxNameLength). */
     const val MAX = 128
 
-    fun key(profile: String, id: String) = SharedKeys.keyOf(profile, SharedKeys.ContactName, id)
+    fun key(profile: String, id: String) = SharedKeys.ContactName.keyOf(profile, id)
 
     /** The row for [name], trimmed; null (no row) for a blank one, which gives the conversation back the service's name. */
     fun value(name: String?): JsonElement? = name?.trim()?.takeIf { it.isNotEmpty() }?.take(MAX)?.let(::JsonPrimitive)

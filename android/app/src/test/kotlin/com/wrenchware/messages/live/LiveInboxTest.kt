@@ -1028,7 +1028,7 @@ class LiveInboxTest {
             // A send and a shared row written at the PC while the phone was away: a realtime and a shared change in the replay.
             pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.SendTextParams(
                 java.util.UUID.randomUUID().toString(), "messenger:crew", "Sent at the PC before the push")), com.wrenchware.messages.protocol.SendReceipt.serializer())
-            val key = com.wrenchware.messages.protocol.SharedKeys.keyOf(kept.profile!!, com.wrenchware.messages.protocol.SharedKeys.ContactName, "synthetic-person")
+            val key = com.wrenchware.messages.protocol.SharedKeys.ContactName.keyOf(kept.profile!!, "synthetic-person")
             pc.call(com.wrenchware.messages.protocol.Methods.StatePut, com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.StatePutParams(
                 java.util.UUID.randomUUID().toString(), listOf(com.wrenchware.messages.protocol.SharedWrite(key, kotlinx.serialization.json.JsonPrimitive("Synthetic Name"))))),
                 com.wrenchware.messages.protocol.StatePutResult.serializer())

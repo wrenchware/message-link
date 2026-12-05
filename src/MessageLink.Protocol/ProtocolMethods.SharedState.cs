@@ -243,10 +243,11 @@ public sealed class SharedRowCodec<T>(SharedCategory category, Func<T, string?>?
 public static class SharedCategories
 {
     /// <summary>One chat preference: <c>chatpref:&lt;H(profile, chat)&gt;.&lt;setting&gt;</c>
-    /// (<see cref="SharedRows.ChatPreferenceKey"/>).</summary>
-    public const string ChatPreference = "chatpref";
-    /// <summary>A name kept for a person or a group: <c>name:&lt;H(profile, identity)&gt;</c>.</summary>
-    public const string ContactName = "name";
+    /// (<see cref="ChatPreferenceKey"/>), holding its <c>ChatPreferences-v1</c> file's own JSON.</summary>
+    public static SharedCategory ChatPreference { get; } = new("chatpref", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences);
+    /// <summary>A name kept for a person or a group: <c>name:&lt;H(profile, identity)&gt;</c>. Its rows are
+    /// <see cref="SharedRows.Names"/>.</summary>
+    public static SharedCategory ContactName { get; } = new("name", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences);
     /// <summary>A snooze: <c>snooze:&lt;H(profile, chat)&gt;</c>, whose value names its conversation (the reminder
     /// fires with nothing else to go on). Its rows are <see cref="SharedRows.Snoozes"/>.</summary>
     public static SharedCategory Snooze { get; } = new("snooze", null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences);
@@ -328,8 +329,8 @@ public static class SharedCategories
         // LocalContactNameStore) or on the server (the ChatSnoozes-v1 stores). Every key in them is shared: the profile
         // is inside the digest, which neither side can take apart, and a row under another profile is simply never
         // asked for. Each setting of a chat is its own key, so last writer wins per field.
-        new(ChatPreference, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences),
-        new(ContactName, null, SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences),
+        ChatPreference,
+        ContactName,
         Snooze,
         // Each one row kept whole, because its parts depend on each other: a chat is in at most one merge, across
         // groups, and an assignment names a label of the same book. A write that lost to another device's is therefore
@@ -381,6 +382,10 @@ public static class SharedCategories
     /// <summary>The row of one service's private reading choice (<see cref="PrivateReadingRowPrefix"/>), as
     /// <c>PrivateState</c> files it.</summary>
     public static string PrivateReadingKey(string profile, string word) => KeyOf(profile, Preferences, PrivateReadingRowPrefix + word);
+
+    /// <summary>A chat preference's key: the digest its <c>ChatPreferences-v1</c> file is named by, a dot and the
+    /// setting's name, so each setting of a chat is a row of its own.</summary>
+    public static string ChatPreferenceKey(string profile, string chatId, string setting) => ChatPreference.KeyOf(profile, chatId) + "." + setting;
 
     /// <summary>The read-here marks' row, as <c>PrivateState</c> files it.</summary>
     public static string ReadHereKey(string profile) => KeyOf(profile, Preferences, ReadHereRow);

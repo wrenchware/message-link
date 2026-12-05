@@ -155,8 +155,8 @@ internal static class StateImportChecks
         for (var i = 1; i <= chats; i++)
         {
             rows.Add(new(DraftKey(profile, "messenger:" + i), Json("{\"Text\":\"DRAFT-SENTINEL-" + i + "\"}")));
-            rows.Add(new(SharedRows.ChatPreferenceKey(profile, "messenger:" + i, "Pinned"), Json("{\"Version\":1,\"Value\":true}")));
-            rows.Add(new(SharedRows.ContactNameKey(profile, "messenger:" + i), Json("\"NAME-SENTINEL-" + i + "\"")));
+            rows.Add(new(SharedCategories.ChatPreferenceKey(profile, "messenger:" + i, "Pinned"), Json("{\"Version\":1,\"Value\":true}")));
+            rows.Add(new(SharedCategories.ContactName.KeyOf(profile, "messenger:" + i), Json("\"NAME-SENTINEL-" + i + "\"")));
         }
         return MoveBundle.Make(localKey, rows);
     }
@@ -279,7 +279,7 @@ internal static class StateImportChecks
         var fourth = await rig.ImportAsync(protocol, untouched, "move-untouched", resume: true);
         Check(fourth.Values == MoveCounts.ValuesDigestOf(untouched.Rows) && fourth.Digest == untouched.Digest, "an untouched subset was not whole");
         // A row that is new to the space is added beside the old ones.
-        var more = MoveBundle.Make(PcKey, [.. bundle.Rows, new MoveRow(SharedRows.ChatPreferenceKey(Profile, "messenger:new", "Muted"), Json("{\"Version\":1,\"Value\":true}"))]);
+        var more = MoveBundle.Make(PcKey, [.. bundle.Rows, new MoveRow(SharedCategories.ChatPreferenceKey(Profile, "messenger:new", "Muted"), Json("{\"Version\":1,\"Value\":true}"))]);
         var added = await rig.ImportAsync(protocol, more, "move-third", resume: true);
         Check(added.Added == 1 && added.Skipped == bundle.Rows.Count, $"{added.Added} added, {added.Skipped} skipped");
         Console.WriteLine("PASS A move adds and never replaces: a row the server changed or ended since stays the server's and makes the move look incomplete (by value and by key), an untouched subset is whole, and a row new to the space is added beside them");
@@ -447,7 +447,7 @@ internal static class StateImportChecks
         const int Count = 2000;
         using var rig = new Rig();
         using var protocol = rig.Start();
-        var rows = Enumerable.Range(0, Count).Select(i => new MoveRow(SharedRows.ChatPreferenceKey(Profile, "messenger:" + i, "Pinned"), Json("{\"Version\":1,\"Value\":true}"))).ToList();
+        var rows = Enumerable.Range(0, Count).Select(i => new MoveRow(SharedCategories.ChatPreferenceKey(Profile, "messenger:" + i, "Pinned"), Json("{\"Version\":1,\"Value\":true}"))).ToList();
         var bundle = MoveBundle.Make(PcKey, rows);
         var result = await rig.ImportAsync(protocol, bundle);
         Check(result.Added == Count && MoveCounts.Same(result.PerKind, bundle.Counts) && result.Digest == bundle.Digest);

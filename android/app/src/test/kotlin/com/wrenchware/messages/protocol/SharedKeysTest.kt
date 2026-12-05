@@ -26,7 +26,7 @@ class SharedKeysTest {
         val profile = SharedKeys.profileOf("sample:local-key")!!
         assertEquals(formatted(MessageDigest.getInstance("SHA-256").digest("desktop:127.0.0.1:23373\nsample:local-key".toByteArray()), true), profile)
         for (id in listOf("messenger:sam", "google-direct:maya", "é ✓ 🎂")) repeat(2) {
-            assertEquals(made(profile, SharedKeys.ChatPreference, id), SharedKeys.keyOf(profile, SharedKeys.ChatPreference, id))
+            assertEquals(made(profile, SharedKeys.ChatPreference.category, id), SharedKeys.ChatPreference.keyOf(profile, id))
             assertEquals(made(profile, SharedKeys.Draft, id), SharedKeys.keyOf(profile, SharedKeys.Draft, id))
         }
         assertNotEquals(SharedKeys.keyOf(profile, SharedKeys.Draft, "messenger:sam"), SharedKeys.keyOf(profile + "\nowner:x", SharedKeys.Draft, "messenger:sam"))

@@ -1153,6 +1153,17 @@ A row's value is the JSON its category's own type writes, not the protocol's: me
 moment is an ISO 8601 string with its offset. A reader passes over a row it can't read and leaves it in place, since
 another device may read it. The tables below give each category's row as it is written today.
 
+A `chatpref` key ends in a dot and the setting it holds: `Pinned`, `Muted`, `MarkedUnread` or `Archived`.
+
+| `chatpref` row | Type | Meaning |
+| --- | --- | --- |
+| `Version` | integer | Always 1. |
+| `Value` | boolean | Whether the setting is on. |
+| `At` | integer | Archived here: when, in Unix milliseconds. Left out otherwise. |
+| `Until` | integer | Muted: when a timed mute ends, in Unix milliseconds. Off: a service's own mute set aside, by when it was seen. Left out otherwise. |
+
+A `name` row is a JSON string, the name itself, trimmed and at most 128 characters.
+
 | `snooze` row | Type | Meaning |
 | --- | --- | --- |
 | `Version` | integer | Always 1; a row of another version isn't read. |

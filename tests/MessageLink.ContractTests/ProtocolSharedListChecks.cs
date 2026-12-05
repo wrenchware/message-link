@@ -258,7 +258,7 @@ internal static class ProtocolSharedListChecks
         // One commit of the server's naming every row, as a snapshot's page does: one event, one apply, one redraw.
         var pinned = JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}");
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
-            [.. chats.Select(chat => new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chat.Id, nameof(ChatSetting.Pinned)), pinned))]));
+            [.. chats.Select(chat => new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, chat.Id, nameof(ChatSetting.Pinned)), pinned))]));
         await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Count) == count, "the burst on B's list");
         // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
@@ -270,7 +270,7 @@ internal static class ProtocolSharedListChecks
         // is one apply. A connection serves the store it was made with, so B reconnects to reach the new one.
         host.Replace();
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
-            [new SharedWrite(SharedRows.ChatPreferenceKey(Profile, chats[7].Id, nameof(ChatSetting.Pinned)), pinned)]));
+            [new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, chats[7].Id, nameof(ChatSetting.Pinned)), pinned)]));
         host.Sever();
         await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
         // Fixed: no signal says the code under test went quiet; the wait is real time.
@@ -530,7 +530,7 @@ internal static class ProtocolSharedListChecks
         order.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
         [
-            new SharedWrite(SharedRows.ChatPreferenceKey(Profile, "messenger:plain", nameof(ChatSetting.Pinned)), JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}")),
+            new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, "messenger:plain", nameof(ChatSetting.Pinned)), JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}")),
             new SharedWrite(orderKey, JsonSerializer.Deserialize<JsonElement>("[\"messenger:plain\"]")),
         ]));
         await Within(order.Reached.Task);

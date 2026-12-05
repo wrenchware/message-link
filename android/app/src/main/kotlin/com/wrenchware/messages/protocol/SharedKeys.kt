@@ -10,6 +10,10 @@ import java.security.MessageDigest
 object SharedKeys {
     /** Remind me later: one row a conversation, {Version, Profile, ChatId, Until} (the PC's SharedRows.Snoozes). */
     val Snooze = SharedCategory("snooze", since = 3)
+    /** One setting of one conversation ({Version, Value, At, Until}), each its own row: see [chatPreferenceKey]. */
+    val ChatPreference = SharedCategory("chatpref", since = 3)
+    /** A name kept for a person or a group, a JSON string (NameRows). */
+    val ContactName = SharedCategory("name", since = 3)
     const val Merges = "merges"
     const val MergesRow = "groups"
     const val Labels = "labels"
@@ -19,8 +23,6 @@ object SharedKeys {
     const val PinnedOrderRow = "pinned-order"
     const val PrivateReadingRowPrefix = "private-reading."
     const val Draft = "draft"
-    const val ChatPreference = "chatpref"
-    const val ContactName = "name"
     /** A message kept to send later, one a row, written by the server alone (ServerScheduledSends). */
     const val Scheduled = "scheduled"
     /** A repeating prompt in a Hermes thread, one a row, written by the server alone (ServerRepeats; protocol 31). */
@@ -41,8 +43,8 @@ object SharedKeys {
     val all: List<SharedCategory> = listOf(
         SharedCategory(Preferences, "quick-replies", since = 2),
         SharedCategory(Preferences, PinnedOrderRow, since = 3),
-        SharedCategory(ChatPreference, since = 3),
-        SharedCategory(ContactName, since = 3),
+        ChatPreference,
+        ContactName,
         Snooze,
         SharedCategory(Merges, MergesRow, since = 5, compareAndSet = true),
         SharedCategory(Labels, LabelsRow, since = 5, compareAndSet = true),
@@ -56,6 +58,9 @@ object SharedKeys {
         SharedCategory("avatar-v2", since = 8),
         SharedCategory(Repeat, since = 31, hostOwned = true),
     )
+
+    /** A chat preference's key: the conversation's key, a dot and the setting's name ("Pinned", "Muted", "MarkedUnread", "Archived"), as the PC keys it. */
+    fun chatPreferenceKey(profile: String, chatId: String, setting: String) = ChatPreference.keyOf(profile, chatId) + "." + setting
 
     fun profileOf(localKey: String?): String? = localKey?.takeIf { it.isNotBlank() }?.let { Hex.upper(sha256("desktop:127.0.0.1:23373\n$it")) }
 

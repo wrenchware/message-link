@@ -175,7 +175,7 @@ internal static class ProtocolWire
             [SharedCategories.Scheduled] = JsonNode.Parse(Written("MessageLink.Server.ServerScheduledSends", scheduled)),
             [SharedCategories.Refused] = JsonNode.Parse(Written("MessageLink.Server.ServerUnsettledSends", refused)),
             [SharedCategories.Snooze.Category] = JsonNode.Parse(SharedRows.Snoozes.Encode(new ChatSnooze("profile-sample", "chat-sample", due))),
-            [SharedCategories.ContactName] = JsonNode.Parse(SharedRows.NameValue("Sample name")),
+            [SharedCategories.ContactName.Category] = JsonNode.Parse(SharedRows.Names.Encode("Sample name")),
             [SharedCategories.Saved] = JsonNode.Parse((byte[])typeof(SavedMessages).GetMethod("Serialize", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [SavedSample()])!),
         };
     }
@@ -198,7 +198,7 @@ internal static class ProtocolWire
         return category switch
         {
             _ when category == SharedCategories.Snooze.Category => SharedRows.Snoozes.Decode(bytes) is not null,
-            SharedCategories.ContactName => SharedRows.ReadName(bytes) is not null,
+            _ when category == SharedCategories.ContactName.Category => SharedRows.Names.Decode(bytes) is not null,
             SharedCategories.Saved => sample["Value"] is { } value && SavedMessages.FromRow((string)SavedKey().Invoke(null,
                 [value["Scope"]?.GetValue<string>(), value["Chat"]?["Id"]?.GetValue<string>(), value["Message"]?["Id"]?.GetValue<string>()])!, bytes) is not null,
             _ => true,
@@ -214,8 +214,8 @@ internal static class ProtocolWire
         return new JsonObject
         {
             [SharedCategories.Snooze.Category] = SharedCategories.Snooze.KeyOf(Profile, "chat-sample"),
-            [SharedCategories.ChatPreference] = SharedRows.ChatPreferenceKey(Profile, "chat-sample", "muted"),
-            [SharedCategories.ContactName] = SharedRows.ContactNameKey(Profile, "person-sample"),
+            [SharedCategories.ChatPreference.Category] = SharedCategories.ChatPreferenceKey(Profile, "chat-sample", "muted"),
+            [SharedCategories.ContactName.Category] = SharedCategories.ContactName.KeyOf(Profile, "person-sample"),
             [SharedCategories.Scheduled] = SharedCategories.KeyOf(Profile, SharedCategories.Scheduled, "host:scheduled:sample"),
             [SharedCategories.Refused] = SharedCategories.KeyOf(Profile, SharedCategories.Refused, "op-sample"),
             [SharedCategories.Merges] = SharedCategories.KeyOf(Profile, SharedCategories.Merges, SharedCategories.MergesRow),

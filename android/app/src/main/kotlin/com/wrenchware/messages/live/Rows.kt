@@ -210,7 +210,7 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
 
     /** A per-conversation setting ("Pinned", "Muted", "MarkedUnread", "Archived"): its row is keyed hash then setting, as the PC keys it. */
     fun preference(chatId: String, setting: String): PreferenceRow? {
-        val key = SharedKeys.keyOf(profile ?: return null, SharedKeys.ChatPreference, chatId) + "." + setting
+        val key = SharedKeys.chatPreferenceKey(profile ?: return null, chatId, setting)
         return rows[key]?.let { runCatching { RowJson.decodeFromJsonElement(PreferenceRow.serializer(), it) }.getOrNull() }
     }
 
@@ -263,7 +263,7 @@ class SharedView(private val rows: Map<String, JsonElement>, private val profile
     }
 
     /** Whether any name was given (NameRows): without one, the list draws each conversation without looking any up. */
-    val hasNames: Boolean by lazy { rows.keys.any { it.startsWith(SharedKeys.ContactName + ":") } }
+    val hasNames: Boolean by lazy { rows.keys.any { SharedKeys.ContactName.holds(it) } }
 
     /** The name given to [id] (NameRows), on any device; null when none was. */
     fun name(id: String): String? = NameRows.nameOf(rows[NameRows.key(profile ?: return null, id)])

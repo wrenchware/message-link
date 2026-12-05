@@ -131,8 +131,8 @@ internal static class AndroidSharedRowsChecks
         Console.WriteLine($"PASS Android rows: a photo chosen on the phone is filed where the PC files it ({photos} conversations), and its row reads as the PC's");
 
         // Names: under the photos' ids (checked above), at the key ReplicaContactNames reads, trimmed as it trims one.
-        Check(rows.GetProperty("nameKey").GetString() == SharedRows.ContactNameKey("0A1B2C", "contact:google voice:p:dad"), "a name's key");
-        Check(SharedRows.ReadName(JsonSerializer.SerializeToUtf8Bytes(rows.GetProperty("nameRow"))) == "Dad's cell", "a name's row");
+        Check(rows.GetProperty("nameKey").GetString() == SharedCategories.ContactName.KeyOf("0A1B2C", "contact:google voice:p:dad"), "a name's key");
+        Check(SharedRows.Names.Decode(JsonSerializer.SerializeToUtf8Bytes(rows.GetProperty("nameRow"))) == "Dad's cell", "a name's row");
         Console.WriteLine("PASS Android rows: a name given on the phone is filed where the PC files it, and its row reads as the PC's");
 
         await StarredOnThePcAsync();

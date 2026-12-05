@@ -352,7 +352,7 @@ object LabelEdits {
 
 /** Per-conversation settings made on a device (LocalChatPreferenceStore, ReplicaRows): last writer wins, one row a setting. */
 object PreferenceRows {
-    fun key(profile: String, chatId: String, setting: String) = SharedKeys.keyOf(profile, SharedKeys.ChatPreference, chatId) + "." + setting
+    fun key(profile: String, chatId: String, setting: String) = SharedKeys.chatPreferenceKey(profile, chatId, setting)
 
     /** On, until [until] (Unix ms) or turned off; [at] for an archive here, so a newer arrival can lift it. */
     fun on(until: Long? = null, at: Long? = null): JsonElement = RowJson.encodeToJsonElement(PreferenceRow.serializer(), PreferenceRow(1, true, at, until))

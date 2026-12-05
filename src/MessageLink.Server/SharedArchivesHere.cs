@@ -25,7 +25,7 @@ internal sealed class SharedArchivesHere(SharedStateStore store)
     /// kept here). Throws when the store cannot be read.</summary>
     public async Task<DateTimeOffset?> ArchivedAtAsync(ChatSummary chat, CancellationToken cancellationToken) =>
         LocalPreferenceChatReader.ArchivesHere(chat.Id) && await store.ProfileAsync(cancellationToken).ConfigureAwait(false) is { } profile
-            ? At((await store.LiveRowAsync(SharedRows.ChatPreferenceKey(profile, chat.Id, Setting), cancellationToken).ConfigureAwait(false)).Value)
+            ? At((await store.LiveRowAsync(SharedCategories.ChatPreferenceKey(profile, chat.Id, Setting), cancellationToken).ConfigureAwait(false)).Value)
             : null;
 
     /// <summary>
@@ -36,7 +36,7 @@ internal sealed class SharedArchivesHere(SharedStateStore store)
     public async Task<bool> ArrivedAsync(ChatSummary chat, ChatMessage newest, CancellationToken cancellationToken)
     {
         if (await store.ProfileAsync(cancellationToken).ConfigureAwait(false) is not { } profile) return false;
-        var key = SharedRows.ChatPreferenceKey(profile, chat.Id, Setting);
+        var key = SharedCategories.ChatPreferenceKey(profile, chat.Id, Setting);
         var (value, rev) = await store.LiveRowAsync(key, cancellationToken).ConfigureAwait(false);
         // As LocalPreferenceChatReader judges it: archived while nothing from someone else is newer than the archive.
         if (At(value) is not { } at || newest.Timestamp <= at) return false;

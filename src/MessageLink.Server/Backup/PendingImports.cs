@@ -216,11 +216,11 @@ internal static class PendingImports
                 if (SharedCategories.Match(key, profile) is { HostOwned: false } && IsJson(value)) rows.Add((key, value));
             foreach (var file in Files(stores.ChatPreferences))
                 if (LocalStateBackup.PreferenceFile.Match(Path.GetFileName(file)) is { Success: true } match)
-                    rows.Add(($"{SharedCategories.ChatPreference}:{match.Groups[1].Value}.{match.Groups[2].Value}", await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)));
+                    rows.Add((SharedCategories.ChatPreference.Prefix + match.Groups[1].Value + "." + match.Groups[2].Value, await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)));
             foreach (var file in Files(stores.ContactNames))
                 if (LocalStateBackup.NameFile.Match(Path.GetFileName(file)) is { Success: true } match)
-                    rows.Add(($"{SharedCategories.ContactName}:{match.Groups[1].Value}",
-                        SharedRows.NameValue(Encoding.UTF8.GetString(await protector.UnprotectAsync(await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))));
+                    rows.Add((SharedCategories.ContactName.Prefix + match.Groups[1].Value,
+                        SharedRows.Names.Encode(Encoding.UTF8.GetString(await protector.UnprotectAsync(await File.ReadAllBytesAsync(file, cancellationToken).ConfigureAwait(false)).ConfigureAwait(false)))));
             return (rows, placed.Refused);
         }
         finally

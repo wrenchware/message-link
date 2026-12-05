@@ -142,8 +142,8 @@ internal static class MlinkSessionChecks
         var until = DateTimeOffset.UtcNow.AddHours(2);
         await host.Store.PutAsync(new StatePutParams(Guid.NewGuid().ToString("N"),
         [
-            new SharedWrite(SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.Muted)), on),
-            new SharedWrite(SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread)), on),
+            new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.Muted)), on),
+            new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread)), on),
             new SharedWrite(SharedCategories.Snooze.KeyOf(Profile, Bea), JsonDocument.Parse(SharedRows.Snoozes.Encode(new ChatSnooze(Profile, Bea, until))).RootElement.Clone()),
         ]));
         await Until(() => session.Conversations.FirstOrDefault(c => c.Id == Bea) is { IsMuted: true, IsMarkedUnread: true, SnoozedUntil: not null },
@@ -155,7 +155,7 @@ internal static class MlinkSessionChecks
     // on other devices.
     private static async Task ReadClearsRowsAsync(MlinkSession session, Host host)
     {
-        var marked = SharedRows.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread));
+        var marked = SharedCategories.ChatPreferenceKey(Profile, Bea, nameof(ChatSetting.MarkedUnread));
         var snooze = SharedCategories.Snooze.KeyOf(Profile, Bea);
         await session.Console.SubmitAsync("/read Bea");
         await Until(async () =>
@@ -333,7 +333,7 @@ internal static class MlinkSessionChecks
     private static async Task SharedRowsAsync(MlinkSession session, Host host)
     {
         await session.Console.SubmitAsync("/mute Alex");
-        var muted = SharedRows.ChatPreferenceKey(Profile, Alex, ChatSetting.Muted.ToString());
+        var muted = SharedCategories.ChatPreferenceKey(Profile, Alex, ChatSetting.Muted.ToString());
         await Until(async () => (await host.RowsAsync()).Any(row => row.Key == muted && !row.Deleted), "the mute row on the server");
 
         await Until(() => session.Host.LabelNames.Contains("Family"), "the server's label reaching the terminal");

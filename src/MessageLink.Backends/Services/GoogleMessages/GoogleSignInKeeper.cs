@@ -44,7 +44,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
     private bool googleRecovering, googleRecoveryDeferred, googleRecoveryStopped;
     private string? googleRecoveryDeferredReason;
     private IGoogleSignInHost host = null!;
-    private Timer? googleEarlyTimer;
+    private ITimer? googleEarlyTimer;
 
     // Whether a dialog is open. A server that is told by its clients (client.state) answers from what they said; the
     // one that hosts the window itself asks the window.
@@ -52,6 +52,10 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
 
     // A renewal is under way: Connection health's restart waits for it rather than racing it.
     public bool Recovering => googleRecovering;
+
+    // Every moment and wait the keeper reads: the age tick, the gate's spacing and deferrals, the pause before the check
+    // after an early renewal, and each attempt's time limit. The checks drive it with a clock of their own.
+    internal TimeProvider Time { get; init; } = TimeProvider.System;
 
     public void Start(IGoogleSignInHost host)
     {
@@ -62,7 +66,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         // A refusal from before this server listened would otherwise wait for Google to say it again, which it does
         // not.
         if (backend.SignInExpired) Refused(backend, EventArgs.Empty);
-        googleEarlyTimer = new(_ => host.Post(CheckGoogleSignInAge), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
+        googleEarlyTimer = Time.CreateTimer(_ => host.Post(CheckGoogleSignInAge), null, TimeSpan.FromSeconds(15), TimeSpan.FromSeconds(15));
     }
 
     public void Dispose()
@@ -77,7 +81,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
     {
         void Reset()
         {
-            googleRecovery.NoteSignedIn(DateTimeOffset.UtcNow); googleRecoveryStopped = false; googleSchedule.SignedIn();
+            googleRecovery.NoteSignedIn(Time.GetUtcNow()); googleRecoveryStopped = false; googleSchedule.SignedIn();
         }
         // The state is the host's thread's, as every other decision here: a host that took a client's sign-in on a
         // request thread (the server) hands it over. Before the keeper is started nothing else touches it, and the
@@ -88,10 +92,10 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
 
     private void Refused(object? sender, EventArgs args) => host.Post(() =>
     {
-        googleRecovery.NoteRefused(DateTimeOffset.UtcNow);
+        googleRecovery.NoteRefused(Time.GetUtcNow());
         // At the two hours of a sign-in the early renewal replaced: renewing early did not help, however this was
         // heard.
-        if (googleSchedule.Refused(DateTimeOffset.UtcNow)) GoogleMessagesLog.Write("browser early=off reason=refused_after_adopt");
+        if (googleSchedule.Refused(Time.GetUtcNow())) GoogleMessagesLog.Write("browser early=off reason=refused_after_adopt");
         googleRecoveryStopped = false;
         _ = RecoverGoogleSignInAsync(backend);
     });
@@ -101,7 +105,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
     {
         // No browser is ever started for a QR pairing: it has no sign-in to renew.
         if (backend.QrSession) return;
-        var (verdict, reason, wait) = googleRecovery.Decide(DateTimeOffset.UtcNow, backend.SignInExpired, googleRecovering, UserBusy, host.Closed);
+        var (verdict, reason, wait) = googleRecovery.Decide(Time.GetUtcNow(), backend.SignInExpired, googleRecovering, UserBusy, host.Closed);
         if (verdict == GoogleRecoveryVerdict.Stop && !googleRecoveryStopped)
         {
             // A profile whose cookies Google keeps refusing must not turn into a loop of invisible browsers.
@@ -120,7 +124,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         }
         googleRecovering = true;
         googleRecoveryDeferredReason = null;
-        googleRecovery.NoteAttempt(DateTimeOffset.UtcNow);
+        googleRecovery.NoteAttempt(Time.GetUtcNow());
         await AttemptGoogleRecoveryAsync(backend, profileId);
         // Still refused after this attempt: the gate allows one more after the spacing, or stops.
         if (!host.Closed) _ = RecoverGoogleSignInAsync(backend);
@@ -138,7 +142,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         try
         {
             GoogleMessagesLog.Write($"browser recovery=starting cause={(Presumed() ? "age" : "refused")}");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2), Time);
             var refreshed = await browser.RefreshAsync(GoogleSignInProfile.MessagesService, profileId, timeout.Token);
             cookies = refreshed.Cookies;
             if (cookies is null)
@@ -171,8 +175,8 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
             if (UserBusy && !host.Closed)
             {
                 GoogleMessagesLog.Write("browser recovery=waiting reason=dialog");
-                var waited = System.Diagnostics.Stopwatch.StartNew();
-                while (UserBusy && !host.Closed && waited.Elapsed < TimeSpan.FromMinutes(2)) await Task.Delay(TimeSpan.FromSeconds(1));
+                var waited = Time.GetTimestamp();
+                while (UserBusy && !host.Closed && Time.GetElapsedTime(waited) < TimeSpan.FromMinutes(2)) await Task.Delay(TimeSpan.FromSeconds(1), Time);
             }
             if (host.Closed) return;
             if (UserBusy || !backend.SignInExpired)
@@ -187,10 +191,10 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
             // The same renewal the dialog's Renew sign-in runs: the saved pairing is kept, only the sign-in is new.
             // Never a new pairing: with nothing saved to renew it fails instead of showing an emoji nobody is looking
             // at.
-            using var signIn = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            using var signIn = new CancellationTokenSource(TimeSpan.FromMinutes(2), Time);
             await backend.SignInAsync(cookies, new Progress<string>(_ => { }), signIn.Token, asNewDevice: false, renewOnly: true);
             if (tokens is GoogleSessionProfile profile) profile.Invalidate();
-            googleRecovery.NoteConnected(DateTimeOffset.UtcNow);
+            googleRecovery.NoteConnected(Time.GetUtcNow());
             GoogleMessagesLog.Write("browser recovery=connected");
             // stopped stays set: the reconnect restarts synchronization, and if it returns early (a connect already
             // running) the finally still does, rather than leaving every realtime feed off. A second start is a no-op.
@@ -232,7 +236,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         if (backend.QrSession) return;
         if (googleRecovering || UserBusy || host.Closed || !backend.CanReceive || backend.SignInExpired || backend.PairingLost) return;
         if (backend.Files.Clock.MadeAt is not { } made) return;
-        var now = DateTimeOffset.UtcNow;
+        var now = Time.GetUtcNow();
         var (check, checkFor, early) = googleSchedule.Tick(now, made);
         if (check) _ = CheckGoogleExpiryAsync(backend, checkFor, (int)(now - checkFor).TotalMinutes);
         else if (early) _ = EarlyGoogleRefreshAsync(backend, made);
@@ -240,7 +244,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
 
     private async Task CheckGoogleExpiryAsync(GoogleMessagesBackend backend, DateTimeOffset checkFor, int ageMinutes)
     {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(90), Time);
         var outcome = await backend.CheckSignInAsync(timeout.Token);
         GoogleMessagesLog.Write($"sign_in check age_min={ageMinutes} outcome={outcome}");
         if (googleSchedule.CheckAnswered(checkFor, outcome)) GoogleMessagesLog.Write("browser early=off reason=refused_at_old_mark");
@@ -261,8 +265,8 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         var holding = true;
         try
         {
-            GoogleMessagesLog.Write($"browser early=starting age_min={backend.Files.Clock.AgeMinutes(DateTimeOffset.UtcNow)?.ToString() ?? "unknown"}");
-            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+            GoogleMessagesLog.Write($"browser early=starting age_min={backend.Files.Clock.AgeMinutes(Time.GetUtcNow())?.ToString() ?? "unknown"}");
+            using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2), Time);
             var refreshed = await browser.RefreshAsync(GoogleSignInProfile.MessagesService, profileId, timeout.Token);
             cookies = refreshed.Cookies;
             if (cookies is null) { GoogleMessagesLog.Write($"browser early=failed reason={refreshed.Reason}"); Ended(refreshed.Reason); return; }
@@ -277,7 +281,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
             if (adopted is null)
             {
                 // Longer than the helper's own 40 s for its check, so the answer always comes and is never unknown.
-                using var adopt = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                using var adopt = new CancellationTokenSource(TimeSpan.FromSeconds(90), Time);
                 adopted = await backend.AdoptCookiesAsync(cookies, adopt.Token);
             }
             GoogleMessagesLog.Write($"browser early=adopt outcome={adopted}");
@@ -290,14 +294,14 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
             // stops.
             var expiry = backend.SignInGeneration;
             googleRecovering = false; holding = false;
-            await Task.Delay(TimeSpan.FromSeconds(15));
+            await Task.Delay(TimeSpan.FromSeconds(15), Time);
             if (host.Closed) return;
             // Refused (and perhaps renewed) meanwhile: that is the answer, and a read now would go to a different
             // helper. Only disconnected (asleep, a reconnect): no answer either way, and nothing is concluded from it.
             var outcome = backend.SignInGeneration != expiry || backend.SignInExpired ? "superseded" : !backend.CanReceive ? "skipped" : null;
             if (outcome is null)
             {
-                using var check = new CancellationTokenSource(TimeSpan.FromSeconds(90));
+                using var check = new CancellationTokenSource(TimeSpan.FromSeconds(90), Time);
                 outcome = await backend.CheckSignInAsync(check.Token);
             }
             GoogleMessagesLog.Write($"browser early=check outcome={outcome}");
@@ -330,7 +334,7 @@ internal sealed class GoogleSignInKeeper(GoogleMessagesBackend backend, IGoogleB
         googleRecoveryDeferred = true;
         if (googleRecoveryDeferredReason != reason) GoogleMessagesLog.Write($"browser recovery=deferred reason={reason} s={(int)wait.TotalSeconds}");
         googleRecoveryDeferredReason = reason;
-        _ = Task.Delay(wait).ContinueWith(_ => host.Post(() =>
+        _ = Task.Delay(wait, Time).ContinueWith(_ => host.Post(() =>
         {
             googleRecoveryDeferred = false;
             if (!host.Closed) _ = RecoverGoogleSignInAsync(backend);

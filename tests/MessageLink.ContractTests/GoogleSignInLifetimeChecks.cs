@@ -3,6 +3,7 @@ using MessageLink.App;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 
 // Google refuses every Google-account sign-in this app makes about two hours after it was made (Google Messages and
 // Google Voice alike, eleven times in a row), and the helper's cookie renewal never moved that clock while its log said
@@ -13,7 +14,7 @@ internal static class GoogleSignInLifetimeChecks
 {
     private static readonly DateTimeOffset At = new(2026, 9, 25, 8, 0, 0, TimeSpan.Zero);
 
-    public static Task RunAsync()
+    public static async Task RunAsync()
     {
         PresumedExpiry();
         HoldGenerations();
@@ -23,12 +24,18 @@ internal static class GoogleSignInLifetimeChecks
         History();
         RefreshReasons();
         Schedule();
-        Wiring();
+        await PresumedBeforeConnectAsync();
+        await RenewingReadsAsync();
+        await MidSessionAsync();
+        await PairingWrittenAsync();
+        await AttemptsCountedAsync();
+        await EarlyRenewalAsync();
+        await SendsAsync();
+        OutsideTheBackend();
         VoiceClock();
         VoiceSchedule();
         VoiceWiring();
-        Console.WriteLine("12 Google sign-in lifetime checks passed.");
-        return Task.CompletedTask;
+        Console.WriteLine("19 Google sign-in lifetime checks passed.");
     }
 
     // Google Voice keeps the time its sign-in was made with the saved session, and moves it only when Google issued a
@@ -327,90 +334,358 @@ internal static class GoogleSignInLifetimeChecks
         Console.WriteLine("PASS Only a sign-in the profile cannot renew stops the silent refresh, and renewing by hand re-arms it");
     }
 
-    // Where it is wired: an old sign-in is refreshed before the connect, a renewal is written before its bookkeeping
-    // and whatever its caller does meanwhile, the invisible refresh never pairs, a send the helper refused is not
-    // "unknown", a second logout marker asks the renewal rather than declaring the pairing lost, and a dead listener
-    // reconnects.
-    private static void Wiring()
+    // A sign-in about as old as Google allows, with a kept profile to refresh it from, is refreshed before any helper
+    // connects with it. Without a profile, or on a browser whose sign-ins outlast that age (the server's own Chrome),
+    // the connect goes ahead.
+    private static async Task PresumedBeforeConnectAsync()
     {
-        var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        var presume = backend.IndexOf("PresumeExpired()) throw GoogleReadFailure.Renewing();", StringComparison.Ordinal);
-        Check(presume > 0 && presume < backend.IndexOf("var owner = await Helper.StartAsync(", StringComparison.Ordinal));
-        Check(backend.Contains("else if (state==\"listen_failed\" && !signIn.SignInExpired && !signIn.PairingLost && Helper.MarkDown(reporter))", StringComparison.Ordinal));
+        foreach (var (kept, beforeConnect, presumed) in new[] { (true, true, true), (false, true, false), (true, false, false) })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync(DateTimeOffset.UtcNow.AddHours(-3));
+            if (kept) await rig.KeepProfileAsync();
+            rig.Browser.RefreshBeforeConnect = beforeConnect;
+            var (refreshing, _) = rig.Browser.Hold();
+            rig.StartKeeper();
+            var failure = await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            var what = $"profile={kept} before_connect={beforeConnect}";
+            if (presumed)
+            {
+                Check(failure is MessageLink.Core.Backend.BackendException { Transient: true } && rig.Helpers.Started.Count == 0, what);
+                await Within(refreshing, "the refresh before the connect");
+            }
+            else Check(failure is null && rig.Calls("connect") == 1 && rig.Browser.Refreshes == 0, what);
+        }
+        Console.WriteLine("PASS An old sign-in with a kept profile is refreshed before any helper connects; without one, or on Chrome, it connects");
+    }
 
-        var authentication = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs");
-        // The new pairing's bookkeeping (which cannot fail it) first, then the durable write, then nothing that can
-        // undo it.
-        var commit = authentication.IndexOf("await CommitSessionAsync(encrypted);", StringComparison.Ordinal);
-        var keep = authentication.IndexOf("if (replaced is not null) await KeepLocalProfileAsync(", StringComparison.Ordinal);
-        Check(keep > 0 && commit > keep && commit < authentication.IndexOf("NoteSignedIn();", StringComparison.Ordinal));
-        Check(authentication.Contains("catch (Exception failure) { GoogleMessagesLog.Write($\"sign_in new_device profile_kept=failed", StringComparison.Ordinal));
-        Check(!authentication.Contains("token.ThrowIfCancellationRequested();", StringComparison.Ordinal));
-        Check(!authentication.Contains("File.WriteAllBytesAsync(GoogleSessionProfile.SessionPath", StringComparison.Ordinal));
-        Check(authentication.Contains("if (renewOnly && fresh) throw", StringComparison.Ordinal));
+    // While the keeper renews, a refused connect and every read after it say that it is renewing, not to go and renew.
+    private static async Task RenewingReadsAsync()
+    {
+        await using var rig = new GoogleAccountRig();
+        await rig.SaveSessionAsync();
+        await rig.KeepProfileAsync();
+        rig.Refuse("connect", "authentication_required");
+        var (refreshing, _) = rig.Browser.Hold();
+        rig.StartKeeper();
+        var renewing = GoogleReadFailure.Renewing().Message;
+        Check(await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync()) is { } connect && connect.Message == renewing, "the refused connect");
+        await Within(refreshing, "the refresh");
+        Check(await GoogleAccountRig.FailureOf(rig.Google.GetAccountsAsync()) is { } read && read.Message == renewing && rig.Calls("connect") == 1, "a read while it renews");
 
-        var session = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Session.cs");
-        Check(System.Text.RegularExpressions.Regex.Matches(session, @"DurableFile\.WriteAsync\(temporary,encrypted\)").Count == 2);
+        // Refused mid-session: the helper says signed_out before it fails the read in flight, and it stays in place while
+        // the keeper renews. Neither that read nor a listener the library then gives up on says the account disconnected
+        // over the held notice.
+        await using var refused = new GoogleAccountRig();
+        await refused.SaveSessionAsync();
+        await refused.KeepProfileAsync();
+        var (renewingMidSession, _) = refused.Browser.Hold();
+        refused.StartKeeper();
+        refused.Listen();
+        await Until(() => refused.Heard(RealtimeKind.Connected).Count == 1, "the connection");
+        refused.Answer("ui.chatList", _ =>
+        {
+            refused.SayConnection("signed_out");
+            return Task.FromException<object?>(new InvalidOperationException("authentication_required"));
+        });
+        Check(await refused.Google.CheckSignInAsync(CancellationToken.None) == "refused", "the refused read");
+        await Within(renewingMidSession, "the refresh after the refused read");
+        refused.SayConnection("listen_failed");
+        // Fixed: an event that should not come has no event to wait for, only time for it to arrive.
+        await Task.Delay(200);
+        Check(refused.Heard(RealtimeKind.Disconnected).Count == 0 && refused.Helpers.Started.Count == 1, "a disconnect said over the held notice");
+        Console.WriteLine("PASS While the sign-in is renewed, the refused connect and every read after it say it is renewing, and nothing says the account disconnected");
+    }
 
-        var recovery = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleSignInKeeper.cs");
-        var host = Source("src/MessageLink.App/MainWindow.GoogleRecovery.cs");
-        // The refusal-driven refresh is the one invisible renewal; the early look takes nothing.
-        Check(System.Text.RegularExpressions.Regex.Matches(recovery, @"asNewDevice: false, renewOnly: true\)").Count == 1);
-        Check(recovery.Contains("backend.SilentRefreshAvailable = () => browser.RefreshBeforeConnect && backend.Files.BrowserProfile.Id is not null;", StringComparison.Ordinal));
-        Check(recovery.Contains("if (refreshed.SignInNeeded) googleRecovery.NoteFailed();", StringComparison.Ordinal));
+    // A listener the library gave up on reconnects; Google's logout marker reconnects once and, said again, is a refused
+    // sign-in for the renewal to look into rather than a pairing declared lost.
+    private static async Task MidSessionAsync()
+    {
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            rig.Listen();
+            await Until(() => rig.Heard(RealtimeKind.Connected).Count == 1, "the connection");
+            rig.SayConnection("listen_failed");
+            await Until(() => rig.Heard(RealtimeKind.Disconnected).Count == 1 && rig.Heard(RealtimeKind.Connected).Count == 2, "the reconnect after a dead listener");
+            Check(rig.Helpers.Started.Count == 2 && !rig.Google.SignInExpired);
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            rig.Listen();
+            await Until(() => rig.Heard(RealtimeKind.Connected).Count == 1, "the connection");
+            rig.SayConnection("logged_out");
+            await Until(() => rig.Heard(RealtimeKind.Connected).Count == 2, "the reconnect after one logout marker");
+            Check(!rig.Google.SignInExpired && !rig.Google.PairingLost, "one logout marker");
+            rig.SayConnection("logged_out");
+            await Until(() => rig.Google.SignInExpired, "the second logout marker");
+            Check(!rig.Google.PairingLost);
+        }
+        Console.WriteLine("PASS A dead listener reconnects; a second logout marker is a refused sign-in, not a lost pairing");
+    }
 
-        var sending = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Sending.cs");
-        var call = sending.IndexOf("try { result = await connection.CallAsync(\"ui.sendText\"", StringComparison.Ordinal);
-        var refused = sending.IndexOf("catch (InvalidOperationException refused)", StringComparison.Ordinal);
-        // Only the call is read as "never sent"; the answer after it keeps the uncertain wording.
-        Check(call > 0 && refused > call && refused < sending.IndexOf("// Durations only", StringComparison.Ordinal));
+    // A pairing or renewal the phone accepted is written whatever happens after the answer (the caller giving up, the
+    // copy of the old pairing failing), and nothing counts it signed in until it is written. A new pairing keeps the old
+    // one beside it. The invisible renewal never pairs: with nothing saved it fails, from the backend or the keeper.
+    private static async Task PairingWrittenAsync()
+    {
+        var cookies = new Dictionary<string, string> { ["__Secure-1PSIDTS"] = "renewed" };
+        object Paired(string device) => new { mobile = new { userID = device, sourceID = "synthetic-account" } };
+        async Task<GoogleAccountRig> ExpiredAsync()
+        {
+            var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            rig.Refuse("connect", "authentication_required");
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            Check(rig.Google.SignInExpired);
+            rig.Accept("connect");
+            return rig;
+        }
 
-        var reconnect = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Reconnect.cs");
-        Check(reconnect.Contains("MarkSignInExpired(\"logged_out_twice\")", StringComparison.Ordinal) && !reconnect.Contains("MarkPairingLost(\"logged_out_twice\")", StringComparison.Ordinal));
-        Check(reconnect.Contains("if (authenticationRequired && signIn.Held(DateTimeOffset.UtcNow)) throw GoogleReadFailure.Renewing();", StringComparison.Ordinal));
+        await using (var rig = await ExpiredAsync())
+        {
+            var before = await File.ReadAllBytesAsync(rig.Google.Files.SessionFile);
+            rig.Answer("pair.finish", () => Paired("synthetic-new-device"));
+            await Within(rig.Google.SignInAsync(cookies, new Progress<string>(), CancellationToken.None, asNewDevice: true));
+            Check((await File.ReadAllBytesAsync(rig.Google.Files.SessionFile + ".previous")).SequenceEqual(before) && (await rig.SavedSessionAsync()).Contains("synthetic-new-device", StringComparison.Ordinal)
+                && !rig.Google.SignInExpired, "a new pairing over a saved one");
+        }
+        await using (var rig = await ExpiredAsync())
+        {
+            Directory.CreateDirectory(rig.Google.Files.SessionFile + ".previous");
+            rig.Answer("pair.finish", () => Paired("synthetic-new-device"));
+            await Within(rig.Google.SignInAsync(cookies, new Progress<string>(), CancellationToken.None, asNewDevice: true));
+            Check((await rig.SavedSessionAsync()).Contains("synthetic-new-device", StringComparison.Ordinal) && !rig.Google.SignInExpired, "the old pairing's copy failing undid the new one");
+        }
+        await using (var rig = await ExpiredAsync())
+        {
+            using var cancel = new CancellationTokenSource();
+            rig.Google.ValidateAccount = (_, _) => { cancel.Cancel(); return Task.CompletedTask; };
+            rig.Answer("reauthenticate", () => Paired("synthetic-renewed-device"));
+            await Within(rig.Google.SignInAsync(cookies, new Progress<string>(), cancel.Token));
+            Check((await rig.SavedSessionAsync()).Contains("synthetic-renewed-device", StringComparison.Ordinal) && !rig.Google.SignInExpired, "a caller giving up after the answer lost the renewal");
+        }
+        await using (var rig = await ExpiredAsync())
+        {
+            rig.Answer("reauthenticate", () => Paired("synthetic-renewed-device"));
+            Exception? failure;
+            using (new FileStream(rig.Google.Files.SessionFile, FileMode.Open, FileAccess.Read, FileShare.Read))
+                failure = await GoogleAccountRig.FailureOf(rig.Google.SignInAsync(cookies, new Progress<string>(), CancellationToken.None));
+            Check(failure is not null && rig.Google.SignInExpired, "a renewal that could not be written counted as signed in");
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            Check(await GoogleAccountRig.FailureOf(rig.Google.SignInAsync(cookies, new Progress<string>(), CancellationToken.None, renewOnly: true))
+                is MessageLink.Core.Backend.BackendException { Failure: MessageLink.Core.Backend.BackendFailure.AuthenticationRequired } && rig.Calls("pair.start") == 0, "an invisible renewal paired");
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Refuse("connect", "authentication_required");
+            var (refreshing, answer) = rig.Browser.Hold();
+            var keeper = rig.StartKeeper();
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            await Within(refreshing, "the refresh");
+            File.Delete(rig.Google.Files.SessionFile);
+            answer.SetResult(GoogleAccountRig.StandInBrowser.Renewed());
+            await Until(() => rig.Host.Resumes == 1 && !keeper.Recovering, "the keeper's renewal");
+            Check(rig.Calls("pair.start") == 0 && rig.Google.SignInExpired, "the keeper's renewal paired");
+        }
+        Console.WriteLine("PASS An accepted pairing is written whatever follows its answer and only then counted; a new one keeps the old beside it; nothing invisible pairs");
+    }
 
-        // The early renewal never stops synchronization or replaces the running helper, so it cannot cost a send: new
-        // cookies go to the helper in place (cookies.replace), and the checks of the sign-in they replaced are kept.
-        var earlyStart = recovery.IndexOf("private async Task EarlyGoogleRefreshAsync", StringComparison.Ordinal);
-        var early = recovery[earlyStart..recovery.IndexOf("private void ReleaseGoogleSignInNotice", earlyStart, StringComparison.Ordinal)];
-        Check(!early.Contains("Sync.StopAsync", StringComparison.Ordinal) && !early.Contains("PauseSyncAsync", StringComparison.Ordinal) && !early.Contains("backend.SignInAsync(", StringComparison.Ordinal));
-        Check(early.Contains("adopted = await backend.AdoptCookiesAsync(cookies, adopt.Token);", StringComparison.Ordinal) &&
-            early.Contains("if (adopted == \"adopted\") googleSchedule.Adopted(made);", StringComparison.Ordinal) &&
-            early.Contains("if (adopted == \"adopted\" && outcome is \"refused\" or \"superseded\") Ended(\"adopted_refused\");", StringComparison.Ordinal) &&
-            recovery.Contains("var (check, checkFor, early) = googleSchedule.Tick(now, made);", StringComparison.Ordinal) &&
-            recovery.Contains("googleSchedule.CheckAnswered(checkFor, outcome)", StringComparison.Ordinal));
-        Check(session.Contains("await connection.CallAsync(\"cookies.replace\", new { cookies }, token);", StringComparison.Ordinal) &&
-            Source("helpers/GoogleMessages/helper/main.go").Contains("case \"cookies.replace\":", StringComparison.Ordinal));
-        // The helper is tried a moment after every look that got new cookies, and the flag the look let go of for that
-        // is not taken back from a renewal the check may have started.
-        Check(early.Contains("outcome = await backend.CheckSignInAsync(check.Token);", StringComparison.Ordinal) && early.Contains("if (holding) googleRecovering = false;", StringComparison.Ordinal) && early.Contains("\"skipped\" : null;", StringComparison.Ordinal));
-        // How long Google set the short-lived cookie to last is logged at every refresh, as minutes or a fixed word.
-        Check(recovery.Contains("browser cookies sidts_lifetime_min={refreshed.SidtsLifetime}", StringComparison.Ordinal));
+    // A refresh that found the sign-in needs the person counts against the next; two such stop the refresh until the person
+    // signs in, while a page that did not load does not. A refresh made only for the sign-in's age, which renewed nothing
+    // or failed for a reason that says nothing about the sign-in, does not count: Google's own refusal right after it is
+    // refreshed at once.
+    private static async Task AttemptsCountedAsync()
+    {
+        foreach (var (reason, counted) in new[] { ("sign_in_needed", true), ("page_failed", false) })
+        {
+            var clock = new ManualClock(DateTimeOffset.UtcNow);
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Browser.Next = () => GoogleAccountRig.StandInBrowser.Failed(reason);
+            rig.Refuse("connect", "authentication_required");
+            rig.StartKeeper(clock);
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            // The age tick, and the spacing's wait for the next refresh.
+            await Until(() => rig.Browser.Refreshes == 1 && clock.Pending == 2, $"{reason}: the first refresh and the wait after it");
+            clock.Advance(GoogleRecoveryGate.Spacing);
+            if (counted)
+            {
+                await Until(() => rig.Browser.Refreshes == 2, $"{reason}: the second refresh");
+                // Fixed: a refresh that should not come has no event to wait for, only time for it to be put off.
+                await Task.Delay(200);
+                clock.Advance(GoogleRecoveryGate.Spacing);
+                await Task.Delay(200);
+                Check(rig.Browser.Refreshes == 2, $"{reason}: refreshes={rig.Browser.Refreshes}");
+            }
+            else
+            {
+                await Until(() => rig.Browser.Refreshes == 2 && clock.Pending == 2, $"{reason}: the second refresh and the wait after it");
+                clock.Advance(GoogleRecoveryGate.Spacing);
+                await Until(() => rig.Browser.Refreshes == 3, $"{reason}: the third refresh");
+            }
+        }
+
+        foreach (var ending in new[] { "same", "page_failed", "renewal_failed" })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync(DateTimeOffset.UtcNow.AddHours(-3));
+            await rig.KeepProfileAsync();
+            rig.Browser.Next = ending switch
+            {
+                "same" => () => GoogleAccountRig.StandInBrowser.Renewed("saved"),
+                "page_failed" => () => GoogleAccountRig.StandInBrowser.Failed("page_failed"),
+                _ => () => GoogleAccountRig.StandInBrowser.Renewed(),
+            };
+            rig.Refuse("reauthenticate", "phone_unavailable");
+            rig.Refuse("connect", "authentication_required");
+            var keeper = rig.StartKeeper();
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            await Until(() => rig.Host.Reloads == 1 && !keeper.Recovering && !rig.Google.SignInExpired, $"{ending}: the presumption let go");
+            Check(rig.Helpers.Started.Count == (ending == "renewal_failed" ? 1 : 0), ending);
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            await Until(() => rig.Browser.Refreshes == 2, $"{ending}: the refresh for Google's own refusal");
+        }
+        Console.WriteLine("PASS A refresh that needs the person counts and two stop it; a page that did not load, or an age refresh that renewed nothing, does not count");
+    }
+
+    // Ten minutes before the two hours, new cookies from the kept profile go to the running helper in place: nothing
+    // pauses, reconnects or pairs, and the helper is read 15 s later. The reads at the two hours of the sign-in it
+    // replaced still happen. If Google refuses right after an adoption, early renewal stops. A refusal the read hears
+    // starts a renewal whose hold the early renewal does not take back. The read at the two hours happens without one.
+    private static async Task EarlyRenewalAsync()
+    {
+        async Task<(GoogleAccountRig Rig, ManualClock Clock, GoogleSignInKeeper Keeper)> ConnectedAsync(TimeSpan age)
+        {
+            var clock = new ManualClock(DateTimeOffset.UtcNow);
+            var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            await Within(rig.Google.DiscoverAsync());
+            await rig.Google.Files.Clock.RecordAsync(clock.GetUtcNow() - age);
+            return (rig, clock, rig.StartKeeper(clock));
+        }
+        var tick = TimeSpan.FromSeconds(15);
+
+        // The keeper lets its flag go just before it starts the 15 s wait: the clock moves on only once that wait is on it,
+        // beside the age timer and the time limit of the refresh.
+        var (adopting, adoptingClock, adoptingKeeper) = await ConnectedAsync(TimeSpan.FromMinutes(111));
+        await using (adopting)
+        {
+            var made = adopting.Google.Files.Clock.MadeAt!.Value;
+            adoptingClock.Advance(tick);
+            await Until(() => adopting.Calls("cookies.replace") == 1 && !adoptingKeeper.Recovering && adoptingClock.Pending == 3, "the adoption");
+            Check(adopting.Host.Pauses == 0 && adopting.Host.Reconnects == 0 && adopting.Calls("reauthenticate") == 0 && adopting.Calls("pair.start") == 0
+                && adopting.Helpers.Started.Count == 1 && adopting.Browser.Refreshes == 1, "the early renewal stopped or replaced something");
+            adoptingClock.Advance(tick);
+            await Until(() => adopting.Calls("ui.chatList") == 2, "the read after the adoption");
+            while (adoptingClock.GetUtcNow() - made < GoogleSignInSchedule.Checks[0]) adoptingClock.Advance(tick);
+            await Until(() => adopting.Calls("ui.chatList") == 3, "the read at the replaced sign-in's two hours");
+            // Refused at the replaced sign-in's second read, past the stretch where any refusal counts as its two
+            // hours: only the read's own answer says the early renewal did not help.
+            var once = 0;
+            adopting.Answer("ui.chatList", _ =>
+            {
+                if (Interlocked.Exchange(ref once, 1) == 1) return Task.FromResult<object?>(Array.Empty<object>());
+                adopting.SayConnection("signed_out");
+                return Task.FromException<object?>(new InvalidOperationException("authentication_required"));
+            });
+            while (adoptingClock.GetUtcNow() - made < GoogleSignInSchedule.Checks[1]) adoptingClock.Advance(tick);
+            await Until(() => adopting.Calls("reauthenticate") == 1 && !adoptingKeeper.Recovering && adopting.Google.CanReceive && !adopting.Google.SignInExpired, "the renewal after the refused read");
+            Check(adopting.Browser.Refreshes == 2);
+            await adopting.Google.Files.Clock.RecordAsync(adoptingClock.GetUtcNow() - TimeSpan.FromMinutes(111));
+            adoptingClock.Advance(tick);
+            // Fixed: an early renewal that should not start has no event to wait for, only time for it to start.
+            await Task.Delay(200);
+            Check(adopting.Browser.Refreshes == 2, $"early renewal went on after Google refused the replaced sign-in at its mark: refreshes={adopting.Browser.Refreshes}");
+        }
+
+        var (refused, refusedClock, refusedKeeper) = await ConnectedAsync(TimeSpan.FromMinutes(111));
+        await using (refused)
+        {
+            refusedClock.Advance(tick);
+            await Until(() => refused.Calls("cookies.replace") == 1 && !refusedKeeper.Recovering && refusedClock.Pending == 3, "the adoption");
+            var once = 0;
+            refused.Answer("ui.chatList", _ =>
+            {
+                if (Interlocked.Exchange(ref once, 1) == 1) return Task.FromResult<object?>(Array.Empty<object>());
+                refused.SayConnection("signed_out");
+                return Task.FromException<object?>(new InvalidOperationException("authentication_required"));
+            });
+            refusedClock.Advance(tick);
+            await Until(() => refused.Host.Reconnects == 1 && !refusedKeeper.Recovering && refused.Google.CanReceive && !refused.Google.SignInExpired, "the renewal after the refusal");
+            Check(refused.Browser.Refreshes == 2);
+            await refused.Google.Files.Clock.RecordAsync(refusedClock.GetUtcNow() - TimeSpan.FromMinutes(111));
+            refusedClock.Advance(tick);
+            // Fixed: an early renewal that should not start has no event to wait for, only time for it to start.
+            await Task.Delay(200);
+            Check(refused.Browser.Refreshes == 2, $"early renewal went on after Google refused an adoption: refreshes={refused.Browser.Refreshes}");
+        }
+
+        var (holding, holdingClock, holdingKeeper) = await ConnectedAsync(TimeSpan.FromMinutes(111));
+        await using (holding)
+        {
+            holdingClock.Advance(tick);
+            await Until(() => holding.Calls("cookies.replace") == 1 && !holdingKeeper.Recovering && holdingClock.Pending == 3, "the adoption");
+            var (renewing, _) = holding.Browser.Hold();
+            holding.SayConnection("signed_out");
+            await Within(renewing, "the renewal after the refusal");
+            holdingClock.Advance(tick);
+            // Fixed: the early renewal's end has no event of its own, only time to run.
+            await Task.Delay(200);
+            Check(holdingKeeper.Recovering, "the early renewal took back the flag of the renewal its check started");
+        }
+
+        var (checking, checkingClock, _) = await ConnectedAsync(GoogleSignInSchedule.Checks[0] + TimeSpan.FromSeconds(10));
+        await using (checking)
+        {
+            checkingClock.Advance(tick);
+            await Until(() => checking.Calls("ui.chatList") == 2, "the read at the two hours");
+            Check(checking.Browser.Refreshes == 0);
+        }
+        Console.WriteLine("PASS Early renewal hands new cookies to the running helper without pausing, reconnecting or pairing, reads it after, keeps the replaced sign-in's reads, stops when Google refuses an adoption, and leaves a renewal's hold alone");
+    }
+
+    // A send the helper refused at the call never went, and says so; an error the helper answers after the call keeps the
+    // uncertain wording.
+    private static async Task SendsAsync()
+    {
+        await using var rig = new GoogleAccountRig();
+        await rig.SaveSessionAsync();
+        await Within(rig.Google.DiscoverAsync());
+        var chat = rig.Google.Models.Qualify("synthetic-chat");
+        rig.Answer("ui.sendPermission", () => new { allowed = true, maxTextLength = 65536 });
+        rig.Refuse("ui.sendText", "send_rejected");
+        Check(await GoogleAccountRig.FailureOf(rig.Google.SendTextAsync(chat, "synthetic")) is MessageLink.Core.Services.SendException { OutcomeUnknown: false }
+            && rig.Calls("ui.sendText") == 1, "a refused send");
+        rig.Answer("ui.sendText", () => new { outcome = "unknown" });
+        Check(await GoogleAccountRig.FailureOf(rig.Google.SendTextAsync(chat, "synthetic")) is MessageLink.Core.Services.SendException { OutcomeUnknown: true }
+            && rig.Calls("ui.sendText") == 2, "an error after the call");
+        Console.WriteLine("PASS A send the helper refused never went and says so; an error after the call is uncertain");
+    }
+
+    // Outside the backend: how long Google set the short-lived cookie to last is put in words; the helper only watches the
+    // cookies Google's answers set and takes new ones in place; the window pairs nothing itself; and while the sign-in is
+    // renewed nobody is sent to Settings.
+    private static void OutsideTheBackend()
+    {
         Check(GoogleRefreshResult.Lifetime(true, 0, At) == "session" && GoogleRefreshResult.Lifetime(false, -1, At) == "session" &&
             GoogleRefreshResult.Lifetime(false, At.AddMinutes(10).ToUnixTimeSeconds() + 1, At) == "10" &&
             GoogleRefreshResult.Lifetime(false, At.AddMinutes(-3).ToUnixTimeSeconds(), At) == "past" &&
             GoogleRefreshResult.Lifetime(false, At.AddYears(40).ToUnixTimeSeconds(), At) == "5256000");
-        // The helper never asks RotateCookies; it only watches and saves what Google's answers set.
         var helperWatch = Source("helpers/GoogleMessages/helper/cookie_watch.go");
         Check(!helperWatch.Contains("net/http", StringComparison.Ordinal) && !File.Exists(Path.Combine(RepositoryRoot(), "helpers/GoogleMessages/helper/cookie_rotation.go")));
-        // A presumed attempt that renewed nothing, or failed for a reason that says nothing about the sign-in, does not
-        // count against the refresh a real refusal will need; it is asked again at each decision.
-        Check(recovery.Contains("else if (Presumed()) googleRecovery.Withdraw();", StringComparison.Ordinal) &&
-            recovery.Contains("if (Presumed() && (await backend.ChangedFromSavedAsync(cookies)).Length == 0)", StringComparison.Ordinal) &&
-            recovery.Contains("if (Presumed()) googleRecovery.Withdraw();\n            else googleRecovery.NoteFailed();", StringComparison.Ordinal));
-        // What the sign-in state says is drawn in one place, from the backend's event, including the Google card's
-        // line, which never clears the account list; a cleared presumption finishes the launch load it interrupted.
-        Check(host.Contains("account.Changed += StateChanged;", StringComparison.Ordinal) &&
-            host.Contains("Connection.ReportStopped(", StringComparison.Ordinal) && recovery.Contains("host.ReloadAfterRelease();", StringComparison.Ordinal));
-        // One read at the two hours, and a refused helper never retries with the refused cookies for hours.
-        Check(recovery.Contains("backend.CheckSignInAsync(", StringComparison.Ordinal) && reconnect.Contains("_ = RetireRefusedHelperAsync();", StringComparison.Ordinal));
-        Check(!sending.Contains("helper!.CallAsync(\"ui.sendText\"", StringComparison.Ordinal) && sending.Contains("outcome=not_sent reason=no_helper", StringComparison.Ordinal));
-
-        // The window pairs nothing itself (the server's page does), so no pairing of its own can be silent.
+        Check(Source("helpers/GoogleMessages/helper/main.go").Contains("case \"cookies.replace\":", StringComparison.Ordinal));
         Check(!File.Exists(Path.Combine(RepositoryRoot(), "src/MessageLink.App/MainWindow.GoogleSignIn.cs")));
         Check(GoogleReadFailure.Renewing().Failure == MessageLink.Core.Backend.BackendFailure.AuthenticationRequired &&
             !GoogleReadFailure.Renewing().Message.Contains("Settings", StringComparison.Ordinal));
-        Console.WriteLine("PASS Refresh before a doomed connect, commit before bookkeeping, no silent pairing, honest send and marker handling");
+        Console.WriteLine("PASS Cookie lifetimes are put in words, the helper takes cookies in place without asking Google, and nothing sends a renewing person to Settings");
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
@@ -422,6 +697,6 @@ internal static class GoogleSignInLifetimeChecks
         throw new DirectoryNotFoundException("Repository root not found.");
     }
 
-    private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
-    { if (!condition) throw new Exception($"Google sign-in lifetime regression at line {line}"); }
+    private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    { if (!condition) throw new Exception($"Google sign-in lifetime regression at line {line}{(what is null ? "" : ": " + what)}"); }
 }

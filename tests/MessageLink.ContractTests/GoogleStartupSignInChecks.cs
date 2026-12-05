@@ -1,6 +1,7 @@
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.Core.Backend;
 using MessageLink.App.Services.Helpers;
+using MessageLink.Core.Services;
 
 // A Google Messages sign-in Google refuses at launch, after hours with the app closed. The refusal comes back from
 // connect as a bare authentication_required; it is the same expiry a refused poll is mid-session (not pairing as a new
@@ -11,17 +12,20 @@ internal static class GoogleStartupSignInChecks
 {
     private static readonly DateTimeOffset At = new(2026, 9, 24, 15, 10, 0, TimeSpan.Zero);
 
-    public static Task RunAsync()
+    public static async Task RunAsync()
     {
         ConnectRefusals();
         RefusedOnce();
+        await RefusedAtConnectAsync();
         NoticeHeld();
         DialogChoices();
         HoldEnds();
         Wording();
-        Wiring();
-        Console.WriteLine("7 Google startup sign-in checks passed.");
-        return Task.CompletedTask;
+        await NoticeReleasedAsync();
+        await RefreshAtLaunchAsync();
+        await AnnouncedAsync();
+        WindowWiring();
+        Console.WriteLine("11 Google startup sign-in checks passed.");
     }
 
     // Only a 401 at connect is the sign-in; a lost pairing is the pairing; nothing else proves either.
@@ -58,19 +62,176 @@ internal static class GoogleStartupSignInChecks
         // Renewing clears it, and the next expiry is said again.
         state.SignedIn();
         Check(!state.SignInExpired && state.Expire(At.AddHours(1), true, out _));
+        Console.WriteLine("PASS The sign-in state expires once per expiry, a lost pairing outranks it, and renewing clears it");
+    }
 
-        var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        Check(backend.Contains("case GoogleConnectRefusal.SignInExpired: MarkSignInExpired(\"connect\"); break;", StringComparison.Ordinal));
-        Check(backend.Contains("case GoogleConnectRefusal.PairingLost: MarkPairingLost(\"connect\");", StringComparison.Ordinal));
-        // A missing session file throws before the helper is started, so it never reaches the refusal mapping.
-        var missing = backend.IndexOf("if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired", StringComparison.Ordinal);
-        Check(missing > 0 && missing < backend.IndexOf("var owner = await Helper.StartAsync(", StringComparison.Ordinal));
-        var reconnect = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Reconnect.cs");
-        var mark = reconnect.IndexOf("private void MarkSignInExpired", StringComparison.Ordinal);
-        var body = reconnect[mark..reconnect.IndexOf("internal bool EndSignInRecovery", mark, StringComparison.Ordinal)];
-        Check(body.Contains("if (!signIn.Expire(", StringComparison.Ordinal) && body.IndexOf("return;", StringComparison.Ordinal) < body.IndexOf("SignInRefused?.Invoke", StringComparison.Ordinal));
-        Check(System.Text.RegularExpressions.Regex.Matches(reconnect, @"SignInRefused\?\.Invoke").Count == 1);
-        Console.WriteLine("PASS A refused sign-in is marked expired and raised once, whoever says it first; a lost pairing or a missing session is not");
+    // A connect Google refuses marks the sign-in expired and wakes the keeper once, whether the connect's own code says it
+    // or the helper said it first; a lost pairing marks the pairing and wakes nothing; and with nothing saved no helper
+    // is started at all.
+    private static async Task RefusedAtConnectAsync()
+    {
+        foreach (var helperSaysFirst in new[] { false, true })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            rig.CountRefusals();
+            rig.Answer("connect", _ =>
+            {
+                if (helperSaysFirst) rig.SayConnection("signed_out");
+                return Task.FromException<object?>(new InvalidOperationException("authentication_required"));
+            });
+            Check(await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync()) is BackendException { Failure: BackendFailure.AuthenticationRequired });
+            Check(rig.Google.SignInExpired && !rig.Google.PairingLost && rig.Refusals == 1, $"helper first={helperSaysFirst}: refusals={rig.Refusals}");
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            rig.CountRefusals();
+            rig.Refuse("connect", "pairing_lost");
+            Check(await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync()) is BackendException { Failure: BackendFailure.AuthenticationRequired });
+            Check(rig.Google.PairingLost && !rig.Google.SignInExpired && rig.Refusals == 0, "a lost pairing at connect");
+            // Nothing connects again until it is paired again, and a refusal Google says after it changes nothing.
+            Check(await GoogleAccountRig.FailureOf(rig.Google.GetAccountsAsync()) is BackendException && rig.Helpers.Started.Count == 1);
+            rig.SayConnection("signed_out");
+            Check(!rig.Google.SignInExpired && rig.Refusals == 0);
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            rig.CountRefusals();
+            Check(await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync()) is BackendException { Failure: BackendFailure.Unavailable });
+            Check(rig.Helpers.Started.Count == 0 && !rig.Google.SignInExpired && rig.Refusals == 0, "a missing session reached a helper");
+        }
+        Console.WriteLine("PASS A refused connect is marked expired and raised once, whoever says it first; a lost pairing is not, and a missing session starts no helper");
+    }
+
+    // Every way the keeper's refresh cannot help gives the held notice at once, saying that renewing is enough: no kept
+    // profile, a browser that wants the person, a renewal Google refuses, and a refusal soon after a refresh that
+    // worked, whose next refresh must wait out the spacing. The helper Google refused is ended rather than left retrying.
+    private static async Task NoticeReleasedAsync()
+    {
+        foreach (var way in new[] { "no_profile", "sign_in_needed", "renewal_refused" })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            if (way != "no_profile") await rig.KeepProfileAsync();
+            if (way == "sign_in_needed") rig.Browser.Next = () => GoogleAccountRig.StandInBrowser.Failed("sign_in_needed");
+            if (way == "renewal_refused") rig.Refuse("reauthenticate", "authentication_required");
+            rig.Refuse("connect", "authentication_required");
+            rig.StartKeeper();
+            rig.Listen();
+            var notice = await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired), heard => heard.Count > 0, $"the notice after {way}");
+            Check(notice.All(change => change.SignInOnly) && !rig.Google.SignInHeld && rig.Google.SignInExpired, way);
+            Check(rig.Browser.Refreshes == (way == "no_profile" ? 0 : 1), $"{way}: refreshes={rig.Browser.Refreshes}");
+            await Until(() => rig.Helpers.Started[0].HasExited, $"{way}: the refused helper's end");
+        }
+
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            var renewed = 0;
+            rig.Answer("reauthenticate", () => { Interlocked.Exchange(ref renewed, 1); return GoogleAccountRig.Session; });
+            rig.Answer("connect", _ => Volatile.Read(ref renewed) == 1 ? Task.FromResult<object?>(new { }) : Task.FromException<object?>(new InvalidOperationException("authentication_required")));
+            rig.StartKeeper();
+            rig.Listen();
+            await Until(() => rig.Calls("reauthenticate") == 1 && rig.Google.CanReceive && rig.Heard(RealtimeKind.Connected).Count > 0, "the first renewal's reconnect");
+            Check(rig.Heard(RealtimeKind.AuthenticationRequired).Count == 0, "the notice was given while the first refresh could still renew");
+            rig.SayConnection("signed_out");
+            var notice = await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired), heard => heard.Count > 0, "the notice of a refusal inside the spacing");
+            Check(notice.All(change => change.SignInOnly) && rig.Browser.Refreshes == 1 && !rig.Google.SignInHeld, $"refreshes={rig.Browser.Refreshes}");
+        }
+        Console.WriteLine("PASS The held notice is given, as renew rather than pair, whenever the refresh cannot help: no profile, a browser that wants the person, a refused renewal, or the spacing after one that worked; the refused helper is ended");
+    }
+
+    // A refresh at launch waits for the launch's own load before it stops synchronization, renews rather than pairs, and
+    // reconnects afterwards unless the host closed meanwhile; a keeper started after Google refused renews at once; and a
+    // renewal that finds the pairing gone marks it lost, which the notice says.
+    private static async Task RefreshAtLaunchAsync()
+    {
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Refuse("connect", "authentication_required");
+            var launch = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            rig.Host.StartupLoad = launch.Task;
+            rig.StartKeeper();
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            await Until(() => rig.Browser.Refreshes == 1, "the refresh");
+            // Fixed: waiting for the launch has no event of its own, only time for the renewal not to start.
+            await Task.Delay(200);
+            Check(rig.Host.Pauses == 0 && rig.Calls("reauthenticate") == 0, "the refresh stopped synchronization before the launch's load ended");
+            rig.Accept("connect");
+            launch.SetResult();
+            await Until(() => rig.Host.Reconnects == 1 && rig.Host.Resumes == 1, "the renewal's reconnect");
+            Check(rig.Host.Pauses == 1 && rig.Calls("reauthenticate") == 1 && rig.Calls("pair.start") == 0 && !rig.Google.SignInExpired && rig.Google.CanReceive);
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Refuse("connect", "authentication_required");
+            var (renewing, renew) = rig.Hold("reauthenticate");
+            var keeper = rig.StartKeeper();
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            await Within(renewing, "the renewal");
+            rig.Host.Closed = true;
+            renew.SetResult();
+            await Until(() => !keeper.Recovering, "the renewal's end");
+            Check(rig.Host.Reconnects == 0 && rig.Host.Resumes == 0 && rig.Calls("reauthenticate") == 1, "a closed host was reconnected");
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Refuse("connect", "authentication_required");
+            await GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+            Check(rig.Google.SignInExpired && !rig.Google.SignInHeld);
+            rig.StartKeeper();
+            await Until(() => rig.Browser.Refreshes == 1, "a refresh for the refusal from before the keeper listened");
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            await rig.KeepProfileAsync();
+            rig.Refuse("connect", "authentication_required");
+            rig.Refuse("reauthenticate", "pairing_lost");
+            rig.StartKeeper();
+            rig.Listen();
+            await Until(() => rig.Google.PairingLost && rig.Heard(RealtimeKind.AuthenticationRequired).Count > 0, "the lost pairing's notice");
+            Check(!rig.Google.SignInExpired && rig.Heard(RealtimeKind.AuthenticationRequired).All(change => !change.SignInOnly) && rig.Host.Reloads == 0);
+        }
+        Console.WriteLine("PASS A refresh at launch waits for launch, renews rather than pairs and reconnects unless the host closed; a refusal from before the keeper listened is renewed; a renewal that finds the pairing gone marks it lost");
+    }
+
+    // With nothing to renew it, the realtime loop says a refusal once per run however often it tries, and a new run says
+    // it again; Google refusing mid-session is said at once. Each says that renewing is enough.
+    private static async Task AnnouncedAsync()
+    {
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            rig.Refuse("connect", "authentication_required");
+            rig.Listen();
+            await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired).Count == 1, "the first run's notice");
+            // Fixed: the loop's later passes have no event of their own, only time to run (one every 50 ms here).
+            await Task.Delay(300);
+            Check(rig.Heard(RealtimeKind.AuthenticationRequired).Count == 1, "said more than once in one run");
+            await rig.StopListeningAsync();
+            rig.Listen();
+            await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired).Count == 2, "the next run's notice");
+            Check(rig.Heard(RealtimeKind.AuthenticationRequired).All(change => change.SignInOnly) && rig.Heard(RealtimeKind.Disconnected).Count == 0);
+        }
+        await using (var rig = new GoogleAccountRig())
+        {
+            await rig.SaveSessionAsync();
+            rig.Listen();
+            await Until(() => rig.Heard(RealtimeKind.Connected).Count == 1, "the connection");
+            rig.SayConnection("signed_out");
+            await Until(() => rig.Heard(RealtimeKind.AuthenticationRequired).Count > 0, "the mid-session notice");
+            Check(rig.Heard(RealtimeKind.AuthenticationRequired).All(change => change.SignInOnly) && rig.Heard(RealtimeKind.Disconnected).Count == 0);
+        }
+        Console.WriteLine("PASS A refusal nothing can renew is said once per run of the realtime loop and again by the next, at once mid-session, each as renew rather than pair");
     }
 
     // Nothing says "renew" while the refresh may still make it unnecessary; once it cannot, it is said once per run of
@@ -150,36 +311,16 @@ internal static class GoogleStartupSignInChecks
         Console.WriteLine("PASS An expired sign-in is told to renew it; a pairing that is needed says so; both point to the server's page");
     }
 
-    // The window releases the hold on every path where no refresh is about to run, waits for the launch's own load
-    // before stopping synchronization, and a successful refresh leaves the screen as it was.
-    private static void Wiring()
+    // The window keeps no renewal of its own: the server's keeper renews, and the window draws every change of the
+    // sign-in state from one event.
+    private static void WindowWiring()
     {
-        var recovery = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleSignInKeeper.cs");
         var host = Source("src/MessageLink.App/MainWindow.GoogleRecovery.cs");
-        Check(recovery.Contains("if (GoogleRecoveryGate.EndsNoticeHold(verdict, reason)) ReleaseGoogleSignInNotice(backend, reason);", StringComparison.Ordinal));
-        Check(recovery.Contains("ReleaseGoogleSignInNotice(backend, \"no_profile\");", StringComparison.Ordinal));
-        Check(System.Text.RegularExpressions.Regex.Matches(recovery, "ReleaseGoogleSignInNotice\\(backend, \"failed\"\\);").Count == 2);
-        Check(recovery.IndexOf("await host.StartupLoad;", StringComparison.Ordinal) is > 0 and var wait && wait < recovery.IndexOf("await host.PauseSyncAsync();", StringComparison.Ordinal));
-        // Only Google Messages reconnects after a refresh: a Messenger or Instagram restore launch gave up on is left
-        // alone.
-        Check(recovery.Contains("if (!host.Closed) await host.ReconnectAsync();", StringComparison.Ordinal));
-        // The window keeps no renewal of its own: the server's keeper renews, and the window only draws the state.
         Check(!host.Contains("IGoogleSignInHost", StringComparison.Ordinal) && !host.Contains("GoogleSignInKeeper", StringComparison.Ordinal));
-        // A renewal that finds the pairing gone ends the hold itself; the window draws every such change from one
-        // event.
-        Check(recovery.Contains("var released = backend.EndSignInRecovery(reason);", StringComparison.Ordinal) &&
-            host.Contains("private void ShowGoogleSignInState(IGoogleMessagesAccount account)", StringComparison.Ordinal));
-        Check(recovery.Contains("if (backend.SignInExpired) Refused(backend, EventArgs.Empty);", StringComparison.Ordinal));
-        var authentication = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Authentication.cs");
-        Check(authentication.Contains("if (renewing && ex.Message == \"pairing_lost\") MarkPairingLost(\"renew\");", StringComparison.Ordinal));
-        var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        Check(backend.Contains("if (signIn.Announce(DateTimeOffset.UtcNow))", StringComparison.Ordinal) && backend.Contains("signIn.ResetAnnouncement();", StringComparison.Ordinal));
-        Check(backend.Contains("if (!signIn.SignInExpired) Publish(new(RealtimeKind.Disconnected));", StringComparison.Ordinal));
-        // Every "sign in" notice says whether renewing is enough, so the chat console words it as the banner does.
-        var reconnect = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Reconnect.cs");
-        Check(backend.Contains("new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired)", StringComparison.Ordinal) &&
-            System.Text.RegularExpressions.Regex.Matches(reconnect, "new\\(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired\\)").Count == 2);
-        Console.WriteLine("PASS The window gives the held notice on every path without a refresh coming, a refresh at launch waits for launch and reconnects only Google, and a renewal that finds the pairing gone marks it lost");
+        Check(host.Contains("private void ShowGoogleSignInState(IGoogleMessagesAccount account)", StringComparison.Ordinal));
+        // It listens for every change of the account's state, and a refused or lost sign-in stops its status line.
+        Check(host.Contains("account.Changed += StateChanged;", StringComparison.Ordinal) && host.Contains("Connection.ReportStopped(", StringComparison.Ordinal));
+        Console.WriteLine("PASS The window renews nothing itself and draws the sign-in state from one event");
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
@@ -191,6 +332,6 @@ internal static class GoogleStartupSignInChecks
         throw new DirectoryNotFoundException("Repository root not found.");
     }
 
-    private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
-    { if (!condition) throw new Exception($"Google startup sign-in regression at line {line}"); }
+    private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    { if (!condition) throw new Exception($"Google startup sign-in regression at line {line}{(what is null ? "" : ": " + what)}"); }
 }

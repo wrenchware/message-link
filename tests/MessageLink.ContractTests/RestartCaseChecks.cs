@@ -26,6 +26,7 @@ internal static class RestartCaseChecks
         await MessengerNeverTurnsOnEncryptedAsync();
         await GoogleOutOfDateHelperAsync();
         await ServerRestarterRoutesAsync();
+        await KeeperRenewalRefusesRestartAsync();
         await Until(() => HelperConnection.LiveCount == live, "the checks' helpers closing");
         Console.WriteLine("PASS The restart case checks leave no helper they started running");
     }
@@ -307,6 +308,45 @@ internal static class RestartCaseChecks
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
         Console.WriteLine("PASS The server's restart reaches each scope's own helper, with the caller's sign-in refusing every service's but Google's");
+    }
+
+    // Connection health's Restart for Google Messages waits for the account keeper's own renewal, which the backend has
+    // no word of: the early one, ten minutes before the two hours, while nothing has been refused. The caller is not
+    // signing in. Once the renewal ends the restart may run.
+    private static async Task KeeperRenewalRefusesRestartAsync()
+    {
+        await using var rig = new GoogleAccountRig();
+        await rig.SaveSessionAsync();
+        await rig.KeepProfileAsync();
+        await Within(rig.Google.DiscoverAsync());
+        var clock = new ManualClock(DateTimeOffset.UtcNow);
+        await rig.Google.Files.Clock.RecordAsync(clock.GetUtcNow() - TimeSpan.FromMinutes(111));
+        var (refreshing, answer) = rig.Browser.Hold();
+        var keeper = rig.StartKeeper(clock);
+        var root = Path.Combine(rig.Root, "pool");
+        Directory.CreateDirectory(root);
+        var protector = new StateImportChecks.Protector();
+        var slot = new ProviderAccountSlot(null, root);
+        var state = new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector);
+        var disk = new MessageLink.Storage.MediaDiskCache(Path.Combine(root, "media.db"), protector);
+        await using var messenger = new MessengerBackend(protector, slot);
+        await using var instagram = new InstagramBackend(protector, new Present(), accountSlot: slot);
+        var browser = new VoiceAccountsRig.VoiceBrowser();
+        await using var pool = new ProviderAccounts(protector, new Present(), browser, state, disk, rig.Google, new(rig.Google, rig.Google.Files, disk), keeper, messenger, instagram, root);
+        await pool.LoadAsync();
+        await using var voice = new GoogleVoiceAccounts(browser, protector);
+        var server = new ServerHelperRestarter(pool, voice, _ => { });
+
+        clock.Advance(TimeSpan.FromSeconds(15));
+        await Within(refreshing, "the early renewal");
+        Check(keeper.Recovering && rig.Google.RestartRefusal() is null, "the backend already refuses a restart during the early renewal");
+        var during = await Within(server.RestartAsync("google-direct:", signingIn: false, force: false, settle: true));
+        Check(during is { Outcome: "refused", Code: "signing_in" }, $"during the keeper's renewal: {during.Outcome}/{during.Code}");
+        answer.SetResult(GoogleAccountRig.StandInBrowser.Renewed("saved"));
+        await Until(() => !keeper.Recovering, "the early renewal's end");
+        var after = await Within(server.RestartAsync("google-direct:", signingIn: false, force: false, settle: true));
+        Check(after is { Outcome: "settled" }, $"after the keeper's renewal: {after.Outcome}/{after.Code}");
+        Console.WriteLine("PASS Google's restart is refused while the account keeper renews, though the caller is not signing in, and runs once it ends");
     }
 
     private static async Task<Exception?> Throws(Task task)

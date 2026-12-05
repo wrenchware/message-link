@@ -97,30 +97,55 @@ internal static class FirstRunChecks
         }
         Check(paired.Runs >= 1);
 
-        // Expected means paired, and nothing else: the list and the realtime feed ask the same question.
-        var router = Source("src/MessageLink.Backends/Services/Messenger/MessagingRouter.cs");
-        Check(router.Contains("internal static bool GoogleMessagesExpected => GoogleSessionProfile.HasSavedSession;", StringComparison.Ordinal) &&
-            router.Contains("var expected = GoogleMessagesExpected;", StringComparison.Ordinal) && !router.Contains("otherNetworks", StringComparison.Ordinal));
+        // Expected means paired, and nothing else: with no pairing saved here the list never reads Google Messages, and
+        // with one it does, connected or not.
+        var legacy = GoogleSessionProfile.SessionPath;
+        var before = File.Exists(legacy) ? await File.ReadAllBytesAsync(legacy) : null;
+        try
+        {
+            if (before is not null) File.Delete(legacy);
+            await using var idle = new TestKit.IdleBackends();
+            var router = new MessagingRouter(idle.Owners());
+            var unpaired = await router.GetChatsAsync();
+            Directory.CreateDirectory(Path.GetDirectoryName(legacy)!);
+            await File.WriteAllBytesAsync(legacy, [1]);
+            var pairedList = await router.GetChatsAsync();
+            Check(unpaired.UnavailableScopes?.Contains(ServiceTags.GoogleMessages.Prefix) != true && pairedList.UnavailableScopes?.Contains(ServiceTags.GoogleMessages.Prefix) == true,
+                "the list read Google Messages without a pairing, or skipped it with one");
+        }
+        finally
+        {
+            if (before is null) File.Delete(legacy); else await File.WriteAllBytesAsync(legacy, before);
+        }
         // The servers' Google feed runs only when it is expected (asked of the composed servers,
         // ServerCompositionChecks); the app composes no provider feed of its own.
         Check(!Source("src/MessageLink.App/App.Protocol.cs").Contains("GoogleMessagesExpected", StringComparison.Ordinal));
-        // Not set up is decided before anything is logged as an attempt, is said once, and is not an authorization
-        // failure.
-        var backend = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        var connect = backend.IndexOf("private async Task<HelperConnection> ConnectAsync(CancellationToken token)", StringComparison.Ordinal);
-        var skip = backend.IndexOf("ThrowIfNotSetUp();", connect, StringComparison.Ordinal);
-        Check(connect > 0 && skip > connect && skip < backend.IndexOf("ThrowIfNotConnectable();", connect, StringComparison.Ordinal) &&
-            skip < backend.IndexOf("GoogleMessagesLog.Write($\"connect starting", connect, StringComparison.Ordinal));
-        var run = backend.IndexOf("public async Task RunAsync(", StringComparison.Ordinal);
-        var quiet = backend.IndexOf("if (NeverPaired)", run, StringComparison.Ordinal);
-        Check(run > 0 && quiet > run && quiet < backend.IndexOf("await ConnectAsync(cancellationToken);", run, StringComparison.Ordinal) &&
-            backend.Contains("GoogleMessagesLog.Write(\"realtime skipped reason=not_paired\")", StringComparison.Ordinal));
-        var reconnect = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.Reconnect.cs");
-        var guard = reconnect[reconnect.IndexOf("private void ThrowIfNotSetUp()", StringComparison.Ordinal)..reconnect.IndexOf("private void NoteConnectFailed()", StringComparison.Ordinal)];
-        Check(guard.Contains("if (signingIn || !NeverPaired) return;", StringComparison.Ordinal) &&
-            guard.Contains("if (Interlocked.Exchange(ref notPairedConnectLogged, 1) == 0) GoogleMessagesLog.Write(\"connect skipped reason=not_paired\");", StringComparison.Ordinal) &&
-            guard.Contains("throw new BackendException(BackendFailure.Unavailable, Sentence.Of(NotSetUp));", StringComparison.Ordinal) &&
-            !guard.Contains("AuthenticationRequired", StringComparison.Ordinal) && !guard.Contains("NoteConnectFailed", StringComparison.Ordinal));
+        // Not set up: nothing is attempted or started, it is not an authorization failure, and nothing is held against
+        // the pairing that follows.
+        await using (var rig = new GoogleAccountRig())
+        {
+            for (var asked = 0; asked < 2; asked++)
+                Check(await GoogleAccountRig.FailureOf(rig.Google.GetAccountsAsync()) is BackendException { Failure: BackendFailure.Unavailable } failure
+                    && failure.Message.Contains("isn't set up", StringComparison.Ordinal), "a connect with nothing paired");
+            Check(rig.Helpers.Started.Count == 0);
+            // While the first pairing runs, a connect waits for it rather than calling the account not set up.
+            var (finishing, finish) = rig.Hold("pair.finish");
+            var pairing = rig.Google.SignInAsync(new Dictionary<string, string> { ["__Secure-1PSIDTS"] = "synthetic" }, new Progress<string>(), CancellationToken.None);
+            await Within(finishing, "the first pairing");
+            Check(await GoogleAccountRig.FailureOf(rig.Google.GetAccountsAsync()) is BackendException { Failure: BackendFailure.NotReady }, "a connect during the first pairing");
+            finish.SetResult();
+            await Within(pairing, "the first pairing's end");
+            await Within(rig.Google.GetAccountsAsync(), "the connect once paired");
+        }
+        // Its realtime loop, should it run, starts nothing and says nothing.
+        await using (var rig = new GoogleAccountRig())
+        {
+            rig.Listen();
+            // Fixed: a loop that should stay quiet has no event to wait for, only time to say something.
+            await Task.Delay(200);
+            Check(rig.Helpers.Started.Count == 0 && rig.Heard(RealtimeKind.Disconnected).Count == 0 && rig.Heard(RealtimeKind.AuthenticationRequired).Count == 0,
+                "the realtime loop of a Google Messages never paired tried or said something");
+        }
         Console.WriteLine("PASS First run: a Google Messages never paired is not set up: never connected, retried, announced or read for the list; a paired one is still heard");
     }
 
@@ -223,8 +248,8 @@ internal static class FirstRunChecks
             if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
         throw new DirectoryNotFoundException("Repository root not found.");
     }
-    private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
-    { if (!condition) throw new Exception($"First-run regression at FirstRunChecks.cs:{line}"); }
+    private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
+    { if (!condition) throw new Exception($"First-run regression at FirstRunChecks.cs:{line}{(what is null ? "" : " " + what)}"); }
 
     private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
     private sealed class Feed : IRealtimeFeed

@@ -54,7 +54,13 @@ internal static class HelperRecoveryChecks
         await using var rig = new Rig(HelperRecoveryPolicy.Instagram);
         var helper = await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromSeconds(30));
-        rig.Recorded.Resume = _ => Task.FromResult<HelperResumed>(new HelperResumed.Failed("network"));
+        // Each attempt puts a helper in place and lets it go again, as a sign-in that fails after starting its helper
+        // does: its own helper is no newer start to stand aside for.
+        rig.Recorded.Resume = async _ =>
+        {
+            Check(rig.Slot.Release(await rig.StartAsync()));
+            return new HelperResumed.Failed("network");
+        };
         rig.Kill();
         var stopped = await rig.NoteAsync<Note.Stopped>();
         Check(stopped.Helper == helper && stopped.Reached && stopped.Uptime == TimeSpan.FromSeconds(30) && stopped.Declined is null);
@@ -95,11 +101,13 @@ internal static class HelperRecoveryChecks
         await rig.StartAsync();
         rig.Kill();
         Check((await rig.NoteAsync<Note.Stopped>(4)) is { Reached: false, Declined: HelperRecovery.NeverReady });
+        // Refused after two ready minutes: the refusal gives nothing back.
         await rig.ReadyAsync();
+        rig.Clock.Advance(TimeSpan.FromMinutes(2) + TimeSpan.FromSeconds(1));
         rig.Recorded.Refusal = "checkpoint_required";
         rig.Kill();
         Check((await rig.NoteAsync<Note.Stopped>(5)).Declined == HelperRecovery.Refused && rig.Slot.Recovery.Used == 1);
-        Console.WriteLine("PASS Instagram's recovery: 3, 6 and 9 s apart until connected, gave up with its last code, declined when spent, never-ready or refused, back after 2 ready minutes");
+        Console.WriteLine("PASS Instagram's recovery: 3, 6 and 9 s apart until connected, gave up with its last code, declined when spent, never-ready or refused, back after 2 ready minutes unless refused");
     }
 
     // One attempt for each stop, a helper that never became ready included; one that fails waits for the next stop and
@@ -306,6 +314,9 @@ internal static class HelperRecoveryChecks
         public async Task<T> NoteAsync<T>(int nth = 1) where T : Note
         {
             await Until(() => Recorded.Of<T>().Length >= nth, typeof(T).Name);
+            // A pause is told before its timer is set, on the thread that took the stop: the clock moves only once the
+            // timer is there to move.
+            if (typeof(T) == typeof(Note.Waiting)) await Until(() => Clock.Pending > 0, "the pause's timer");
             return Recorded.Of<T>()[nth - 1];
         }
 

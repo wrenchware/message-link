@@ -186,7 +186,7 @@ internal sealed class HelperRecovery
     public bool Begin(string reason)
     {
         if (service is not { } heard || policy is null) return false;
-        var declined = Decide(stop: false, reached: false, out var attempt);
+        var declined = Decide(stop: false, reached: false, TimeSpan.Zero, out var attempt);
         if (declined is not null)
         {
             heard.Heard(new HelperRecoveryNote.NotBegun(declined, reason));
@@ -246,25 +246,26 @@ internal sealed class HelperRecovery
         var at = ready;
         var reached = at is not null && ReferenceEquals(at.Helper, stopped);
         var uptime = reached ? Clock.GetUtcNow() - at!.At : TimeSpan.Zero;
-        // A helper that ran properly for a while and then stopped is an accident, and gives the budget back. One that
-        // dies soon after every connection is a loop, and the budget holds across it.
-        if (reached && rules.GivenBackAfter is { } after && uptime > after) lock (budget) StartOver();
-        var declined = Decide(stop: true, reached, out var attempt);
+        var declined = Decide(stop: true, reached, uptime, out var attempt);
         heard.Heard(new HelperRecoveryNote.Stopped(stopped, uptime, reached, declined));
         if (declined is not null) heard.Heard(new HelperRecoveryNote.NotBegun(declined, StopReason));
         else Start(heard, new(StopReason), adoption, attempt);
     }
 
     // Why no recovery begins, in this order, or null with its first attempt taken.
-    private string? Decide(bool stop, bool reached, out int attempt)
+    private string? Decide(bool stop, bool reached, TimeSpan uptime, out int attempt)
     {
         attempt = 0;
         var rules = policy!;
         if (rules.Tries == HelperRecoveryTries.OnNextRead) return NextRead;
         if (slot.IsClosing) return HelperSlot.Closing;
         if (stop && !reached && !rules.RecoversUnready) return NeverReady;
-        if (slot.IsReady) return Connected;
         if (service!.NeedsUser() is not null) return Refused;
+        // A helper that ran properly for a while and then stopped is an accident, and gives the budget back. One that
+        // dies soon after every connection is a loop, and the budget holds across it. A stop while closing, or of a
+        // session only the user can bring back, gives nothing back.
+        if (reached && rules.GivenBackAfter is { } after && uptime > after) lock (budget) StartOver();
+        if (slot.IsReady) return Connected;
         if (rules.OneAtATime && !TryOwn()) return HelperSlot.Reconnecting;
         if ((attempt = Take(1)) == 0)
         {
@@ -303,6 +304,8 @@ internal sealed class HelperRecovery
                     case HelperResumed.InPlace: heard.Heard(new HelperRecoveryNote.StoodAside(run, attempt)); return;
                     case HelperResumed.Closed: heard.Heard(new HelperRecoveryNote.Gone(run, attempt)); return;
                     case HelperResumed.Failed failed:
+                        // A helper this attempt put in place and let go again is its own, not a newer start's.
+                        baseline = slot.Adoptions;
                         heard.Heard(new HelperRecoveryNote.Failed(run, attempt, failed.Code));
                         if (failed.Then is { } then) await then();
                         if (rules.Tries == HelperRecoveryTries.OncePerStop) return;

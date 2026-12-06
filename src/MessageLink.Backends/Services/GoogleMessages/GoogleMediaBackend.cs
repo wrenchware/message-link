@@ -7,11 +7,15 @@ namespace MessageLink.App.Services.GoogleMessages;
 
 internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, [Microsoft.Extensions.DependencyInjection.FromKeyedServices(BackendServices.ServerTokensKey)] IAccessTokenStore tokens,MessageLink.Storage.MediaDiskCache disk) : IMediaReader, IAttachmentBackend
 {
-    private const int Limit = 50 * 1024 * 1024, Chunk = 256 * 1024;
+    private const int Limit = 50 * 1024 * 1024;
     // What may be received and opened: the largest Google Messages sends, and the helper's own downloadLimit, so a
     // video over 50 MB opens when the server, with no copy of its own, has to fetch it. Sending stays at Limit.
     internal const int DownloadLimit = 100 * 1024 * 1024;
-    private readonly SemaphoreSlim transfers = new(1);
+    // The helper answers "pending" while the phone produces a full-size file, so a download is bounded in all. A photo
+    // sent from this PC can read back as zero bytes a minute after sending; cached as the photo, its tile and viewer
+    // would fail on it from then on, so an empty answer is "not yet" and the next read asks Google again.
+    private static readonly HelperMediaRules Rules = new(256 * 1024, DownloadLimit, Limit, EmptyMedia.NotYet, TimeSpan.FromSeconds(135));
+    private readonly HelperMediaTransfer transfers = new(Rules);
     private readonly SemaphoreSlim downloadSlots = new(4);
     private readonly SemaphoreSlim previewDownloadSlots = new(2);
     private readonly Dictionary<string, byte[]> images = [];
@@ -105,82 +109,48 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
         Func<CancellationToken,Task<bool>> relearn,CancellationToken token,bool thumbnail=false)
     {
         if(!(attachment.Id?.StartsWith("google-media:",StringComparison.Ordinal)==true) || attachment.Size>DownloadLimit) throw new BackendException(BackendFailure.Unsupported,$"This attachment is unavailable or exceeds the 100 MB limit.");
-        var offset=0;
-        var began=DateTimeOffset.UtcNow;
-        TimeSpan? ready=null;
-        var deadline=DateTimeOffset.UtcNow.AddSeconds(135);
-        var relearned=false;
-        do
-        {
-            if(DateTimeOffset.UtcNow>=deadline) throw new BackendException(BackendFailure.Unavailable,$"This attachment is taking too long to download. Try again shortly.");
-            System.Text.Json.JsonElement response;
-            try { response=await read(new {id=attachment.Id![13..],offset,thumbnail},token); }
-            // The helper holds an attachment's reference only from handing its message out in this run, so after a
-            // restart or its map's clear-out an old photo or video answers media_unavailable (a video sent before the
-            // server existed). It is re-learned once from the saved message it came from, then read once more; a second
-            // miss, or one with nothing saved, is the answer.
-            catch(InvalidOperationException unavailable) when(unavailable.Message=="media_unavailable" && offset==0 && !relearned)
-            {
-                relearned=true;
-                if(!await relearn(token)) throw;
-                continue;
-            }
-            if(response.TryGetProperty("pending",out var pending) && pending.GetBoolean())
-            { await Task.Delay(500,token); continue; }
-            ready ??= DateTimeOffset.UtcNow-began;
-            var total=response.GetProperty("total").GetInt32();
-            // A photo sent from this PC can read back as zero bytes a minute after sending; cached as the photo, its
-            // tile and viewer would fail on it from then on. Nothing is cached from this, so the next read asks Google
-            // again.
-            if(total==0) throw new BackendException(BackendFailure.Unavailable,$"This attachment came back empty. Try again shortly.");
-            var next=response.GetProperty("next").GetInt32();
-            var bytes=response.GetProperty("data").GetBytesFromBase64();
-            if(total<0 || total>DownloadLimit || bytes.Length>Chunk || next!=offset+bytes.Length || next>total || (bytes.Length==0 && offset!=total)) throw new IOException("Invalid media chunk.");
-            await destination.WriteAsync(bytes,token);
-            offset=next;
-            if(offset==total) return ready ?? TimeSpan.Zero;
-        } while(true);
+        var id=attachment.Id![13..];
+        // The helper holds an attachment's reference only from handing its message out in this run, so after a
+        // restart or its map's clear-out an old photo or video answers media_unavailable (a video sent before the
+        // server existed). It is re-learned once from the saved message it came from, then read once more; a second
+        // miss, or one with nothing saved, is the answer.
+        return await HelperMediaTransfer.ReadAsync(Rules,(_,parameters,t)=>read(parameters,t),offset=>new {id,offset,thumbnail},destination,token,
+            (failure,t)=>failure is InvalidOperationException { Message: "media_unavailable" } ? relearn(t) : Task.FromResult(false));
     }
     public async Task<SendReceipt> SendAsync(string chatId,AttachmentFile file,CancellationToken cancellationToken=default,string? caption=null)
     {
         await backend.ThrowIfRenumberedAsync();
         var permission=await GetFilePermissionAsync(chatId,file,cancellationToken);
         if(!permission.Allowed || caption is not null && !TextLimit.Fits(caption,TextLimit.Default)) throw new SendException(false,permission.Allowed?Sentence.Of("Caption is too long."):permission.Reason);
-        await transfers.WaitAsync(cancellationToken);
         var submitted=false;
         var began=System.Diagnostics.Stopwatch.GetTimestamp(); TimeSpan? staged=null; var outcome="failed before submitting";
         try
         {
-            await using var stream=await file.OpenRead(cancellationToken);
-            var buffer=new byte[Chunk]; var offset=0;
-            int count;
-            while((count=await stream.ReadAsync(buffer,cancellationToken))>0)
+            return await transfers.SendAsync(backend.MediaCallAsync,[HelperMediaFile.Of(file)],async token =>
             {
-                if(offset+count>Limit || offset+count>file.Length) throw new IOException("File changed or too large.");
-                var ack=await backend.MediaCallAsync("ui.mediaStage",new {offset,data=Convert.ToBase64String(buffer,0,count)},cancellationToken);
-                offset+=count;
-                if(ack.GetProperty("next").GetInt32()!=offset) throw new IOException("Upload offset mismatch.");
-            }
-            if(offset!=file.Length) throw new IOException("File changed.");
-            cancellationToken.ThrowIfCancellationRequested();
-            staged=System.Diagnostics.Stopwatch.GetElapsedTime(began);
-            backend.ThrowIfGoneFromList(chatId);
-            submitted=true; outcome="outcome unknown";
-            var result=await backend.MediaCallAsync("ui.sendMedia",new {chatId=backend.Models.Native(chatId),name=Path.GetFileName(file.Name),mime=file.MimeType,text=caption ?? ""},cancellationToken);
-            outcome=result.GetProperty("outcome").GetString() ?? outcome;
-            // The helper call itself is logged as ok whatever Google answered (operation=send_media): this line says
-            // what the answer was.
-            if(outcome!="pending") GoogleMessagesLog.Write($"send media chat={GoogleMessagesLog.Tag(chatId)} outcome={(outcome is "rejected" or "unknown" ? outcome : "other")}{GoogleMessagesBackend.RefusalStatus(result)}{GoogleMessagesBackend.SendErrorClass(result)}");
-            if(outcome=="rejected") throw new SendException(false,backend.NotDefaultSmsRefusal(result) ?? Sentence.Of("Google Messages couldn't send this attachment. Carrier size or format limits may apply."));
-            if(outcome=="unknown") throw new SendException(true,$"Attachment outcome is unknown. Check the conversation before sending again.");
-            var txn=result.GetProperty("pendingId").GetString();
-            if(string.IsNullOrWhiteSpace(txn)) throw new IOException("Missing attachment transaction.");
-            return new(chatId,backend.Models.PendingPrefix+txn);
+                staged=System.Diagnostics.Stopwatch.GetElapsedTime(began);
+                backend.ThrowIfGoneFromList(chatId);
+                submitted=true; outcome="outcome unknown";
+                var result=await backend.MediaCallAsync("ui.sendMedia",new {chatId=backend.Models.Native(chatId),name=Path.GetFileName(file.Name),mime=file.MimeType,text=caption ?? ""},token);
+                outcome=result.GetProperty("outcome").GetString() ?? outcome;
+                // The helper call itself is logged as ok whatever Google answered (operation=send_media): this line says
+                // what the answer was.
+                if(outcome!="pending") GoogleMessagesLog.Write($"send media chat={GoogleMessagesLog.Tag(chatId)} outcome={(outcome is "rejected" or "unknown" ? outcome : "other")}{GoogleMessagesBackend.RefusalStatus(result)}{GoogleMessagesBackend.SendErrorClass(result)}");
+                if(outcome=="rejected") throw new SendException(false,backend.NotDefaultSmsRefusal(result) ?? Sentence.Of("Google Messages couldn't send this attachment. Carrier size or format limits may apply."));
+                if(outcome=="unknown") throw new SendException(true,$"Attachment outcome is unknown. Check the conversation before sending again.");
+                var txn=result.GetProperty("pendingId").GetString();
+                if(string.IsNullOrWhiteSpace(txn)) throw new IOException("Missing attachment transaction.");
+                return new SendReceipt(chatId,backend.Models.PendingPrefix+txn);
+            },cancellationToken);
         }
         catch(SendException) {throw;}
+        // Cancelled before the send began, as every service's file send is: nothing was sent.
+        catch(OperationCanceledException) when(!submitted) {throw;}
+        // Until the send began nothing was sent, whatever failed (HelperStageException).
+        catch(Exception) when(!submitted) {throw new SendException(false,Sentence.Of("Couldn't prepare this file. It was not sent."));}
         // The helper refuses a send only before it reaches the phone (send.go), as it does a text.
-        catch(Exception failure) when(submitted && HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,backend.NotSent(HelperFailure.Code(failure)));}
-        catch(Exception) {throw new SendException(submitted,submitted?Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."):Sentence.Of("Couldn't prepare this file. It was not sent."));}
-        finally {transfers.Release(); RecordUpload(file.MimeType,file.Length,staged,System.Diagnostics.Stopwatch.GetElapsedTime(began),outcome);}
+        catch(Exception failure) when(HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,backend.NotSent(HelperFailure.Code(failure)));}
+        catch(Exception) {throw new SendException(true,Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."));}
+        finally {RecordUpload(file.MimeType,file.Length,staged,System.Diagnostics.Stopwatch.GetElapsedTime(began),outcome);}
     }
 }

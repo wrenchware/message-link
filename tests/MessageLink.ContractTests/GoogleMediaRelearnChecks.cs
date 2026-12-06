@@ -20,6 +20,7 @@ internal static class GoogleMediaRelearnChecks
         await SavedSourceAsync();
         await RelearnAsksOnlyWithARecordAsync();
         await DownloadRelearnsOnceAsync();
+        await DownloadRefusesAChangedSizeAsync();
     }
 
     private static GoogleMedia Video(string id) => new(id, "clip.mp4", "video/mp4", 1000, 640, 480);
@@ -176,6 +177,21 @@ internal static class GoogleMediaRelearnChecks
             (_, _) => Task.FromResult(empty), _ => Task.FromResult(false), CancellationToken.None));
         Check(failure is BackendException { Failure: BackendFailure.Unavailable });
         Console.WriteLine("PASS A forgotten Google photo or video is re-learned once and read again; nothing else re-learns");
+    }
+
+    // A file whose size changes partway would be stitched together from two downloads, so it is refused, as every
+    // other service's is.
+    private static async Task DownloadRefusesAChangedSizeAsync()
+    {
+        var attachment = new MessageAttachment("photo.jpg", "image", "image/jpeg", 3, false, false, false, "google-media:photo-id");
+        JsonElement Chunk(byte[] data, int total, int next) => JsonSerializer.SerializeToElement(new { data = Convert.ToBase64String(data), total, next });
+        JsonElement[] answers = [Chunk([1], 3, 1), Chunk([2, 3], 4, 3), Chunk([4], 4, 4)];
+        var reads = 0;
+        using var into = new MemoryStream();
+        var failure = await Catch(() => GoogleMediaBackend.DownloadAsync(attachment, into,
+            (_, _) => Task.FromResult(answers[Math.Min(reads++, answers.Length - 1)]), _ => Task.FromResult(false), CancellationToken.None));
+        Check(failure is IOException { Message: "Invalid media chunk." } && reads == 2);
+        Console.WriteLine("PASS A Google photo whose size changes partway through its download is refused");
     }
 
     private static async Task<Exception?> Catch(Func<Task> run)

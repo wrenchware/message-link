@@ -40,6 +40,7 @@ internal static class HelperFailure
     {
         HelperErrorException reply => reply.Outcome,
         HelperTransportException transport => transport.Outcome,
+        HelperStageException => HelperOutcome.Unwritten,
         _ => HelperOutcome.Unknown,
     };
 

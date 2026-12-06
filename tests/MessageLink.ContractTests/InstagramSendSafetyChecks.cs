@@ -6,19 +6,16 @@ using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 using MessageLink.Protocol;
 
-// Three ways Instagram's writes could reach the wrong place or twice, none of which may be tried against the real
-// account: a file sent while another is being staged, a first message offered again after it was sent, and a reaction,
-// edit or removal reported as refused when it may have gone. A fake helper with the real one's single staging buffer
-// stands in for the process; nothing here starts a helper or contacts Instagram.
+// Two ways Instagram's writes could reach the wrong place or twice, none of which may be tried against the real
+// account: a first message offered again after it was sent, and a reaction, edit or removal reported as refused when it
+// may have gone. A file sent while another is being staged is every service's, so HelperMediaTransferChecks has it.
+// Nothing here starts a helper or contacts Instagram.
 internal static class InstagramSendSafetyChecks
 {
     private const string Account = "instagram:acct";
 
     public static async Task RunAsync()
     {
-        await ConcurrentFilesAsync();
-        await TurnIsGivenBackAsync();
-        await EveryStagingCallerUsesTheTurnAsync();
         await FirstMessageIsNeverOfferedTwiceAsync();
         await GroupIsNeverCreatedTwiceAsync();
         DoneCrossesTheProtocol();
@@ -26,122 +23,7 @@ internal static class InstagramSendSafetyChecks
         await ChangesReachTheViewModelAsync();
     }
 
-    // ---- 1. Files
-    // ------------------------------------------------------------------------------------------------------
-
-    // The helper's staging as sendmedia.go has it: one buffer, reset by a chunk at offset zero, consumed by the send.
-    private sealed class FakeHelper
-    {
-        private readonly object gate = new();
-        private byte[] upload = [];
-        public List<(string Chat, byte[] Bytes)> Sent { get; } = [];
-        public Func<string, Task>? Pause { get; set; }
-
-        public async Task<JsonElement> CallAsync(string method, object parameters, CancellationToken token)
-        {
-            // Every call yields, so two unserialised transfers would interleave here as they would across the pipe.
-            await Task.Delay(1, token);
-            if (Pause is { } pause) await pause(method);
-            var json = JsonSerializer.SerializeToElement(parameters);
-            lock (gate)
-            {
-                if (method == "ui.mediaStage")
-                {
-                    var offset = json.GetProperty("offset").GetInt32();
-                    if (offset == 0) upload = [];
-                    if (offset != upload.Length) throw new InvalidOperationException("invalid_params");
-                    upload = [.. upload, .. json.GetProperty("data").GetBytesFromBase64()];
-                    return JsonSerializer.SerializeToElement(new { next = upload.Length });
-                }
-                var file = upload;
-                upload = [];
-                if (file.Length == 0) throw new InvalidOperationException("no_media_staged");
-                Sent.Add((json.GetProperty("chatId").GetString()!, file));
-                return JsonSerializer.SerializeToElement(new { id = "m" + Sent.Count });
-            }
-        }
-    }
-
-    private static byte[] Bytes(byte fill, int length) => Enumerable.Repeat(fill, length).ToArray();
-
-    private static Task<JsonElement> Transfer(SemaphoreSlim turn, FakeHelper helper, string chat, byte[] bytes, CancellationToken token = default) =>
-        InstagramMediaTransfer.RunAsync(turn, helper.CallAsync, new MemoryStream(bytes), 1000, new { chatId = chat, name = "f", mime = "image/png", voice = false }, token);
-
-    private static async Task ConcurrentFilesAsync()
-    {
-        // Without a shared turn the fake does what the real helper would: one file is sent holding the other's bytes.
-        // If this control passed with the turn in place the check below would prove nothing.
-        var unguarded = new FakeHelper();
-        var sizes = new[] { 5000, 3000, 7000, 2500 };
-        var tasks = sizes.Select((size, index) => Transfer(new SemaphoreSlim(1, 1), unguarded, "chat" + index, Bytes((byte)(index + 1), size)));
-        var mixed = false;
-        try { await Task.WhenAll(tasks.ToArray()); } catch (InvalidOperationException) { mixed = true; }
-        mixed |= unguarded.Sent.Any(sent => { var index = int.Parse(sent.Chat[4..]); return sent.Bytes.Length != sizes[index] || sent.Bytes.Any(value => value != index + 1); });
-        Check(mixed);
-
-        var turn = new SemaphoreSlim(1, 1);
-        var helper = new FakeHelper();
-        await Task.WhenAll(sizes.Select((size, index) => Transfer(turn, helper, "chat" + index, Bytes((byte)(index + 1), size))));
-        Check(helper.Sent.Count == sizes.Length);
-        for (var index = 0; index < sizes.Length; index++)
-        {
-            var sent = helper.Sent.Single(item => item.Chat == "chat" + index);
-            Check(sent.Bytes.Length == sizes[index] && sent.Bytes.All(value => value == index + 1));
-        }
-        Console.WriteLine("PASS Concurrent Instagram file sends each deliver their own bytes to their own conversation (and the same fake mixes them up without the turn)");
-    }
-
-    private static async Task TurnIsGivenBackAsync()
-    {
-        var turn = new SemaphoreSlim(1, 1);
-        var helper = new FakeHelper();
-
-        // A failure while staging or sending gives the turn back, so the next file is not stuck behind it.
-        var fail = true;
-        helper.Pause = method => fail && method == "ui.sendMedia" ? throw new InvalidOperationException("upload_failed") : Task.CompletedTask;
-        try { await Transfer(turn, helper, "a", Bytes(1, 10)); throw new Exception("expected a failure"); } catch (InvalidOperationException) { }
-        Check(turn.CurrentCount == 1);
-        fail = false;
-        await Transfer(turn, helper, "b", Bytes(2, 10));
-        Check(helper.Sent.Single() is { Chat: "b" } only && only.Bytes.All(value => value == 2));
-
-        // An empty file is refused before anything is sent, and also gives the turn back.
-        try { await Transfer(turn, helper, "c", []); throw new Exception("expected a refusal"); } catch (MessageLink.Core.Backend.BackendException) { }
-        Check(turn.CurrentCount == 1 && helper.Sent.Count == 1);
-
-        // A transfer cancelled while it waits never starts and never takes the turn.
-        var gate = new TaskCompletionSource();
-        helper.Pause = method => method == "ui.mediaStage" ? gate.Task : Task.CompletedTask;
-        var holder = Transfer(turn, helper, "d", Bytes(4, 10));
-        while (turn.CurrentCount != 0) await Task.Yield();
-        using var cancel = new CancellationTokenSource();
-        var waiting = Transfer(turn, helper, "e", Bytes(5, 10), cancel.Token);
-        cancel.Cancel();
-        try { await waiting; throw new Exception("expected a cancellation"); } catch (OperationCanceledException) { }
-        gate.SetResult();
-        await holder;
-        Check(turn.CurrentCount == 1 && helper.Sent.Select(item => item.Chat).SequenceEqual(["b", "d"]));
-        Console.WriteLine("PASS A failed, refused or cancelled file transfer gives the turn back and a waiting one that is cancelled never starts");
-    }
-
-    private static Task EveryStagingCallerUsesTheTurnAsync()
-    {
-        // The app stages in exactly one place, and the backend reaches it only through the turn. A second caller of
-        // ui.mediaStage or ui.sendMedia would be a path the lock does not cover.
-        var folder = Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Instagram");
-        var callers = Directory.EnumerateFiles(folder, "*.cs")
-            .Where(path => File.ReadAllText(path).Contains("\"ui.mediaStage\"", StringComparison.Ordinal) || File.ReadAllText(path).Contains("\"ui.sendMedia\"", StringComparison.Ordinal))
-            .Select(Path.GetFileName).ToArray();
-        Check(callers.SequenceEqual(["InstagramMediaTransfer.cs"]));
-        var backend = File.ReadAllText(Path.Combine(folder, "InstagramBackend.cs"));
-        Check(backend.Contains("InstagramMediaTransfer.RunAsync(mediaTurn", StringComparison.Ordinal));
-        // Voice notes and every other attachment arrive through SendAsync(AttachmentFile); Instagram has no batch send.
-        Check(!File.ReadAllText(Path.Combine(folder, "InstagramBackend.cs")).Contains("IAttachmentBatchBackend", StringComparison.Ordinal));
-        Console.WriteLine("PASS Instagram stages and sends a file in one place, and the backend reaches it only through the shared turn");
-        return Task.CompletedTask;
-    }
-
-    // ---- 2. First message and group
+    // ---- 1. First message and group
     // -------------------------------------------------------------------------------------
 
     private const string SentSentence = "Your message was sent. Instagram has not described the new conversation yet — refresh Instagram and it will appear.";
@@ -253,7 +135,7 @@ internal static class InstagramSendSafetyChecks
         Console.WriteLine("PASS A sent-but-not-shown refusal keeps its Done flag across the protocol and ordinary refusals do not write it");
     }
 
-    // ---- 3. Changes
+    // ---- 2. Changes
     // -----------------------------------------------------------------------------------------------------
 
     private static readonly InstagramRefusal.MessageChange[] Kinds = [InstagramRefusal.MessageChange.Reaction, InstagramRefusal.MessageChange.Edit, InstagramRefusal.MessageChange.Unsend];

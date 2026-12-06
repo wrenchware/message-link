@@ -221,7 +221,7 @@ internal static class InstagramNewestReadsChecks
         var backend = Read("InstagramBackend.cs");
         Check(backend.Contains("await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)", StringComparison.Ordinal), "newest reads bypass the sharing");
         Check(backend.Split("finally { Announced(chatId); }").Length - 1 == 5, "a send, reply, file, change or mark-read does not announce its conversation");
-        foreach (var method in new[] { "\"ui.sendText\", new", "InstagramMediaTransfer.RunAsync(", "parameters(known.NativeChat(chatId))", "\"ui.markRead\"" })
+        foreach (var method in new[] { "\"ui.sendText\", new", "media.SendAsync(", "parameters(known.NativeChat(chatId))", "\"ui.markRead\"" })
         {
             var at = backend.IndexOf(method, StringComparison.Ordinal);
             Check(at > 0 && backend.IndexOf("finally { Announced(chatId); }", at, StringComparison.Ordinal) is var announced and > 0

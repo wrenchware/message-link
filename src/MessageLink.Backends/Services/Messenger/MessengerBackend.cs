@@ -17,8 +17,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     public static bool HasSavedSession => File.Exists(SessionPath);
     public static bool EncryptedEnabled => File.Exists(ProviderAccountSlot.Legacy.PathFor("Messenger", "encrypted.on"));
     private const string NotYet = "Sending files to Messenger is not available yet.";
-    private const int Chunk = 192 * 1024;
     private const int Limit = 25 * 1024 * 1024;
+    private static readonly HelperMediaRules MediaRules = new(192 * 1024, Limit, Limit, EmptyMedia.File);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     // The helper calls go to now, as the slot holds it.
     private HelperConnection? helper => Helper.Current;
@@ -873,23 +873,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         if (!IsConnected || helper is not { } started)
             throw NotConnected($"Connect Messenger in Settings to load this media.");
         var id = Models.NativeMedia(attachment);
-        var offset = 0;
-        var size = -1;
-        while (true)
-        {
-            var response = await started.CallAsync("ui.mediaRead", new { id, offset, avatar = attachment.Id is null }, cancellationToken);
-            var total = response.GetProperty("total").GetInt32();
-            var next = response.GetProperty("next").GetInt32();
-            var bytes = response.GetProperty("data").GetBytesFromBase64();
-            // The size must not change between chunks: a transfer whose source was fetched again half way through
-            // would otherwise be stitched together from two different downloads.
-            if (size < 0) size = total;
-            if (total < 0 || total > Limit || total != size || bytes.Length > Chunk || next != offset + bytes.Length || next > total)
-                throw new IOException("Invalid media chunk.");
-            await destination.WriteAsync(bytes, cancellationToken);
-            offset = next;
-            if (offset >= total) return;
-        }
+        var avatar = attachment.Id is null;
+        await HelperMediaTransfer.ReadAsync(MediaRules, (method, parameters, token) => started.CallAsync(method, parameters, token),
+            offset => new { id, offset, avatar }, destination, cancellationToken);
     }
 
     // Text messages. A send whose outcome the helper could not confirm is reported as unknown, never retried: the
@@ -1144,7 +1130,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Attachments. Facebook takes the file first and gives it a number, and the message then names that number, so
     // the bytes go over the pipe a chunk at a time before anything is sent. An encrypted conversation uploads them
     // itself instead, which the helper decides; both are the same call from here.
-    private readonly SemaphoreSlim transfers = new(1);
+    private readonly HelperMediaTransfer transfers = new(MediaRules);
 
     private SendPermission FilePermission(string chatId)
     {
@@ -1172,6 +1158,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         files.All(file => file.MimeType.StartsWith("image/", StringComparison.OrdinalIgnoreCase) &&
             !file.MimeType.Equals("image/gif", StringComparison.OrdinalIgnoreCase)) && FilePermission(chatId).Allowed;
 
+    // A set is staged file by file into the helper's batch, the first chunk of the first file emptying it, and the
+    // batch is discarded once the send is answered or has failed.
+    private static readonly HelperMediaTransfer.Stage BatchStage = (index, offset, data) =>
+        ("ui.mediaBatchStage", new { index, offset, reset = index == 0 && offset == 0, data });
+
     public async Task<SendReceipt> SendBatchAsync(string chatId, IReadOnlyList<AttachmentFile> files, CancellationToken cancellationToken = default)
     {
         if (!CanSendBatch(chatId, files)) throw new SendException(false, $"Messenger can group two to ten still photos at a time.");
@@ -1182,58 +1173,41 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send photos.");
         ThrowIfRestarting();
-        await transfers.WaitAsync(cancellationToken).ConfigureAwait(false);
-        var submitted = false;
         try
         {
-            for (var index = 0; index < files.Count; index++)
+            return await transfers.SendAsync((method, parameters, token) => started.CallAsync(method, parameters, token),
+                files.Select(HelperMediaFile.Of).ToArray(), async token =>
             {
-                var file = files[index];
-                await using var stream = await file.OpenRead(cancellationToken).ConfigureAwait(false);
-                var buffer = new byte[Chunk];
-                var offset = 0;
-                int count;
-                while ((count = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
+                MessengerLog.Write($"sendMediaBatch chat={MessengerLog.Tag(chatId)} count={files.Count} bytes={files.Sum(file => file.Length)}");
+                var result = await started.CallAsync("ui.sendMediaBatch", new
                 {
-                    if (offset + count > Limit || offset + count > file.Length) throw new IOException("File changed or too large.");
-                    var ack = await started.CallAsync("ui.mediaBatchStage", new
-                    {
-                        index,
-                        offset,
-                        reset = index == 0 && offset == 0,
-                        data = Convert.ToBase64String(buffer, 0, count),
-                    }, cancellationToken).ConfigureAwait(false);
-                    offset += count;
-                    if (ack.GetProperty("next").GetInt32() != offset) throw new IOException("Upload offset mismatch.");
-                }
-                if (offset == 0 || offset != file.Length) throw new IOException("File changed.");
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            submitted = true;
-            MessengerLog.Write($"sendMediaBatch chat={MessengerLog.Tag(chatId)} count={files.Count} bytes={files.Sum(file => file.Length)}");
-            var result = await started.CallAsync("ui.sendMediaBatch", new
+                    chatId = Models.Native(chatId),
+                    files = files.Select(file => new { name = Path.GetFileName(file.Name), mime = file.MimeType }).ToArray(),
+                }, token);
+                var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
+                if (outcome != "accepted") throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
+                var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
+                if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
+                MessengerLog.Write($"sendMediaBatch accepted message={MessengerLog.Tag(id)} count={files.Count}");
+                var ids = result.TryGetProperty("ids", out var batchIds) && batchIds.ValueKind == JsonValueKind.Array
+                    ? batchIds.EnumerateArray().Select(value => value.GetString()).OfType<string>()
+                        .Where(value => !string.IsNullOrWhiteSpace(value)).Select(Models.Qualify).ToArray() : null;
+                if (ids is not null && (ids.Length != files.Count || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length))
+                    throw new SendException(true, $"Messenger did not confirm every photo in the set. Check the conversation before sending it again.");
+                return new SendReceipt(chatId, Models.Qualify(id), ids);
+            }, cancellationToken, BatchStage, async () =>
             {
-                chatId = Models.Native(chatId),
-                files = files.Select(file => new { name = Path.GetFileName(file.Name), mime = file.MimeType }).ToArray(),
-            }, cancellationToken).ConfigureAwait(false);
-            var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
-            if (outcome != "accepted") throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
-            var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-            if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Messenger did not confirm the photo set. Check the conversation before sending it again.");
-            MessengerLog.Write($"sendMediaBatch accepted message={MessengerLog.Tag(id)} count={files.Count}");
-            var ids = result.TryGetProperty("ids", out var batchIds) && batchIds.ValueKind == JsonValueKind.Array
-                ? batchIds.EnumerateArray().Select(value => value.GetString()).OfType<string>()
-                    .Where(value => !string.IsNullOrWhiteSpace(value)).Select(Models.Qualify).ToArray() : null;
-            if (ids is not null && (ids.Length != files.Count || ids.Distinct(StringComparer.Ordinal).Count() != ids.Length))
-                throw new SendException(true, $"Messenger did not confirm every photo in the set. Check the conversation before sending it again.");
-            return new(chatId, Models.Qualify(id), ids);
+                using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await started.CallAsync("ui.mediaBatchDiscard", new { }, cleanup.Token); }
+                catch (Exception) { /* The next batch starts with reset=true; process shutdown also releases staged bytes. */ }
+            });
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)} submitted={submitted}");
-            throw FileFailed(failure, submitted, code => code switch
+            MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw FileFailed(failure, code => code switch
             {
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send photos to it."),
                 "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the photos were not sent. They will work once Messenger reconnects."),
@@ -1242,13 +1216,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 "" => Sentence.Of("The photo set's outcome is unknown. Check the conversation before sending it again."),
                 _ => MessengerFailure.Explain(code),
             }, Sentence.Of("The photo set was not sent. Check the files and connection, then try again."));
-        }
-        finally
-        {
-            using var cleanup = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            try { await started.CallAsync("ui.mediaBatchDiscard", new { }, cleanup.Token).ConfigureAwait(false); }
-            catch (Exception) { /* The next batch starts with reset=true; process shutdown also releases staged bytes. */ }
-            transfers.Release();
         }
     }
 
@@ -1260,54 +1227,40 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             throw new SendException(false, $"Send the text as a separate message: Facebook doesn't show captions in encrypted conversations.");
         if (helper is not { } started) throw new SendException(false, $"Connect Messenger in Settings to send files.");
         ThrowIfRestarting();
-        await transfers.WaitAsync(cancellationToken);
         // Until the bytes are all across, nothing has been sent and saying so is safe. After that the outcome is
         // Facebook's to report, and an uncertain one stays uncertain — nothing here ever sends a file twice.
-        var submitted = false;
         try
         {
-            await using var stream = await file.OpenRead(cancellationToken);
-            var buffer = new byte[Chunk];
-            var offset = 0;
-            int count;
-            while ((count = await stream.ReadAsync(buffer, cancellationToken)) > 0)
+            return await transfers.SendAsync((method, parameters, token) => started.CallAsync(method, parameters, token), [HelperMediaFile.Of(file)], async token =>
             {
-                if (offset + count > Limit || offset + count > file.Length) throw new IOException("File changed or too large.");
-                var ack = await started.CallAsync("ui.mediaStage",
-                    new { offset, data = Convert.ToBase64String(buffer, 0, count) }, cancellationToken);
-                offset += count;
-                if (ack.GetProperty("next").GetInt32() != offset) throw new IOException("Upload offset mismatch.");
-            }
-            if (offset == 0 || offset != file.Length) throw new IOException("File changed.");
-            cancellationToken.ThrowIfCancellationRequested();
-            submitted = true;
-            MessengerLog.Write($"sendMedia chat={MessengerLog.Tag(chatId)} bytes={offset}");
-            var result = await started.CallAsync("ui.sendMedia", new
-            {
-                chatId = Models.Native(chatId),
-                name = Path.GetFileName(file.Name),
-                mime = file.MimeType,
-                text = caption ?? "",
-                voice = file.IsVoiceNote,
-                // A recording's length, which an encrypted conversation carries with the message; zero for any other
-                // file.
-                seconds = file.IsVoiceNote ? file.DurationSeconds ?? 0 : 0,
+                MessengerLog.Write($"sendMedia chat={MessengerLog.Tag(chatId)} bytes={file.Length}");
+                var result = await started.CallAsync("ui.sendMedia", new
+                {
+                    chatId = Models.Native(chatId),
+                    name = Path.GetFileName(file.Name),
+                    mime = file.MimeType,
+                    text = caption ?? "",
+                    voice = file.IsVoiceNote,
+                    // A recording's length, which an encrypted conversation carries with the message; zero for any
+                    // other file.
+                    seconds = file.IsVoiceNote ? file.DurationSeconds ?? 0 : 0,
+                }, token);
+                var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
+                if (outcome != "accepted")
+                    throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
+                var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
+                if (string.IsNullOrEmpty(id))
+                    throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
+                MessengerLog.Write($"sendMedia accepted message={MessengerLog.Tag(id)}");
+                return new SendReceipt(chatId, Models.Qualify(id));
             }, cancellationToken);
-            var outcome = result.TryGetProperty("outcome", out var state) ? state.GetString() : null;
-            if (outcome != "accepted")
-                throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
-            var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-            if (string.IsNullOrEmpty(id))
-                throw new SendException(true, $"Messenger did not confirm the file. Check the conversation before sending it again.");
-            MessengerLog.Write($"sendMedia accepted message={MessengerLog.Tag(id)}");
-            return new(chatId, Models.Qualify(id));
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)} submitted={submitted}");
-            throw FileFailed(failure, submitted, code => code switch
+            MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw FileFailed(failure, code => code switch
             {
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it."),
                 "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the file was not sent. It will work once Messenger reconnects."),
@@ -1316,14 +1269,12 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 _ => MessengerFailure.Explain(code),
             }, Sentence.Of("That file could not be prepared. It was not sent."));
         }
-        finally { transfers.Release(); }
     }
 
-    // A file send that failed. Until every byte is staged nothing has been sent, whatever failed; after that it is
-    // what the transport says of the send itself.
-    private static SendException FileFailed(Exception failure, bool submitted, Func<string, Sentence> explain, Sentence notSent) =>
-        submitted ? MessengerFailure.Failed(failure, explain)
-            : new(false, HelperFailure.Outcome(failure) == HelperOutcome.Refused ? explain(HelperFailure.Code(failure)) : notSent);
+    // A file send that failed. Until every byte is staged nothing has been sent, whatever failed (HelperStageException);
+    // after that, or for a refusal while staging, it is what the transport says of the call.
+    private static SendException FileFailed(Exception failure, Func<string, Sentence> explain, Sentence notSent) =>
+        failure is HelperStageException ? new(false, notSent) : MessengerFailure.Failed(failure, explain);
 
     public async ValueTask DisposeAsync()
     {

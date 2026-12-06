@@ -903,9 +903,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     // Pictures come through the helper, which holds the session Instagram's urls are fetched with. The app never
     // receives an Instagram address and never contacts Instagram itself.
-    private const int MediaChunk = 192 << 10;
-    private readonly SemaphoreSlim mediaTurn = new(1, 1);
     private const int MediaLimit = 25 << 20;
+    private static readonly HelperMediaRules MediaRules = new(192 << 10, MediaLimit, MediaLimit, EmptyMedia.File);
+    // The helper holds one file at a time, so every file, a voice note included, goes through the same turn.
+    private readonly HelperMediaTransfer media = new(MediaRules);
 
     public bool CanSave(MessageAttachment attachment) => InstagramIdentity.OwnsMedia(attachment) && IsConnected;
 
@@ -945,11 +946,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var native = known.NativeChat(chatId);
         try
         {
-            await using var source = await file.OpenRead(cancellationToken);
-            // The helper holds one file at a time, so every file, a voice note included, goes through the same turn.
-            var result = await InstagramMediaTransfer.RunAsync(mediaTurn,
-                (method, parameters, token) => started.CallAsync(method, parameters, token), source, MediaChunk,
-                new { chatId = native, name = file.Name, mime = file.MimeType, voice = file.IsVoiceNote }, cancellationToken);
+            var result = await media.SendAsync((method, parameters, token) => started.CallAsync(method, parameters, token), [HelperMediaFile.Of(file)],
+                token => started.CallAsync("ui.sendMedia", new { chatId = native, name = file.Name, mime = file.MimeType, voice = file.IsVoiceNote }, token),
+                cancellationToken);
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
             if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the file. Check the conversation before sending it again.");
             chatsReadAt = DateTimeOffset.MinValue;
@@ -960,7 +959,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (SendException) { throw; }
         catch (BackendException) { throw; }
         // The file may have reached Instagram even when the message did not, so this is never retried automatically;
-        // only a refusal the helper gave before sending anything says plainly that nothing went.
+        // only a file that never reached the helper whole, or a refusal the helper gave before sending anything, says
+        // plainly that nothing went.
         catch (Exception failure) { throw InstagramRefusal.File(failure); }
         // Sent, refused or unknown, the conversation's newest page is read again rather than reused
         // (InstagramNewestReads).
@@ -994,23 +994,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         if (!IsConnected || helper is not { } started) throw NotConnected("media");
         var id = InstagramIdentity.NativeMedia(attachment with { Id = attachment.Id is null ? null : Slot.Ids.Native(attachment.Id), SourceUrl = Slot.Ids.NativeMediaValue(attachment.SourceUrl) });
-        var offset = 0;
-        var size = -1;
-        while (true)
-        {
-            var response = await started.CallAsync("ui.mediaRead", new { id, offset }, cancellationToken);
-            var total = response.GetProperty("total").GetInt32();
-            var next = response.GetProperty("next").GetInt32();
-            var bytes = response.GetProperty("data").GetBytesFromBase64();
-            // The size must not change between chunks: a transfer whose source was fetched again half way through
-            // would otherwise be stitched together from two different downloads.
-            if (size < 0) size = total;
-            if (total < 0 || total > MediaLimit || total != size || bytes.Length > MediaChunk
-                || next != offset + bytes.Length || next > total) throw new IOException("Invalid media chunk.");
-            await destination.WriteAsync(bytes, cancellationToken);
-            offset = next;
-            if (offset >= total) return;
-        }
+        await HelperMediaTransfer.ReadAsync(MediaRules, (method, parameters, token) => started.CallAsync(method, parameters, token),
+            offset => new { id, offset }, destination, cancellationToken);
     }
 
     /// <summary>Whether a message can be sent to this conversation.</summary>

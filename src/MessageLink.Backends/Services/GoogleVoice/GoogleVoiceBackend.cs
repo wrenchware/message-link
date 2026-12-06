@@ -15,8 +15,8 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
 {
     internal const string RetryFirstPage = "retry:first";
     private const int PageSize = 50;
-    private const int Chunk = 512 * 1024;
-    private const int Limit = 50 * 1024 * 1024;
+    // The helper answers media_unavailable for an empty file (main.go), so a total of 0 is a malformed answer.
+    private static readonly HelperMediaRules MediaRules = new(512 * 1024, 50 * 1024 * 1024, 50 * 1024 * 1024, EmptyMedia.Invalid);
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     private readonly GoogleVoiceAccounts accounts;
     private readonly IPhotoReencoder photos;
@@ -316,7 +316,7 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     // A photo, with its caption as the message's text. Until every byte is staged with the helper nothing has been
     // sent, and a failure says so; after that the outcome is Google's to report, and an uncertain one is never sent
     // again.
-    private readonly SemaphoreSlim uploads = new(1, 1);
+    private readonly HelperMediaTransfer uploads = new(MediaRules);
     public async Task<SendReceipt> SendPhotoAsync(string chatId, AttachmentFile file, string? caption, CancellationToken cancellationToken)
     {
         var (key, native) = GoogleVoiceModels.Parse(chatId) ?? throw new SendException(false, $"Not a Google Voice conversation.");
@@ -331,36 +331,27 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         catch (OperationCanceledException) { throw; }
         catch (SendException) { throw; }
         catch (Exception) { throw new SendException(false, $"That photo couldn't be prepared for Google Voice. It wasn't sent."); }
-        await uploads.WaitAsync(cancellationToken);
-        var submitted = false;
         try
         {
-            for (var offset = 0; offset < bytes.Length;)
+            return await uploads.SendAsync((method, parameters, token) => account.CallAsync(method, parameters, token), [HelperMediaFile.Of(bytes)], async token =>
             {
-                var count = Math.Min(Chunk, bytes.Length - offset);
-                var ack = await account.CallAsync("ui.mediaStage", new { offset, data = Convert.ToBase64String(bytes, offset, count) }, cancellationToken);
-                offset += count;
-                if (ack.GetProperty("next").GetInt32() != offset) throw new IOException("Upload offset mismatch.");
-            }
-            cancellationToken.ThrowIfCancellationRequested();
-            submitted = true;
-            GoogleVoiceLog.Write($"send photo account={GoogleVoiceLog.Tag(key)} bytes={bytes.Length} caption={caption?.Length ?? 0}");
-            var result = await account.CallAsync("ui.sendMedia", new { chatId = native, mime, text = caption ?? "" }, cancellationToken);
-            var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
-            if (string.IsNullOrEmpty(id)) throw new SendException(true, ExplainSend(""));
-            GoogleVoiceLog.Write($"send photo accepted account={GoogleVoiceLog.Tag(key)}");
-            return new(chatId, GoogleVoiceModels.Qualify(key, id));
+                GoogleVoiceLog.Write($"send photo account={GoogleVoiceLog.Tag(key)} bytes={bytes.Length} caption={caption?.Length ?? 0}");
+                var result = await account.CallAsync("ui.sendMedia", new { chatId = native, mime, text = caption ?? "" }, token);
+                var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
+                if (string.IsNullOrEmpty(id)) throw new SendException(true, ExplainSend(""));
+                GoogleVoiceLog.Write($"send photo accepted account={GoogleVoiceLog.Tag(key)}");
+                return new SendReceipt(chatId, GoogleVoiceModels.Qualify(key, id));
+            }, cancellationToken);
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
-        // Until every byte is staged nothing has been sent, whatever failed.
+        // Until every byte is staged nothing has been sent, whatever failed (HelperStageException).
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"send photo refused reason={GoogleVoiceLog.Reason(failure)} submitted={submitted}");
-            throw submitted ? SendFailed(failure) : new SendException(false, failure is HelperErrorException refused
-                ? ExplainSend(refused.Code) : Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."));
+            GoogleVoiceLog.Write($"send photo refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw failure is HelperStageException ? new SendException(false, Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."))
+                : SendFailed(failure);
         }
-        finally { uploads.Release(); }
     }
 
     // Whether the text left is the transport's to say: anything but a refusal or a call that never began may have
@@ -460,22 +451,8 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
     {
         var (key, id) = GoogleVoiceModels.ParseMedia(attachment.Id) ?? throw new BackendException(BackendFailure.InvalidResponse, $"Not a Google Voice attachment.");
         var account = AccountFor(key);
-        var offset = 0;
-        var size = -1;
-        while (true)
-        {
-            var response = await account.CallAsync("ui.mediaRead", new { id, offset }, cancellationToken);
-            var total = response.GetProperty("total").GetInt32();
-            var next = response.GetProperty("next").GetInt32();
-            var bytes = response.GetProperty("data").GetBytesFromBase64();
-            // The size must not change between chunks, or the picture would be stitched from two different downloads.
-            if (size < 0) size = total;
-            if (total <= 0 || total > Limit || total != size || bytes.Length > Chunk || next != offset + bytes.Length || next > total)
-                throw new IOException("Invalid media chunk.");
-            await destination.WriteAsync(bytes, cancellationToken);
-            offset = next;
-            if (offset >= total) return;
-        }
+        await HelperMediaTransfer.ReadAsync(MediaRules, (method, parameters, token) => account.CallAsync(method, parameters, token),
+            offset => new { id, offset }, destination, cancellationToken);
     }
 
     private void OnConversationsChanged(GoogleVoiceAccount account, JsonElement changes) =>

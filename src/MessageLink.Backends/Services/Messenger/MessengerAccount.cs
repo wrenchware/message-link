@@ -32,11 +32,7 @@ internal sealed class MessengerAccount(MessengerBackend messenger) : IMessengerA
         return await messenger.ConnectAsync([], cancellationToken, adoptLegacy: true);
     }
 
-    public async Task<AccountRestore> RestoreAsync(Func<bool> stopped)
-    {
-        var outcome = await MessengerRestore.RunAsync(messenger, stopped);
-        return new(outcome.Conversations, outcome.Refusal?.Message, outcome.Skipped);
-    }
+    public Task<AccountRestore> RestoreAsync(Func<bool> stopped) => messenger.RestoreAsync(stopped);
 
     public Task<string> DescribeAsync(CancellationToken cancellationToken = default) => messenger.DescribeAsync(cancellationToken);
     public Task<bool> RefreshEncryptedStateAsync(CancellationToken cancellationToken = default) => messenger.RefreshEncryptedStateAsync(cancellationToken);

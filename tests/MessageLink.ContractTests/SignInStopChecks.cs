@@ -117,11 +117,11 @@ internal static class SignInStopChecks
             // No network is no stop: the account is getting back, as its health says.
             Check(messenger.Health == AccountHealth.Reconnecting, "a failed login read as a stop: " + messenger.Health);
             // Until a launch's restore runs out of tries with no network all along: nothing tries again, and it says it gave up.
-            var delay = MessengerRestore.RetryDelay;
-            MessengerRestore.RetryDelay = TimeSpan.Zero;
-            try { await MessengerRestore.RunAsync(messenger, () => false); Check(false, "a restore with no network connected"); }
+            var restoring = messenger.RestoreAsync(() => false);
+            // Its pauses, 3 s and then 6 s, on the check's clock.
+            while (!restoring.IsCompleted) { if (clock.Pending > 0) clock.Advance(TimeSpan.FromSeconds(6)); await Task.Delay(1); }
+            try { await restoring; Check(false, "a restore with no network connected"); }
             catch (InvalidOperationException) { }
-            finally { MessengerRestore.RetryDelay = delay; }
             Check(messenger.Health == AccountHealth.GaveUp, "a restore out of tries: " + messenger.Health);
             // And a conversation's send says so too, rather than waiting for a connection nothing will make.
             Check(await messenger.GetSendPermissionAsync("messenger:pat") is { Allowed: false, Pending: false }, "a send waited on an account that gave up");
@@ -135,8 +135,8 @@ internal static class SignInStopChecks
             catch (InvalidOperationException failure) { Check(failure.Message == "missing_cookies"); }
             await Until(() => Stops() == 2, "the helper's missing_cookies as a sign-in stop");
             // A launch's restore that the helper answers so ends as Facebook's refusal, not as a sign-out meanwhile.
-            var refused = await MessengerRestore.RunAsync(messenger, () => false);
-            Check(refused is { Skipped: false, Refusal.Message: "missing_cookies" } && logins == 7, $"logins={logins}");
+            var refused = await messenger.RestoreAsync(() => false);
+            Check(refused is { Skipped: false, Refusal: "missing_cookies" } && logins == 7, $"logins={logins}");
             await Until(() => Stops() == 3, "the restore's missing_cookies as a sign-in stop");
             // A saved session still here that can't be read (cut short, sealed elsewhere): no login runs, and it stops
             // for a sign-in all the same.
@@ -144,8 +144,8 @@ internal static class SignInStopChecks
             foreach (var (damaged, stops) in new (byte[], int)[] { (sealedSession[..^4], 4), (new byte[] { 1, 2, 3 }, 5) })
             {
                 await File.WriteAllBytesAsync(messenger.SessionFile, damaged);
-                var unusable = await MessengerRestore.RunAsync(messenger, () => false);
-                Check(unusable is { Skipped: false, Refusal.Message: MessengerFailure.SessionUnusable } && logins == 7, $"logins={logins} stops={stops}");
+                var unusable = await messenger.RestoreAsync(() => false);
+                Check(unusable is { Skipped: false, Refusal: MessengerFailure.SessionUnusable } && logins == 7, $"logins={logins} stops={stops}");
                 await Until(() => Stops() == stops, "the unreadable session's sign-in stop");
                 Check(messenger.Health == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SessionUnreadable), "the unreadable session's health: " + messenger.Health);
             }
@@ -157,20 +157,17 @@ internal static class SignInStopChecks
             // not a failure retried and dropped.
             using (new FileStream(messenger.SessionFile, FileMode.Open, FileAccess.Read, FileShare.None))
             {
-                var held = await MessengerRestore.RunAsync(messenger, () => false);
-                Check(held is { Skipped: false, Refusal.Message: MessengerFailure.SessionUnusable } && logins == 7, $"held logins={logins}");
+                var held = await messenger.RestoreAsync(() => false);
+                Check(held is { Skipped: false, Refusal: MessengerFailure.SessionUnusable } && logins == 7, $"held logins={logins}");
                 await Until(() => Stops() == 6, "the held session's sign-in stop");
                 // A recovery after a helper stop says why it stopped, and stops for the same sign-in.
                 await RecoverAsync();
                 await Until(() => Stops() == 7, "the held session's recovery stop");
             }
-            // The session gone from this disk (a sign-out meanwhile): no login runs, and nothing says Facebook refused
-            // it; a restore that saw it before skips.
-            var restore = await MessengerRestore.RunAsync(() => Task.FromResult(messenger.SessionSaved), () =>
-            {
-                File.Delete(messenger.SessionFile);
-                return messenger.ConnectAsync([], adoptLegacy: true);
-            }, () => false);
+            // The session gone from this disk (a sign-out meanwhile): no login runs, nothing says Facebook refused it, and a
+            // restore skips.
+            File.Delete(messenger.SessionFile);
+            var restore = await messenger.RestoreAsync(() => false);
             Check(restore is { Skipped: true, Refusal: null }, "a session gone meanwhile was not skipped");
             try { await messenger.ConnectAsync(new(), adoptLegacy: true); Check(false, "connected"); }
             catch (InvalidOperationException failure) { Check(failure.Message == MessengerFailure.SessionGone); }

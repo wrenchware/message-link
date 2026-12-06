@@ -39,10 +39,10 @@ internal enum HelperClosing
 /// the account gate, standing aside, the helper started with its scope, its events adopted and greeted, the backend's
 /// sign-in, then ready or closed), and a restart's seal-then-replace. It owns the rules the services' restarts share:
 /// the order a restart is refused in (<see cref="RefuseRestart"/>), the start lock a restart holds
-/// (<see cref="RestartHoldingAsync"/>), and the order an account's health is asked in (<see cref="Health"/>), and what
-/// happens when a helper stops by itself (<see cref="Recovery"/>). The backend supplies what only it knows: its sign-in
-/// steps and failure words, its own refusal steps, its restart, which reads its saved session and connects from it, its
-/// recovery's resume, and its account's facts.
+/// (<see cref="RestartHoldingAsync"/>), and the order an account's health is asked in (<see cref="Health"/>), and every
+/// resume of the saved session, the launch's restore, a restart and a recovery, as one run (<see cref="Recovery"/>). The
+/// backend supplies what only it knows: its sign-in steps and failure words, its own refusal steps, its restart's
+/// preparation, its one resume, and its account's facts.
 /// </summary>
 /// <remarks>
 /// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
@@ -82,7 +82,8 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// <summary>The fixed word the restart log names this helper by: google_messages, messenger, instagram or
     /// gvoice.</summary>
     public string Name => name;
-    /// <summary>What happens when a helper stops by itself: the budget, the pacing and the recovery.</summary>
+    /// <summary>Every resume of the saved session (the launch's restore, a restart, and what happens when a helper stops by
+    /// itself): the budget, the pacing and the run.</summary>
     public HelperRecovery Recovery => LazyInitializer.EnsureInitialized(ref recovery, () => new(this));
     // Read without the lock: a recovery asks whether it has moved since a number it was given under it.
     internal long Adoptions => Interlocked.Read(ref adoptions);
@@ -195,19 +196,25 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     }
 
     /// <summary>
-    /// A connect under the start lock. The account gate is asked first. An <paramref name="automatic"/> connect (the
-    /// launch restore, a recovery's attempt) then stands aside: <see cref="HelperEntry.Closing"/> while the service is
-    /// being put down, since it never undoes a close somebody asked for, and <see cref="HelperEntry.StoodAside"/> when
-    /// another start's helper is in place, since replacing it would cut off a send begun on it and sign the account in
-    /// a second time. For a recovery that is a helper put in place since the stop it recovers
-    /// (<see cref="HelperRecoveryAttempt.Superseded"/>); for the launch restore, any. Both are asked here because
-    /// whoever held the lock first may have put its helper in place after the caller last looked. Otherwise
-    /// <paramref name="locked"/> runs under the lock: the backend reads what it signs in with and makes its
-    /// <see cref="AttemptAsync{T}"/>.
+    /// A connect under the start lock. The account gate is asked first. An <paramref name="automatic"/> connect (a resume
+    /// run's attempt) then stands aside: <see cref="HelperEntry.Closing"/> while the service is being put down, since it
+    /// never undoes a close somebody asked for, and <see cref="HelperEntry.StoodAside"/> when the attempt says a helper
+    /// it must not replace is in place (<see cref="HelperRecoveryAttempt.Superseded"/>), since replacing it would cut off
+    /// a send begun on it and sign the account in a second time. For a recovery that is a helper put in place since the
+    /// stop it recovers; for the launch restore, any; with no attempt, any. Both are asked here because whoever held the
+    /// lock first may have put its helper in place after the caller last looked. Otherwise <paramref name="locked"/> runs
+    /// under the lock: the backend reads what it signs in with and makes its <see cref="AttemptAsync{T}"/>. A restart's
+    /// attempt already holds the lock (<see cref="HelperRecoveryAttempt.HoldsStart"/>), so its part runs under that one,
+    /// still refused for a close.
     /// </summary>
     public async Task<HelperConnect<T>> ConnectAsync<T>(bool automatic, HelperRecoveryAttempt? recovery, Func<Task<T>> locked,
         CancellationToken cancellationToken)
     {
+        if (recovery is { HoldsStart: true })
+        {
+            RefuseMovedAway();
+            return IsClosing ? new(HelperEntry.Closing, default) : new(HelperEntry.Entered, await locked());
+        }
         await EnterAsync(cancellationToken);
         try
         {

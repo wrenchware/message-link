@@ -40,59 +40,29 @@ internal sealed partial class GoogleVoiceAccounts
         : null;
 
     /// <summary>
-    /// Stops the account's helper and starts it again from the saved session. Null once reconnected,
+    /// Stops the account's helper and starts it again from the saved session, run by the account's slot
+    /// (HelperRecovery.RestartAsync) through the same resume as its recovery (ResumeAsync). Null once reconnected,
     /// HelperRestarts.Busy when a send began before the helper could be stopped (nothing was stopped), or the fixed
-    /// code it failed or was refused with.
+    /// code it failed or was refused with. It owns the account's recovery throughout, as Voice's policy says every
+    /// replacement does (HelperRecoveryPolicy.OneAtATime), so it is answered reconnecting while another owns it. It takes
+    /// no start lock: the start it makes takes that itself.
     /// </summary>
     internal async Task<string?> RestartAsync(string key, bool force, string? through = null)
     {
         // Looked up once: an account signed out from here on is the one this restart holds, and answers not_started
         // below.
         if (Listed(key) is not { } account) return "not_started";
-        if (Refusal(account) is { } refusal) return refusal;
-        if (!account.Helper.Recovery.TryOwn()) return HelperSlot.Reconnecting;
-        var tag = GoogleVoiceLog.Tag(key);
-        var handedOn = false;
-        string? code;
-        try
+        var code = await account.Helper.Recovery.RestartAsync(new(new(HelperRecovery.ByUser, HelperResumeKind.Restart) { Forced = force }, force, through)
         {
-            CancellationToken token;
-            try { token = account.RecoveryToken; }
-            catch (ObjectDisposedException) { return "not_started"; }
-            code = await account.Helper.ReplaceAsync(force, through, async sealedHelper =>
+            Refusal = () => Refusal(account),
+            HoldsStart = false,
+            Prepare = () =>
             {
-                if (sealedHelper is not null) await account.LetGoForRestartAsync(sealedHelper);
-                GoogleVoiceLog.Write($"restart account={tag} reason=user forced={force}");
-                try
-                {
-                    var saved = await ReadAsync(Path.Combine(Root, account.Key, "session.protected"));
-                    if (saved?.Cookies is not { Count: > 0 }) throw new InvalidOperationException("unreadable");
-                    await StartAsync(saved with { ProfileId = account.ProfileId }, account.Key, account, token);
-                    GoogleVoiceLog.Write($"restart account={tag} connected reason=user");
-                    return null;
-                }
-                catch (InvalidOperationException failure) when (failure.Message == "auth_required")
-                {
-                    // Google refused the saved sign-in. The account waits on a sign-in, as when Voice's own recovery
-                    // cannot renew it; that recovery is not run from here.
-                    GoogleVoiceLog.Write($"restart account={tag} refused reason=user");
-                    account.RequireSignIn();
-                    return RestartSignInRefused;
-                }
-                catch (Exception failure) when (failure is not OperationCanceledException)
-                {
-                    var reason = GoogleVoiceLog.Reason(failure);
-                    GoogleVoiceLog.Write($"restart account={tag} failed reason={reason} by=user");
-                    // The helper is gone and this one did not come back: the recovery a stopped helper gets takes over.
-                    account.Helper.Recovery.Disown();
-                    handedOn = true;
-                    account.Helper.Recovery.Begin("user_restart_failed");
-                    return reason;
-                }
-            });
-        }
-        catch (OperationCanceledException) { code = "cancelled"; }
-        finally { if (!handedOn) account.Helper.Recovery.Disown(); }
+                try { _ = account.RecoveryToken; }
+                catch (ObjectDisposedException) { return Task.FromResult<string?>("not_started"); }
+                return Task.FromResult<string?>(null);
+            },
+        });
         // Signed out meanwhile, whichever step noticed it (the start cancelled with the account, its session already
         // deleted, the account no longer listed): an account that is gone has nothing to restart.
         return code is not null && account.IsDisposed ? "not_started" : code;

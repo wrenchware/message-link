@@ -145,10 +145,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         return chats.Length;
     }
 
-    // recovery: the attempt of a recovery after a helper stopped (HelperSlot.Recovery), or null for a connect somebody
-    // asked for, which is always connected when it returns. A recovery is automatic: it stands aside for a close it did
-    // not make and for a helper started since the one it recovers stopped (HelperSlot.ConnectAsync), whose close would
-    // take the healthy connection down and a send in flight with it. A connect somebody asked for can reopen a
+    // recovery: an attempt of a resume run (HelperSlot.Recovery: the launch restore, a restart or a recovery), or null
+    // for a connect somebody asked for, which is always connected when it returns. A resume is automatic: it stands
+    // aside for a close it did not make and for a helper it must not replace (HelperSlot.ConnectAsync), whose close
+    // would take the healthy connection down and a send in flight with it. A connect somebody asked for can reopen a
     // signed-out backend.
     private async Task<HelperResumed> ConnectCoreAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy, HelperRecoveryAttempt? recovery = null)
     {
@@ -160,7 +160,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }, cancellationToken);
         if (connected.Entry == HelperEntry.Closing) return HelperResumed.Gone;
         if (connected.Entry == HelperEntry.StoodAside) return HelperResumed.StoodAside;
-        AnnounceConnected();
+        // A restart still holds the start lock here, and announces once it has let it go (RestartSavedAsync).
+        if (recovery?.Run.Kind != HelperResumeKind.Restart) AnnounceConnected();
         return new HelperResumed.Connected(chats.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
@@ -470,9 +471,32 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Why Facebook stopped the account until the person signs in again (an AccountHealthReasons word), from that refusal
     // until the next connection. A server restart reads the saved session again and comes to the same stop.
     private volatile string? signInStop;
-    // The launch's restore ran out of tries without a refusal (MessengerRestore); until the next connection.
+    // The launch's restore ran out of tries without a refusal (RestoreAsync); until the next connection.
     private volatile bool restoreGaveUp;
-    internal void RestoreGaveUp() => restoreGaveUp = true;
+
+    // At launch, a saved session reconnects by itself so Messenger conversations are in the list without a visit to
+    // Settings, run by the slot (HelperRecovery.RestoreAsync) so that every host reconnects the same way: three tries,
+    // 3 s then 6 s apart, and none after an answer only the user can change. Conversations when it connected, or when a
+    // person's connect landed first; Refusal when Facebook refused the session outright, or it can't be read; Skipped
+    // when nothing was saved or it was signed out meanwhile. Its last try failing (no network all along) is thrown, and
+    // is the account giving up until a Restart or a new sign-in, which its health says (Health). stopped: the server is
+    // closing, so no further try starts.
+    internal async Task<AccountRestore> RestoreAsync(Func<bool> stopped)
+    {
+        var restored = await Helper.Recovery.RestoreAsync(stopped);
+        if (restored is { End: HelperRestoredEnd.GaveUp, Last: { } last })
+        {
+            if (!stopped()) restoreGaveUp = true;
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(last.Cause ?? new InvalidOperationException(last.Code));
+        }
+        return restored.End switch
+        {
+            HelperRestoredEnd.Connected or HelperRestoredEnd.InPlace => new(chats.Length),
+            HelperRestoredEnd.Skipped => new(null, Skipped: true),
+            HelperRestoredEnd.Refused => new(null, restored.Last!.Cause?.Message ?? restored.Last.Code),
+            _ => new(null),
+        };
+    }
 
     // The account's health beside its helper: connected, stopped for a sign-in, out of recoveries, or getting back.
     internal AccountHealth Health => HelperSlot.Health(IsConnected, () => SessionSaved, () => signInStop,
@@ -494,6 +518,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // recovery (HelperSlot.Recovery) the backend would keep handing out a dead pipe until the app restarts. Recovery
     // reconnects from the saved session, a few times at most: a helper that cannot stay up must not become a loop of
     // sign-ins against Facebook. Until it comes back, the conversations already known are still served.
+    // The same resume serves the launch restore and a restart (HelperResumeKind), each in its own log words.
     private sealed class Recoverable(MessengerBackend backend) : IHelperRecoverable
     {
         public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
@@ -501,19 +526,47 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             try
             {
                 // The saved session is read under the connect's lock, which says why none could be used (session_gone,
-                // session_unusable) in the failure below.
+                // session_unusable) in the failure below. adoptLegacy, as every saved-session connect.
                 var resumed = await backend.ConnectCoreAsync([], CancellationToken.None, adoptLegacy: true, attempt);
                 return resumed is HelperResumed.Connected && backend.helper is null ? HelperResumed.Gone : resumed;
             }
+            // Signed out before the connect read the session under its lock: nothing to resume, and no refusal.
+            catch (InvalidOperationException gone) when (gone.Message == MessengerFailure.SessionGone) { return HelperResumed.Gone; }
             // Settings still offers Connect, and the next stop tries again. A refusal is said by its fixed code: after a
-            // socket that failed permanently, session_expired here is how a dead session shows itself.
-            catch (Exception failure) { return new HelperResumed.Failed(MessengerFailure.Code(failure)); }
+            // socket that failed permanently, session_expired here is how a dead session shows itself. Facebook's own
+            // refusal (a checkpoint, an expired session) can't change in nine seconds, and two more logins during a
+            // checkpoint look worse to Facebook, so only what might pass on a second try is tried again: login_failed
+            // stays, because a network not up yet at boot or wake reads so.
+            catch (Exception failure) { return new HelperResumed.Failed(MessengerFailure.Code(failure), MessengerFailure.IsDefiniteConnectFailure(failure), Cause: failure); }
         }
 
         public void Heard(HelperRecoveryNote note)
         {
             switch (note)
             {
+                case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restore } failed:
+                    MessengerLog.Write($"startup restore attempt={failed.Attempt} failed: {failed.Code}");
+                    break;
+                case HelperRecoveryNote.GaveUp { Run.Kind: HelperResumeKind.Restore } gaveUp:
+                    MessengerLog.Write($"startup restore gave up attempts={gaveUp.Attempts}; not retried");
+                    break;
+                case HelperRecoveryNote.Gone { Run.Kind: HelperResumeKind.Restore } gone:
+                    MessengerLog.Write($"startup restore attempt={gone.Attempt} skipped: signed out meanwhile");
+                    break;
+                case HelperRecoveryNote.StoodAside { Run.Kind: HelperResumeKind.Restore } aside:
+                    MessengerLog.Write($"startup restore attempt={aside.Attempt} stood aside: connected meanwhile");
+                    break;
+                case HelperRecoveryNote.Began { Run.Kind: HelperResumeKind.Restart } began:
+                    MessengerLog.Write(began.Run.Reason == HelperRecovery.ByUser ? $"helper restart by=user forced={began.Run.Forced}" : $"helper restart reason={began.Run.Reason} forced={began.Run.Forced}");
+                    break;
+                case HelperRecoveryNote.Recovered { Run.Kind: HelperResumeKind.Restart } restarted:
+                    MessengerLog.Write($"helper restarted; {restarted.Detail} conversations");
+                    break;
+                case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restart } failed:
+                    MessengerLog.Write($"helper restart failed: {failed.Code}");
+                    break;
+                case { Kind: not HelperResumeKind.Recovery }:
+                    break;
                 case HelperRecoveryNote.Stopped stopped:
                     backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
                     // A helper that stops takes everything it knew with it, pictures included: the ids the app still

@@ -23,6 +23,7 @@ internal static class HelperRecoveryChecks
         await StandsAsideAsync();
         await ClosedDuringPauseAsync();
         await RestartBudgetAsync();
+        await ResumeKindsAsync();
     }
 
     // The four services side by side, as they were before recovery moved onto the slot: Instagram and Messenger three
@@ -268,6 +269,39 @@ internal static class HelperRecoveryChecks
         Check(MessageLink.App.Services.HelperRestarts.Describe(new MessageLink.Core.Services.HelperRestartResult("refused", HelperRecovery.Spent, 0), "instagram:")
             .Contains("protect the account", StringComparison.Ordinal));
         Console.WriteLine("PASS A restart spends the recovery budget, gets it back after 2 ready minutes, and refunds only its own attempt");
+    }
+
+    // A restart, a recovery and the launch's restore are runs of one resume, each attempt naming its run's kind. The
+    // restart holds the start lock throughout, seals the current helper and names it, and its resume connects under that
+    // lock; the recovery takes the stop after its pause and its resume takes the lock itself; the restore stands aside
+    // for the helper in place.
+    private static async Task ResumeKindsAsync()
+    {
+        await using var rig = new Rig(HelperRecoveryPolicy.Messenger);
+        var attempts = new List<HelperRecoveryAttempt>();
+        rig.Recorded.Resume = async attempt =>
+        {
+            lock (attempts) attempts.Add(attempt);
+            Check(rig.Slot.Entered == attempt.HoldsStart, "the start lock as the attempt says");
+            // As a service's resume connects (HelperSlot.ConnectAsync).
+            var connect = await rig.Slot.ConnectAsync(automatic: true, attempt, async () => { await rig.ReadyAsync(); return true; }, None);
+            return connect.Entry == HelperEntry.Entered ? new HelperResumed.Connected("1") : HelperResumed.StoodAside;
+        };
+        var before = await rig.ReadyAsync();
+        Check(await rig.Slot.Recovery.RestartAsync(new(new(HelperRecovery.ByUser, HelperResumeKind.Restart), Force: false, Through: null)) is null);
+        Check(attempts is [{ Run.Kind: HelperResumeKind.Restart, HoldsStart: true } restart] && ReferenceEquals(restart.Sealed, before), "the restart's attempt");
+        Check(!rig.Slot.Entered && rig.Slot.IsReady && !rig.Slot.IsCurrent(before), "the restart's replacement");
+
+        rig.Kill();
+        rig.Clock.Advance((await rig.NoteAsync<Note.Waiting>()).Pause);
+        await Until(() => !rig.Slot.Recovery.IsRunning);
+        Check(attempts is [_, { Run.Kind: HelperResumeKind.Recovery, HoldsStart: false, Sealed: null }] && rig.Slot.IsReady, "the recovery's attempt");
+
+        Check((await rig.Slot.Recovery.RestoreAsync(() => false)).End == HelperRestoredEnd.InPlace && attempts is [_, _, { Run.Kind: HelperResumeKind.Restore }], "the restore's attempt");
+        Check(rig.Recorded.Of<Note.Began>().Select(began => began.Run.Kind).SequenceEqual([HelperResumeKind.Restart, HelperResumeKind.Recovery])
+            && rig.Recorded.Of<Note.Recovered>().Select(recovered => recovered.Run.Kind).SequenceEqual([HelperResumeKind.Restart, HelperResumeKind.Recovery])
+            && rig.Recorded.Of<Note.StoodAside>().Single().Kind == HelperResumeKind.Restore, "the notes' kinds");
+        Console.WriteLine("PASS A restart, a recovery and the launch's restore run through the same resume: the restart seals and holds the start lock, the recovery takes it, the restore stands aside");
     }
 
     // One slot over stand-in helpers, a clock the check moves, and the service's side recorded.

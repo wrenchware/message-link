@@ -29,11 +29,32 @@ internal sealed partial class GoogleMessagesBackend
     });
 
     // A helper that stops by itself is held, said as a lost connection, and replaced by the next read's connect, paced as
-    // every failed connect is (HelperRecoveryPolicy.GoogleMessages).
+    // every failed connect is (HelperRecoveryPolicy.GoogleMessages). The resume is a restart's alone: a recovery never
+    // asks for one.
     private sealed class Recoverable(GoogleMessagesBackend backend) : IHelperRecoverable
     {
+        public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
+        {
+            if (attempt.Run.Kind != HelperResumeKind.Restart) return HelperResumed.Gone;
+            backend.Typing.Forget();
+            // The connect takes the lock itself.
+            attempt.LeaveStart();
+            // What a helper that stops by itself publishes; the realtime loop says Connected again once it sees the new
+            // one.
+            backend.Publish(new(RealtimeKind.Disconnected));
+            backend.ClearPause();
+            try
+            {
+                await backend.ConnectAsync(CancellationToken.None);
+                return backend.connected ? new HelperResumed.Connected("") : new HelperResumed.Failed("not_connected");
+            }
+            catch (Exception failure) { return new HelperResumed.Failed(RestartCode(failure)); }
+        }
+
         public void Heard(HelperRecoveryNote note)
         {
+            if (note is HelperRecoveryNote.Began { Run.Kind: HelperResumeKind.Restart } began)
+                GoogleMessagesLog.Write($"helper restart by=user forced={began.Run.Forced}");
             if (note is not HelperRecoveryNote.Stopped stopped) return;
             GoogleMessagesLog.Write("helper stopped");
             backend.Typing.Forget(stopped.Helper);
@@ -59,31 +80,16 @@ internal sealed partial class GoogleMessagesBackend
     /// send began before the helper could be stopped (nothing was stopped), or the fixed code it failed with.
     /// </summary>
     internal Task<string?> RestartAsync(bool force, string? through = null) =>
-        // Waits two seconds for the start lock: anything holding it longer is a connect, and the restart stands aside
-        // for it.
-        Helper.RestartHoldingAsync(RestartRefusal, async lease =>
+        Helper.Recovery.RestartAsync(new(new(HelperRecovery.ByUser, HelperResumeKind.Restart) { Forced = force }, force, through)
         {
-            if (RestartRefusal() is { } later && later != HelperSlot.Busy) return later;
+            Refusal = RestartRefusal,
+            // Waits two seconds for the start lock: anything holding it longer is a connect, and the restart stands aside
+            // for it.
+            Patience = TimeSpan.FromSeconds(2),
+            Prepare = () => Task.FromResult(RestartRefusal() is { } later && later != HelperSlot.Busy ? later : null),
             // The sealed helper is not closed here when the connect fails: the connect lets it go, saving what it last
             // handed over, before it starts another, and one refused before that leaves it for the next connect.
-            return await Helper.ReplaceAsync(force, through, async _ =>
-            {
-                Typing.Forget();
-                GoogleMessagesLog.Write($"helper restart by=user forced={force}");
-                // The connect takes the lock itself.
-                lease.Leave();
-                // What a helper that stops by itself publishes; the realtime loop says Connected again once it sees the
-                // new one.
-                Publish(new(RealtimeKind.Disconnected));
-                ClearPause();
-                try
-                {
-                    await ConnectAsync(CancellationToken.None);
-                    return connected ? null : "not_connected";
-                }
-                catch (Exception failure) { return RestartCode(failure); }
-            });
-        }, TimeSpan.FromSeconds(2));
+        });
 
     /// <summary>What a restart answers when Google refused the saved sign-in or the pairing: only signing in again
     /// helps.</summary>

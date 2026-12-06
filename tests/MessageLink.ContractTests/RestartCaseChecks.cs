@@ -241,7 +241,9 @@ internal static class RestartCaseChecks
         await Until(() => !rig.Messenger.Helper.Recovery.IsRunning, "the recovery's end");
         Check(rig.Started == 3 && rig.Messenger.IsConnected);
         await Within(rig.Messenger.ShutdownAsync());
-        var restore = await Within(MessengerRestore.RunAsync(rig.Messenger, () => false));
+        // As the next launch finds it: open, with nothing connected.
+        rig.Messenger.Helper.Reopen();
+        var restore = await Within(rig.Messenger.RestoreAsync(() => false));
         Check(restore.Refusal is null && rig.Started == 4);
         Check(Enumerable.Range(0, rig.Started).All(index => !rig.Asked(index).Contains("ui.encrypted")) && !rig.Messenger.EncryptionEnabled);
         Console.WriteLine("PASS Messenger's launch, restore, recovery and restart never turn encrypted conversations on");

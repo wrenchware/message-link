@@ -1,3 +1,4 @@
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Services;
 
 namespace MessageLink.App.Services.Instagram;
@@ -33,13 +34,16 @@ internal sealed class InstagramAccountLifecycle(InstagramBackend instagram) : II
     public Task<int> ConnectAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default) =>
         instagram.ConnectAsync(cookies, cancellationToken);
 
-    // A failure is said as the sentence Settings shows (never exception text); an unreadable session, or a restore that
-    // stopped because the server is closing, says nothing, and the window uses its generic line.
+    // A failure is said as the sentence Settings shows (never exception text); an unreadable session, which carries no
+    // failure of its own, says nothing, and the window uses its generic line. A restore that stood aside for a helper in
+    // place answers that helper's conversations, and one during a sign-out is skipped.
     public async Task<AccountRestore> RestoreAsync(Func<bool> stopped)
     {
-        var outcome = await InstagramRestore.RunAsync(instagram, stopped);
-        var failure = outcome.LastFailure is { } last && !outcome.Unreadable ? last : null;
-        return new(outcome.Conversations, failure is null ? null : InstagramConnectionFailure.Code(failure),
+        var restored = await instagram.RestoreAsync(stopped);
+        if (restored.End is HelperRestoredEnd.Connected or HelperRestoredEnd.InPlace) return new(instagram.ShownCount);
+        if (restored.End == HelperRestoredEnd.Skipped) return new(null, Skipped: true);
+        var failure = restored.Last?.Cause;
+        return new(null, failure is null ? null : InstagramConnectionFailure.Code(failure),
             Explanation: failure is null ? null : InstagramConnectionFailure.SentenceFor(failure));
     }
 

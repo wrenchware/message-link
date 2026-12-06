@@ -23,16 +23,11 @@ internal static class InstagramRestoreChecks
         AccountPort();
     }
 
-    // The window reaches the account through IInstagramAccount, whose restore is InstagramRestore's own
-    // policy, said back as a sentence rather than as an exception.
+    // The window reaches the account through IInstagramAccount, whose restore (LaunchRestoreChecks) says a failure back as
+    // a sentence rather than as an exception.
     private static void AccountPort()
     {
-        var adapter = Source("src/MessageLink.Backends/Services/Instagram/InstagramAccountLifecycle.cs");
-        Check(adapter.Contains("var outcome = await InstagramRestore.RunAsync(instagram, stopped);", StringComparison.Ordinal));
-        Check(adapter.Contains("var failure = outcome.LastFailure is { } last && !outcome.Unreadable ? last : null;", StringComparison.Ordinal) &&
-            adapter.Contains("Explanation: failure is null ? null : InstagramConnectionFailure.SentenceFor(failure)", StringComparison.Ordinal));
-        Check(adapter.Contains("InstagramConnectionFailure.SentenceFor(failure)", StringComparison.Ordinal));
-        Check(adapter.Contains("InstagramBackend.AnySavedSession", StringComparison.Ordinal));
+        Check(Source("src/MessageLink.Backends/Services/Instagram/InstagramAccountLifecycle.cs").Contains("InstagramBackend.AnySavedSession", StringComparison.Ordinal));
         // The sentence is the one Connect shows: a backend failure's own message, otherwise the code's sentence.
         Check(InstagramConnectionFailure.SentenceFor(new BackendException(BackendFailure.Unavailable, $"The Instagram helper is not installed."))
             == "The Instagram helper is not installed.");
@@ -50,8 +45,8 @@ internal static class InstagramRestoreChecks
                 Check(line.Contains("InstagramBackend.AnySavedSession", StringComparison.Ordinal) || line.TrimStart().StartsWith("//", StringComparison.Ordinal));
         var instagram = Source("src/MessageLink.App/MainWindow.Instagram.cs");
         // The window restores nothing itself: the server does, with --restore.
-        Check(!instagram.Contains("InstagramRestore.", StringComparison.Ordinal) && !instagram.Contains("SavedSessionProblem", StringComparison.Ordinal) && !instagram.Contains("RestoreAsync(", StringComparison.Ordinal));
-        Console.WriteLine("PASS Instagram account port: the restore is InstagramRestore's own and says its failure as a sentence; the window holds no backend and restores nothing");
+        Check(!instagram.Contains("SavedSessionProblem", StringComparison.Ordinal) && !instagram.Contains("RestoreAsync(", StringComparison.Ordinal));
+        Console.WriteLine("PASS Instagram account port: a failure is said as the sentence Connect shows; the window holds no backend and restores nothing");
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));

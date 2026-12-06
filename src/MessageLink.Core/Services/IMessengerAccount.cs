@@ -33,7 +33,7 @@ public interface IMessengerAccount
     /// joined.</summary>
     Task<int> ConnectAsync(Dictionary<string, string>? cookies, CancellationToken cancellationToken = default);
 
-    /// <summary>The launch's reconnect, with its retry policy (MessengerRestore). stopped: the server is
+    /// <summary>The launch's reconnect, with its retry policy (the helper slot's restore run). stopped: the server is
     /// closing.</summary>
     Task<AccountRestore> RestoreAsync(Func<bool> stopped);
 

@@ -3,7 +3,8 @@ using MessageLink.App.Services.Helpers;
 namespace MessageLink.App.Services.Messenger;
 
 // Connection health's Restart: what recovery does after a helper stopped by itself — the saved Facebook session
-// connected again, as launch does — once, when somebody asks. It never opens a sign-in window.
+// connected again, as launch does — once, when somebody asks, run by the slot (HelperRecovery.RestartAsync) through the
+// same resume. It never opens a sign-in window.
 internal sealed partial class MessengerBackend
 {
     // From just before the old helper is closed off until the new one is ready or the restart has failed
@@ -42,51 +43,38 @@ internal sealed partial class MessengerBackend
 
     // Automatic recovery names the exact helper that reported the stall. A user connect, sign-out or other recovery
     // superseding it wins, including when that happens while the saved session is being read.
-    private Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null) =>
-        Helper.RestartHoldingAsync(() => RestartRefusal() ?? (Helper.Installed ? null : HelperStartFailure.Missing), lease => RestartLockedAsync(force, expected, through, lease));
-
-    private async Task<string?> RestartLockedAsync(bool force, HelperConnection? expected, string? through, HelperSlot.StartLease lease)
+    private async Task<string?> RestartSavedAsync(bool force, HelperConnection? expected, string? through = null)
     {
-        Dictionary<string, string>? cookies = null;
         string? code;
         try
         {
-            if (Helper.IsClosing) return HelperSlot.Closing;
-            if (Helper.Recovery.IsRunning || expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
-            // Read before the running helper is put down, so a session that can't be used leaves it running.
-            if (await ReadSavedSessionAsync() is not MessengerSavedSession.Usable saved) return "saved_session_unreadable";
-            cookies = saved.Cookies;
-            if (Helper.IsClosing) return HelperSlot.Closing;
-            if (expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
-            // Nothing more goes to the old helper: a send sees Messenger reconnecting until the new one is ready. One
-            // that failed before the connect closed the old helper leaves it current; it is closed rather than left
-            // refusing every call.
-            code = await Helper.ReplaceAsync(force, through, async _ =>
+            code = await Helper.Recovery.RestartAsync(new(new(expected is null ? HelperRecovery.ByUser : "history_stalled", HelperResumeKind.Restart) { Forced = force }, force, through)
             {
-                MessengerLog.Write(expected is null ? $"helper restart by=user forced={force}" : "helper restart reason=history_stalled forced=false");
-                try
+                Refusal = () => RestartRefusal() ?? (Helper.Installed ? null : HelperStartFailure.Missing),
+                Prepare = async () =>
                 {
-                    // Closes the old helper first, which is not a stop to recover from; adoptLegacy as every
-                    // saved-session connect.
-                    await ConnectLockedAsync(cookies, automatic: true, adoptLegacy: true);
-                    MessengerLog.Write($"helper restarted; {chats.Length} conversations");
-                    return null;
-                }
-                catch (Exception failure) { return Failed(failure); }
-            }, closeSealed: _ => CloseAsync());
+                    if (Helper.IsClosing) return HelperSlot.Closing;
+                    if (Helper.Recovery.IsRunning || expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
+                    // Read before the running helper is put down, so a session that can't be used leaves it running. The
+                    // resume reads it again under the same lock.
+                    if (await ReadSavedSessionAsync() is not MessengerSavedSession.Usable saved) return "saved_session_unreadable";
+                    saved.Cookies.Clear();
+                    if (Helper.IsClosing) return HelperSlot.Closing;
+                    return expected is not null && !ReferenceEquals(helper, expected) ? "superseded" : null;
+                },
+                // One that failed before the connect closed the old helper leaves it current; it is closed rather than
+                // left refusing every call.
+                CloseSealed = _ => CloseAsync(),
+            });
         }
-        catch (Exception failure) { return Failed(failure); }
-        finally { cookies?.Clear(); lease.Leave(); }
+        catch (Exception failure)
+        {
+            code = MessengerFailure.Code(failure);
+            MessengerLog.Write($"helper restart failed: {code}");
+        }
         // The new helper must be asked for the open page again; announcing only Connected would leave the old rows.
         if (code is null) AnnounceConnected();
         return code;
-
-        static string Failed(Exception failure)
-        {
-            var code = MessengerFailure.Code(failure);
-            MessengerLog.Write($"helper restart failed: {code}");
-            return code;
-        }
     }
 
     private readonly MessengerHistoryRecovery historyRecovery = new(TimeProvider.System);

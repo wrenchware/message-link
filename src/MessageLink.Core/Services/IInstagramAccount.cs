@@ -38,7 +38,7 @@ public interface IInstagramAccount
     Task<int> ConnectAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// The launch's reconnect, with its retry policy (InstagramRestore). stopped: the server is closing. A failure
+    /// The launch's reconnect, with its retry policy (the helper slot's restore run). stopped: the server is closing. A failure
     /// comes back as <see cref="AccountRestore.Refusal"/>, the sentence to show; none means there is nothing safe to
     /// say.
     /// </summary>

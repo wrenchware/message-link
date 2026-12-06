@@ -18,8 +18,8 @@ namespace MessageLink.Server;
 /// puts them, the backends and the routers over them, the protocol server and its backup, and each account's restore
 /// step. The app's <c>OnLaunched</c> without anything that draws: no window, no notifications, no decorators (merges,
 /// labels, local preferences, the search catalogue and the conversation cache stay in the client). A platform adds only
-/// what differs (<see cref="ServerPlatform"/>). Building it connects nothing: the providers start only when the
-/// platform's restore runs the steps of <see cref="ComposedServer"/>.
+/// what differs (<see cref="ServerPlatform"/>). Building it connects nothing: the providers start only when the run's
+/// restore does (<see cref="ComposedServer.StartRunAsync"/>).
 /// </summary>
 internal static class ServerComposition
 {
@@ -141,8 +141,12 @@ internal static class ServerComposition
         // An account removed on the server's own page takes what the server kept of it, as a client's sign-out does
         // (the whole history's copies).
         admin.Ended = host.Services.AccountEnded;
+        var server = new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, options, platform, restores);
+        // Each added Google Messages account's keeper starts as its account begins: in the start's restore, or as it is
+        // added.
+        backends.Accounts.StartGoogleKeeper = server.StartKeeper;
         step.Took("host");
-        return new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, options, platform.Restores, restores);
+        return server;
     }
 
     // Every account's feed, the first of each service and each added one (ProviderAccounts.Over), and Hermes' always.
@@ -180,15 +184,22 @@ internal static class ServerComposition
     };
 }
 
+
 /// <summary>
-/// A composed server: its container, host, feed and backup, and the steps a platform's restore is made of. Each step
-/// goes through the host's one slot for its account (<see cref="RestoreOnce"/>), so the restore a client asks for is
-/// answered with the server's result or waits for it, and never logs in a second time. Outcomes are logged as words and
-/// counts, never a name (<see cref="AccountRestores"/>).
+/// A composed server and its run cycle, the same on both servers: the start's restore paced by the ledger, the daily
+/// backup beside it, Google's sign-in keepers and the stop's order after the doors. Its host supplies only what differs:
+/// its doors (the PC's pipe, network door and tray, or the image's network and tailnet doors), its log and how long its
+/// stop waits for a backup. Each restore step goes through the host's one slot for its account
+/// (<see cref="RestoreOnce"/>), so the restore a client asks for is answered with the server's result or waits for it,
+/// and never logs in a second time. Outcomes are logged as words and counts, never a name
+/// (<see cref="AccountRestores"/>).
 /// </summary>
 internal sealed class ComposedServer(ServerLayout layout, ServiceProvider services, ProtocolServer host, GatedRealtimeFeed feed, IReadOnlyList<string> feedScopes,
-    ServerBackupService backup, SharedStateStore shared, ServerAdmin admin, ProtocolServerOptions options, RestoreOnce restores, AccountRestores accounts) : IDisposable
+    ServerBackupService backup, SharedStateStore shared, ServerAdmin admin, ProtocolServerOptions options, ServerPlatform platform, AccountRestores accounts) : IDisposable
 {
+    private readonly Action<string> log = platform.Log;
+    private Task backingUp = Task.CompletedTask;
+
     public ServerLayout Layout => layout;
     public ServiceProvider Services => services;
     public ProtocolServer Host => host;
@@ -200,20 +211,120 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     internal ProtocolServerOptions Options => options;
     /// <summary>The providers' feeds, by scope.</summary>
     public IReadOnlyList<string> FeedScopes => feedScopes;
-    public RestoreOnce Restores => restores;
+    public RestoreOnce Restores => platform.Restores;
 
     /// <summary>The first account's lifecycle lock for a provider word (<see cref="ProviderAccounts.FirstLifecycle"/>).</summary>
     public SemaphoreSlim LoginGate(string provider) => services.GetRequiredService<ProviderAccounts>().FirstLifecycle(provider);
 
-    /// <summary>The start's restore is skipped or held: every feed but Google's own goes now, so Hermes and an account
-    /// connected meanwhile are heard.</summary>
-    public void OpenPassiveFeed() => feed.OpenPassive();
+    /// <summary>
+    /// The ports an account signs in through on the server's page or a PC's sign-in window: its own Messenger or
+    /// Instagram port, with its lifecycle lock held across the connect and the encryption after it
+    /// (<see cref="RemoteSignInFinish"/>), as the start's restore, a helper restart and a removal hold it, so none of
+    /// them runs in the middle of the sign-in. Any other account signs in on the host's own ports.
+    /// </summary>
+    public ProtocolServices SignInPorts(ProviderAccounts.Account account) => account switch
+    {
+        { Messenger: { } messenger } => host.Services with { MessengerAccount = new MessengerAccount(messenger), SignInLock = account.Lifecycle },
+        { Instagram: { } instagram } => host.Services with { InstagramAccount = new InstagramAccountLifecycle(instagram), SignInLock = account.Lifecycle },
+        _ => host.Services,
+    };
+
+    /// <summary>
+    /// Begins the run beside the doors, once they are open, so a client sees the state change as the restore goes: the
+    /// daily backup when <paramref name="backups"/> (its first look minutes after the start, at below-normal priority),
+    /// and the start's restore when <paramref name="restore"/>, paced by this root's ledger
+    /// (<see cref="PacedRestoreAsync"/>). Nothing begins once the stop has, and a restore that will not run answers a
+    /// client waiting on it. Ends when the restore does; the host's stop waits for it within its bound.
+    /// </summary>
+    /// <param name="previousExit">The run marker's word for how the last run ended (<c>clean</c>, <c>unclean</c>,
+    /// ...).</param>
+    public Task StartRunAsync(bool restore, bool backups, string previousExit, CancellationToken stop)
+    {
+        if (stop.IsCancellationRequested) restore = backups = false;
+        if (backups) backingUp = Task.Run(() => backup.RunScheduleAsync(stop));
+        if (!restore)
+        {
+            EndRestores();
+            return Task.CompletedTask;
+        }
+        // This root's own (<root>/Server/restores.protected), sealed like the server's other files.
+        return PacedRestoreAsync(RestoreLedger.For(layout.Root, platform.Protector, TimeProvider.System, log), previousExit, stop);
+    }
+
+    /// <summary>
+    /// The start's restore, held as long as <paramref name="ledger"/> says: each restore logs Messenger and Instagram in
+    /// again, and a server that keeps crashing (Docker restarts a container within seconds) or a PC that signs in and out
+    /// must never log them in faster than that. While it is held, a client asking for the restore is answered skipped
+    /// rather than left waiting or let past the pacing, and every feed but Google's goes, so Hermes and an account a
+    /// client connects are heard; the restore follows when the wait is over, if the server is still running. Only a
+    /// restore that would log Messenger or Instagram in is counted against the hour; any start still pays the unclean
+    /// back-off. A ledger that cannot be read or written means no restore this run: not knowing is not permission.
+    /// </summary>
+    internal async Task PacedRestoreAsync(IRestoreLedger ledger, string previousExit, CancellationToken stop)
+    {
+        var counted = RestoresAccounts;
+        RestoreLedger.Decision decision;
+        try { decision = await ledger.StartAsync(previousExit, counted).ConfigureAwait(false); }
+        catch (Exception failure)
+        {
+            log($"server restore skipped reason=paced error={failure.GetType().Name}");
+            Pass();
+            return;
+        }
+        // A count that cannot be written (a full disk, a read-only folder) is no limit at all: the next start would find
+        // the cap and the back-off gone. The server still serves, and a person can sign in or reconnect from a client.
+        if (!decision.Saved)
+        {
+            log("server restore skipped reason=ledger_not_saved");
+            Pass();
+            return;
+        }
+        if (decision.Wait > TimeSpan.Zero)
+        {
+            log($"server restore held reason=paced wait_s={(long)Math.Ceiling(decision.Wait.TotalSeconds)} unclean={decision.Unclean} recent={decision.Recent}");
+            Pass();
+            try { await Task.Delay(decision.Wait, stop).ConfigureAwait(false); }
+            catch (OperationCanceledException)
+            {
+                LogStopped();
+                return;
+            }
+        }
+        if (!counted) log("server restore counted=no reason=no_meta_account");
+        else if (!await ledger.RecordAsync().ConfigureAwait(false))
+        {
+            log("server restore skipped reason=ledger_not_saved");
+            Pass();
+            return;
+        }
+        try { await RestoreAsync(stop, platform.Feeds.Google ? () => StartKeeper(stop) : null, platform.Feeds.Voice).ConfigureAwait(false); }
+        // A stop is not a failed start: logged as the restore's outcome.
+        catch (OperationCanceledException) when (stop.IsCancellationRequested) { LogStopped(); }
+    }
+
+    // No restore now (skipped, or held for the ledger's wait): a client waiting on it is answered skipped, and every feed
+    // but Google's own goes. The restore lets Google's go after a wait.
+    private void Pass()
+    {
+        EndRestores();
+        feed.OpenPassive();
+    }
+
+    private void LogStopped()
+    {
+        foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
+    }
+
+    /// <summary>The providers the start's restore reaches, by the words its log names them with: Messenger and
+    /// Instagram, and Google Messages and Google Voice where they run here.</summary>
+    public IReadOnlyList<string> Restoring =>
+        [RestoreOnce.Messenger, RestoreOnce.Instagram, .. platform.Feeds.Google ? new[] { RestoreOnce.Google } : [], .. platform.Feeds.Voice ? new[] { VoiceProvider } : []];
 
     /// <summary>The server's restore will not run, or has ended: a client waiting on it is answered skipped rather than
     /// left waiting, and no account's feed waits on a step of it.</summary>
     public void EndRestores()
     {
-        restores.End();
+        platform.Restores.End();
         accounts.End();
     }
 
@@ -240,14 +351,80 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     /// <summary>The word Google Voice's restore is logged with.</summary>
     public const string VoiceProvider = "gvoice";
 
-    /// <summary>Google Voice's saved accounts, each through its own helper, a stale sign-in first renewed from its own
-    /// browser profile.</summary>
-    public Task RestoreVoiceAsync(CancellationToken stop) =>
-        accounts.StepAsync(VoiceProvider, stop, async () => $"failed={(await restores.RunAsync(RestoreOnce.Voice, () => services.GetRequiredService<GoogleVoiceAccounts>().RestoreAsync(stop)).ConfigureAwait(false)).Count}");
+    // Google Voice's saved accounts, each through its own helper, a stale sign-in first renewed from its own browser
+    // profile.
+    private Task RestoreVoiceAsync(CancellationToken stop) =>
+        accounts.StepAsync(VoiceProvider, stop, async () => $"failed={(await platform.Restores.RunAsync(RestoreOnce.Voice, () => services.GetRequiredService<GoogleVoiceAccounts>().RestoreAsync(stop)).ConfigureAwait(false)).Count}");
+
+    // Google's sign-in renewal for the first account: the keeper (age timer, early renewal, the checks after two hours,
+    // the refusal-driven refresh) with the server as its host. Started once, by the start's restore, so a server that
+    // doesn't restore opens no browser and makes no request. A renewal's end tells every client to re-read Google
+    // Messages, in the host's own event order (ServerSignInHost.ResumeSync).
+    private IStartupSignIn StartKeeper(CancellationToken stop)
+    {
+        var signIn = new ServerSignInHost(platform.Keepers.PostFirst, services.GetRequiredService<ServerClientState>(), ConnectGoogleAsync, stop, log,
+            () => host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderScopes.Google)));
+        services.GetRequiredService<GoogleSignInKeeper>().Start(signIn);
+        log("server sign-in keeper started");
+        platform.Keepers.FirstStarted(services.GetRequiredService<GoogleMessagesBackend>(), stop);
+        return signIn;
+    }
+
+    // What the window's Connect command does for Google Messages: find the saved pairing and list its accounts. On the
+    // keeper's thread, as the window's is on its own.
+    private async Task ConnectGoogleAsync(CancellationToken stop)
+    {
+        var backend = services.GetRequiredService<IChatBackend>();
+        await backend.DiscoverAsync(stop);
+        await backend.GetAccountsAsync(stop);
+    }
+
+    /// <summary>
+    /// An added Google Messages account's keeper, started as its account begins (ProviderAccounts.BeginAccount): its
+    /// renewal reconnects that account alone, and its end tells every client to re-read that account.
+    /// </summary>
+    internal void StartKeeper(ProviderAccounts.Account account, CancellationToken stop)
+    {
+        var signIn = new ServerSignInHost(platform.Keepers.PostAdded, services.GetRequiredService<ServerClientState>(),
+            async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
+            () => host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
+        platform.Keepers.AddedStarting(account, stop);
+        account.Keeper!.Start(signIn);
+        signIn.EndStartupLoad();
+    }
+
+    /// <summary>
+    /// The end of a run, after the host has stopped its restore and closed its doors, in one order on both servers: a
+    /// backup being written stops and leaves no file behind (its temporary is removed): the run waits up to
+    /// <paramref name="scheduleWait"/> for the schedule to end, then up to <paramref name="slotWait"/> for a backup
+    /// still holding the slot (one started by hand: Back up now, Check latest); then what runs beside the keepers
+    /// closes (the image's Chrome, gently, so its cookies are on disk); then the providers close within
+    /// <paramref name="budget"/> (BackendShutdown: a send already on the wire gets its own bound, and is never resent),
+    /// and the server is disposed. False when a backup was still running when the wait ended: a restore or a reset
+    /// applied after this run must not run beside it.
+    /// </summary>
+    public async Task<bool> StopAsync(ShutdownBudget budget, TimeSpan scheduleWait, TimeSpan slotWait)
+    {
+        backup.Stop();
+        try { await backingUp.WaitAsync(scheduleWait).ConfigureAwait(false); }
+        catch (Exception) { }
+        var idle = await backup.IdleAsync(slotWait).ConfigureAwait(false);
+        if (!idle) log("server stop backup_still_running");
+        await platform.Keepers.StopAsync().ConfigureAwait(false);
+        try
+        {
+            host.StopPublishing();
+            await BackendShutdown.StopAsync(services, budget).ConfigureAwait(false);
+        }
+        catch (Exception failure) { log($"server stop error={failure.GetType().Name}"); }
+        try { Dispose(); } catch (Exception) { }
+        return idle;
+    }
 
     public void Dispose()
     {
         host.Dispose();
         services.Dispose();
+        platform.Keepers.Dispose();
     }
 }

@@ -142,7 +142,9 @@ first part. The guard is not enforced: take care.
 The server engine: `ProtocolServer` composes the stores, backends, journal, event log and uploads.
 `ProtocolServer.Compose` is the one assembly step, shared by both servers and the sample server. `SharedStateStore` is
 the one authoritative copy of the shared state. `ServerScheduledSends`, `ServerUnsettledSends`, history, backups and
-multiple accounts live here.
+multiple accounts live here. `ComposedServer` (`Composition`) runs a server: the start's restore paced by the
+`RestoreLedger`, the daily backup, Google's sign-in keepers, an account's sign-in under its lifecycle lock, and the
+stop's order once the doors have closed.
 
 **Invariant:** one host per data root, so two processes never run the same accounts. Enforced at run time by
 `ServerLease`, an operating-system lock on `host.lock`. `ProtocolLocalChecks` checks that the window takes no lease.
@@ -165,7 +167,8 @@ no log provider, so nothing a peer sends reaches a log. Enforced by `DoorAdmissi
 
 The two hosts. Windows adds the named pipe, the tray, sign-in windows and package watching. Linux adds Chrome for
 Google sign-in, the tailnet door and SkiaSharp photo work. Both compose `MessageLink.Server` and
-`MessageLink.Server.Network`.
+`MessageLink.Server.Network`. Each run supplies only its doors, its log, the thread its Google keepers run on
+(`IServerKeepers`) and how long its stop waits for a backup.
 
 **Invariant:** behavior that both servers serve lives in `MessageLink.Server`, and a host adds only platform pieces.
 Not enforced: take care. `WindowsServerChecks` and `LinuxServerChecks` cover each host's own part.

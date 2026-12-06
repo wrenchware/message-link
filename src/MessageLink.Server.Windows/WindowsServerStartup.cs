@@ -11,33 +11,18 @@ namespace MessageLink.Server.Windows;
 
 /// <summary>
 /// The PC's server (<see cref="ServerComposition"/>) with what only Windows has: DPAPI, Windows' imaging, the renewal's
-/// WebView2 on the shell's STA thread, and its own administration. Building it connects nothing; the providers are
-/// started only by <see cref="RestoreAsync"/>, and only when the server was started with <c>--restore</c>.
+/// WebView2 on the shell's STA thread, and its own administration and sign-in windows. Building it connects nothing;
+/// the providers are started only by the run's restore (<see cref="ComposedServer.StartRunAsync"/>), and only when the
+/// server was started with <c>--restore</c>.
 /// </summary>
-internal sealed partial class WindowsServerStartup : IDisposable
+internal static partial class WindowsServerStartup
 {
-    private readonly ComposedServer server;
-    private readonly Action<string> log;
-    private readonly IStaQueue sta;
-
-    private WindowsServerStartup(ComposedServer server, IStaQueue sta, Action<string> log)
-    {
-        this.server = server; this.sta = sta; this.log = log;
-    }
-
-    public ServiceProvider Services => server.Services;
-    public ProtocolServer Host => server.Host;
-
-    /// <summary>The server's own backup (on Windows): its schedule runs beside the server, into the folder the person
-    /// chose.</summary>
-    public MessageLink.Server.Backup.ServerBackupService? Backup => server.Backup;
-
     /// <param name="log">Where the composition's words go.</param>
     /// <param name="sta">The shell's STA thread (<see cref="ServerShell.Sta"/>), where the Google renewal's browser
     /// runs.</param>
-    /// <param name="restore">Whether <see cref="RestoreAsync"/> will run (the server was started with
-    /// <c>--restore</c>), so that a client's restore calls wait for it.</param>
-    public static WindowsServerStartup Compose(Action<string> log, IStaQueue sta, bool restore = false)
+    /// <param name="restore">Whether the run's restore will run (the server was started with <c>--restore</c>), so that
+    /// a client's restore calls wait for it.</param>
+    public static ComposedServer Compose(Action<string> log, IStaQueue sta, bool restore = false)
     {
         var layout = ServerLayout.Windows(AppPaths.DataRoot);
         var folderChoice = Path.Combine(layout.BackupPaths.Backup, "folder.txt");
@@ -51,7 +36,7 @@ internal sealed partial class WindowsServerStartup : IDisposable
             // The renewal's browser is WebView2 on the shell's STA thread, the app's own code (MessageLink.Windows).
             // Building it loads nothing: WebView2 starts only when something asks for a refresh, and nothing does until
             // the keeper starts, which only a restore does.
-            new WebViewGoogleBrowser(sta), new MessengerSealedCells(),
+            new WebViewGoogleBrowser(sta), new StaKeepers(sta), new MessengerSealedCells(),
             // On its page the PC's server names itself windows, and removing Messenger there keeps the device where it
             // is, so a later sign-in on this PC reuses it.
             ServerAdminHost.Windows(DateTimeOffset.UtcNow),
@@ -71,59 +56,21 @@ internal sealed partial class WindowsServerStartup : IDisposable
             }, log)
         { VideoFrames = new WindowsVideoFrameExtractor() };
         // The sign-in keeper is not started here: it listens for Google's refusals and renews, so it starts with the
-        // restore and only with --restore (RestoreAsync), the one thing that lets a provider touch the network.
-        var startup = new WindowsServerStartup(ServerComposition.Compose(layout, platform), sta, log);
-        startup.ConfigureAccounts();
-        return startup;
+        // restore and only with --restore, the one thing that lets a provider touch the network.
+        var server = ServerComposition.Compose(layout, platform);
+        ConfigureSignIn(server, log);
+        return server;
     }
 
-    /// <summary>
-    /// The launch's restore, in the app's order (<see cref="ComposedServer.RestoreAsync"/>): the other providers start
-    /// first and are not awaited before the phone, so a stale Google session never holds them up, and each is restored
-    /// once, so Messenger and Instagram never log in twice. Then the feed is let go. The window starts the keeper as it
-    /// is built, ahead of the launch's connect, so a refusal that connect hears is renewed; the restore starts it at the
-    /// same point. Google Voice is restored beside the others.
-    /// </summary>
-    public async Task RestoreAsync(CancellationToken stop)
+    // Every keeper's decisions on the shell's STA thread, where the renewal's WebView2 lives, as the window's are on its
+    // interface thread; nothing runs beside them.
+    private sealed class StaKeepers(IStaQueue sta) : IServerKeepers
     {
-        try { await server.RestoreAsync(stop, () => StartSignInKeeper(stop), voice: true); }
-        // A stop is not a failed start: logged as the restore's outcome, as the Linux server's is.
-        catch (OperationCanceledException) when (stop.IsCancellationRequested) { log("server restore outcome=stopped"); }
+        public bool PostFirst(Action work) => sta.TryEnqueue(work);
+        public bool PostAdded(Action work) => sta.TryEnqueue(work);
+        public void FirstStarted(GoogleMessagesBackend account, CancellationToken stop) { }
+        public void AddedStarting(ProviderAccounts.Account account, CancellationToken stop) { }
+        public Task StopAsync() => Task.CompletedTask;
+        public void Dispose() { }
     }
-
-    /// <summary>The server's restore will not run (the server was stopped first): a client waiting on it is answered
-    /// skipped.</summary>
-    public void EndRestores() => server.EndRestores();
-
-    /// <summary>The start's restore is skipped or held: every feed but Google's own goes now, so Hermes and an account
-    /// connected meanwhile are heard.</summary>
-    public void OpenPassiveFeed() => server.OpenPassiveFeed();
-
-    /// <summary>Whether the start's restore would log a Messenger or Instagram account in
-    /// (<see cref="ComposedServer.RestoresAccounts"/>).</summary>
-    public bool RestoresAccounts => server.RestoresAccounts;
-
-    // Google's sign-in renewal: the keeper (age timer, early renewal, the checks after two hours, the refusal-driven
-    // refresh) with the server as its host. It is started once, by the restore, so a server without --restore opens no
-    // browser and makes no request.
-    private ServerSignInHost StartSignInKeeper(CancellationToken stop)
-    {
-        // A renewal's end tells every client to re-read Google Messages, in the host's own event order
-        // (ServerSignInHost.ResumeSync).
-        var signIn = new ServerSignInHost(sta, Services.GetRequiredService<ServerClientState>(), ConnectGoogleAsync, stop, log,
-            () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderScopes.Google)));
-        Services.GetRequiredService<GoogleSignInKeeper>().Start(signIn);
-        log("server sign-in keeper started");
-        return signIn;
-    }
-
-    // What the window's Connect command does for Google Messages: find the saved pairing and list its accounts.
-    private async Task ConnectGoogleAsync(CancellationToken stop)
-    {
-        var backend = Services.GetRequiredService<MessageLink.Core.Backend.IChatBackend>();
-        await backend.DiscoverAsync(stop);
-        await backend.GetAccountsAsync(stop);
-    }
-
-    public void Dispose() => server.Dispose();
 }

@@ -376,7 +376,7 @@ internal static class ServerLocalFixChecks
         var feed = new IdleFeed();
         using var log = new EventLog(feed);
         using var subscription = log.Subscribe();
-        var host = new ServerSignInHost(queue, new ServerClientState(), _ => Task.CompletedTask, CancellationToken.None, lines.Add,
+        var host = new ServerSignInHost(queue.TryEnqueue, new ServerClientState(), _ => Task.CompletedTask, CancellationToken.None, lines.Add,
             () => log.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: "google-direct:")));
         Check(host.PauseSyncAsync().IsCompletedSuccessfully);
         var first = await subscription.ReadAsync();
@@ -391,7 +391,7 @@ internal static class ServerLocalFixChecks
         Check(lines.Count == 0);
 
         // A resync that cannot be published never reaches the keeper's finally; only its type is logged.
-        var broken = new ServerSignInHost(queue, new ServerClientState(), _ => Task.CompletedTask, CancellationToken.None, lines.Add, () => throw new InvalidOperationException("secret"));
+        var broken = new ServerSignInHost(queue.TryEnqueue, new ServerClientState(), _ => Task.CompletedTask, CancellationToken.None, lines.Add, () => throw new InvalidOperationException("secret"));
         broken.ResumeSync();
         Check(lines.SequenceEqual(["server sign-in resync failed type=InvalidOperationException"]), string.Join("|", lines));
 
@@ -399,8 +399,7 @@ internal static class ServerLocalFixChecks
         // ends the same way.
         var keeper = Source("src", "MessageLink.Backends", "Services", "GoogleMessages", "GoogleSignInKeeper.cs");
         Check(Regex.IsMatch(keeper, "finally\\s*\\{[^}]*if \\(stopped && !host\\.Closed\\) host\\.ResumeSync\\(\\);"), "the keeper does not resume after a failed renewal");
-        var startup = Source("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs");
-        Check(startup.Contains("Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderScopes.Google))", StringComparison.Ordinal) && ProviderScopes.Google == "google-direct:");
+        Check(Source("src", "MessageLink.Server", "Composition", "ServerComposition.cs").Contains("host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderScopes.Google))", StringComparison.Ordinal) && ProviderScopes.Google == "google-direct:");
         Console.WriteLine("PASS A renewal's end publishes a Google-scoped ResyncRequired in the host's event log (also when the renewal failed), and a publish that fails is logged by type only");
     }
 
@@ -742,8 +741,7 @@ internal static class ServerLocalFixChecks
         Check(run.Contains("WindowsServerStartup.Compose(AppLog.Write, shell.Sta ?? throw new InvalidOperationException(\"no_sta\"), options.Connects)", StringComparison.Ordinal));
         Check(startup.Contains("restore ? RestoreOnce.ForAll() : RestoreOnce.None,", StringComparison.Ordinal));
         // Each provider's step goes through its slot, and the slots are ended however the restore ends (both asked of
-        // the composed servers, ServerCompositionChecks), or when it never runs.
-        Check(run.Contains("else composed.EndRestores();", StringComparison.Ordinal));
+        // the composed servers, ServerCompositionChecks), or when it never runs (ServerCompositionChecks.PacedAsync).
         // The routes ask the slot; nothing else in the dispatcher restores.
         var accounts = Source("src", "MessageLink.Protocol", "ProtocolDispatcher.Accounts.cs");
         Check(Regex.Matches(accounts, "RestoreMutation<").Count >= 3 && !Regex.IsMatch(accounts, "AccountMutation<I(Messenger|Instagram)Account, AccountOpParams, AccountRestore>"));

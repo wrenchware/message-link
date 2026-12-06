@@ -3,41 +3,32 @@ using MessageLink.App;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 using MessageLink.Server;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server.Windows;
 
-internal sealed partial class WindowsServerStartup
+internal static partial class WindowsServerStartup
 {
-    private void ConfigureAccounts()
+    // The PC's sign-in windows (NativeAuthentication): what each finishes on.
+    private static void ConfigureSignIn(ComposedServer server, Action<string> log)
     {
-        var accounts = Services.GetRequiredService<ProviderAccounts>();
-        accounts.StartGoogleKeeper = (account, stop) =>
-        {
-            var signIn = new ServerSignInHost(sta, Services.GetRequiredService<ServerClientState>(),
-                async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
-                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
-            account.Keeper!.Start(signIn);
-            signIn.EndStartupLoad();
-        };
-        Host.NativeAuthentication = async (service, key, ct) =>
+        var accounts = server.Services.GetRequiredService<ProviderAccounts>();
+        server.Host.NativeAuthentication = async (service, key, ct) =>
         {
             var provider = service switch { "google-messages" => "google", "messenger" => "messenger", "instagram" => "instagram", "google-voice" => "voice", _ => throw new NotSupportedException() };
             // A missing selection is never permission to replace the original account.
             if (key is null || provider == "voice" && key != "new") throw new InvalidOperationException("account_selection_required");
             // Google Voice adds its numbers itself (IGoogleVoiceAccounts), so its sign-in holds no account here.
-            return provider == "voice" ? Target(service, provider, key, null) : await accounts.OpenSignInAsync(provider, key, signIn => Target(service, provider, key, signIn), ct);
+            return provider == "voice" ? Target(server, log, service, provider, key, null) : await accounts.OpenSignInAsync(provider, key, signIn => Target(server, log, service, provider, key, signIn), ct);
         };
     }
 
     // The sign-in windows' part of one sign-in: the target they finish on, and its end.
-    private NativeAuthenticationTarget Target(string service, string provider, string key, ProviderAccounts.AccountSignIn? signIn)
+    private static NativeAuthenticationTarget Target(ComposedServer server, Action<string> log, string service, string provider, string key, ProviderAccounts.AccountSignIn? signIn)
     {
-        var accounts = Services.GetRequiredService<ProviderAccounts>();
+        var accounts = server.Services.GetRequiredService<ProviderAccounts>();
         var account = signIn?.Account;
         var slot = account?.Registration.Key ?? key;
         bool Valid() => signIn?.Current ?? true;
@@ -67,24 +58,13 @@ internal sealed partial class WindowsServerStartup
                 }
                 else
                 {
-                    await Services.GetRequiredService<IGoogleVoiceAccounts>().AddAsync(cookies, result.ProfileId, token);
+                    await server.Services.GetRequiredService<IGoogleVoiceAccounts>().AddAsync(cookies, result.ProfileId, token);
                     result.TransferProfileOwnership();
                     keptProfile = true;
                 }
             }
-            else
-            {
-                var selected = Host.Services with
-                {
-                    MessengerAccount = new MessengerAccount(account!.Messenger ?? Services.GetRequiredService<MessengerBackend>()),
-                    InstagramAccount = new InstagramAccountLifecycle(account.Instagram ?? Services.GetRequiredService<InstagramBackend>())
-                };
-                // The sign-in holds the account's lifecycle lock across the connect and encryption, as the start's
-                // restore and a removal do, so neither runs in the middle of it.
-                await account.Lifecycle.WaitAsync(token);
-                try { await RemoteSignInFinish.ConnectAsync(selected, provider, cookies, progress, log, token); }
-                finally { account.Lifecycle.Release(); }
-            }
+            // The account's own port, under its lifecycle lock across the connect and encryption.
+            else await RemoteSignInFinish.ConnectAsync(server.SignInPorts(account!), provider, cookies, progress, log, token);
             if (signIn is not null) await signIn.EndAsync();
             accounts.NotifyChanged();
         }, attempt?.Id, async () => { try { if (!keptProfile && attempt is not null) await attempt.DeleteAsync(); } finally { if (signIn is not null) await signIn.EndAsync(); } });

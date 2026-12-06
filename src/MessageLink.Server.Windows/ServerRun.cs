@@ -14,12 +14,12 @@ namespace MessageLink.Server.Windows;
 /// which paces the restore (<see cref="RestoreLedger"/>).</param>
 internal sealed class ServerRun(ServerOptions options, string previousExit = "clean") : IServerLifecycle
 {
-    private WindowsServerStartup? startup;
+    private ComposedServer? startup;
     private ServerPipe? pipe;
     private ServerNetwork? network;
     private OwnerWatch? owner;
     private PackageWatch? packageWatch;
-    private Task starting = Task.CompletedTask, networking = Task.CompletedTask, backingUp = Task.CompletedTask;
+    private Task starting = Task.CompletedTask, networking = Task.CompletedTask;
     private readonly CancellationTokenSource stop = new();
     private int exitCode;
 
@@ -74,21 +74,12 @@ internal sealed class ServerRun(ServerOptions options, string previousExit = "cl
                 // A stop that came while composing opens nothing.
                 if (stop.IsCancellationRequested) return;
                 if (!await ServeAsync(composed, shell)) return;
-                if (options.Connects && !stop.IsCancellationRequested)
-                {
-                    // The page and the phones' door, beside the restore rather than ahead of it: this PC's own window
-                    // is on the pipe already.
-                    networking = Task.Run(() => StartNetworkAsync(composed));
-                    // The daily backup into the person's folder, its first look minutes after the start, at
-                    // below-normal priority.
-                    if (composed.Backup is { } backup) backingUp = Task.Run(() => backup.RunScheduleAsync(stop.Token));
-                }
-                // A stop that came while composing starts nothing: only a restore connects the providers, and none
-                // begins once stopping has.
-                if (options.Connects && !stop.IsCancellationRequested) await PacedRestoreAsync(composed, stop.Token);
-                // A restore that will not run: a client that asked for one while the door was open is answered, not
-                // left waiting.
-                else composed.EndRestores();
+                // The page and the phones' door, beside the restore rather than ahead of it: this PC's own window is on
+                // the pipe already.
+                if (options.Connects && !stop.IsCancellationRequested) networking = Task.Run(() => StartNetworkAsync(composed));
+                // The daily backup into the person's folder and the restore, only for a server that connects. The stop
+                // waits for this start, the restore with it.
+                await composed.StartRunAsync(restore: options.Connects, backups: options.Connects, previousExit, stop.Token);
             }
             catch (Exception failure)
             {
@@ -121,7 +112,7 @@ internal sealed class ServerRun(ServerOptions options, string previousExit = "cl
 
     // The network door and page; a failure leaves the pipe serving (ServerNetwork says why). A stop that began
     // meanwhile closes what opened.
-    private async Task StartNetworkAsync(WindowsServerStartup composed)
+    private async Task StartNetworkAsync(ComposedServer composed)
     {
         var clock = Stopwatch.StartNew();
         try
@@ -136,59 +127,9 @@ internal sealed class ServerRun(ServerOptions options, string previousExit = "cl
         catch (Exception failure) { AppLog.Write($"server network failed type={failure.GetType().Name}"); }
     }
 
-    /// <summary>
-    /// The start's restore, held as long as <see cref="RestoreLedger"/> says (Instagram's pacing persisted, so a server
-    /// that keeps crashing, or a PC that signs in and out, never logs Messenger and Instagram in faster than the Linux
-    /// server may). The door is open meanwhile; a client asking for the restore is answered skipped. Only a restore
-    /// that would log Messenger or Instagram in is counted against the hour; a ledger that cannot be read or written
-    /// means no restore this run.
-    /// </summary>
-    private async Task PacedRestoreAsync(WindowsServerStartup composed, CancellationToken stopping)
-    {
-        // This root's own, beside the Linux server's name for it (<root>\Server\restores.protected), sealed with DPAPI
-        // like the server's other files.
-        var ledger = RestoreLedger.For(AppPaths.DataRoot, composed.Services.GetRequiredService<IStateProtector>(), TimeProvider.System, AppLog.Write);
-        var counted = composed.RestoresAccounts;
-        RestoreLedger.Decision decision;
-        try { decision = await ledger.StartAsync(previousExit, counted); }
-        catch (Exception failure)
-        {
-            AppLog.Write($"server restore skipped reason=paced error={failure.GetType().Name}");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        if (!decision.Saved)
-        {
-            AppLog.Write("server restore skipped reason=ledger_not_saved");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        if (decision.Wait > TimeSpan.Zero)
-        {
-            AppLog.Write($"server restore held reason=paced wait_s={(long)Math.Ceiling(decision.Wait.TotalSeconds)} unclean={decision.Unclean} recent={decision.Recent}");
-            composed.EndRestores();
-            // Every feed but Google's goes meanwhile, so an account a client connects is heard; the restore lets
-            // Google's go after the wait.
-            composed.OpenPassiveFeed();
-            try { await Task.Delay(decision.Wait, stopping); }
-            catch (OperationCanceledException) { return; }
-        }
-        if (!counted) AppLog.Write("server restore counted=no reason=no_meta_account");
-        else if (!await ledger.RecordAsync())
-        {
-            AppLog.Write("server restore skipped reason=ledger_not_saved");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        await composed.RestoreAsync(stopping);
-    }
-
     // The clients' door, open before the providers connect so a client sees the state as the restore changes it. False
     // when the pipe's name was taken, which has stopped the server.
-    private async Task<bool> ServeAsync(WindowsServerStartup composed, ServerShell shell)
+    private async Task<bool> ServeAsync(ComposedServer composed, ServerShell shell)
     {
         var step = new StepClock(AppLog.Write);
         var shutdown = new ServerShutdown(options.OwnerPid is not null, RefuseQuit, shell.Stop, AppLog.Write);
@@ -269,24 +210,8 @@ internal sealed class ServerRun(ServerOptions options, string previousExit = "cl
         try { await Task.WhenAll(pipeStop, networkStop).WaitAsync(budget.Sends + PipeServer.WorstStop); }
         catch (TimeoutException) { AppLog.Write("server stop doors_still_closing"); }
         catch (Exception) { }
-        // A backup being written stops with the run and leaves no file behind (its temporary is removed), within the
-        // stop's slack.
-        if (Volatile.Read(ref startup)?.Backup is { } backup)
-        {
-            backup.Stop();
-            try { await backingUp.WaitAsync(BackupStopWait); } catch (Exception) { }
-            if (!await backup.IdleAsync(TimeSpan.Zero)) AppLog.Write("server stop backup_still_running");
-        }
-        if (Volatile.Read(ref startup) is { } composed)
-        {
-            try
-            {
-                composed.Host.StopPublishing();
-                await BackendShutdown.StopAsync(composed.Services, budget);
-            }
-            catch (Exception failure) { AppLog.Write($"server stop error={failure.GetType().Name}"); }
-            try { composed.Dispose(); } catch (Exception) { }
-        }
+        // Then the backup, within the stop's slack, and the providers (ComposedServer.StopAsync).
+        if (Volatile.Read(ref startup) is { } composed) await composed.StopAsync(budget, BackupStopWait, TimeSpan.Zero);
         RunMarker.End(RunMarkerPath);
         AppLog.Write($"server stopped ms={clock.ElapsedMilliseconds}");
         Program.FlushLogs();

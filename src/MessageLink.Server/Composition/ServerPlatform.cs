@@ -17,6 +17,7 @@ namespace MessageLink.Server;
 /// <param name="Protector">What seals the stores: DPAPI on Windows, the key file's on Linux.</param>
 /// <param name="Photos">Google Voice's photo re-encoder.</param>
 /// <param name="GoogleBrowser">The browser Google's sign-in renewal runs in, or one that says it cannot.</param>
+/// <param name="Keepers">Where Google's sign-in keepers run, and what runs beside them.</param>
 /// <param name="HelperCells">What opens the cells Messenger's helper seals in its kept history.</param>
 /// <param name="Admin">What the server says of itself on its page, and where Messenger's device goes when that account
 /// is removed (<see cref="ServerAdmin"/>).</param>
@@ -29,7 +30,7 @@ namespace MessageLink.Server;
 /// <param name="BackupFolder">Where the server's backup goes, or null for none chosen: asked just before the backup is
 /// made.</param>
 /// <param name="Log">Where the composition's words go.</param>
-internal sealed record ServerPlatform(IStateProtector Protector, IPhotoReencoder Photos, IGoogleBrowser GoogleBrowser, IHelperCellUnprotector HelperCells,
+internal sealed record ServerPlatform(IStateProtector Protector, IPhotoReencoder Photos, IGoogleBrowser GoogleBrowser, IServerKeepers Keepers, IHelperCellUnprotector HelperCells,
     ServerAdminHost Admin, ServerFeeds Feeds, RestoreOnce Restores, IChatSnoozeFiles Snoozes, IServerLogs Logs, string Version, Func<string?> BackupFolder,
     Action<string> Log)
 {
@@ -49,6 +50,33 @@ internal sealed record ServerPlatform(IStateProtector Protector, IPhotoReencoder
     public Func<ServerBackends, IKeptHistorySearch>? KeptHistory { get; init; }
     /// <summary>How old the server's own Chrome is (protocol 14).</summary>
     public Func<bool>? BrowserOutOfDate { get; init; }
+}
+
+/// <summary>
+/// What a platform gives Google's sign-in keepers, which the composed server starts (the first account's with the
+/// start's restore, each added one's as its account begins): the thread each keeper's decisions run on, as the window's
+/// interface thread is the app's, and what the platform runs beside them. The PC's server runs every keeper on the
+/// shell's STA thread, where the renewal's WebView2 lives, and nothing beside them; the Linux image runs the first
+/// account's and the added accounts' each on a thread of its own, and its own Chrome beside them when it has one.
+/// Disposed with the composed server.
+/// </summary>
+internal interface IServerKeepers : IDisposable
+{
+    /// <summary>Queues a decision of the first Google Messages account's keeper; false when its thread is
+    /// closing.</summary>
+    bool PostFirst(Action work);
+
+    /// <summary>Queues a decision of an added account's keeper; false when its thread is closing.</summary>
+    bool PostAdded(Action work);
+
+    /// <summary>The first Google Messages account's keeper has started.</summary>
+    void FirstStarted(GoogleMessagesBackend account, CancellationToken stop);
+
+    /// <summary>An added Google Messages account's keeper is about to start.</summary>
+    void AddedStarting(ProviderAccounts.Account account, CancellationToken stop);
+
+    /// <summary>Closes what runs beside the keepers, before the providers close; bounded.</summary>
+    Task StopAsync();
 }
 
 /// <summary>Which providers' feeds a server runs besides Messenger's, Instagram's and Hermes': Google Messages' (held

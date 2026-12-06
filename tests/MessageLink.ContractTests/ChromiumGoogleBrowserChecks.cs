@@ -630,7 +630,7 @@ internal static class ChromiumGoogleBrowserChecks
         // Voice stays refused, its restore is the server's own.
         var root = Temporary();
         var keysRoot = Temporary();
-        LinuxServerStartup? composed = null;
+        MessageLink.Server.ComposedServer? composed = null;
         try
         {
             var (hostKeys, _) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });
@@ -643,7 +643,7 @@ internal static class ChromiumGoogleBrowserChecks
             Check(services.Restores is { } owned && owned.Owns(RestoreOnce.Google) && owned.Owns(RestoreOnce.Messenger) && owned.Owns(RestoreOnce.Instagram) && !owned.Owns(RestoreOnce.Voice));
             // The feed carries all three providers, Google's behind its own gate, and Hermes; Google Voice's joins them
             // only beside the server's Chrome (VoiceServerChecks).
-            Check(ServerCompositionChecks.FeedsAre(composed.Composed, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), string.Join(",", composed.Composed.FeedScopes));
+            Check(ServerCompositionChecks.FeedsAre(composed, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), string.Join(",", composed.FeedScopes));
             composed.EndRestores();
         }
         finally
@@ -668,12 +668,9 @@ internal static class ChromiumGoogleBrowserChecks
             && System.Text.RegularExpressions.Regex.Matches(program, "LinuxGoogle\\.Helper").Count == 2
             && program.Contains("var helpers = google is null ? new[] { UnavailableProviders.MessengerHelper, UnavailableProviders.InstagramHelper }", StringComparison.Ordinal),
             "Google's opt-in is not decided after the keys and before the composition");
-        var startup = File.ReadAllText(Path.Combine(folder, "LinuxServerStartup.Google.cs"));
         // The feed is asked of the composed server above; Messenger's and Instagram's restore beside Google's is the
-        // server's own (VoiceServerChecks restores one). The keeper is started by the restore alone.
-        Check(System.Text.RegularExpressions.Regex.Matches(startup, "\\.Start\\(").Count == 1 && System.Text.RegularExpressions.Regex.Matches(startup, "StartSignInKeeper\\(").Count == 2
-            && startup.IndexOf("StartSignInKeeper(stop)", StringComparison.Ordinal) > startup.IndexOf("private IStartupSignIn StartGoogle(", StringComparison.Ordinal)
-            && startup.Contains("private IStartupSignIn StartGoogle(", StringComparison.Ordinal));
+        // server's own (VoiceServerChecks restores one). The keeper is started by the composed server's restore alone,
+        // and never by the host (ServerSignInChecks.KeeperStartsWithRestore).
         Console.WriteLine("PASS The Linux host runs Google Messages only with MESSAGES_GOOGLE=1, its restore and a browser beside it; then its account keeps profiles, its connect, restore and restart are its own, Instagram runs as without it, Voice stays refused, and only its restore starts the sign-in keeper");
     }
 

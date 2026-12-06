@@ -53,7 +53,7 @@ internal static class LinuxInstagramChecks
         HelperConnection.Allowed = UnavailableProviders.Runs;
         HelperConnection.Trace = line => { lock (traces) traces.Add(line); };
         var live = HelperConnection.LiveCount;
-        LinuxServerStartup? composed = null;
+        MessageLink.Server.ComposedServer? composed = null;
         try
         {
             Check(!InstagramBackend.AnySavedSession, "the harness's data root holds an Instagram session");
@@ -122,7 +122,7 @@ internal static class LinuxInstagramChecks
     {
         var root = Temporary();
         var keysRoot = Temporary();
-        LinuxServerStartup? composed = null;
+        MessageLink.Server.ComposedServer? composed = null;
         InstagramSessionStore? store = null;
         const string AccountKey = "5a1b2c3d4e5f60718293a4b5c6d7e8f90123456789abcdef0123456789abcdef";
         try
@@ -170,16 +170,13 @@ internal static class LinuxInstagramChecks
         var folder = Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Linux");
         var program = File.ReadAllText(Path.Combine(folder, "Program.cs"));
         var startup = File.ReadAllText(Path.Combine(folder, "LinuxServerStartup.cs"));
-        var run = File.ReadAllText(Path.Combine(folder, "LinuxServerRun.cs"));
         // The rule is in place before anything is composed.
         var allowed = program.IndexOf("HelperConnection.Allowed = UnavailableProviders.Runs;", StringComparison.Ordinal);
         Check(allowed > 0 && allowed < program.IndexOf("new LinuxServerRun(", StringComparison.Ordinal), "the helper rule comes after the composition");
         // Messenger's and Instagram's feeds, both restore slots and Instagram's restore its own (InstagramRestore,
         // through the account port) are asked of the composed server (ServerCompositionChecks); the Google keeper is
-        // never started, and the start's restore is still the ledger's.
+        // never started here, and the start's restore is still the ledger's (ServerCompositionChecks.PacedAsync).
         Check(!startup.Contains(".Start(", StringComparison.Ordinal), "the Linux host starts the Google keeper");
-        var record = run.IndexOf("await ledger.RecordAsync()", StringComparison.Ordinal);
-        Check(record > 0 && record < run.IndexOf("await composed.RestoreAsync(stop)", StringComparison.Ordinal), "the restore is not paced by the ledger");
         // The backend starts its helper only through HelperConnection (so through the rule), and Instagram's pacing is
         // the backends' own, untouched here.
         var backend = Directory.EnumerateFiles(Path.Combine(Backends(), "Services", "Instagram"), "*.cs").Select(File.ReadAllText).ToList();

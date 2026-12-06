@@ -10,54 +10,31 @@ namespace MessageLink.Server.Linux;
 /// <summary>
 /// The Linux server: the server composition (<see cref="ServerComposition"/>) without Windows. The protector is the key
 /// file's, the stores sit at the data root, and only Messenger and Instagram run (<see cref="UnavailableProviders"/>)
-/// unless Google Messages was asked for. Building it connects nothing; only <see cref="RestoreAsync"/> does, and only
-/// when the server was started to restore.
+/// unless Google Messages was asked for. Building it connects nothing; only the run's restore does
+/// (<see cref="ComposedServer.StartRunAsync"/>), and only when the server was started to restore.
 /// </summary>
-internal sealed partial class LinuxServerStartup : IDisposable
+internal static partial class LinuxServerStartup
 {
-    private readonly ComposedServer server;
-    private readonly Action<string> log;
-    // Google Messages, when the server was started to run it (LinuxServerStartup.Google.cs); null runs Messenger alone.
-    private readonly LinuxGoogle? google;
-
-    /// <summary>The provider's lifecycle lock: the start's restore and a removal on the server's page take it, so an
-    /// account is never logged in while it is removed.</summary>
-    internal SemaphoreSlim LoginGate(string provider) => server.LoginGate(provider);
-
-    private LinuxServerStartup(ComposedServer server, Action<string> log, LinuxGoogle? google)
-    {
-        this.server = server; this.log = log; this.google = google;
-    }
-
-    public ServiceProvider Services => server.Services;
-    public ProtocolServer Host => server.Host;
-    /// <summary>The server's own backup, whose schedule the run starts beside the history walk.</summary>
-    public MessageLink.Server.Backup.ServerBackupService Backup => server.Backup;
-    /// <summary>The composed server, for the harness.</summary>
-    internal ComposedServer Composed => server;
-
     /// <param name="root">The data root; every store of the server's own is under it.</param>
     /// <param name="keys">The server's sealing keys (<see cref="LinuxServerKeys.Prepare"/>).</param>
-    /// <param name="restore">Whether <see cref="RestoreAsync"/> will run, so a client's restore of Messenger waits for
+    /// <param name="restore">Whether the run's restore will run, so a client's restore of Messenger waits for
     /// the server's.</param>
     /// <param name="withGoogle">Google Messages and its renewal browser (<see cref="LinuxGoogle.Prepare"/>), or null to
     /// refuse it.</param>
     /// <param name="backups">Where the server's daily backup goes (<see cref="LinuxServerOptions.Backups"/>), or null
     /// for none.</param>
-    public static LinuxServerStartup Compose(string root, LinuxServerKeys keys, Action<string> log, bool restore = false, LinuxGoogle? withGoogle = null, string? backups = null)
+    public static ComposedServer Compose(string root, LinuxServerKeys keys, Action<string> log, bool restore = false, LinuxGoogle? withGoogle = null, string? backups = null)
     {
         var version = typeof(LinuxServerStartup).Assembly.GetName().Version?.ToString(3) ?? "dev";
         var server = ServerComposition.Compose(ServerLayout.Linux(root, keys.Folder), Platform(root, keys, log, restore, withGoogle, backups, version));
-        // The Google sign-in keeper is never started without Google Messages: it renews through a browser this host
-        // then does not have. With it, the restore starts it (LinuxServerStartup.Google.cs), as the Windows server's
-        // does.
-        var startup = new LinuxServerStartup(server, log, withGoogle);
-        startup.ConfigureAccounts();
-        return startup;
+        // The first Google keeper is started by the restore alone, and only with Google Messages: it renews through a
+        // browser this host otherwise does not have.
+        ConfigureSignIn(server, withGoogle, log);
+        return server;
     }
 
     /// <summary>What only the Linux image gives the composition.</summary>
-    internal static ServerPlatform Platform(string root, LinuxServerKeys keys, Action<string> log, bool restore, LinuxGoogle? withGoogle, string? backups, string version)
+    private static ServerPlatform Platform(string root, LinuxServerKeys keys, Action<string> log, bool restore, LinuxGoogle? withGoogle, string? backups, string version)
     {
         var protector = new FileKeyStateProtector(keys.StateKey);
         var image = ServerImage.FromEnvironment(Environment.GetEnvironmentVariable);
@@ -65,7 +42,7 @@ internal sealed partial class LinuxServerStartup : IDisposable
             // Asked for only by Google Voice and the Google renewal. The re-encoder is the real one, ready for when
             // Voice runs here; the browser is the real one only when Google Messages runs (MESSAGES_GOOGLE=1,
             // LinuxGoogle), and otherwise says it cannot.
-            new SkiaPhotoReencoder(), withGoogle is null ? new UnavailableGoogleBrowser() : withGoogle.KeeperBrowser, new HelperKeyFileCells(keys.HelperKey),
+            new SkiaPhotoReencoder(), withGoogle is null ? new UnavailableGoogleBrowser() : withGoogle.KeeperBrowser, new LinuxKeepers(withGoogle, log), new HelperKeyFileCells(keys.HelperKey),
             // What the server says of itself on its page (protocol 20), and Messenger's device set aside when that account
             // is removed: it holds encrypted history that is never destroyed here, and moved out of the live root no
             // later sign-in on the server can run the same device as a PC that may hold it.
@@ -112,38 +89,6 @@ internal sealed partial class LinuxServerStartup : IDisposable
     }
 
     /// <summary>
-    /// The start's restore, in the Windows server's order (<see cref="ComposedServer.RestoreAsync"/>): every saved
-    /// account once (<see cref="RestoreOnce"/>), Messenger's and Instagram's side by side, Google Messages' with its
-    /// keeper and Google Voice's beside it where they run here (<see cref="StartGoogle"/>), and then the feed is let go.
-    /// Logged as words and counts only.
-    /// </summary>
-    public async Task RestoreAsync(CancellationToken stop)
-    {
-        try { await server.RestoreAsync(stop, google is null ? null : () => StartGoogle(stop), voice: google?.VoiceRuns == true).ConfigureAwait(false); }
-        catch (OperationCanceledException) when (stop.IsCancellationRequested)
-        {
-            foreach (var provider in Restoring) log($"server restore provider={provider} outcome=stopped");
-        }
-    }
-
-    /// <summary>The providers this server restores, by the words its log names them with.</summary>
-    public static readonly string[] Providers = [RestoreOnce.Messenger, RestoreOnce.Instagram];
-
-    /// <summary>The providers this server's restore reaches: <see cref="Providers"/>, and Google Messages when it runs
-    /// here.</summary>
-    public IReadOnlyList<string> Restoring => google is null ? Providers : google.VoiceRuns ? [.. Providers, RestoreOnce.Google, VoiceProvider] : [.. Providers, RestoreOnce.Google];
-
-    /// <summary>Whether the start's restore would log a Messenger or Instagram account in
-    /// (<see cref="ComposedServer.RestoresAccounts"/>).</summary>
-    public bool RestoresAccounts => server.RestoresAccounts;
-
-    /// <summary>The server's restore will not run: a client waiting on it is answered skipped.</summary>
-    public void EndRestores() => server.EndRestores();
-
-    /// <summary>The start's restore is skipped or held: every feed but Google's own goes now, so Hermes and an account
-    /// connected meanwhile are heard.</summary>
-    public void OpenPassiveFeed() => server.OpenPassiveFeed();
-
     // When this process started, for host.status; now, should the system not say.
     private static DateTimeOffset ProcessStarted()
     {
@@ -172,12 +117,5 @@ internal sealed partial class LinuxServerStartup : IDisposable
         catch (Exception failure) when (failure is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException or InvalidDataException) { return null; }
         // The session holds the cookies.
         finally { if (session is not null) System.Security.Cryptography.CryptographicOperations.ZeroMemory(session); }
-    }
-
-    public void Dispose()
-    {
-        server.Dispose();
-        signInQueue?.Dispose();
-        accountSignInQueue?.Dispose();
     }
 }

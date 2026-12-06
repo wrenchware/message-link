@@ -369,13 +369,10 @@ internal static class LinuxServerChecks
                 Check((await RestoreLedger.For(loop, protector, clock, lines.Add).StartAsync("clean")).Wait == RestoreLedger.LongestBackoff && lines.Contains("server restore ledger unreadable action=paced"));
             }
             finally { Directory.Delete(loop, true); }
-            // The server holds the restore through the ledger and answers waiting clients skipped meanwhile.
+            // The server holds the restore through the ledger when it was started to restore; the pacing itself, and a
+            // client answered skipped meanwhile, are asked of the composed servers (ServerCompositionChecks.PacedAsync).
             var run = File.ReadAllText(Path.Combine(Folder, "LinuxServerRun.cs"));
-            Check(run.Contains("if (options.Restore) restoring = PacedRestoreAsync(composed, stopping.Token);", StringComparison.Ordinal)
-                && run.Contains("server restore held reason=paced", StringComparison.Ordinal) && run.Contains("composed.EndRestores();", StringComparison.Ordinal)
-                && run.IndexOf("await ledger.RecordAsync()", StringComparison.Ordinal) < run.IndexOf("await composed.RestoreAsync(stop)", StringComparison.Ordinal), "the restore is not paced by the ledger");
-            Check(run.Contains("var counted = composed.RestoresAccounts;", StringComparison.Ordinal) && run.Contains("ledger.StartAsync(previousExit, counted)", StringComparison.Ordinal)
-                && run.Contains("if (!counted) log(\"server restore counted=no reason=no_meta_account\");", StringComparison.Ordinal), "the start counts a restore that logs no Meta account in");
+            Check(run.Contains("restoring = composed.StartRunAsync(options.Restore, backups: true, previousExit, stopping.Token);", StringComparison.Ordinal), "the restore is not the paced one");
         }
         finally { Directory.Delete(root, true); }
         Console.WriteLine("PASS A Linux host restores at most four times an hour, backs off 1 to 30 minutes after unclean exits in a row (reset by a clean stop), keeps the count sealed, and reads an unreadable count as the longest wait");
@@ -389,7 +386,7 @@ internal static class LinuxServerChecks
     {
         var data = Temporary();
         var keysRoot = Temporary();
-        LinuxServerStartup? composed = null;
+        ComposedServer? composed = null;
         var sessionPath = MessageLink.App.Services.Messenger.MessengerBackend.SessionPath;
         var sessionBefore = File.Exists(sessionPath) ? File.ReadAllBytes(sessionPath) : null;
         try
@@ -486,7 +483,7 @@ internal static class LinuxServerChecks
         var data = Temporary();
         var keysRoot = Temporary();
         var windows = Temporary();
-        LinuxServerStartup? composed = null;
+        ComposedServer? composed = null;
         try
         {
             var (keys, refusal) = LinuxServerKeys.Prepare(data, keysRoot, _ => { });
@@ -680,7 +677,7 @@ internal static class LinuxServerChecks
         HelperConnection.AfterSpawn = () => Interlocked.Increment(ref spawned);
         HelperConnection.Allowed = UnavailableProviders.Runs;
         var live = HelperConnection.LiveCount;
-        LinuxServerStartup? composed = null;
+        ComposedServer? composed = null;
         try
         {
             var (keys, _) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });
@@ -780,7 +777,7 @@ internal static class LinuxServerChecks
             "the helper's private root is not set before the composition, or the two sides name it differently");
         Check(program.IndexOf("ServerLease.TryAcquire", StringComparison.Ordinal) < program.IndexOf("AppLog.UseFile(\"server.log\"", StringComparison.Ordinal), "the log opens before the lease");
         foreach (var signal in new[] { "PosixSignal.SIGTERM", "PosixSignal.SIGINT" }) Check(program.Contains(signal, StringComparison.Ordinal), signal);
-        Check(run.Contains("BackendShutdown.StopAsync(composed.Services, budget)", StringComparison.Ordinal) && run.Contains("HelperConnection.RefuseStarts = true;", StringComparison.Ordinal));
+        Check(run.Contains("composed.StopAsync(budget, budget.Sends, BackupStopWait)", StringComparison.Ordinal) && run.Contains("HelperConnection.RefuseStarts = true;", StringComparison.Ordinal));
         // With Google, Google Voice's feed joins it whenever Voice runs here (left out, no Voice arrival reaches a
         // client, a push or the whole history), and without it Messenger's and Instagram's feeds
         // and restores run alone: asked of the composed servers (VoiceServerChecks, ServerCompositionChecks). The

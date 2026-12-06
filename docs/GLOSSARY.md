@@ -95,8 +95,9 @@ order.
 - **Revision** is the server's number for a conversation's history (protocol 24). A copy at a revision holds every
   change up to it.
 - **Server composition** is what every server is built from: its stores and their locations, the backends, the
-  protocol server and its backup, and each account's restore step. A platform adds only what differs: protection,
-  imaging, the browser and administration.
+  protocol server and its backup, each account's restore step, and the run both servers share (the paced restore, the
+  backup schedule, Google's sign-in keepers and the stop). A platform adds only what differs: protection, imaging, the
+  browser, where the keepers run and administration.
 - **Server engine** (`src/MessageLink.Server`) is the library both servers run: the protocol over the backends, the
   history, the schedule and backups. `MessageLink.Server.Network` adds the network door and the server page. The
   programs are `MessageLink.Server.Windows` (`MessageLinkServer.exe`) and `MessageLink.Server.Linux`

@@ -1,15 +1,14 @@
 using MessageLink.App.Services.GoogleMessages;
-using MessageLink.Server;
-using MessageLink.WindowsPlatform;
 
-namespace MessageLink.Server.Windows;
+namespace MessageLink.Server;
 
 /// <summary>
 /// What <see cref="GoogleSignInKeeper"/> asks of the host that runs it, answered by the server. The window answers the
 /// same questions from its own state (<c>MainWindow.GoogleRecovery</c>); here each comes from the server:
 /// <list type="bullet">
-/// <item><see cref="Post"/> is the shell's STA thread, where the renewal's WebView2 lives, as the window's is its
-/// interface thread.</item>
+/// <item><see cref="Post"/> is the platform's thread for the keeper (<see cref="IServerKeepers"/>): the shell's STA
+/// thread on Windows, where the renewal's WebView2 lives, as the window's is its interface thread; a thread of its own
+/// on Linux.</item>
 /// <item><see cref="UserBusy"/> is what the clients said (<c>client.state</c>): busy if any of them has a dialog open.
 /// The keeper reads <see cref="ServerClientState"/> itself ahead of this; it is answered the same way so the two cannot
 /// disagree.</item>
@@ -29,7 +28,7 @@ namespace MessageLink.Server.Windows;
 /// its own to stop.</item>
 /// </list>
 /// </summary>
-internal sealed class ServerSignInHost(IStaQueue sta, ServerClientState clients, Func<CancellationToken, Task> connect, CancellationToken stop,
+internal sealed class ServerSignInHost(Func<Action, bool> post, ServerClientState clients, Func<CancellationToken, Task> connect, CancellationToken stop,
     Action<string> log, Action? resync = null) : IGoogleSignInHost, IStartupSignIn
 {
     private readonly TaskCompletionSource startupLoad = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -42,7 +41,7 @@ internal sealed class ServerSignInHost(IStaQueue sta, ServerClientState clients,
     public Task StartupLoad => startupLoad.Task;
 
     // The window's is DispatcherQueue.TryEnqueue, which drops the work when the queue is shutting down; so is this.
-    public void Post(Action action) => sta.TryEnqueue(() => action());
+    public void Post(Action action) => post(action);
 
     public Task PauseSyncAsync() => Task.CompletedTask;
 

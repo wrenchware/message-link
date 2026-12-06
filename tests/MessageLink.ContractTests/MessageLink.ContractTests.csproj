@@ -98,7 +98,6 @@
     <!-- The server's arguments are plain C#, so they are checked here; the server itself is a Windows program the harness cannot start. -->
     <Compile Include="../../src/MessageLink.Server.Windows/ServerOptions.cs" Link="ServerOptions.cs" />
     <Compile Include="../../src/MessageLink.Server.Windows/ServerPreferences.cs" Link="ServerPreferences.cs" />
-    <Compile Include="../../src/MessageLink.Server.Windows/ServerSignInHost.cs" Link="ServerSignInHost.cs" />
     <!-- The browser library's thread queue and synchronization context are plain C#; the rest of that library is Windows-only. -->
     <Compile Include="../../src/MessageLink.Windows/IStaQueue.cs" Link="IStaQueue.cs" />
     <Compile Include="../../src/MessageLink.Server.Windows/ServerPipe.cs" Link="ServerPipe.cs" />

@@ -315,7 +315,7 @@ internal static class ProtocolSpaceKeyChecks
         var keysRoot = root + "-keys";
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(keysRoot);
-        LinuxServerStartup? composed = null;
+        ComposedServer? composed = null;
         try
         {
             var (keys, refusal) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });

@@ -32,8 +32,6 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
     public const string TailnetAuthKeyVariable = "MESSAGES_TAILNET_AUTHKEY";
 
     private readonly CancellationTokenSource stopping = new();
-    private RestoreLedger? ledger;
-    private RestoreLedger Ledger => ledger ??= RestoreLedger.For(root, new FileKeyStateProtector(keys.StateKey), TimeProvider.System, log);
     private string reason = "none";
     private int stopRequested;
 
@@ -164,8 +162,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
     /// <summary>Runs until stopped. 0 for a stop that was asked for, 1 when the start or the door failed.</summary>
     public async Task<int> RunAsync(Serve serve)
     {
-        LinuxServerStartup? composed = null;
-        Task restoring = Task.CompletedTask, serving = Task.CompletedTask, backingUp = Task.CompletedTask;
+        ComposedServer? composed = null;
+        Task restoring = Task.CompletedTask, serving = Task.CompletedTask;
         var code = 0;
         try
         {
@@ -176,11 +174,8 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
             {
                 // The door opens before the providers connect, so a client sees the state change as the restore goes.
                 serving = Task.Run(() => serve(composed.Host, stopping.Token));
-                if (options.Restore) restoring = PacedRestoreAsync(composed, stopping.Token);
-                else composed.EndRestores();
-                // The daily backup, beside the history walk: its first look comes minutes after the start, at
-                // below-normal priority.
-                backingUp = Task.Run(() => composed.Backup.RunScheduleAsync(stopping.Token));
+                // The daily backup beside the history walk, and the restore when the server was started to restore.
+                restoring = composed.StartRunAsync(options.Restore, backups: true, previousExit, stopping.Token);
                 try
                 {
                     await serving.WaitAsync(stopping.Token).ConfigureAwait(false);
@@ -204,71 +199,13 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
             code = 1;
             RequestStop("start_failed");
         }
-        await StopAsync(composed, restoring, serving, backingUp).ConfigureAwait(false);
+        await StopAsync(composed, restoring, serving).ConfigureAwait(false);
         return code;
     }
 
-    /// <summary>
-    /// The start's restore, held as long as <see cref="RestoreLedger"/> says (each restore logs Messenger and Instagram
-    /// in again, and Docker restarts a crashing container within seconds). While it is held, a client asking for the
-    /// restore is answered skipped rather than left waiting or let past the pacing; the feed and the restore follow
-    /// when the wait is over, if the server is still running.
-    /// </summary>
-    private async Task PacedRestoreAsync(LinuxServerStartup composed, CancellationToken stop)
-    {
-        var ledger = Ledger;
-        // Only a restore that logs Messenger or Instagram in is counted against the hour; any start still pays the
-        // unclean back-off.
-        var counted = composed.RestoresAccounts;
-        RestoreLedger.Decision decision;
-        try { decision = await ledger.StartAsync(previousExit, counted).ConfigureAwait(false); }
-        catch (Exception failure)
-        {
-            // Not knowing is not permission: no restore this run, and nobody left waiting for one.
-            log($"server restore skipped reason=paced error={failure.GetType().Name}");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        // A count that cannot be written (a full disk, a read-only folder) is no limit at all: the next start would
-        // find the cap and the back-off gone. Fail closed: no restore this run. The server still serves, and a person
-        // can sign in or reconnect from a client.
-        if (!decision.Saved)
-        {
-            log("server restore skipped reason=ledger_not_saved");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        if (decision.Wait > TimeSpan.Zero)
-        {
-            log($"server restore held reason=paced wait_s={(long)Math.Ceiling(decision.Wait.TotalSeconds)} unclean={decision.Unclean} recent={decision.Recent}");
-            composed.EndRestores();
-            // Every feed but Google's goes meanwhile, so Hermes and an account a client connects are heard; the restore
-            // lets Google's go after the wait.
-            composed.OpenPassiveFeed();
-            try { await Task.Delay(decision.Wait, stop).ConfigureAwait(false); }
-            catch (OperationCanceledException)
-            {
-                foreach (var provider in composed.Restoring) log($"server restore provider={provider} outcome=stopped");
-                return;
-            }
-        }
-        if (!counted) log("server restore counted=no reason=no_meta_account");
-        else if (!await ledger.RecordAsync().ConfigureAwait(false))
-        {
-            log("server restore skipped reason=ledger_not_saved");
-            composed.EndRestores();
-            composed.OpenPassiveFeed();
-            return;
-        }
-        await composed.RestoreAsync(stop).ConfigureAwait(false);
-    }
-
     // The Windows server's stop, in its order: refuse new helpers and stop the restore, close the door (the transport
-    // drains its clients on the sends bound), then close the providers within their bounds (BackendShutdown: a send
-    // already on the wire gets its own bound, and is never resent).
-    private async Task StopAsync(LinuxServerStartup? composed, Task restoring, Task serving, Task backingUp)
+    // drains its clients on the sends bound), then the backup and the providers (ComposedServer.StopAsync).
+    private async Task StopAsync(ComposedServer? composed, Task restoring, Task serving)
     {
         var clock = Stopwatch.StartNew();
         var budget = ShutdownBudget.Normal;
@@ -283,31 +220,9 @@ internal sealed class LinuxServerRun(string root, LinuxServerKeys keys, LinuxSer
         catch (TimeoutException) { log("server stop transport_still_running"); }
         catch (Exception failure) when (failure is not OperationCanceledException) { log($"server stop transport_error={failure.GetType().Name}"); }
         catch (OperationCanceledException) { }
-        // A backup being written stops with the run and leaves no file behind (its temporary is removed); its end is
-        // waited for, on the sends bound. And one started by hand (Back up now, Check latest): stopped and waited for,
-        // so a restore or a reset applied after this run never runs beside it.
-        composed?.Backup.Stop();
-        try { await backingUp.WaitAsync(budget.Sends).ConfigureAwait(false); }
-        catch (TimeoutException) { }
-        catch (Exception) { }
-        if (composed is not null && !await composed.Backup.IdleAsync(BackupStopWait).ConfigureAwait(false))
-        {
-            log("server stop backup_still_running");
-            BackupStillRunning = true;
-        }
-        if (composed is not null)
-        {
-            // Chrome (when the server runs one) closes first and gently, so its cookies and state are on disk; it gets
-            // its own bound.
-            await composed.StopGoogleBrowserAsync().ConfigureAwait(false);
-            try
-            {
-                composed.Host.StopPublishing();
-                await BackendShutdown.StopAsync(composed.Services, budget).ConfigureAwait(false);
-            }
-            catch (Exception failure) { log($"server stop error={failure.GetType().Name}"); }
-            try { composed.Dispose(); } catch (Exception) { }
-        }
+        // A backup still running at the end of the wait holds a restore or a reset applied after this run to a later
+        // start.
+        if (composed is not null && !await composed.StopAsync(budget, budget.Sends, BackupStopWait).ConfigureAwait(false)) BackupStillRunning = true;
         log($"server stopped ms={clock.ElapsedMilliseconds}");
     }
 }

@@ -243,12 +243,11 @@ internal static class WindowsServerChecks
         Check(plain is { Background: true, Restore: false, OwnerPid: null, Connects: true }, "--background does not connect the accounts");
         Check(MessageLink.Server.Windows.ServerOptions.Parse(["--owner", "12"]) is { Connects: false } && MessageLink.Server.Windows.ServerOptions.Parse(["--restore"]) is { Connects: true });
         var run = Source("src", "MessageLink.Server.Windows", "ServerRun.cs");
-        // The composition and the restore both follow Connects; the restore goes through the ledger, which a server
-        // stopped by --owner never skips.
+        // The composition and the restore both follow Connects; the restore goes through the ledger (the composed
+        // server's run, ServerCompositionChecks.PacedAsync), which a server stopped by --owner never skips.
         Check(run.Contains("WindowsServerStartup.Compose(AppLog.Write, shell.Sta ?? throw new InvalidOperationException(\"no_sta\"), options.Connects)", StringComparison.Ordinal)
-            && run.Contains("if (options.Connects && !stop.IsCancellationRequested) await PacedRestoreAsync(composed, stop.Token);", StringComparison.Ordinal)
-            && !run.Contains("await composed.RestoreAsync(stop.Token)", StringComparison.Ordinal), "the restore is not paced");
-        Check(run.Contains("RestoreLedger.For(AppPaths.DataRoot, composed.Services.GetRequiredService<IStateProtector>()", StringComparison.Ordinal), "the ledger is not this root's, sealed");
+            && run.Contains("composed.StartRunAsync(restore: options.Connects, backups: options.Connects, previousExit, stop.Token)", StringComparison.Ordinal)
+            && !run.Contains("RestoreAsync(", StringComparison.Ordinal), "the restore is not paced");
         // A headless server refuses host.shutdown (a phone, or a window that merely attached, cannot stop it); only
         // --quit can.
         Check(run.Contains("new ServerShutdown(options.OwnerPid is not null", StringComparison.Ordinal));

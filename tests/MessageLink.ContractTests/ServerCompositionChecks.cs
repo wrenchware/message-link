@@ -31,6 +31,215 @@ internal static class ServerCompositionChecks
         await LoginLockAsync();
         await StopWhileLockedAsync();
         await SavedAccountAsync();
+        await PacedAsync();
+        await SignInPortsAsync();
+    }
+
+    // The start's restore paced by its ledger, once for both servers (ComposedServer.PacedRestoreAsync). Each way the
+    // ledger says no or not yet (it fails, it was not saved, the count was not written, a wait) starts no step, counts
+    // nothing, answers a waiting client skipped and lets every feed but Google's go; a wait ends at the stop, every
+    // provider then saying stopped; a restore that logs no Meta account in is not counted, and one that does is.
+    private static async Task PacedAsync()
+    {
+        // A run that doesn't restore, or one stopped before it began, answers a waiting client skipped and never reads the
+        // ledger.
+        foreach (var (restore, stopped) in new[] { (false, false), (true, true) })
+            await EachComposedAsync(async (name, composed, lines) =>
+            {
+                var waiting = composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!;
+                using var stop = new CancellationTokenSource();
+                if (stopped) stop.Cancel();
+                await Within(composed.StartRunAsync(restore, backups: false, "clean", stop.Token));
+                lock (lines) Check(!lines.Any(line => line.StartsWith("server restore ", StringComparison.Ordinal)), name + ": " + string.Join("|", lines));
+                Check((await Within(waiting)).Skipped, name + ": a run without a restore left a client waiting");
+            });
+
+        // A run that restores keeps its count in its own root's ledger.
+        await EachComposedAsync(async (name, composed, lines) =>
+        {
+            var kept = Path.Combine(composed.Layout.Root, "Server", RestoreLedger.FileName);
+            await Within(composed.StartRunAsync(restore: true, backups: false, "clean", CancellationToken.None));
+            lock (lines) Check(File.Exists(kept) && lines.Contains("server restore provider=messenger outcome=not_saved") && Opened(composed), name + ": " + string.Join("|", lines));
+        });
+
+        var now = new RestoreLedger.Decision(TimeSpan.Zero, 0, 0);
+        foreach (var (ledger, said) in new (Func<PacedLedger> Ledger, string Said)[]
+        {
+            (() => new PacedLedger(now) { Fails = true }, "server restore skipped reason=paced error=IOException"),
+            (() => new PacedLedger(now with { Saved = false }), "server restore skipped reason=ledger_not_saved"),
+        })
+            await EachComposedAsync(async (name, composed, lines) =>
+            {
+                var paced = ledger();
+                var waiting = composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!;
+                await Within(composed.PacedRestoreAsync(paced, "unclean", CancellationToken.None));
+                lock (lines) Check(lines.Contains(said) && !lines.Any(Stepped), name + ": " + string.Join("|", lines));
+                Check((await Within(waiting)).Skipped && Passive(composed) && !GoogleGone(composed) && paced is { Exit: "unclean", Recorded: 0 },
+                    name + ": a refused restore left a client waiting, kept the feed shut, let Google's go or was counted");
+            });
+
+        // Held, then stopped while it waits.
+        await EachComposedAsync(async (name, composed, lines) =>
+        {
+            var paced = new PacedLedger(new(TimeSpan.FromHours(1), 2, 1));
+            using var stop = new CancellationTokenSource();
+            var restoring = composed.PacedRestoreAsync(paced, "unclean", stop.Token);
+            await Until(() => Passive(composed), name + "'s feed going while the restore is held");
+            Check((await Within(composed.Restores.Joined(RestoreOnce.Messenger, new AccountRestore(null, Skipped: true))!)).Skipped && !GoogleGone(composed) && !restoring.IsCompleted,
+                name + ": a held restore left a client waiting, let Google's feed go or did not wait");
+            stop.Cancel();
+            await Within(restoring);
+            lock (lines)
+                Check(lines.Contains("server restore held reason=paced wait_s=3600 unclean=2 recent=1") && lines.Count(Stepped) == composed.Restoring.Count
+                    && composed.Restoring.All(provider => lines.Contains($"server restore provider={provider} outcome=stopped")), name + ": " + string.Join("|", lines));
+            Check(paced.Recorded == 0 && !GoogleGone(composed), name + ": a stopped wait was counted or let Google's feed go");
+        });
+
+        // Held briefly, then run: nothing saved here, so it logs no Meta account in and is not counted.
+        await EachComposedAsync(async (name, composed, lines) =>
+        {
+            var paced = new PacedLedger(new(TimeSpan.FromMilliseconds(20), 1, 0));
+            await Within(composed.PacedRestoreAsync(paced, "unclean", CancellationToken.None));
+            lock (lines)
+                Check(lines.Contains("server restore counted=no reason=no_meta_account") && lines.Contains("server restore provider=messenger outcome=not_saved")
+                    && lines.Contains("server restore provider=instagram outcome=not_saved"), name + ": " + string.Join("|", lines));
+            Check(paced is { Counted: false, Recorded: 0 } && Opened(composed), name + ": an uncounted restore was counted, or the feed was not let go");
+        });
+
+        // A saved Messenger account: counted, and run only once the count is written.
+        var sessionPath = MessengerBackend.SessionPath;
+        var before = File.Exists(sessionPath) ? File.ReadAllBytes(sessionPath) : null;
+        try
+        {
+            foreach (var written in new[] { false, true })
+                await EachComposedAsync(async (name, composed, lines) =>
+                {
+                    await SaveSyntheticSessionAsync(composed);
+                    var paced = new PacedLedger(now) { Records = written };
+                    await Within(composed.PacedRestoreAsync(paced, "clean", CancellationToken.None));
+                    lock (lines)
+                        Check(written
+                            ? lines.Any(line => line.StartsWith("server restore provider=messenger outcome=", StringComparison.Ordinal)) && !lines.Contains("server restore provider=messenger outcome=not_saved")
+                            : lines.Contains("server restore skipped reason=ledger_not_saved") && !lines.Any(Stepped), name + ": " + string.Join("|", lines));
+                    Check(paced is { Counted: true, Recorded: 1 } && (written ? Opened(composed) : Passive(composed) && !GoogleGone(composed)), name + ": the count was not asked for, or the feed is wrong");
+                });
+        }
+        finally
+        {
+            if (before is not null) File.WriteAllBytes(sessionPath, before);
+            else if (File.Exists(sessionPath)) File.Delete(sessionPath);
+        }
+        Console.WriteLine("PASS On both servers the start's restore is paced by its ledger: refused, unsaved, unwritten or held, it starts no step, answers a client skipped and lets every feed but Google's go; a stop ends the wait; only a restore that logs a Meta account in is counted");
+    }
+
+    private static bool Stepped(string line) => line.StartsWith("server restore provider=", StringComparison.Ordinal);
+
+    // A fresh pair of composed servers for each case: a restore ends its slots and opens its feed for good.
+    private static async Task EachComposedAsync(Func<string, ComposedServer, List<string>, Task> each)
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
+            {
+                lock (lines) lines.Clear();
+                await each(name, composed, lines);
+            }
+            Check(scratch.Spawned == 0, "the paced restore started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+    }
+
+    private static async Task SaveSyntheticSessionAsync(ComposedServer composed)
+    {
+        var messenger = composed.Services.GetRequiredService<MessengerBackend>();
+        var save = typeof(MessengerBackend).GetMethod("SaveSessionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
+        using (var session = System.Text.Json.JsonDocument.Parse("""{"cookies":{"c_user":"100000000000001","xs":"synthetic"}}"""))
+            await (Task)save.Invoke(messenger, [session.RootElement.Clone()])!;
+        Check(composed.RestoresAccounts, "the synthetic session was not saved");
+    }
+
+    // A ledger answering what a disk rarely does, and noting what it was asked.
+    private sealed class PacedLedger(RestoreLedger.Decision decision) : IRestoreLedger
+    {
+        public bool Fails { get; init; }
+        public bool Records { get; init; } = true;
+        public string? Exit;
+        public bool? Counted;
+        public int Recorded;
+
+        public Task<RestoreLedger.Decision> StartAsync(string previousExit, bool counted = true)
+        {
+            Exit = previousExit;
+            Counted = counted;
+            return Fails ? Task.FromException<RestoreLedger.Decision>(new IOException("unreadable")) : Task.FromResult(decision);
+        }
+
+        public Task<bool> RecordAsync()
+        {
+            Interlocked.Increment(ref Recorded);
+            return Task.FromResult(Records);
+        }
+    }
+
+    // An account's sign-in on the server's page or a PC's sign-in window connects on that account's own port and holds
+    // its lifecycle lock, as its restore and removal do: while either holds it, the sign-in waits, and a cancel then
+    // ends it with the cookies cleared. On both servers, for a Messenger and an Instagram account being added.
+    private static async Task SignInPortsAsync()
+    {
+        using var scratch = new Scratch();
+        var lines = new List<string>();
+        var (windows, linux) = scratch.Compose(lines, restore: false);
+        try
+        {
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
+            {
+                var protector = composed.Services.GetRequiredService<IStateProtector>();
+                foreach (var service in new[] { RemoteSignInServices.Messenger, RemoteSignInServices.Instagram })
+                {
+                    // An added account as the account list makes one, in the scratch root: added to the list itself, it
+                    // would be kept in the harness's own data root, which every composed server reads.
+                    var key = Guid.NewGuid().ToString("N");
+                    var slot = new ProviderAccountSlot(key, Path.Combine(composed.Layout.Root, "ProviderAccounts", key));
+                    var account = service == RemoteSignInServices.Messenger
+                        ? new ProviderAccounts.Account(new(key, service, Pending: true), slot, Messenger: new MessengerBackend(protector, slot))
+                        : new ProviderAccounts.Account(new(key, service, Pending: true), slot, Instagram: new InstagramBackend(protector, composed.Services.GetRequiredService<IAppPresence>(), accountSlot: slot));
+                    try
+                    {
+                        var ports = composed.SignInPorts(account);
+                        Check(ReferenceEquals(ports.SignInLock, account.Lifecycle) && (service == RemoteSignInServices.Messenger
+                            ? ReferenceEquals(Typed<MessengerBackend>(ports.MessengerAccount!), account.Messenger) : ReferenceEquals(Typed<InstagramBackend>(ports.InstagramAccount!), account.Instagram)),
+                            name + ": " + service + "'s sign-in is not on the account's own port and lock");
+                        await account.Lifecycle.WaitAsync();
+                        try
+                        {
+                            var cookies = new Dictionary<string, string> { ["c_user"] = "synthetic" };
+                            using var cancel = new CancellationTokenSource();
+                            var signing = RemoteSignInFinish.ConnectAsync(ports, service, cookies, new Progress<string>(), null, cancel.Token);
+                            // Fixed: a sign-in blocked on the lock gives no signal; it only does not finish.
+                            await Task.Delay(50);
+                            Check(!signing.IsCompleted, name + ": " + service + "'s sign-in went past the account's lock");
+                            cancel.Cancel();
+                            var stopped = false;
+                            try { await Within(signing); }
+                            catch (OperationCanceledException) { stopped = true; }
+                            Check(stopped && cookies.Count == 0, name + ": " + service + "'s cancelled sign-in did not end, or kept its cookies");
+                        }
+                        finally { account.Lifecycle.Release(); }
+                    }
+                    finally
+                    {
+                        if (account.Messenger is IAsyncDisposable messenger) await messenger.DisposeAsync();
+                        if (account.Instagram is IAsyncDisposable instagram) await instagram.DisposeAsync();
+                    }
+                }
+            }
+            Check(scratch.Spawned == 0, "a sign-in started a helper");
+        }
+        finally { await scratch.DisposeAsync(windows, linux); }
+        Console.WriteLine("PASS On both servers an account's sign-in connects on its own port under its lifecycle lock: while its restore or removal holds the lock it waits, and a cancel ends it with the cookies cleared");
     }
 
     // A stop while the restore waits on a lock a removal holds ends the step there: the stop is not held up by the
@@ -42,7 +251,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 lock (lines) lines.Clear();
                 var gate = composed.LoginGate(RestoreOnce.Messenger);
@@ -80,7 +289,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines, restore: false);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 var messenger = composed.Services.GetRequiredService<MessengerBackend>();
                 var save = typeof(MessengerBackend).GetMethod("SaveSessionAsync", BindingFlags.NonPublic | BindingFlags.Instance)!;
@@ -147,7 +356,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 var options = composed.Options;
                 var services = composed.Services;
@@ -222,13 +431,13 @@ internal static class ServerCompositionChecks
             Check(ReferenceEquals(w.Admin, windows.Admin) && (await windows.Admin.StatusAsync()) is { Channel: "windows", Revision: null } && w.Version == Scratch.Version && w.HelperCells is MessengerSealedCells && w.KeptHistory is null && w.Unavailable is null
                 && w.RemoteSignIn is null && w.MetaRemoteSignIn is null && w.BrowserOutOfDate is null && windows.Restores.Owns(RestoreOnce.Google) && windows.Restores.Owns(RestoreOnce.Voice)
                 && windows.Services.GetService<IVideoFrameExtractor>() is not null && Holds(w.Logs!, ServerLogs.Paths(scratch.Windows).Values.First()), "the PC's parts");
-            var l = linux.Composed.Options;
-            Check(FeedsAre(linux.Composed, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), "the Linux feed: " + string.Join(",", linux.Composed.FeedScopes));
-            Check(ReferenceEquals(l.Admin, linux.Composed.Admin) && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
-                && l.RemoteSignIn is null && l.BrowserOutOfDate is null && linux.Composed.Restores.Owns(RestoreOnce.Messenger) && linux.Composed.Restores.Owns(RestoreOnce.Instagram) && !linux.Composed.Restores.Owns(RestoreOnce.Google)
+            var l = linux.Options;
+            Check(FeedsAre(linux, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), "the Linux feed: " + string.Join(",", linux.FeedScopes));
+            Check(ReferenceEquals(l.Admin, linux.Admin) && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
+                && l.RemoteSignIn is null && l.BrowserOutOfDate is null && linux.Restores.Owns(RestoreOnce.Messenger) && linux.Restores.Owns(RestoreOnce.Instagram) && !linux.Restores.Owns(RestoreOnce.Google)
                 && linux.Services.GetRequiredService<IPhotoReencoder>() is SkiaPhotoReencoder && linux.Services.GetRequiredService<IGoogleBrowser>() is UnavailableGoogleBrowser
                 && linux.Services.GetService<IVideoFrameExtractor>() is null
-                && Holds(linux.Composed.Shared, typeof(SealedChatSnoozeStore))
+                && Holds(linux.Shared, typeof(SealedChatSnoozeStore))
                 && Holds(l.Logs!, LinuxServerLogs.Paths(scratch.Linux, scratch.Keys!.HelperFolder).Values.First()), "the Linux parts");
             // Each step of the start timed, in its order, once per server.
             string[] steps = ["registrations", "container", "backends", "feed", "host"];
@@ -257,7 +466,7 @@ internal static class ServerCompositionChecks
             Pace: new MessageLink.SampleServer.SampleProvider.Pace(TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30), TimeSpan.FromMilliseconds(30))));
         try
         {
-            foreach (var (name, host, shared) in new[] { ("windows", windows.Host, windows.Shared), ("linux", linux.Composed.Host, linux.Composed.Shared), ("sample", sample.Server, sample.Shared) })
+            foreach (var (name, host, shared) in new[] { ("windows", windows.Host, windows.Shared), ("linux", linux.Host, linux.Shared), ("sample", sample.Server, sample.Shared) })
             {
                 var services = host.Services;
                 var history = services.WholeHistory;
@@ -281,7 +490,7 @@ internal static class ServerCompositionChecks
             }
             // Each real server loads its schedule as it starts, with no command asked, so a message kept from before a
             // restart fires at its time. The sample's own seed asks a command, which loads it anyway.
-            foreach (var (name, host) in new[] { ("windows", windows.Host), ("linux", linux.Composed.Host) })
+            foreach (var (name, host) in new[] { ("windows", windows.Host), ("linux", linux.Host) })
             {
                 var engine = Reachable<ScheduledSendEngine>(host.Scheduled).Single();
                 await Until(() => Task.FromResult(Field<bool>(engine, "loaded")), name + "'s schedule to load at the start");
@@ -328,7 +537,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 // Stopped before it began: it ends at the added accounts, and a client waiting on it is answered.
                 lock (lines) lines.Clear();
@@ -374,7 +583,7 @@ internal static class ServerCompositionChecks
         if (File.Exists(pairing)) throw new Exception("the harness's data root holds a Google pairing");
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 var google = composed.Restores.Owns(RestoreOnce.Google);
                 lock (lines) lines.Clear();
@@ -427,6 +636,14 @@ internal static class ServerCompositionChecks
         return Typed<TaskCompletionSource>(gate)!.Task.IsCompleted && (Typed<GatedRealtimeFeed>(gate) is not { } google || Typed<TaskCompletionSource>(google)!.Task.IsCompleted);
     }
 
+    // Whether every feed but Google's own has gone: the providers' gate.
+    private static bool Passive(ComposedServer composed) =>
+        Typed<TaskCompletionSource>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Options.ProviderFeed)!)!.Task.IsCompleted;
+
+    // Whether Google's own gate has let its feed go; never where Google doesn't run.
+    private static bool GoogleGone(ComposedServer composed) =>
+        Typed<GatedRealtimeFeed>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Options.ProviderFeed)!) is { } google && Typed<TaskCompletionSource>(google)!.Task.IsCompleted;
+
     // Whether two holds are let go by one gate.
     private static bool SameGate(GatedRealtimeFeed one, GatedRealtimeFeed other) => ReferenceEquals(Typed<TaskCompletionSource>(one), Typed<TaskCompletionSource>(other));
 
@@ -469,7 +686,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 lock (lines) lines.Clear();
                 // Nothing saved: Google is not connected, and Google and Voice run where the platform restores them (the
@@ -501,7 +718,7 @@ internal static class ServerCompositionChecks
         var (windows, linux) = scratch.Compose(lines, restore: false);
         try
         {
-            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux.Composed) })
+            foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
                 Check(!composed.Services.GetRequiredService<IMessengerAccount>().State.Saved && !composed.Services.GetRequiredService<IInstagramAccount>().State.Saved,
                     name + ": the harness's data root holds a saved session");
@@ -558,17 +775,18 @@ internal static class ServerCompositionChecks
             MessageLink.App.Services.Helpers.HelperConnection.AfterSpawn = () => Interlocked.Increment(ref spawned);
         }
 
-        public (ComposedServer Windows, LinuxServerStartup Linux) Compose(List<string> lines, bool restore = true)
+        public (ComposedServer Windows, ComposedServer Linux) Compose(List<string> lines, bool restore = true)
         {
             void Log(string line) { lock (lines) lines.Add(line); }
             var (keys, refusal) = LinuxServerKeys.Prepare(Linux, KeysRoot, _ => { });
             Check(keys is not null, "keys: " + refusal);
             Keys = keys;
             // The PC's parts, where Windows' own cannot run here: a key file's protector for DPAPI, the Linux
-            // re-encoder for Windows imaging, a browser that says it cannot for WebView2, sealed snooze files for its
-            // protected ones. Its administration, helper cells, logs and layout are its own.
+            // re-encoder for Windows imaging, a browser that says it cannot for WebView2, keepers that run where they are
+            // posted for its STA thread, sealed snooze files for its protected ones. Its administration, helper cells,
+            // logs and layout are its own.
             var protector = new FileKeyStateProtector(keys!.StateKey);
-            var platform = new ServerPlatform(protector, new SkiaPhotoReencoder(), new UnavailableGoogleBrowser(), new MessengerSealedCells(),
+            var platform = new ServerPlatform(protector, new SkiaPhotoReencoder(), new UnavailableGoogleBrowser(), new InlineKeepers(), new MessengerSealedCells(),
                 ServerAdminHost.Windows(DateTimeOffset.UtcNow), ServerFeeds.All, restore ? RestoreOnce.ForAll() : RestoreOnce.None,
                 new SealedChatSnoozeStore(Path.Combine(Windows, SealedChatSnoozeStore.FolderName), protector), new ServerLogFiles(ServerLogs.Paths(Windows)), Version, () => null, Log)
             { VideoFrames = new NoFrames() };
@@ -576,9 +794,9 @@ internal static class ServerCompositionChecks
             return (windows, LinuxServerStartup.Compose(Linux, keys, Log, restore));
         }
 
-        public async Task DisposeAsync(ComposedServer windows, LinuxServerStartup linux)
+        public async Task DisposeAsync(ComposedServer windows, ComposedServer linux)
         {
-            foreach (var composed in new[] { windows, linux.Composed })
+            foreach (var composed in new[] { windows, linux })
             {
                 composed.EndRestores();
                 composed.Host.Dispose();
@@ -593,6 +811,17 @@ internal static class ServerCompositionChecks
             foreach (var folder in new[] { Windows, Linux, KeysRoot })
                 try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
+    }
+
+    // The STA thread's stand-in: a keeper's decision runs where it is posted.
+    private sealed class InlineKeepers : IServerKeepers
+    {
+        public bool PostFirst(Action work) { work(); return true; }
+        public bool PostAdded(Action work) { work(); return true; }
+        public void FirstStarted(GoogleMessagesBackend account, CancellationToken stop) { }
+        public void AddedStarting(ProviderAccounts.Account account, CancellationToken stop) { }
+        public Task StopAsync() => Task.CompletedTask;
+        public void Dispose() { }
     }
 
     private sealed class NoFrames : IVideoFrameExtractor

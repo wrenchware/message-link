@@ -14,15 +14,13 @@ namespace MessageLink.Server.Linux;
 /// <summary>
 /// The Linux server with Google Messages (<c>MESSAGES_GOOGLE=1</c>, <see cref="LinuxGoogle"/>): the Windows server's
 /// Google wiring (<c>src/MessageLink.Server.Windows/WindowsServerStartup.cs</c>) on Linux: its ports and sign-ins, its
-/// restore and restart, and the sign-in keeper started by the restore and only by it (its feed is the composition's,
-/// ServerFeeds). A server not started to restore never gets here: <see cref="LinuxGoogle.Prepare"/> refuses Google
+/// restore and restart, and the threads and Chrome beside the sign-in keepers the composed server starts (its feed is
+/// the composition's, ServerFeeds). A server not started to restore never gets here: <see cref="LinuxGoogle.Prepare"/> refuses Google
 /// Messages then (<c>no_restore</c>), since a client's sign-in would seed a browser profile that no keeper renews.
 /// Instagram runs as it does without it; Google Voice stays refused.
 /// </summary>
-internal sealed partial class LinuxServerStartup
+internal static partial class LinuxServerStartup
 {
-    private SerialQueue? signInQueue;
-
     // Google Voice's slot too when it runs here (beside the server's own Chrome): a client's restore of it is then the
     // host's own, as on the Windows server.
     private static RestoreOnce GoogleRestores(bool voiceRuns) => new(voiceRuns ? [RestoreOnce.Messenger, RestoreOnce.Instagram, RestoreOnce.Google, RestoreOnce.Voice]
@@ -58,69 +56,60 @@ internal sealed partial class LinuxServerStartup
         return new(withGoogle.SignIn is { } launcher ? new RemoteGoogleSignIn(launcher, withGoogle.Browser, account, log, withGoogle.Guard) : null, null, null);
     }
 
-    private CancellationTokenSource? chromeStop;
-
-    // Chrome up on its kept profile (when it has one), and the 100-minute reload that renews its sign-in in place.
-    // Neither waits for anything: a sign-in that is not there yet starts Chrome itself.
-    private void StartChrome(CancellationToken stop)
-    {
-        if (google?.Chrome is not { } chrome) return;
-        chromeStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
-        var token = chromeStop.Token;
-        _ = Task.Run(async () =>
-        {
-            try { await chrome.StartKeptAsync(token).ConfigureAwait(false); }
-            catch (OperationCanceledException) { }
-            catch (Exception failure) { log($"google chrome start=failed type={failure.GetType().Name}"); }
-        });
-        var loop = new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(Services.GetRequiredService<GoogleMessagesBackend>()), log);
-        _ = Task.Run(() => loop.RunAsync(token));
-    }
-
-    /// <summary>Closes the server's Chrome gently (it writes its cookies and state) and stops the reload loop; bounded.
-    /// Safe when Chrome was never started.</summary>
-    public async Task StopGoogleBrowserAsync()
-    {
-        try { chromeStop?.Cancel(); } catch (ObjectDisposedException) { }
-        if (google?.Chrome is not { } chrome) return;
-        try { await chrome.Chrome.StopAsync().WaitAsync(TimeSpan.FromSeconds(25)).ConfigureAwait(false); }
-        catch (TimeoutException) { log("google chrome stop=still_running"); }
-        catch (Exception failure) { log($"google chrome stop=failed type={failure.GetType().Name}"); }
-    }
-
     /// <summary>
-    /// Google's part of the start's restore, at the point the Windows server starts its keeper: the keeper first, so a
-    /// refusal the launch's connect hears is renewed, then the browser the renewals use. Google Voice's saved accounts
-    /// are restored beside the others when it runs here, each through its own helper, a stale sign-in first renewed from
-    /// its own Chrome profile.
+    /// The image's keepers (<see cref="IServerKeepers"/>): the first account's on a thread of its own and the added
+    /// accounts' on another (<see cref="SerialQueue"/>), since a keeper's state is a single thread's and there is no
+    /// browser thread to borrow here. With the server's own Chrome it runs beside them: up on its kept profile once the
+    /// first account's keeper has started, with the 100-minute reload that renews each account's sign-in in place, and
+    /// closed gently at the stop so its cookies and state are on disk.
     /// </summary>
-    private IStartupSignIn StartGoogle(CancellationToken stop)
+    private sealed class LinuxKeepers(LinuxGoogle? google, Action<string> log) : IServerKeepers
     {
-        var signIn = StartSignInKeeper(stop);
-        StartChrome(stop);
-        return signIn;
-    }
+        private readonly Lazy<SerialQueue> first = new(() => new SerialQueue("Google sign-in", log));
+        private readonly Lazy<SerialQueue> added = new(() => new SerialQueue("Account sign-in", log));
+        private CancellationTokenSource? chromeStop;
 
-    /// <summary>The word Google Voice's restore is logged with, as on the Windows server.</summary>
-    internal const string VoiceProvider = ComposedServer.VoiceProvider;
+        public bool PostFirst(Action work) => first.Value.TryEnqueue(work);
+        public bool PostAdded(Action work) => added.Value.TryEnqueue(work);
 
-    // The keeper (age timer, early renewal, the checks after two hours, the refusal-driven refresh) with this server as
-    // its server, on a thread of its own.
-    private LinuxSignInHost StartSignInKeeper(CancellationToken stop)
-    {
-        signInQueue = new SerialQueue("Google sign-in", log);
-        // A renewal's end tells every client to re-read Google Messages, in the server's own event order.
-        var signIn = new LinuxSignInHost(signInQueue, Services.GetRequiredService<ServerClientState>(), ConnectGoogleAsync, stop, log,
-            () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: ProviderScopes.Google)));
-        Services.GetRequiredService<GoogleSignInKeeper>().Start(signIn);
-        log("server sign-in keeper started");
-        return signIn;
-    }
+        // Neither waits for anything: a sign-in that is not there yet starts Chrome itself.
+        public void FirstStarted(GoogleMessagesBackend account, CancellationToken stop)
+        {
+            if (google?.Chrome is not { } chrome) return;
+            chromeStop = CancellationTokenSource.CreateLinkedTokenSource(stop);
+            var token = chromeStop.Token;
+            _ = Task.Run(async () =>
+            {
+                try { await chrome.StartKeptAsync(token).ConfigureAwait(false); }
+                catch (OperationCanceledException) { }
+                catch (Exception failure) { log($"google chrome start=failed type={failure.GetType().Name}"); }
+            });
+            var loop = new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(account), log);
+            _ = Task.Run(() => loop.RunAsync(token));
+        }
 
-    private async Task ConnectGoogleAsync(CancellationToken stop)
-    {
-        var backend = Services.GetRequiredService<IChatBackend>();
-        await backend.DiscoverAsync(stop);
-        await backend.GetAccountsAsync(stop);
+        // The added account's profile in the same Chrome, closed before its profile changes.
+        public void AddedStarting(ProviderAccounts.Account account, CancellationToken stop)
+        {
+            if (google?.Chrome is not { } chrome) return;
+            account.Google!.Files.BrowserProfile.BeforeChange = () => chrome.Chrome.StopAsync();
+            _ = Task.Run(() => new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(account.Google), log).RunAsync(stop));
+        }
+
+        // Stops the reload loop; bounded. Safe when Chrome was never started.
+        public async Task StopAsync()
+        {
+            try { chromeStop?.Cancel(); } catch (ObjectDisposedException) { }
+            if (google?.Chrome is not { } chrome) return;
+            try { await chrome.Chrome.StopAsync().WaitAsync(TimeSpan.FromSeconds(25)).ConfigureAwait(false); }
+            catch (TimeoutException) { log("google chrome stop=still_running"); }
+            catch (Exception failure) { log($"google chrome stop=failed type={failure.GetType().Name}"); }
+        }
+
+        public void Dispose()
+        {
+            if (first.IsValueCreated) first.Value.Dispose();
+            if (added.IsValueCreated) added.Value.Dispose();
+        }
     }
 }

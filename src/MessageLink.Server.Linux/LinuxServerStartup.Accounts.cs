@@ -1,38 +1,19 @@
 using Microsoft.Extensions.DependencyInjection;
 using MessageLink.App.Services;
 using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.Messenger;
-using MessageLink.App.Services.Instagram;
-using MessageLink.Core.Services;
 using MessageLink.Server;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server.Linux;
 
-internal sealed partial class LinuxServerStartup
+internal static partial class LinuxServerStartup
 {
-    private SerialQueue? accountSignInQueue;
-
-    private void ConfigureAccounts()
+    // Only the host with its own sign-in browser can add accounts on its page.
+    private static void ConfigureSignIn(ComposedServer server, LinuxGoogle? google, Action<string> log)
     {
-        var accounts = Services.GetRequiredService<ProviderAccounts>();
-        accounts.StartGoogleKeeper = (account, stop) =>
-        {
-            accountSignInQueue ??= new SerialQueue("Account sign-in", log);
-            var signIn = new LinuxSignInHost(accountSignInQueue, Services.GetRequiredService<ServerClientState>(),
-                async ct => { await account.Google!.DiscoverAsync(ct); }, stop, log,
-                () => Host.EventLog.Append(new RealtimeEvent(RealtimeKind.ResyncRequired, Scope: account.Scope.ToString())));
-            if (google?.Chrome is { } chrome)
-            {
-                account.Google!.Files.BrowserProfile.BeforeChange = () => chrome.Chrome.StopAsync();
-                _ = Task.Run(() => new ChromeRenewalLoop(chrome.Browser, new BackendRenewalTarget(account.Google), log).RunAsync(stop));
-            }
-            account.Keeper!.Start(signIn);
-            signIn.EndStartupLoad();
-        };
-        // Only the host with its own sign-in browser can add accounts on its page.
         if (google?.Chrome is not { SignInOffered: true } browser) return;
-        Host.ConfigureAccountSignIn((service, key, ct) =>
+        var accounts = server.Services.GetRequiredService<ProviderAccounts>();
+        server.Host.ConfigureAccountSignIn((service, key, ct) =>
         {
             // The page here names no key for a first account, which signs in on the host's own ports (Google's keeps its
             // browser profile), never on the added accounts' ports below.
@@ -40,17 +21,13 @@ internal sealed partial class LinuxServerStartup
             return accounts.OpenSignInAsync(service, key, signIn =>
             {
                 var account = signIn.Account;
-                var selected = Host.Services;
+                var selected = server.SignInPorts(account);
                 if (account.Google is { } g)
                 {
                     var port = new GoogleMessagesAccountPort(g, account.GoogleMedia!);
                     selected = selected with { GoogleAccount = port, RemoteSignIn = browser.SignIn(port, log, google.Guard, g.Files.BrowserProfile),
                         GoogleSignedIn = () => { account.Keeper!.SignedIn(); accounts.NotifyChanged(); } };
                 }
-                // The connect and the encryption after it are one hold of the account's own lifecycle lock
-                // (RemoteSignInFinish), so its ports are not behind the lock themselves.
-                if (account.Messenger is { } m) selected = selected with { MessengerAccount = new MessengerAccount(m), SignInLock = account.Lifecycle };
-                if (account.Instagram is { } i) selected = selected with { InstagramAccount = new InstagramAccountLifecycle(i), SignInLock = account.Lifecycle };
                 return selected with { AccountSignInEnded = () => signIn.EndAsync().GetAwaiter().GetResult() };
             }, ct);
         });

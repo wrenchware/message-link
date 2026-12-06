@@ -202,7 +202,7 @@ internal static class VoiceSignOutChecks
         while (!File.Exists(Path.Combine(root, "MessageLink.slnx"))) root = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(root))!;
         var startup = await File.ReadAllTextAsync(Path.Combine(root, "src", "MessageLink.Server.Windows", "WindowsServerStartup.cs"));
         var sweep = startup.IndexOf("GoogleProfileSweep.SweepVoiceAsync(protector, log)", StringComparison.Ordinal);
-        Check(sweep > startup.IndexOf("public static WindowsServerStartup Compose", StringComparison.Ordinal) && sweep < startup.IndexOf("new ServerPlatform(protector", StringComparison.Ordinal),
+        Check(sweep > startup.IndexOf("public static ComposedServer Compose", StringComparison.Ordinal) && sweep < startup.IndexOf("new ServerPlatform(protector", StringComparison.Ordinal),
             "the Windows server's start doesn't sweep the Voice profiles first");
         Console.WriteLine("PASS A server's start deletes the Voice profiles no saved number names, on Windows too, and none while a saved session can't be read");
     }

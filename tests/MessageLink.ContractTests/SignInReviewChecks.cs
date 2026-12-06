@@ -176,7 +176,7 @@ internal static class SignInReviewChecks
         var keysRoot = Path.Combine(Path.GetTempPath(), "messages-review-keys-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(keysRoot);
-        LinuxServerStartup? composed = null;
+        ComposedServer? composed = null;
         try
         {
             var (hostKeys, _) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });

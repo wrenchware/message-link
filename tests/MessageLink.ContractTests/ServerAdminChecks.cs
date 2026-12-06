@@ -599,7 +599,7 @@ internal static partial class ServerAdminChecks
         var keysRoot = Path.Combine(Path.GetTempPath(), "messages-admin-keys-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(keysRoot);
-        LinuxServerStartup? composed = null;
+        MessageLink.Server.ComposedServer? composed = null;
         try
         {
             var (keys, refusal) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });
@@ -632,7 +632,7 @@ internal static partial class ServerAdminChecks
     // conversation list names (a list left in memory by an account signed in before), its device folder is set aside
     // with its encryption flag, and another account's device stays where it is. Synthetic ids; the harness's own data
     // root (the backends' AppPaths), whose session and flag are put back afterwards.
-    private static async Task ComposedRemovalAsync(LinuxServerStartup composed, LinuxServerKeys keys)
+    private static async Task ComposedRemovalAsync(MessageLink.Server.ComposedServer composed, LinuxServerKeys keys)
     {
         const string Saved = "100000000000001", Stale = "200000000000002";
         var sessionPath = MessageLink.App.Services.Messenger.MessengerBackend.SessionPath;

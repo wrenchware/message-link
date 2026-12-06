@@ -182,7 +182,7 @@ internal static class ServerHostChecks
         var browser = Source("src", "MessageLink.Windows", "WebViewGoogleBrowser.cs");
         Check(browser.Contains("HasProfile(string profileId, string service = GoogleSignInProfile.VoiceService) =>\n        GoogleSignInProfile.TryOpen(profileId, out _, service);", StringComparison.Ordinal)
             || browser.Contains("HasProfile(string profileId, string service = GoogleSignInProfile.VoiceService) =>\r\n        GoogleSignInProfile.TryOpen(profileId, out _, service);", StringComparison.Ordinal));
-        Check(Source("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs").Contains("new WebViewGoogleBrowser(sta), new MessengerSealedCells(),", StringComparison.Ordinal));
+        Check(Source("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs").Contains("new WebViewGoogleBrowser(sta), new StaKeepers(sta), new MessengerSealedCells(),", StringComparison.Ordinal));
         Console.WriteLine("PASS The server's browser answers whether a kept profile is there as the app's does, and a restore keeps a saved profile id whose folder exists");
     }
 

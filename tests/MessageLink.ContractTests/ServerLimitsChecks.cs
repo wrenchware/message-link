@@ -45,15 +45,8 @@ internal static class ServerLimitsChecks
         await Until(() => google.Runs != 0, "Google's feed running after the restore");
         lifetime.Cancel();
         try { await pump; } catch (OperationCanceledException) { }
-        // Both servers let the others go on each way the restore is skipped and while it is held: the ledger
-        // unreadable, not saved, the count not written, the wait.
-        foreach (var file in new[] { Read("src", "MessageLink.Server.Windows", "ServerRun.cs"), Read("src", "MessageLink.Server.Linux", "LinuxServerRun.cs") })
-        {
-            var paced = file[file.IndexOf("private async Task PacedRestoreAsync", StringComparison.Ordinal)..];
-            paced = paced[..paced.IndexOf("composed.RestoreAsync(", StringComparison.Ordinal)];
-            Check(System.Text.RegularExpressions.Regex.Matches(paced, @"composed\.EndRestores\(\);\n(?:\s*//[^\n]*\n)*\s*composed\.OpenPassiveFeed\(\);").Count == 4,
-                "a skipped or held restore leaves the feed shut");
-        }
+        // Both servers let the others go on each way the restore is skipped and while it is held (the ledger unreadable,
+        // not saved, the count not written, the wait): asked of the composed servers (ServerCompositionChecks.PacedAsync).
         // Whether Google runs is asked when its gate opens, not when the composite starts: a composite started during a
         // hold, before a pairing is there, would leave Google out for the whole run.
         var unpaired = new CountingFeed();
@@ -270,12 +263,8 @@ internal static class ServerLimitsChecks
             var refused = await broken.StartAsync("clean");
             Check(!refused.Saved && lines.Any(line => line.StartsWith("server restore ledger save failed", StringComparison.Ordinal)), "a ledger that could not be written was reported saved");
             Check(!await broken.RecordAsync(), "a restore was counted that was not written down");
-            // The server does not restore on its own in either place it could, and says so with one fixed line.
-            var run = Read("src", "MessageLink.Server.Linux", "LinuxServerRun.cs");
-            var paced = run[run.IndexOf("private async Task PacedRestoreAsync", StringComparison.Ordinal)..];
-            Check(System.Text.RegularExpressions.Regex.Matches(paced, "server restore skipped reason=ledger_not_saved").Count == 2
-                && paced.IndexOf("if (!decision.Saved)", StringComparison.Ordinal) is var first and > 0 && first < paced.IndexOf("composed.RestoreAsync(stop)", StringComparison.Ordinal)
-                && paced.IndexOf("if (!await ledger.RecordAsync()", StringComparison.Ordinal) < paced.IndexOf("composed.RestoreAsync(stop)", StringComparison.Ordinal), "the host restores although the ledger was not saved");
+            // The server does not restore on its own in either place it could, and says so with one fixed line: asked of
+            // the composed servers (ServerCompositionChecks.PacedAsync).
             Console.WriteLine("PASS A restore ledger that cannot be written fails closed: it reports not saved, no restore is counted or made that run, and the host logs reason=ledger_not_saved");
         }
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }

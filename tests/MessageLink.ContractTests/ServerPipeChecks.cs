@@ -501,14 +501,14 @@ internal static class ServerPipeChecks
         // the providers going first.
         var waited = stop.IndexOf("starting.WaitAsync", StringComparison.Ordinal);
         var pipe = stop.IndexOf("StopPipeAsync(served, budget.Sends)", StringComparison.Ordinal);
-        var providers = stop.IndexOf("BackendShutdown.StopAsync", StringComparison.Ordinal);
+        var providers = stop.IndexOf("composed.StopAsync(budget, BackupStopWait, TimeSpan.Zero)", StringComparison.Ordinal);
         Check(waited > 0 && waited < pipe && pipe < providers, "the stop does not close the pipe between the start and the providers");
         // Only a server started with an owner watches one, and only one started with an owner honours host.shutdown.
         Check(run.Contains("if (options.OwnerPid is { } ownerPid)", StringComparison.Ordinal) && run.Contains("new ServerShutdown(options.OwnerPid is not null,", StringComparison.Ordinal));
         // The pipe is the user's, on the instance the data root names, with a token the server makes in its own folder.
         Check(run.Contains("PipeEndpoint.PipeNameForCurrentUser(AppPaths.InstanceSuffix)", StringComparison.Ordinal) && run.Contains("new ClientToken(AppPaths.Combine(\"Server\")", StringComparison.Ordinal));
         // It is opened before the restore, and a server that cannot take it ends with the refusal's exit code.
-        Check(run.IndexOf("ServeAsync(composed, shell)", StringComparison.Ordinal) < run.IndexOf("composed.RestoreAsync", StringComparison.Ordinal) && run.Contains("Volatile.Write(ref exitCode, 3)", StringComparison.Ordinal));
+        Check(run.IndexOf("ServeAsync(composed, shell)", StringComparison.Ordinal) < run.IndexOf("composed.StartRunAsync(", StringComparison.Ordinal) && run.Contains("Volatile.Write(ref exitCode, 3)", StringComparison.Ordinal));
         Check(Read("src", "MessageLink.Server.Windows", "Program.cs").Contains("run.ExitCode", StringComparison.Ordinal));
         // The provider gate is still the server's alone: the pipe code never names it, and only the restore opens it
         // (asked of the composed servers, ServerCompositionChecks).

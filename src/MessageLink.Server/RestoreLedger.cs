@@ -4,6 +4,17 @@ using MessageLink.Core.Services;
 namespace MessageLink.Server;
 
 /// <summary>
+/// What the start's restore asks of its ledger (<see cref="ComposedServer.PacedRestoreAsync"/>): how long to wait, and
+/// to count the restore before it runs. <see cref="RestoreLedger"/> is the one every server runs; the harness answers
+/// the cases a disk rarely gives (a failure, a count that was not written) with its own.
+/// </summary>
+internal interface IRestoreLedger
+{
+    Task<RestoreLedger.Decision> StartAsync(string previousExit, bool counted = true);
+    Task<bool> RecordAsync();
+}
+
+/// <summary>
 /// How often a Linux server may restore its saved accounts (each restore logs Messenger and Instagram in again), kept
 /// across starts in <c>&lt;data&gt;/Server/restores.protected</c>, sealed with the host's key. A container that keeps
 /// crashing is restarted by Docker within seconds, and without this every start would log in again: that is the loop
@@ -20,7 +31,7 @@ namespace MessageLink.Server;
 /// A restore is counted when it begins, so one that crashes the server still counts. A ledger that cannot be read is
 /// treated as the longest back-off, never as permission.
 /// </summary>
-internal sealed class RestoreLedger(string path, IStateProtector protector, TimeProvider time, Action<string> log)
+internal sealed class RestoreLedger(string path, IStateProtector protector, TimeProvider time, Action<string> log) : IRestoreLedger
 {
     public const string FileName = "restores.protected";
     public const int MaxPerWindow = 4;

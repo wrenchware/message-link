@@ -596,7 +596,7 @@ internal static class VoiceServerChecks
         var keysRoot = Path.Combine(Path.GetTempPath(), "voice-wiring-keys-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
         Directory.CreateDirectory(keysRoot);
-        var composed = new List<LinuxServerStartup>();
+        var composed = new List<ComposedServer>();
         try
         {
             var (hostKeys, _) = LinuxServerKeys.Prepare(root, keysRoot, _ => { });
@@ -617,16 +617,16 @@ internal static class VoiceServerChecks
             Check(host.Services.GetService(typeof(IPhotoReencoder)) is SkiaPhotoReencoder);
             Check(services.VoiceAccounts is ServerSignInVoiceAccounts && services.VoiceRemoteSignIn is not null && services.RemoteSignIn is not null && services.Restores is { } owned && owned.Owns(RestoreOnce.Voice) && owned.Owns(RestoreOnce.Google),
                 "the composed host does not run Voice");
-            Check(host.Restoring.SequenceEqual(["messenger", "instagram", "google", LinuxServerStartup.VoiceProvider]), string.Join(",", host.Restoring));
+            Check(host.Restoring.SequenceEqual(["messenger", "instagram", "google", ComposedServer.VoiceProvider]), string.Join(",", host.Restoring));
             // Its feed carries Voice's beside the others (left out, no Voice arrival reaches a client, a push or the
             // whole history), the Meta sign-in is the same window's on the throwaway profiles beside Google's, the
             // Chrome's age is asked each time, and the Google port refuses a client's hand-over.
-            Check(ServerCompositionChecks.FeedsAre(host.Composed, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.VoicePrefix, ProviderScopes.Instagram, ProviderScopes.Hermes),
-                string.Join(",", host.Composed.FeedScopes));
+            Check(ServerCompositionChecks.FeedsAre(host, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.VoicePrefix, ProviderScopes.Instagram, ProviderScopes.Hermes),
+                string.Join(",", host.FeedScopes));
             // One owner for the three sign-ins, so a Meta, a Voice and a Google sign-in never overlap.
             Check(services.MetaRemoteSignIn is { } meta && ServerCompositionChecks.Holds(meta, withChrome.SignInProfilesRoot) && services.RemoteSignIn is { } owner
                 && ServerCompositionChecks.Holds(meta, owner) && ServerCompositionChecks.Holds(services.VoiceRemoteSignIn!, owner), "the Meta or Voice sign-in is not the Google sign-in's own");
-            Check(host.Composed.Options.BrowserOutOfDate is { } outOfDate && outOfDate() == chrome.Build.OutOfDate(DateTimeOffset.UtcNow), "the Chrome's age is not asked");
+            Check(host.Options.BrowserOutOfDate is { } outOfDate && outOfDate() == chrome.Build.OutOfDate(DateTimeOffset.UtcNow), "the Chrome's age is not asked");
             Check(await Catch(() => services.GoogleAccount!.SignInAsync(new Dictionary<string, string> { ["SID"] = "synthetic" }, new Progress<string>(), CancellationToken.None))
                 is InvalidOperationException { Message: "sign_in_use_server" }, "the composed Google port takes a client's hand-over beside the server's Chrome");
             // The real restarter answers for an account that is not listed in its own words; "not on this server" is
@@ -639,19 +639,25 @@ internal static class VoiceServerChecks
             // The server's own restore reaches Voice's saved accounts (none here, so nothing connects), once, in the
             // Windows server's words; a client's restore of it then joins that one.
             using (var stop = new CancellationTokenSource(TimeSpan.FromSeconds(30)))
-                await host.RestoreAsync(stop.Token);
-            await host.StopGoogleBrowserAsync();
+                await host.StartRunAsync(restore: true, backups: false, "clean", stop.Token);
             // Messenger's and Instagram's restore runs beside Google's, as without it (nothing saved here, so nothing
             // logs in).
             lock (hostLines) Check(hostLines.Contains("server restore provider=gvoice outcome=failed=0") && hostLines.Any(line => line.StartsWith("server restore provider=google outcome=", StringComparison.Ordinal))
                 && hostLines.Contains("server restore provider=messenger outcome=not_saved") && hostLines.Contains("server restore provider=instagram outcome=not_saved"), string.Join("|", hostLines));
             Check(await services.Restores!.Joined<IReadOnlyList<string>>(RestoreOnce.Voice, ["skipped"])! is { Count: 0 }, "a client's restore of Voice is not the host's");
+            // The stop closes the server's Chrome and its reload with the providers.
+            // The stop refuses helper starts for the whole process, as a server's does; the harness's later suites
+            // start helpers, so the refusal ends with this check.
+            composed.Remove(host);
+            var refused = HelperConnection.RefuseStarts;
+            try { await host.StopAsync(ShutdownBudget.Normal, TimeSpan.Zero, TimeSpan.Zero); }
+            finally { HelperConnection.RefuseStarts = refused; }
 
             var plain =LinuxServerStartup.Compose(root, hostKeys!, _ => { }, restore: true, qrOnly);
             composed.Add(plain);
             var plainServices = plain.Host.Services;
-            Check(ServerCompositionChecks.FeedsAre(plain.Composed, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes) && plainServices.MetaRemoteSignIn is null
-                && plain.Composed.Options.BrowserOutOfDate is null, "the QR-only Google host: " + string.Join(",", plain.Composed.FeedScopes));
+            Check(ServerCompositionChecks.FeedsAre(plain, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes) && plainServices.MetaRemoteSignIn is null
+                && plain.Options.BrowserOutOfDate is null, "the QR-only Google host: " + string.Join(",", plain.FeedScopes));
             Check(plainServices.VoiceAccounts is UnavailableVoiceAccounts && plainServices.VoiceRemoteSignIn is null && plainServices.Restores is { } plainOwned && !plainOwned.Owns(RestoreOnce.Voice)
                 && plain.Host.StatePublisher.Latest!.Value.State.Limits is { VoiceAbsent: true } && plain.Restoring.SequenceEqual(["messenger", "instagram", "google"]), "Voice runs without the server's Chrome");
             plain.EndRestores();

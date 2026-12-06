@@ -150,7 +150,7 @@ internal static class ServerSignInChecks
         var clients = new ServerClientState();
         using var stop = new CancellationTokenSource();
         var lines = new List<string>();
-        var host = new ServerSignInHost(queue, clients, _ => Task.CompletedTask, stop.Token, lines.Add);
+        var host = new ServerSignInHost(queue.TryEnqueue, clients, _ => Task.CompletedTask, stop.Token, lines.Add);
 
         // A dialog open on any client, and nowhere else: busy; nobody connected: not busy (a headless server has no
         // dialog).
@@ -191,7 +191,7 @@ internal static class ServerSignInChecks
 
         // The launch's own load is pending until the restore ends it, however it ends, and ending it again changes
         // nothing.
-        var launch = new ServerSignInHost(queue, clients, _ => Task.CompletedTask, CancellationToken.None, lines.Add);
+        var launch = new ServerSignInHost(queue.TryEnqueue, clients, _ => Task.CompletedTask, CancellationToken.None, lines.Add);
         Check(!launch.StartupLoad.IsCompleted);
         // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(30);
@@ -214,7 +214,7 @@ internal static class ServerSignInChecks
         var tokens = new List<CancellationToken>();
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var behaviour = "ok";
-        var host = new ServerSignInHost(queue, clients, async token =>
+        var host = new ServerSignInHost(queue.TryEnqueue, clients, async token =>
         {
             Interlocked.Increment(ref calls);
             tokens.Add(token);
@@ -265,7 +265,7 @@ internal static class ServerSignInChecks
         // (disposed with the test)
 
         // A reload after a release connects too, and its failure is just as quiet.
-        var reloaded = new ServerSignInHost(queue, clients, _ => { Interlocked.Increment(ref calls); return Task.CompletedTask; }, CancellationToken.None, lines.Add);
+        var reloaded = new ServerSignInHost(queue.TryEnqueue, clients, _ => { Interlocked.Increment(ref calls); return Task.CompletedTask; }, CancellationToken.None, lines.Add);
         var before = calls;
         reloaded.ReloadAfterRelease();
         await Until(() => Volatile.Read(ref calls) == before + 1, "the reload connecting");
@@ -273,7 +273,7 @@ internal static class ServerSignInChecks
         // Cancelled by the stop: nothing is logged, the server is simply going.
         var quiet = new List<string>();
         using var stopping = new CancellationTokenSource();
-        var cancelling = new ServerSignInHost(queue, clients, token => { stopping.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; }, stopping.Token, quiet.Add);
+        var cancelling = new ServerSignInHost(queue.TryEnqueue, clients, token => { stopping.Cancel(); token.ThrowIfCancellationRequested(); return Task.CompletedTask; }, stopping.Token, quiet.Add);
         await cancelling.ReconnectAsync();
         Check(quiet.Count == 0);
         Console.WriteLine("PASS A renewal's reconnect connects Google Messages only, one at a time, never throws into the keeper, logs only the failure's type and goes quiet on a stop");
@@ -283,24 +283,25 @@ internal static class ServerSignInChecks
     // start it, and a restore only runs with --restore.
     private static void KeeperStartsWithRestore()
     {
-        var startup = Source("src", "MessageLink.Server.Windows", "WindowsServerStartup.cs");
-        var compose = startup[startup.IndexOf("public static WindowsServerStartup Compose", StringComparison.Ordinal)..startup.IndexOf("public async Task RestoreAsync", StringComparison.Ordinal)];
-        Check(!compose.Contains("Start(", StringComparison.Ordinal) && !compose.Contains("SignInHost", StringComparison.Ordinal), "composing the server starts the sign-in keeper");
-        Check(Regex.Matches(startup, "GoogleSignInKeeper>\\(\\)\\.Start\\(").Count == 1, "the keeper is started other than once");
-        Check(Regex.Matches(startup, "StartSignInKeeper\\(").Count == 2, "StartSignInKeeper is used other than by the restore");
+        // The composed server starts the first account's keeper in one place, the paced restore's own, for both servers.
+        var engine = Source("src", "MessageLink.Server", "Composition", "ServerComposition.cs");
+        Check(Regex.Matches(engine, "GoogleSignInKeeper>\\(\\)\\.Start\\(").Count == 1, "the keeper is started other than once");
+        Check(Regex.Matches(engine, "StartKeeper\\(stop\\)").Count == 1 && engine.IndexOf("StartKeeper(stop)", StringComparison.Ordinal) > engine.IndexOf("internal async Task PacedRestoreAsync", StringComparison.Ordinal),
+            "the keeper is started other than by the paced restore");
         // Where the restore starts it (before the launch's connect and the other providers, as the window starts it as
         // it is built), and the launch's connect holding its mark and ending the load, are asked of the composed servers
-        // (ServerCompositionChecks). Nothing else in the server starts it, or runs a restore.
-        foreach (var source in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Windows"), "*.cs", SearchOption.AllDirectories)
-                     .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
-        {
-            var text = File.ReadAllText(source);
-            if (Path.GetFileName(source) != "WindowsServerStartup.cs") Check(!Regex.IsMatch(text, "GoogleSignInKeeper>?\\(?\\)?\\.Start\\(|keeper\\.Start\\("), Path.GetFileName(source) + " starts the sign-in keeper");
-            if (Path.GetFileName(source) is not ("WindowsServerStartup.cs" or "ServerRun.cs")) Check(!text.Contains(".RestoreAsync(stop", StringComparison.Ordinal), Path.GetFileName(source) + " runs a restore");
-        }
+        // (ServerCompositionChecks). Neither server program starts it, or runs a restore of its own.
+        foreach (var program in new[] { "MessageLink.Server.Windows", "MessageLink.Server.Linux" })
+            foreach (var source in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", program), "*.cs", SearchOption.AllDirectories)
+                         .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) && !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)))
+            {
+                var text = File.ReadAllText(source);
+                Check(!Regex.IsMatch(text, "GoogleSignInKeeper>?\\(?\\)?\\.Start\\(|[Kk]eeper!?\\.Start\\("), Path.GetFileName(source) + " starts the sign-in keeper");
+                Check(!text.Contains(".RestoreAsync(stop", StringComparison.Ordinal), Path.GetFileName(source) + " runs a restore");
+            }
+        // The PC's server restores only when it connects (--restore or --background).
         var run = Source("src", "MessageLink.Server.Windows", "ServerRun.cs");
-        Check(Regex.Matches(run, "composed\\.RestoreAsync\\(").Count == 1 && run.Contains("options.Connects && !stop.IsCancellationRequested", StringComparison.Ordinal)
-            && run.IndexOf("options.Connects", StringComparison.Ordinal) < run.IndexOf("composed.RestoreAsync(", StringComparison.Ordinal));
+        Check(run.Contains("composed.StartRunAsync(restore: options.Connects, backups: options.Connects, previousExit, stop.Token)", StringComparison.Ordinal));
         // The shell makes the thread's queue and context before the composition can ask for the browser; the queue is
         // the CoreMessaging one, not the App SDK's.
         var shell = Source("src", "MessageLink.Server.Windows", "ServerShell.cs");

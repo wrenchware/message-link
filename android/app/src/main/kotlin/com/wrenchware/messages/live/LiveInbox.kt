@@ -2286,7 +2286,7 @@ class LiveInbox(
         if (reacting.remove(real, asked)) publish(listOf(chatId), "react")
     }
 
-    // ---- The person's own settings, shared with the PC (the PC's MainWindow.ChatMenu does the same) ----
+    // ---- The person's own settings, shared with every device (ConversationPreferences, the merges, labels, names and photos) ----
 
     private fun isMerge(id: String) = id.startsWith("merged:")
     private fun mergesKey() = profile?.let { SharedKeys.Merges.keyOf(it) }

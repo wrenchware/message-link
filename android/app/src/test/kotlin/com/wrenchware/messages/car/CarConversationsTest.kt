@@ -106,6 +106,8 @@ class CarConversationsTest {
         // A member marked unread before the merge marks the whole merge, so the member the car shows for it.
         val memberMarked = kept.copy(shared = mapOf(key to merge, PreferenceRows.key(profile, older.id, "MarkedUnread") to PreferenceRows.on()))
         assertTrue(CarConversations.pick(OfflineInbox(memberMarked)).single().unread)
+        // So does one older than the rows the head keeps: the phone's list still shows the merge marked.
+        assertTrue(CarConversations.pick(OfflineInbox(memberMarked.copy(chats = listOf(newest)))).single().unread)
     }
 
     @Test fun aConversationInTwoMergesStaysOutWhereEitherLeavesItOut() {

@@ -9,11 +9,10 @@
 # it their helpers sit unused. docker\messages-server\proxmox\install-proxmox.sh installs this package in a Proxmox container.
 #
 #   pwsh -NoProfile -File tools\Build-ServerTarball.ps1
-#   pwsh -NoProfile -File tools\Build-ServerTarball.ps1 -Go <go.exe> -GoPath <folder> -GoCache <folder>    (a worktree: the main checkout's Go and caches)
 #
 # The tarball is written here rather than by tar.exe, which on Windows cannot record Unix modes: every entry is root:root, the programs and
 # scripts 0755 and the rest 0644, with one modification time (the commit's), in name order.
-param([string]$OutDir, [string]$Go, [string]$GoPath, [string]$GoCache)
+param([string]$OutDir)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 if (-not $OutDir) { $OutDir = Join-Path $root 'artifacts\server-tarball' }
@@ -67,11 +66,11 @@ if (-not (Test-Path -LiteralPath (Join-Path $stage 'mlink'))) { throw 'The publi
 Write-Host "mlink: $mlinkOwn file(s) of its own beside the server."
 
 # The helpers and the tailnet door, static and for Linux, from the same source the images build (their tests run in Build.ps1, Build-Linux.ps1 and in the images).
-$portable = Join-Path $root '.local\toolchains\go\bin\go.exe'
-$go = if ($Go) { $Go } elseif (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command go -ErrorAction Stop).Source }
+$toolchain = & (Join-Path $root 'tools\GoToolchain.ps1') -Root $root
+$go = $toolchain.Go
 $saved = @{}
 $goEnvironment = @{ GOOS = 'linux'; GOARCH = 'amd64'; CGO_ENABLED = '0'; GOTOOLCHAIN = 'local'; GOFLAGS = '-mod=readonly'
-    GOPATH = $(if ($GoPath) { $GoPath } else { Join-Path $root '.local\go-work' }); GOCACHE = $(if ($GoCache) { $GoCache } else { Join-Path $root '.local\go-cache' }) }
+    GOPATH = Join-Path $toolchain.Local 'go-work'; GOCACHE = Join-Path $toolchain.Local 'go-cache' }
 $tailnetLicences = Join-Path $stage 'licenses\tailnet'
 foreach ($key in $goEnvironment.Keys) { $saved[$key] = [Environment]::GetEnvironmentVariable($key); [Environment]::SetEnvironmentVariable($key, $goEnvironment[$key]) }
 try {

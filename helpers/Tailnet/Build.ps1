@@ -5,18 +5,13 @@
 # Then Message Link for Windows' own Tailscale node (tailnet-helper.exe): pc\bin\windows-amd64\tailnet-helper.exe, which the app ships and
 # starts when it reaches its server away from home. It runs the Android app's tailnet package (android\tailnet), whose tests run here too.
 #
-# Go is found as the helpers' Build.ps1 finds it: .local\toolchains\go in this checkout, or on PATH. A worktree has no .local of its own, so
-# -Go names a toolchain elsewhere and -GoRoot the checkout whose .local holds the Go caches; its module cache is read with downloads off
-# (-ModCache), so nothing is written outside that checkout's caches.
-param([string]$Go, [string]$ModCache, [string]$GoRoot)
+# Go and its caches are found by tools\GoToolchain.ps1: the main checkout's .local, from a worktree too, or Go on PATH.
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$caches = if ($GoRoot) { [IO.Path]::GetFullPath($GoRoot) } else { $root }
-$portable = Join-Path $caches '.local\toolchains\go\bin\go.exe'
-if (-not $Go) { $Go = if (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command go -ErrorAction Stop).Source } }
-$env:GOPATH = Join-Path $caches '.local\go-work'
-$env:GOCACHE = Join-Path $caches '.local\go-cache'
-if ($ModCache) { $env:GOMODCACHE = $ModCache; $env:GOPROXY = 'off'; $env:GOFLAGS = '-mod=readonly' }
+$toolchain = & (Join-Path $root 'tools\GoToolchain.ps1') -Root $root
+$Go = $toolchain.Go
+$env:GOPATH = Join-Path $toolchain.Local 'go-work'
+$env:GOCACHE = Join-Path $toolchain.Local 'go-cache'
 
 # Verifies, tests, vets and (when $Output is given) builds the module in $Folder for Windows x64.
 function Build-Module([string]$Folder, [string]$Name, [string]$Output) {

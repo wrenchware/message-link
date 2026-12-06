@@ -127,8 +127,9 @@ scratch folder first, or they lock the build. Redirected stdin runs mlink in pla
 
 - Each `helpers\<Service>\Build.ps1` uses `.local\toolchains\go\bin\go.exe` when present, otherwise Go from `PATH`,
   and writes the stamp the publish checks (`installer\Publish-App.ps1`).
-- A worktree reaches the main checkout's Go through `GOPATH`, `GOCACHE` and the toolchain's full path, never a junction
-  to `.local`.
+- Every Go build script gets Go and its caches from `tools\GoToolchain.ps1`, which finds the main checkout's `.local`
+  through git's common directory. A worktree builds with the same toolchain and caches as the main checkout, with no
+  junction to `.local`.
 - Adding a Go module: a plain `go get` pulls whatever its latest version requires and can upgrade `x/sys` or `x/text`.
   Read each candidate version's `go.mod` and pick the newest that needs nothing newer than the helper has. Never run
   `go mod tidy` on the Messenger helper (its module file is untidy on purpose; tidy moves a dozen modules): add the

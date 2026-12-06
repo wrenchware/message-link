@@ -1,9 +1,9 @@
 $ErrorActionPreference = 'Stop'
 $root = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..'))
-$portable = Join-Path $root '.local\toolchains\go\bin\go.exe'
-$go = if (Test-Path -LiteralPath $portable) { $portable } else { (Get-Command go -ErrorAction Stop).Source }
-$env:GOPATH = Join-Path $root '.local\go-work'
-$env:GOCACHE = Join-Path $root '.local\go-cache'
+$toolchain = & (Join-Path $root 'tools\GoToolchain.ps1') -Root $root
+$go = $toolchain.Go
+$env:GOPATH = Join-Path $toolchain.Local 'go-work'
+$env:GOCACHE = Join-Path $toolchain.Local 'go-cache'
 Push-Location (Join-Path $PSScriptRoot 'helper')
 try {
     & $go mod verify

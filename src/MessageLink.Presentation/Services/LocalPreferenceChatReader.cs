@@ -26,8 +26,8 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     private readonly object remembering = new();
     private string? rememberedProfile;
     private long versions;
-    // Twice the list's 2,000 rows: past it the oldest copies go (KeepOnly trims to the list at each change from elsewhere).
-    private const int MaxRemembered = 4000;
+    // Four times the list's 2,000 rows so a full server recall does not evict mid-batch (KeepOnly trims to the list at each change from elsewhere).
+    private const int MaxRemembered = 8000;
     // Fixed words only (see AppLog): which conversation is never said. Raised on whatever thread read the conversation.
     public static event Action<string>? Diagnostic;
     // Each archive an arrival has lifted, by conversation and the moment it was archived, so a burst of reads (or one that
@@ -38,23 +38,21 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     public Task PendingLift => Volatile.Read(ref lifted);
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (mergedOnly && !MergedConversations.IsMerged(chatId)) return await source.GetChatAsync(chatId, cancellationToken);
-        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken);
-        var chat = await source.GetChatAsync(chatId, cancellationToken);
+        if (mergedOnly && !MergedConversations.IsMerged(chatId)) return await source.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false);
+        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false);
+        var chat = await source.GetChatAsync(chatId, cancellationToken).ConfigureAwait(false);
         Remember(chat, profile);
-        return await ApplyAsync(chat, profile, cancellationToken);
+        return await ApplyAsync(chat, profile, cancellationToken).ConfigureAwait(false);
     }
     public async Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default)
     {
-        if (mergedOnly) return await source.GetChatsAsync(olderThan, cancellationToken);
-        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken);
-        var page = await source.GetChatsAsync(olderThan, cancellationToken);
-        var chats = new List<ChatSummary>();
-        foreach (var chat in page.Items)
-        {
-            Remember(chat, profile);
-            chats.Add(await ApplyAsync(chat, profile, cancellationToken));
-        }
+        if (mergedOnly) return await source.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
+        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false);
+        var page = await source.GetChatsAsync(olderThan, cancellationToken).ConfigureAwait(false);
+        RememberBatch(page.Items, profile);
+        var chats = new List<ChatSummary>(page.Items.Count);
+        for (var i = 0; i < page.Items.Count; i++)
+            chats.Add(await ApplyAsync(page.Items[i], profile, cancellationToken).ConfigureAwait(false));
         return page with { Items = chats };
     }
 
@@ -65,9 +63,25 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
         {
             if (!string.Equals(profile, rememberedProfile, StringComparison.Ordinal)) { sources.Clear(); rememberedProfile = profile; }
             sources[chat.Id] = (chat, ++versions);
-            if (sources.Count <= MaxRemembered) return;
-            foreach (var (id, _) in sources.OrderBy(pair => pair.Value.Version).Take(sources.Count - MaxRemembered * 3 / 4).ToArray()) sources.Remove(id);
+            TrimRemembered();
         }
+    }
+
+    private void RememberBatch(IReadOnlyList<ChatSummary> items, string? profile)
+    {
+        if (sources is null || items.Count == 0) return;
+        lock (remembering)
+        {
+            if (!string.Equals(profile, rememberedProfile, StringComparison.Ordinal)) { sources.Clear(); rememberedProfile = profile; }
+            for (var i = 0; i < items.Count; i++) sources[items[i].Id] = (items[i], ++versions);
+            TrimRemembered();
+        }
+    }
+
+    private void TrimRemembered()
+    {
+        if (sources!.Count <= MaxRemembered) return;
+        foreach (var (id, _) in sources.OrderBy(pair => pair.Value.Version).Take(sources.Count - MaxRemembered * 3 / 4).ToArray()) sources.Remove(id);
     }
 
     /// <summary>
@@ -82,18 +96,18 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     public async Task<ReappliedChat?> ReapplyAsync(ChatSummary shown, CancellationToken cancellationToken = default)
     {
         if (sources is null) return null;
-        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken);
+        var profile = await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false);
         (ChatSummary Chat, long Version) copy;
         lock (remembering)
             if (!string.Equals(profile, rememberedProfile, StringComparison.Ordinal) || !sources.TryGetValue(shown.Id, out copy)) copy = default;
         return copy.Chat is { } read
-            ? new(await ApplyAsync(read, profile, cancellationToken), copy.Version, Names: true)
-            : new(await ApplyAsync(shown, profile, cancellationToken, applied: true), 0, Names: false);
+            ? new(await ApplyAsync(read, profile, cancellationToken).ConfigureAwait(false), copy.Version, Names: true)
+            : new(await ApplyAsync(shown, profile, cancellationToken, applied: true).ConfigureAwait(false), 0, Names: false);
     }
 
     /// <summary><paramref name="read"/> (what the source would give, read without it) as a read through this reader gives it.</summary>
     public async Task<ChatSummary> AppliedAsync(ChatSummary read, CancellationToken cancellationToken = default) =>
-        await ApplyAsync(read, await NotificationIdentity.ProfileAsync(tokens, cancellationToken), cancellationToken);
+        await ApplyAsync(read, await NotificationIdentity.ProfileAsync(tokens, cancellationToken).ConfigureAwait(false), cancellationToken).ConfigureAwait(false);
 
     /// <summary>The copy <see cref="ReapplyAsync"/> would apply to now: its version, or 0 for none. A later read changes it.</summary>
     public long CopyVersion(string chatId)
@@ -123,25 +137,30 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
         if (profile is null)
         {
             var service = WithServiceMute((false, null), chat.ServiceMute, null, now);
+            if (!chat.IsPinned && chat.IsMuted == service.Muted && !chat.IsMarkedUnread && chat.SnoozedUntil is null && chat.MutedUntil == service.Until)
+                return chat;
             return chat with { IsPinned = false, IsMuted = service.Muted, IsMarkedUnread = false, SnoozedUntil = null, MutedUntil = service.Until };
         }
-        var local = await preferences.GetAsync(profile, chat.Id, token);
-        var snoozed = await SnoozedUntilAsync(profile, chat.Id, token);
+        var local = await preferences.GetAsync(profile, chat.Id, token).ConfigureAwait(false);
+        var snoozed = await SnoozedUntilAsync(profile, chat.Id, token).ConfigureAwait(false);
         // A timed mute holds until its moment, decided now rather than when it was saved.
         var mute = MuteAt(local, now);
-        // A merged row represents all its member conversations.
-        foreach (var id in MergedConversations.IsMerged(chat.Id) ? Array.Empty<string>() : chat.MemberChatIds)
-        {
-            var member = await preferences.GetAsync(profile, id, token);
-            local = local with { Pinned = local.Pinned || member.Pinned, MarkedUnread = local.MarkedUnread || member.MarkedUnread };
-            // Muted while any conversation behind it is, for as long as the longest of them: until turned off beats a moment.
-            if (MuteAt(member, now) is { Muted: true } other)
-                mute = !mute.Muted ? other : (true, mute.Until is null || other.Until is null ? null : Max(mute.Until.Value, other.Until.Value));
-            // The row is quiet for as long as any conversation behind it is.
-            if (await SnoozedUntilAsync(profile, id, token) is { } memberSnooze && memberSnooze > (snoozed ?? DateTimeOffset.MinValue)) snoozed = memberSnooze;
-        }
-        var named = applied ? chat : await NameAsync(chat, profile, token);
         var merged = MergedConversations.IsMerged(chat.Id);
+        // A merged row represents all its member conversations.
+        if (!merged && chat.MemberChatIds.Count > 0)
+        {
+            foreach (var id in chat.MemberChatIds)
+            {
+                var member = await preferences.GetAsync(profile, id, token).ConfigureAwait(false);
+                local = local with { Pinned = local.Pinned || member.Pinned, MarkedUnread = local.MarkedUnread || member.MarkedUnread };
+                // Muted while any conversation behind it is, for as long as the longest of them: until turned off beats a moment.
+                if (MuteAt(member, now) is { Muted: true } other)
+                    mute = !mute.Muted ? other : (true, mute.Until is null || other.Until is null ? null : Max(mute.Until.Value, other.Until.Value));
+                // The row is quiet for as long as any conversation behind it is.
+                if (await SnoozedUntilAsync(profile, id, token).ConfigureAwait(false) is { } memberSnooze && memberSnooze > (snoozed ?? DateTimeOffset.MinValue)) snoozed = memberSnooze;
+            }
+        }
+        var named = applied ? chat : await NameAsync(chat, profile, token).ConfigureAwait(false);
         // The service's own archive, before this PC's archive here. On an applied row of a service that cannot archive from
         // here that archive is this PC's alone: Instagram reports none of its own (InstagramModels.Map), and an applied row
         // (the saved list) keeps no separate record of one, so its base is not archived and lifting archive here on another
@@ -151,12 +170,24 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
         // unmuted here for as long as the service reports that same mute, and a newer one shows again.
         // Not for a member of a merge: the merged row is where mute is shown and offered.
         if (!merged && chat.MergedIntoChatId is null) mute = WithServiceMute(mute, chat.ServiceMute, local.ServiceMuteSetAside, now);
-        return named with { IsPinned = merged ? chat.IsPinned : local.Pinned,
-            IsMuted = merged ? chat.IsMuted : mute.Muted,
-            MutedUntil = merged ? chat.MutedUntil : mute.Until,
-            IsMarkedUnread = local.MarkedUnread || merged && chat.IsMarkedUnread,
-            IsArchived = serviceArchived || !merged && instagram(chat.Id) && ArchivedHere(chat, local.ArchivedAt, profile),
-            SnoozedUntil = snoozed ?? (merged ? chat.SnoozedUntil : null) };
+        var isPinned = merged ? chat.IsPinned : local.Pinned;
+        var isMuted = merged ? chat.IsMuted : mute.Muted;
+        var mutedUntil = merged ? chat.MutedUntil : mute.Until;
+        var isMarkedUnread = local.MarkedUnread || merged && chat.IsMarkedUnread;
+        var isArchived = serviceArchived || !merged && instagram(chat.Id) && ArchivedHere(chat, local.ArchivedAt, profile);
+        var snoozedUntil = snoozed ?? (merged ? chat.SnoozedUntil : null);
+        if (named.IsPinned == isPinned && named.IsMuted == isMuted && named.MutedUntil == mutedUntil &&
+            named.IsMarkedUnread == isMarkedUnread && named.IsArchived == isArchived && named.SnoozedUntil == snoozedUntil)
+            return named;
+        return named with
+        {
+            IsPinned = isPinned,
+            IsMuted = isMuted,
+            MutedUntil = mutedUntil,
+            IsMarkedUnread = isMarkedUnread,
+            IsArchived = isArchived,
+            SnoozedUntil = snoozedUntil,
+        };
     }
     private static (bool Muted, DateTimeOffset? Until) MuteAt(LocalChatPreferences local, DateTimeOffset now)
         => local.Muted && (local.MutedUntil is null || local.MutedUntil > now) ? (true, local.MutedUntil) : (false, null);
@@ -192,7 +223,7 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
         {
             // Off the reading thread's path: the row is already shown unarchived whether or not the file goes now.
             await Task.Yield();
-            await preferences.SetAsync(profile, chatId, ChatSetting.Archived, false);
+            await preferences.SetAsync(profile, chatId, ChatSetting.Archived, false).ConfigureAwait(false);
             Diagnostic?.Invoke("instagram local archive lifted reason=arrival");
         }
         catch (Exception ex)
@@ -208,7 +239,7 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     private async Task<DateTimeOffset?> SnoozedUntilAsync(string profile, string chatId, CancellationToken token)
     {
         if (snoozes is null) return null;
-        try { return await snoozes.GetAsync(profile, chatId, token) is { } until && until > DateTimeOffset.UtcNow ? until : null; }
+        try { return await snoozes.GetAsync(profile, chatId, token).ConfigureAwait(false) is { } until && until > DateTimeOffset.UtcNow ? until : null; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { return null; } // An unreadable snooze must not keep the conversation list from loading.
     }
@@ -225,16 +256,23 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     {
         if (names is null) return chat;
         ChatParticipant[]? people = null;
+        var otherCount = 0;
+        string? singleName = null;
         for (var index = 0; index < chat.Participants.Count; index++)
         {
             var person = chat.Participants[index];
             if (person.IsSelf == true || string.IsNullOrWhiteSpace(person.Id)) continue;
-            if (await names.GetAsync(profile, AvatarOverrideIdentity.ForParticipant(chat, person.Id), token) is not { } local) continue;
+            otherCount++;
+            var local = await names.GetAsync(profile, AvatarOverrideIdentity.ForParticipant(chat, person.Id), token).ConfigureAwait(false);
+            if (otherCount == 1) singleName = local;
+            if (local is null) continue;
             // Copied only once something is actually renamed, so a conversation with no local names is untouched.
             people ??= [.. chat.Participants];
             people[index] = person with { DisplayName = local };
         }
-        var title = await names.GetAsync(profile, AvatarOverrideIdentity.ForChat(chat), token);
+        var title = chat.Type != "group" && chat.MemberChatIds.Count == 0 && otherCount == 1
+            ? singleName
+            : await names.GetAsync(profile, AvatarOverrideIdentity.ForChat(chat), token).ConfigureAwait(false);
         if (title is null && people is null) return chat;
         return chat with { Title = title ?? chat.Title, Participants = people ?? chat.Participants };
     }

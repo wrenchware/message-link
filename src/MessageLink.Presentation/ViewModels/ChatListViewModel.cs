@@ -181,10 +181,17 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private void UpdateFrozen(IReadOnlyList<ChatItemViewModel> rows)
     {
         var freeze = freezePinned && !HasActiveFilters;
-        var frozen = new List<ChatItemViewModel>();
-        foreach (var row in rows)
+        if (!freeze)
         {
-            var isFrozen = freeze && row.IsRealChat && row.Chat.IsPinned;
+            for (var i = 0; i < rows.Count; i++) rows[i].SetFrozen(false);
+            if (FrozenChats.Count > 0) FrozenChats.Clear();
+            return;
+        }
+        var frozen = new List<ChatItemViewModel>();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            var isFrozen = row.IsRealChat && row.Chat.IsPinned;
             row.SetFrozen(isFrozen);
             if (isFrozen) frozen.Add(row);
         }
@@ -207,8 +214,18 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     // it. A merged row's "local" account is not a service, so one account with a merge in it still shows no badges —
     // the setter and the rebuild must count alike, or turning badges on hides them until the next rebuild.
     private bool multipleSources;
-    private bool CountSources() => loaded.Select(c => c.AccountId).Where(account => account != MergedAccountId)
-        .Distinct(StringComparer.Ordinal).Skip(1).Any();
+    private bool CountSources()
+    {
+        string? first = null;
+        for (var i = 0; i < loaded.Count; i++)
+        {
+            var account = loaded[i].AccountId;
+            if (account == MergedAccountId) continue;
+            if (first is null) first = account;
+            else if (!string.Equals(first, account, StringComparison.Ordinal)) return true;
+        }
+        return false;
+    }
     private const string MergedAccountId = "local";
     public string AccountFilterLabel => string.Join(", ", selectedFilters.Select(f => f.Label));
     [ObservableProperty] private ChatKind kind;
@@ -461,24 +478,39 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private void RebuildCore()
     {
         SyncLabels();
-        var existing = Chats.ToDictionary(c => c.Chat.Id);
-        var desired = new List<ChatItemViewModel>();
+        var existing = new Dictionary<string, ChatItemViewModel>(Chats.Count, StringComparer.Ordinal);
+        for (var i = 0; i < Chats.Count; i++) existing[Chats[i].Chat.Id] = Chats[i];
+        var desired = new List<ChatItemViewModel>(Chats.Count + 1);
         if (newChatDraft is not null) desired.Add(newChatDraft);
         // Presented once and handed on to the unread count and the pinned list, rather than each of them walking and
         // presenting the loaded conversations again and a rebuild reading every conversation three times over.
         // The loaded rows are the services' own, so they say which conversations read here the service has caught up with.
         readHere?.Settle(loaded);
-        var presented = SettleMutes((merges?.Project(loaded.Select(Present), Present) ?? loaded.Select(Present).ToArray()).ToArray());
+        var presentedRows = new ChatSummary[loaded.Count];
+        for (var i = 0; i < loaded.Count; i++) presentedRows[i] = Present(loaded[i]);
+        var projected = merges is not null ? merges.Project(presentedRows, Present) : presentedRows;
+        var presented = SettleMutes(projected is ChatSummary[] array ? array : [.. projected]);
         SettlePromotion(presented);
         // Keep members visible if the parent has not yet been paged in, so no history becomes unreachable.
-        var parentIds = presented.Where(c => c.MemberChatIds.Count > 0).Select(c => c.Id).ToHashSet();
+        HashSet<string>? parentIds = null;
+        for (var i = 0; i < presented.Length; i++)
+            if (presented[i].MemberChatIds.Count > 0) (parentIds ??= new(StringComparer.Ordinal)).Add(presented[i].Id);
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
         multipleSources = CountSources();
+        var pinnedRank = BuildPinnedRank();
         var held = Scope switch { InboxScope.Unread => heldUnreadChatId, InboxScope.Drafts => heldDraftChatId, _ => null };
-        foreach (var chat in InboxOrder.Of(presented.Where(c => MergedConversations.IsMerged(c.Id) ||
-                !MergedConversations.IsMerged(c.MergedIntoChatId) && (filtered ? c.MemberChatIds.Count == 0 : c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId)))
-            .Where(MatchesFilters).Where(Listed)
-            .Where(c => InboxViews.Lists(c, Scope, HasDraft(c), MatchesLabel(c), promotion?.Id, held)), PinnedRank, promotion?.Id))
+        var visible = new List<ChatSummary>(presented.Length);
+        for (var i = 0; i < presented.Length; i++)
+        {
+            var c = presented[i];
+            if (!MergedConversations.IsMerged(c.Id) &&
+                (MergedConversations.IsMerged(c.MergedIntoChatId) ||
+                 (filtered ? c.MemberChatIds.Count != 0 : c.MergedIntoChatId is not null && parentIds?.Contains(c.MergedIntoChatId) == true)))
+                continue;
+            if (!MatchesFilters(c) || !Listed(c)) continue;
+            if (InboxViews.Lists(c, Scope, HasDraft(c), MatchesLabel(c), promotion?.Id, held)) visible.Add(c);
+        }
+        foreach (var chat in InboxOrder.Of(visible, pinnedRank, promotion?.Id))
         {
             if (existing.TryGetValue(chat.Id, out var item)) UpdateItem(item, chat);
             else item = new(chat);
@@ -491,7 +523,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             desired.Add(item);
         }
         // Preserve item identity and selection when adding pages or changing a scope.
-        var ids = desired.Select(c => c.Chat.Id).ToHashSet();
+        var ids = new HashSet<string>(desired.Count, StringComparer.Ordinal);
+        for (var i = 0; i < desired.Count; i++) ids.Add(desired[i].Chat.Id);
         for (var i = Chats.Count - 1; i >= 0; i--) if (!ids.Contains(Chats[i].Chat.Id)) Chats.RemoveAt(i);
         var reordered = CollectionReordering.TrySingleMove(Chats,desired);
         // A list filled from nothing (the cached inbox at launch) goes in as one change; see FillableCollection.
@@ -513,10 +546,15 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         }
         while (Chats.Count > desired.Count) Chats.RemoveAt(Chats.Count - 1);
         UpdateFrozen(desired);
-        UpdatePinned(presented, parentIds);
+        UpdatePinned(presented, parentIds, pinnedRank);
         UpdateUnread(presented, parentIds);
         UpdateMuteExpiry(presented);
         if (lapsedGroupMutes.Count > 0) MergedMutesLapsed?.Invoke(this, [.. lapsedGroupMutes]);
+        UpdateSummaryStatus();
+    }
+    private void UpdateSummaryStatus()
+    {
+        var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
         var summary = $"{Chats.Count} shown · {loaded.Count} loaded" + (HasMore ? " · More available" : "");
         if (filtered) summary += " · Filter applies to loaded chats";
         if (Chats.Count == 0) summary = HasMore ? "No matches in loaded chats. Load more conversations." : "No conversations in this view.";
@@ -530,17 +568,36 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
         return MergedConversations.IsMerged(chat.Id) && merges is not null ? merges.Members(chat.Id).Any(Match) : Match(chat);
     }
-    private void UpdateUnread(ChatSummary[] presented, HashSet<string> parentIds)
+    private void UpdateUnread(ChatSummary[] presented, HashSet<string>? parentIds)
     {
         lastPresented = presented;
         // A merged conversation's members count through its row, unless that row is not paged in yet.
-        var unread = presented.Where(c => ShownUnread.CountsShown(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
-        var shown = unread.OrderByDescending(c => c.LastActivity).ThenBy(c => c.Id, StringComparer.Ordinal).Take(UnreadChatsShown).ToArray();
+        var unread = new List<ChatSummary>();
+        for (var i = 0; i < presented.Length; i++)
+        {
+            var c = presented[i];
+            if (ShownUnread.CountsShown(c) && (c.MergedIntoChatId is null || parentIds?.Contains(c.MergedIntoChatId) != true)) unread.Add(c);
+        }
+        ChatSummary[] shown;
+        if (unread.Count == 0) shown = [];
+        else
+        {
+            unread.Sort(static (a, b) =>
+            {
+                var time = Nullable.Compare(b.LastActivity, a.LastActivity);
+                return time != 0 ? time : string.CompareOrdinal(a.Id, b.Id);
+            });
+            var take = Math.Min(unread.Count, UnreadChatsShown);
+            shown = new ChatSummary[take];
+            unread.CopyTo(0, shown, 0, take);
+        }
         // A conversation replacing another in the list with the count unchanged is still a change to what the tray shows.
-        var same = unread.Length == UnreadChatCount && shown.Length == UnreadChats.Count && shown.Select(c => c.Id).SequenceEqual(UnreadChats.Select(c => c.Id), StringComparer.Ordinal);
+        var same = unread.Count == UnreadChatCount && shown.Length == UnreadChats.Count;
+        for (var i = 0; same && i < shown.Length; i++)
+            if (!string.Equals(shown[i].Id, UnreadChats[i].Id, StringComparison.Ordinal)) same = false;
         UnreadChats = shown;
         if (same) return;
-        UnreadChatCount = unread.Length;
+        UnreadChatCount = unread.Count;
         UnreadChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -562,14 +619,30 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         }
         return count;
     }
-    private void UpdatePinned(IReadOnlyList<ChatSummary> presented, HashSet<string> parentIds)
+    private void UpdatePinned(ChatSummary[] presented, HashSet<string>? parentIds, Func<string, int>? pinnedRank = null)
     {
-        InboxChats = presented.Where(c => !c.IsArchived && !c.IsSpam && !ShownUnread.IsQuietCall(c) && (c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId))).ToArray();
-        PinnedChats = InboxOrder.Of(InboxChats.Where(c => c.IsPinned), PinnedRank).ToArray();
-        var signature = string.Join("\n", PinnedChats.Select(c => c.Id + "\t" + c.Title));
+        var inbox = new List<ChatSummary>(presented.Length);
+        List<ChatSummary>? pinned = null;
+        for (var i = 0; i < presented.Length; i++)
+        {
+            var c = presented[i];
+            if (c.IsArchived || c.IsSpam || ShownUnread.IsQuietCall(c) || c.MergedIntoChatId is not null && parentIds?.Contains(c.MergedIntoChatId) == true) continue;
+            inbox.Add(c);
+            if (c.IsPinned) (pinned ??= []).Add(c);
+        }
+        InboxChats = inbox.ToArray();
+        PinnedChats = pinned is null ? [] : InboxOrder.Of(pinned, pinnedRank ?? BuildPinnedRank()).ToArray();
+        var signature = PinnedChats.Count == 0 ? "" : string.Join("\n", PinnedChats.Select(c => c.Id + "\t" + c.Title));
         if (signature == pinnedSignature) return;
         pinnedSignature = signature;
         PinnedChatsChanged?.Invoke(this, EventArgs.Empty);
+    }
+    private Func<string, int> BuildPinnedRank()
+    {
+        if (pinnedOrder.Count == 0) return static _ => int.MaxValue;
+        var ranks = new Dictionary<string, int>(pinnedOrder.Count, StringComparer.Ordinal);
+        for (var i = 0; i < pinnedOrder.Count; i++) ranks.TryAdd(pinnedOrder[i], i);
+        return id => ranks.TryGetValue(id, out var rank) ? rank : int.MaxValue;
     }
     private int PinnedRank(string id)
     {
@@ -738,6 +811,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         if (version != generation) return;
         // One rebuild for the batch instead of one per conversation in it, which for a burst of twenty changed
         // conversations would recompute and reconcile the whole list twenty-one times over, on the interface thread.
+        var dirty = false;
         Begin(eventBatches);
         try
         {
@@ -747,12 +821,13 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                 if (version != generation) return;
                 ReplaceLoaded(rows.Take(2000));
                 cursors.Clear(); cursor = null; restartPaging = false; HasMore = false;
+                dirty = true;
             }
             foreach (var id in changes.Removed)
             {
                 // The server has caught up with a deletion made here: what it says next is its real answer.
                 ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id);
-                if (loaded.RemoveAll(c => c.Id == id) > 0) BatchRebuild();
+                if (loaded.RemoveAll(c => c.Id == id) > 0) dirty = true;
             }
             if (!changes.Whole && changes.Changed.Count > 0)
             {
@@ -778,13 +853,13 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                     // The row shows what was just read; where it belongs in the order, and what it does to the unread count, settle when the
                     // batch rebuilds.
                     UpdateRow(chat);
-                    BatchRebuild();
+                    dirty = true;
                 }
             }
         }
         finally { End(eventBatches); }
-        // Always drawn, so a batch ends with the list current whatever else is still reading.
-        Rebuild();
+        if (dirty || rebuildWanted) Rebuild();
+        else if (catchUp) UpdateSummaryStatus();
         var applyKb = Since();
         if (changes.Warning is { Length: > 0 }) Status = changes.Warning;
         if (changes.Any) _ = FillMissingPreviewsAsync(token);
@@ -896,8 +971,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         chatLoadingShown.Clear();
         pinnedOrder.Clear(); pinnedOrderProfile = null;
         loaded.Clear(); cursors.Clear(); Chats.Clear(); cursor = null; HasMore = false;
-        UpdatePinned([], []);
-        UpdateUnread([], []);
+        UpdatePinned([], null);
+        UpdateUnread([], null);
         Advisory("Connect to load conversations.");
     }
     // A snooze is a local moment rather than a setting, so it has its own applier. Null ends it.

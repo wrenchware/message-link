@@ -114,6 +114,12 @@ internal static class ChatPreviewChecks
         using var batchModel = new ChatListViewModel(batchReader, follower: new NamedRows());
         await batchModel.RefreshCommand.ExecuteAsync(null);
         Check(batchModel.Chats.Count == 6);
+        // No changes -> 0 rebuilds.
+        MessageLink.Presentation.Services.UiActivity.Take();
+        await batchModel.ApplyEventsAsync([], false, default);
+        Check(MessageLink.Presentation.Services.UiActivity.Take().Rebuilds == 0);
+        // Wait past the 300 ms RedrawFlush window so a synchronous BatchRebuild inside the loop would have double-rebuilt.
+        await Task.Delay(350);
         foreach (var id in BatchReader.Ids) batchReader.Titles[id] = $"Renamed {id}";
         MessageLink.Presentation.Services.UiActivity.Take();
         await batchModel.ApplyEventsAsync([.. BatchReader.Ids.Select(id => new RealtimeEvent(RealtimeKind.ChatChanged, id))], false, default);

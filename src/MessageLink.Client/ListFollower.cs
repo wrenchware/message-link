@@ -168,6 +168,7 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
         public void Take(ChatSummary row)
         {
             if (outdated(row)) return;
+            if (held.TryGetValue(row.Id, out var existing) && SameSummary(existing, row)) return;
             held[row.Id] = row;
             changed.Add(row.Id);
             removed.Remove(row.Id);
@@ -188,6 +189,103 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
         }
 
         public ListChanges Result() => Whole || changed.Count + removed.Count > MostNamed ? new([], [], true) : new([.. changed], [.. removed], false);
+    }
+
+    internal static bool SameSummary(ChatSummary a, ChatSummary b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        return a.UnreadCount == b.UnreadCount &&
+            a.LastActivity == b.LastActivity &&
+            a.IsMuted == b.IsMuted &&
+            a.IsPinned == b.IsPinned &&
+            a.IsArchived == b.IsArchived &&
+            a.IsReadOnly == b.IsReadOnly &&
+            a.IsMarkedUnread == b.IsMarkedUnread &&
+            a.IsSpam == b.IsSpam &&
+            a.IsCallHistory == b.IsCallHistory &&
+            a.IsMarketplace == b.IsMarketplace &&
+            a.ParticipantCount == b.ParticipantCount &&
+            a.IsEncrypted == b.IsEncrypted &&
+            a.SnoozedUntil == b.SnoozedUntil &&
+            a.MutedUntil == b.MutedUntil &&
+            a.ReadUpTo == b.ReadUpTo &&
+            string.Equals(a.Id, b.Id, StringComparison.Ordinal) &&
+            string.Equals(a.AccountId, b.AccountId, StringComparison.Ordinal) &&
+            string.Equals(a.Title, b.Title, StringComparison.Ordinal) &&
+            string.Equals(a.Network, b.Network, StringComparison.Ordinal) &&
+            string.Equals(a.Type, b.Type, StringComparison.Ordinal) &&
+            string.Equals(a.AvatarUrl, b.AvatarUrl, StringComparison.Ordinal) &&
+            string.Equals(a.DefaultMemberChatId, b.DefaultMemberChatId, StringComparison.Ordinal) &&
+            string.Equals(a.MergedIntoChatId, b.MergedIntoChatId, StringComparison.Ordinal) &&
+            string.Equals(a.ExpectedTransport, b.ExpectedTransport, StringComparison.Ordinal) &&
+            string.Equals(a.AvatarColor, b.AvatarColor, StringComparison.Ordinal) &&
+            a.Capabilities == b.Capabilities &&
+            a.SavedSwitch == b.SavedSwitch &&
+            a.ServiceMute == b.ServiceMute &&
+            SameList(a.MemberChatIds, b.MemberChatIds) &&
+            SameList(a.Participants, b.Participants) &&
+            SameMessage(a.Preview, b.Preview);
+    }
+
+    private static bool SameMessage(ChatMessage? a, ChatMessage? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.Timestamp == b.Timestamp &&
+            a.IsOutgoing == b.IsOutgoing &&
+            a.IsDeleted == b.IsDeleted &&
+            a.IsHidden == b.IsHidden &&
+            a.EditedAt == b.EditedAt &&
+            a.EncryptionSwitch == b.EncryptionSwitch &&
+            a.IsEncrypted == b.IsEncrypted &&
+            string.Equals(a.Id, b.Id, StringComparison.Ordinal) &&
+            string.Equals(a.ChatId, b.ChatId, StringComparison.Ordinal) &&
+            string.Equals(a.SenderId, b.SenderId, StringComparison.Ordinal) &&
+            string.Equals(a.SenderName, b.SenderName, StringComparison.Ordinal) &&
+            string.Equals(a.SortKey, b.SortKey, StringComparison.Ordinal) &&
+            string.Equals(a.Text, b.Text, StringComparison.Ordinal) &&
+            string.Equals(a.Type, b.Type, StringComparison.Ordinal) &&
+            string.Equals(a.ReplyToId, b.ReplyToId, StringComparison.Ordinal) &&
+            string.Equals(a.Transport, b.Transport, StringComparison.Ordinal) &&
+            string.Equals(a.CallKind, b.CallKind, StringComparison.Ordinal) &&
+            string.Equals(a.PendingId, b.PendingId, StringComparison.Ordinal) &&
+            a.Action == b.Action &&
+            a.Approval == b.Approval &&
+            SameList(a.Attachments, b.Attachments) &&
+            SameList(a.Reactions, b.Reactions) &&
+            SameDelivery(a.Delivery, b.Delivery);
+    }
+
+    private static bool SameDelivery(MessageDelivery? a, MessageDelivery? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null) return false;
+        return a.DeliveredParticipantCount == b.DeliveredParticipantCount &&
+            a.Seen == b.Seen &&
+            a.SeenAt == b.SeenAt &&
+            string.Equals(a.SendState, b.SendState, StringComparison.Ordinal) &&
+            a.Local == b.Local &&
+            SameList(a.ReadMark, b.ReadMark) &&
+            SameSeenBy(a.SeenBy, b.SeenBy);
+    }
+
+    private static bool SameList<T>(IReadOnlyList<T>? a, IReadOnlyList<T>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null || a.Count != b.Count) return false;
+        var comparer = EqualityComparer<T>.Default;
+        for (var i = 0; i < a.Count; i++)
+            if (!comparer.Equals(a[i], b[i])) return false;
+        return true;
+    }
+
+    private static bool SameSeenBy(IReadOnlyDictionary<string, bool?>? a, IReadOnlyDictionary<string, bool?>? b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        if (a is null || b is null || a.Count != b.Count) return false;
+        foreach (var (key, value) in a)
+            if (!b.TryGetValue(key, out var other) || other != value) return false;
+        return true;
     }
 
 

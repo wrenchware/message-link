@@ -180,19 +180,17 @@ public sealed class SqlitePrivateStateStore(string path, IStateProtector protect
     public async Task<IReadOnlyList<byte[]?>> ReadManyAsync(IReadOnlyList<string> keys, CancellationToken cancellationToken = default)
     {
         Dictionary<string, byte[]> found;
-        await gate.WaitAsync(cancellationToken);
+        await gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
             found = await Task.Run(() =>
             {
                 using var connection = Open();
                 return SqliteKeys.Payloads(connection, "private_state", "", keys);
-            }, cancellationToken);
+            }, cancellationToken).ConfigureAwait(false);
         }
         finally { gate.Release(); }
-        var values = new byte[]?[keys.Count];
-        for (var i = 0; i < keys.Count; i++) if (found.TryGetValue(keys[i], out var encrypted)) values[i] = await protector.UnprotectAsync(encrypted);
-        return values;
+        return await SqliteKeys.UnprotectManyAsync(protector, keys, found, cancellationToken).ConfigureAwait(false);
     }
     // One statement, so a value the app writes while a restore runs is never replaced by the backup's.
     public async Task<bool> AddAsync(string key, byte[] value, CancellationToken cancellationToken = default)

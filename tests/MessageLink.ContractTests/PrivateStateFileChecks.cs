@@ -15,6 +15,7 @@ internal static class PrivateStateFileChecks
         await ReadBesideWriteAsync();
         await ManyWritersAsync();
         await ListMigratesAsync();
+        await ListMigratesLegacyRowsAsync();
         await ListRowsAsync();
         await ListOffCallerAsync();
         await ListFailedBatchAsync();
@@ -24,7 +25,7 @@ internal static class PrivateStateFileChecks
         await ListMigrationFailsAsync();
         await BatchTrimsAsync();
         await LetGoAsync();
-        Console.WriteLine("12 private state file checks passed.");
+        Console.WriteLine("13 private state file checks passed.");
     }
 
     // ---- A conversation's saved thread copy (SavedThreadCopies) ----
@@ -131,8 +132,8 @@ internal static class PrivateStateFileChecks
 
     private static string[] Ids(IEnumerable<ChatSummary>? chats) => chats?.Select(chat => chat.Id).ToArray() ?? [];
 
-    // An older build's one blob is read once, moved into rows in the same batch that removes it, and read back from the
-    // rows in its order after.
+    // An older build's one blob is read once, moved into buckets in the same batch that removes it, and read back from
+    // the buckets in its order after.
     private static async Task ListMigratesAsync()
     {
         using var server = new TestServer();
@@ -141,27 +142,73 @@ internal static class PrivateStateFileChecks
         await device.State.WriteAsync(Profile, "cache", "chats", old);
         var read = await new SavedChatList(device.State).ReadAsync(Profile);
         Check(Ids(read).SequenceEqual(["c", "a", "b"]) && read![0].Preview!.Text == old[0].Preview!.Text, "the blob was not read as the list");
-        Check(await device.State.ReadAsync<ChatSummary[]>(Profile, "cache", "chats") is null, "the blob stayed after its rows were written");
-        Check(Ids(await new SavedChatList(device.State).ReadAsync(Profile)).SequenceEqual(["c", "a", "b"]), "the rows did not read back in the blob's order");
+        Check(await device.State.ReadAsync<ChatSummary[]>(Profile, "cache", "chats") is null, "the blob stayed after its buckets were written");
+        Check(Ids(await new SavedChatList(device.State).ReadAsync(Profile)).SequenceEqual(["c", "a", "b"]), "the buckets did not read back in the blob's order");
         // Another profile's list is its own.
         Check(await new SavedChatList(device.State).ReadAsync("another-profile") is null);
-        Console.WriteLine("PASS The saved list's older blob is read once, moved into a row per conversation and an index in the batch that removes it, and read back from the rows in its order");
+        Console.WriteLine("PASS The saved list's older blob is read once, moved into buckets and an index in the batch that removes it, and read back in its order");
     }
 
-    // A save writes only what changed: one row for one conversation's change, the index alone for a move, a removal
-    // with the index.
+    // Legacy per-conversation rows (`row:<id>` beside `index`, no `buckets` marker) are read once, migrated to buckets
+    // while deleting every `row:<id>` in one atomic batch, and survive a failed migration until the next save.
+    private static async Task ListMigratesLegacyRowsAsync()
+    {
+        var store = new Batches();
+        var state = new PrivateState(store, () => Task.FromResult<string?>(Profile));
+        ChatSummary[] legacy = [Chat("c"), Chat("a"), Chat("b")];
+        await state.WriteAsync(Profile, SavedChatList.Category, SavedChatList.IndexId, Ids(legacy));
+        foreach (var chat in legacy) await state.WriteAsync(Profile, SavedChatList.Category, SavedChatList.RowId(chat.Id), chat);
+        await state.WriteAsync(Profile, SavedChatList.Category, SavedChatList.PositionId, "e1.42");
+
+        // A failed migration still recalls the rows and their feed position, and leaves legacy rows intact.
+        store.Refuse = _ => true;
+        var failing = new SavedChatList(state);
+        Check(Ids(await failing.ReadAsync(Profile)).SequenceEqual(["c", "a", "b"]) && failing.PositionOf(Profile) == "e1.42",
+            "a failed legacy row migration hid the saved list or its feed position");
+        store.Refuse = null;
+
+        // Reading again migrates to buckets and removes all legacy `row:<id>` rows in one batch.
+        var migrated = new SavedChatList(state);
+        Check(Ids(await migrated.ReadAsync(Profile)).SequenceEqual(["c", "a", "b"]) && migrated.PositionOf(Profile) == "e1.42",
+            "the legacy row migration did not return the list and position");
+        foreach (var chat in legacy)
+            Check(await state.ReadAsync<ChatSummary>(Profile, SavedChatList.Category, SavedChatList.RowId(chat.Id)) is null,
+                $"legacy row {chat.Id} remained after migration");
+        Check(await state.ReadAsync<int[]>(Profile, SavedChatList.Category, SavedChatList.BucketsId) is { Length: > 0 }, "buckets marker was not written");
+        var fresh = new SavedChatList(state);
+        Check(Ids(await fresh.ReadAsync(Profile)).SequenceEqual(["c", "a", "b"]) && fresh.PositionOf(Profile) == "e1.42",
+            "the migrated buckets did not read back identically");
+
+        // A fresh saver that saves before reading also cleans up legacy `row:<id>` rows.
+        var store2 = new Batches();
+        var state2 = new PrivateState(store2, () => Task.FromResult<string?>(Profile));
+        await state2.WriteAsync(Profile, SavedChatList.Category, SavedChatList.IndexId, new[] { "x", "y" });
+        await state2.WriteAsync(Profile, SavedChatList.Category, SavedChatList.RowId("x"), Chat("x"));
+        await state2.WriteAsync(Profile, SavedChatList.Category, SavedChatList.RowId("y"), Chat("y"));
+        await new SavedChatList(state2).SaveAsync(Profile, [Chat("z")]);
+        Check(await state2.ReadAsync<ChatSummary>(Profile, SavedChatList.Category, SavedChatList.RowId("x")) is null &&
+            await state2.ReadAsync<ChatSummary>(Profile, SavedChatList.Category, SavedChatList.RowId("y")) is null &&
+            Ids(await new SavedChatList(state2).ReadAsync(Profile)).SequenceEqual(["z"]),
+            "saving before reading did not drop legacy per-conversation rows");
+        Console.WriteLine("PASS Legacy per-conversation rows migrate to buckets in one batch, survive a failed move, and clean up on a blind save");
+    }
+
+    // A save writes only what changed: one bucket for one conversation's change, nothing for an equal copy, the index
+    // alone for a move, and the removed conversation's bucket (deleted when empty) with the index.
     private static async Task ListRowsAsync()
     {
         var store = new Batches();
         var state = new PrivateState(store, () => Task.FromResult<string?>(Profile));
         var list = new SavedChatList(state);
         ChatSummary[] chats = [.. Enumerable.Range(0, 300).Select(i => Chat($"c{i:D3}"))];
+        var initialBuckets = chats.Select(c => SavedChatList.BucketIndex(c.Id)).Distinct().Count();
         await list.SaveAsync(Profile, chats);
-        // Every row, the index, and the blob an older build may have left, removed.
-        Check(store.Last.Count == 302 && store.Last.Count(change => change.Value is null) == 1, $"the first save wrote {store.Last.Count}");
+        // Every active bucket, the bucket list, the index, and the blob an older build may have left, removed.
+        Check(store.Last.Count == initialBuckets + 3 && store.Last.Count(change => change.Value is null) == 1, $"the first save wrote {store.Last.Count}");
         chats[7] = chats[7] with { UnreadCount = 3 };
         await list.SaveAsync(Profile, [.. chats]);
-        Check(store.Last.Count == 1 && store.Last[0].Key == PrivateState.KeyOf(Profile, SavedChatList.Category, "row:c007"), "a change to one conversation wrote more than its row");
+        Check(store.Last.Count == 1 && store.Last[0].Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.BucketIdOf("c007")),
+            "a change to one conversation wrote more than its bucket");
         // An equal copy (a provider's read of the same conversation) writes nothing.
         var batches = store.Count;
         chats[8] = chats[8] with { };
@@ -170,18 +217,33 @@ internal static class PrivateStateFileChecks
         // Moved to the top: only the index.
         ChatSummary[] moved = [chats[9], .. chats.Where((_, i) => i != 9)];
         await list.SaveAsync(Profile, moved);
-        Check(store.Last.Count == 1 && store.Last[0].Key == PrivateState.KeyOf(Profile, SavedChatList.Category, "index"), "a move wrote rows");
-        // Gone: its row removed with the index.
+        Check(store.Last.Count == 1 && store.Last[0].Key == PrivateState.KeyOf(Profile, SavedChatList.Category, "index"), "a move wrote buckets");
+        // Gone: only its bucket (updated, or deleted with `buckets` if now empty) and the index.
+        var c009Bucket = SavedChatList.BucketIndex("c009");
+        var c009Alone = moved[1..].All(c => SavedChatList.BucketIndex(c.Id) != c009Bucket);
         await list.SaveAsync(Profile, moved[1..]);
-        Check(store.Last.Count == 2 && store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, "row:c009") && change.Value is null));
+        Check(store.Last.Count == (c009Alone ? 3 : 2) &&
+            store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.BucketId(c009Bucket)) && (c009Alone ? change.Value is null : change.Value is not null)) &&
+            store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, "index")));
         var read = await new SavedChatList(state).ReadAsync(Profile);
-        Check(Ids(read).SequenceEqual(Ids(moved[1..])) && read![7].Id == "c007" && read[7].UnreadCount == 3, "the rows did not read back as the last list saved");
-        // A list the next run saves before reading removes the rows its index named that are gone.
+        Check(Ids(read).SequenceEqual(Ids(moved[1..])) && read![7].Id == "c007" && read[7].UnreadCount == 3, "the buckets did not read back as the last list saved");
+        // A list the next run saves before reading removes stale buckets that are now empty.
         var next = new SavedChatList(state);
-        await next.SaveAsync(Profile, moved[1..11]);
-        Check(Ids(await new SavedChatList(state).ReadAsync(Profile)).SequenceEqual(Ids(moved[1..11])) && store.Keys(SavedChatList.Category).Count == 11,
-            "a save before any read left rows its index no longer names");
-        Console.WriteLine("PASS The saved list writes one row for one conversation's change, nothing for an equal copy, the index alone for a move and a removal with it, and a run's first save clears what its index no longer names");
+        var slice = moved[1..11];
+        var sliceBuckets = slice.Select(c => SavedChatList.BucketIndex(c.Id)).Distinct().Count();
+        await next.SaveAsync(Profile, slice);
+        Check(Ids(await new SavedChatList(state).ReadAsync(Profile)).SequenceEqual(Ids(slice)) && store.Keys(SavedChatList.Category).Count == sliceBuckets + 2,
+            "a save before any read left stale buckets");
+        // Removing the only conversation in a bucket deletes that bucket and updates `buckets` and `index`.
+        var aloneId = slice.First(c => slice.Count(other => SavedChatList.BucketIndex(other.Id) == SavedChatList.BucketIndex(c.Id)) == 1).Id;
+        var withoutAlone = slice.Where(c => c.Id != aloneId).ToArray();
+        await next.SaveAsync(Profile, withoutAlone);
+        Check(store.Last.Count == 3 &&
+            store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.BucketIdOf(aloneId)) && change.Value is null) &&
+            store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.BucketsId)) &&
+            store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.IndexId)),
+            "removing the last conversation in a bucket did not delete its bucket");
+        Console.WriteLine("PASS The saved list writes one bucket for one conversation's change, nothing for an equal copy, the index alone for a move, deletes empty buckets, and clears stale buckets on a first save");
     }
 
     // The caller (the interface thread) only hands the list over: the rows are serialized and compared elsewhere.
@@ -227,7 +289,8 @@ internal static class PrivateStateFileChecks
         protector.FailAfter = null;
         await list.SaveAsync(Profile, [Chat("a", "New"), Chat("d")]);
         read = await new SavedChatList(state).ReadAsync(Profile);
-        Check(Ids(read).SequenceEqual(["a", "d"]) && read![0].Title == "New" && (await store.KeysAsync(SavedChatList.Category + ":")).Count == 3,
+        var expectedKeys = new[] { "a", "d" }.Select(SavedChatList.BucketIndex).Distinct().Count() + 2;
+        Check(Ids(read).SequenceEqual(["a", "d"]) && read![0].Title == "New" && (await store.KeysAsync(SavedChatList.Category + ":")).Count == expectedKeys,
             "the save after a failed one did not write the list whole");
     }
 
@@ -243,7 +306,8 @@ internal static class PrivateStateFileChecks
             await Task.WhenAll(Task.Run(() => list.SaveAsync(Profile, one)), Task.Run(() => list.SaveAsync(Profile, two)));
             var ids = Ids(await new SavedChatList(device.State).ReadAsync(Profile));
             Check(ids.SequenceEqual(Ids(one)) || ids.SequenceEqual(Ids(two)), "two saves at once left a mix");
-            Check((await device.Replica.KeysAsync(SavedChatList.Category + ":")).Count == ids.Length + 1, "two saves at once left rows the index does not name");
+            var expectedKeys = ids.Select(SavedChatList.BucketIndex).Distinct().Count() + 2;
+            Check((await device.Replica.KeysAsync(SavedChatList.Category + ":")).Count == expectedKeys, "two saves at once left stale buckets");
         }
         Console.WriteLine("PASS Two threads saving the list at once leave the rows and the index agreeing on one of the lists, ten times over");
     }

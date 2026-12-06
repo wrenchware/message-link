@@ -78,6 +78,32 @@ internal static class MergedMembershipChecks
         Check(ids.Where(id => !leaving.Contains(id)).All(id => merges.DisplayId(id) == OldDisplayId(merges, known, id)));
         Console.WriteLine("PASS Who shows each conversation follows a paged-in call record, a forgotten one and an unmerge");
 
+        // Observing a non-merged chat whose account and Voice identity did not change updates `known` without rebuilding Membership.
+        _ = merges.DisplayId(chats[0].Id);
+        var buildsBefore = merges.MembershipBuilds;
+        var plainUnmerged = chats.Last(c => !MergedConversations.IsMerged(merges.DisplayId(c.Id)) && c.Network != GoogleVoiceIds.Network);
+        Observe([plainUnmerged with { IsMuted = true }]);
+        Check(merges.DisplayId(plainUnmerged.Id) == plainUnmerged.Id && merges.MembershipBuilds == buildsBefore);
+        Check(merges.Source(plainUnmerged.Id)?.IsMuted == true);
+        // Same for a non-merged Voice chat whose account, spam flag and participants did not change.
+        var voiceUnmerged = chats.Last(c => !MergedConversations.IsMerged(merges.DisplayId(c.Id)) && c.Network == GoogleVoiceIds.Network);
+        Observe([voiceUnmerged with { IsMuted = true }]);
+        Check(merges.DisplayId(voiceUnmerged.Id) == voiceUnmerged.Id && merges.MembershipBuilds == buildsBefore);
+        Check(merges.Source(voiceUnmerged.Id)?.IsMuted == true);
+        // A chat on a new account DOES rebuild Membership so ServiceRouteLabel sees the second account.
+        var newAccountChat = plainUnmerged with { Id = "messenger:new-acct-chat", AccountId = "account-2" };
+        Observe([newAccountChat]);
+        Check(merges.ServiceRouteLabel(newAccountChat).Contains("Account ", StringComparison.Ordinal) && merges.MembershipBuilds > buildsBefore);
+        // A Voice chat flipping from spam to non-spam DOES rebuild Membership and joins its person's merge.
+        var spamCall = Voice(Key, "call-spam7", 7, call: true) with { IsSpam = true };
+        Observe([spamCall]);
+        Check(merges.DisplayId(spamCall.Id) == spamCall.Id);
+        var beforeUnspam = merges.MembershipBuilds;
+        Observe([spamCall with { IsSpam = false }]);
+        Check(merges.DisplayId(spamCall.Id) == groups[1] && merges.MembershipBuilds > beforeUnspam);
+        merges.Forget(spamCall.Id); known.Remove(spamCall.Id);
+        Console.WriteLine("PASS Observing an unrelated non-merged chat keeps Membership warm while tracking new accounts and Voice call changes");
+
         // The same Voice person, compared by counting where it sorted copies of both lists.
         var random = new Random(409);
         string[] pool = ["a", "b", "c", "A", "a "];

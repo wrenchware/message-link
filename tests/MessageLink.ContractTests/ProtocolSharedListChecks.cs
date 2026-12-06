@@ -472,12 +472,12 @@ internal static class ProtocolSharedListChecks
         Check(await reader.ReapplyAsync(List[0]) is { Version: 0, Names: false });
         await reader.GetChatAsync("messenger:timed");
         Check(reader.CopyVersion("messenger:pin") == 0 && reader.CopyVersion("messenger:timed") > 0);
-        // Bounded: past 4,000 the oldest go.
-        var many = Enumerable.Range(0, 4100).Select(index => Chat("messenger:many-" + index, "Messenger")).ToArray();
+        // Bounded: past 8,000 the oldest go.
+        var many = Enumerable.Range(0, 8100).Select(index => Chat("messenger:many-" + index, "Messenger")).ToArray();
         var large = new LocalPreferenceChatReader(new Chats(many), new LocalChatPreferenceStore(root.Sub("prefs")), tokens, remembersSources: true);
         await large.GetChatsAsync();
-        Check(large.CopyVersion("messenger:many-0") == 0 && large.CopyVersion("messenger:many-4099") > 0);
-        Console.WriteLine("PASS The reader's copies are trimmed to the list (never one read since), let go at a change of profile, and bounded at 4,000");
+        Check(large.CopyVersion("messenger:many-0") == 0 && large.CopyVersion("messenger:many-8099") > 0);
+        Console.WriteLine("PASS The reader's copies are trimmed to the list (never one read since), let go at a change of profile, and bounded at 8,000");
     }
 
     // ---- A read that lands while the list reads the pinned order ----

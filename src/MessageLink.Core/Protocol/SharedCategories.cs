@@ -1,3 +1,6 @@
+using System.Buffers;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace MessageLink.Protocol;
@@ -233,9 +236,36 @@ public static class SharedCategories
     /// <c>PrivateState</c> files it.</summary>
     public static string PrivateReadingKey(string profile, string word) => KeyOf(profile, Preferences, PrivateReadingRowPrefix + word);
 
+    /// <summary>A chat preference's prefix (<c>chatpref:&lt;H(profile, chat)&gt;.</c>): hashed once per conversation before looking up its settings.</summary>
+    public static string ChatPreferencePrefix(string profile, string chatId) =>
+        string.Create("chatpref:".Length + SHA256.HashSizeInBytes * 2 + 1, (profile, chatId), static (span, state) =>
+        {
+            TryFormatChatPreferencePrefix(state.profile, state.chatId, span, out _);
+        });
+
+    /// <summary>Formats <c>chatpref:&lt;H(profile, chat)&gt;.</c> directly into <paramref name="destination"/> without allocating.</summary>
+    public static bool TryFormatChatPreferencePrefix(string profile, string chatId, Span<char> destination, out int written)
+    {
+        const int PrefixLen = 9; // "chatpref:".Length
+        var length = PrefixLen + SHA256.HashSizeInBytes * 2 + 1;
+        if (destination.Length < length) { written = 0; return false; }
+        "chatpref:".CopyTo(destination);
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        HashProfileId(profile, chatId, hash);
+        Convert.TryToHexString(hash, destination[PrefixLen..], out _);
+        destination[PrefixLen + SHA256.HashSizeInBytes * 2] = '.';
+        written = length;
+        return true;
+    }
+
     /// <summary>A chat preference's key: the digest its <c>ChatPreferences-v1</c> file is named by, a dot and the
     /// setting's name, so each setting of a chat is a row of its own.</summary>
-    public static string ChatPreferenceKey(string profile, string chatId, string setting) => ChatPreference.KeyOf(profile, chatId) + "." + setting;
+    public static string ChatPreferenceKey(string profile, string chatId, string setting) =>
+        string.Create("chatpref:".Length + SHA256.HashSizeInBytes * 2 + 1 + setting.Length, (profile, chatId, setting), static (span, state) =>
+        {
+            TryFormatChatPreferencePrefix(state.profile, state.chatId, span, out var pos);
+            state.setting.CopyTo(span[pos..]);
+        });
 
     /// <summary>
     /// The category <paramref name="key"/> belongs to, or null when it is not shared by a peer of
@@ -288,5 +318,43 @@ public static class SharedCategories
     /// profile, a line break and the row's id. <c>PrivateState.KeyOf</c> is this.
     /// </summary>
     public static string KeyOf(string profile, string category, string id) =>
-        category + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile + "\n" + id)));
+        string.Create(category.Length + 1 + SHA256.HashSizeInBytes * 2, (category, profile, id), static (span, state) =>
+        {
+            TryFormatKey(state.profile, state.category, state.id, span, out _);
+        });
+
+    /// <summary>Formats <see cref="KeyOf"/> directly into <paramref name="destination"/> without allocating.</summary>
+    public static bool TryFormatKey(string profile, string category, string id, Span<char> destination, out int written)
+    {
+        var length = category.Length + 1 + SHA256.HashSizeInBytes * 2;
+        if (destination.Length < length) { written = 0; return false; }
+        category.CopyTo(destination);
+        var pos = category.Length;
+        destination[pos++] = ':';
+        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
+        HashProfileId(profile, id, hash);
+        Convert.TryToHexString(hash, destination[pos..], out _);
+        written = length;
+        return true;
+    }
+
+    private static void HashProfileId(string profile, string id, Span<byte> hash)
+    {
+        profile ??= string.Empty;
+        id ??= string.Empty;
+        var maxBytes = Encoding.UTF8.GetMaxByteCount(profile.Length) + 1 + Encoding.UTF8.GetMaxByteCount(id.Length);
+        byte[]? rented = null;
+        var buffer = maxBytes <= 512 ? stackalloc byte[512] : (rented = ArrayPool<byte>.Shared.Rent(maxBytes));
+        try
+        {
+            var written = Encoding.UTF8.GetBytes(profile, buffer);
+            buffer[written++] = (byte)'\n';
+            written += Encoding.UTF8.GetBytes(id, buffer[written..]);
+            SHA256.HashData(buffer[..written], hash);
+        }
+        finally
+        {
+            if (rented is not null) ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
 }

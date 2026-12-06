@@ -25,8 +25,105 @@ internal static class ProtocolListFollowChecks
         var (previous, retry) = (MlinkSession.ResyncDelay, MlinkSession.FeedRetryDelay);
         MlinkSession.ResyncDelay = MlinkSession.FeedRetryDelay = TimeSpan.FromMilliseconds(20);
         // mlink's session is made and runs on a terminal loop, as the program runs it.
-        try { await Task.Run(() => TerminalLoop.Run(async () => { await FollowAsync(); return 0; })); }
+        try
+        {
+            await Task.Run(() => TerminalLoop.Run(async () => { await FollowAsync(); return 0; }));
+            await UnchangedCatchUpAsync();
+        }
         finally { (MlinkSession.ResyncDelay, MlinkSession.FeedRetryDelay) = (previous, retry); }
+    }
+
+    // Unchanged rows returned by a catch-up list read (> MostNamed) do not mark anything changed or trigger Whole=true,
+    // while any real field difference (including nested participants, capabilities, service mute, attachments, reactions,
+    // delivery or approval) is detected and reported.
+    private static async Task UnchangedCatchUpAsync()
+    {
+        using var host = new Host();
+        var root = Path.Combine(Path.GetTempPath(), "list-follow-same-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            const int count = ListFollower.MostNamed + 50;
+            var now = DateTimeOffset.UtcNow;
+            host.Provider.Chats = [.. Enumerable.Range(0, count).Select(i => Row(i, now))];
+            host.Provider.FirstPage = count;
+            var made = host.Link();
+            await using var link = new ServerLink(made.Client, made.State, "list-follow-same-server", made.Name, false);
+            var messaging = new MessagingProxy(link.Client, link.State);
+            using var identity = new StateIdentity(link.State);
+            var ports = ClientPorts.Over(link.Client, link.State, messaging, new MediaProxy(link.Client, link.State), identity);
+            using var composed = ClientComposition.Compose(ports, new ClientRows.Replica(link.Client, new ScheduledProxy(link.Client)),
+                ClientLayout.Window(root, link.ServerId), new ClientHost
+                {
+                    Protector = new Scrambling(),
+                    Dispatcher = new Loop(),
+                    Log = _ => { },
+                    Reading = () => new PrivateReading(PrivateReading.All),
+                    List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
+                });
+            var follower = composed.ListFollower!;
+            var initial = await follower.FollowAsync([], catchUp: true, CancellationToken.None);
+            Check(initial.Whole, "initial catch-up did not load whole list");
+
+            // Catch-up again with 250 identical rows (fresh instances serialized over protocol): 0 changed, Whole=false.
+            var unchanged = await follower.FollowAsync([], catchUp: true, CancellationToken.None);
+            Check(!unchanged.Whole && !unchanged.Any && unchanged.Changed.Count == 0 && unchanged.Removed.Count == 0,
+                $"unchanged catch-up reported whole={unchanged.Whole} changed={unchanged.Changed.Count} removed={unchanged.Removed.Count}");
+
+            // Mutating one row reports only that one row, not Whole=true.
+            Change(host, Id(17), row => row with { UnreadCount = 2 });
+            var one = await follower.FollowAsync([], catchUp: true, CancellationToken.None);
+            Check(!one.Whole && one.Changed.Count == 1 && one.Changed.Single() == Id(17),
+                $"single-row catch-up reported whole={one.Whole} changed={one.Changed.Count}");
+
+            // SameSummary detects nested changes across Participants, MemberChatIds, Capabilities, ServiceMute, and Preview details.
+            var baseline = Row(0, now) with
+            {
+                MemberChatIds = ["m1"],
+                Capabilities = new ChatCapabilities(1, 1, 1, 1, true, true),
+                ServiceMute = new ServiceMute(now.AddHours(1)),
+                Preview = Line(Id(0), now) with
+                {
+                    Attachments = [new MessageAttachment("a.png", "image", "image/png", 12, false, false, false)],
+                    Reactions = [new MessageReaction("+", "them")],
+                    Delivery = new MessageDelivery("sent", 1, true, now, new Dictionary<string, bool?> { ["them"] = true }, ["them"]),
+                    Approval = new AgentApproval("echo hi", "desc", AgentApprovalStates.Pending),
+                },
+            };
+            var clone = baseline with
+            {
+                MemberChatIds = [.. baseline.MemberChatIds],
+                Participants = [.. baseline.Participants.Select(p => p with { })],
+                Capabilities = baseline.Capabilities with { },
+                ServiceMute = baseline.ServiceMute with { },
+                Preview = baseline.Preview! with
+                {
+                    Attachments = [.. baseline.Preview.Attachments.Select(a => a with { })],
+                    Reactions = [.. baseline.Preview.Reactions.Select(r => r with { })],
+                    Delivery = baseline.Preview.Delivery with
+                    {
+                        SeenBy = new Dictionary<string, bool?>(baseline.Preview.Delivery.SeenBy),
+                        ReadMark = [.. baseline.Preview.Delivery.ReadMark!],
+                    },
+                    Approval = baseline.Preview.Approval! with { },
+                },
+            };
+            Check(ListFollower.SameSummary(baseline, clone), "SameSummary rejected an identical deep copy");
+            Check(!ListFollower.SameSummary(baseline, clone with { Participants = [new("me", "Me", IsSelf: true)] }), "SameSummary missed Participants change");
+            Check(!ListFollower.SameSummary(baseline, clone with { MemberChatIds = ["m2"] }), "SameSummary missed MemberChatIds change");
+            Check(!ListFollower.SameSummary(baseline, clone with { Capabilities = ChatCapabilities.Unknown }), "SameSummary missed Capabilities change");
+            Check(!ListFollower.SameSummary(baseline, clone with { ServiceMute = null }), "SameSummary missed ServiceMute change");
+            Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Attachments = [] } }), "SameSummary missed Attachments change");
+            Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Reactions = [] } }), "SameSummary missed Reactions change");
+            Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Delivery = clone.Preview.Delivery with { SeenBy = new Dictionary<string, bool?> { ["them"] = false } } } }), "SameSummary missed Delivery.SeenBy change");
+            Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Approval = clone.Preview.Approval! with { State = AgentApprovalStates.Approved } } }), "SameSummary missed Approval change");
+            Console.WriteLine("PASS Unchanged catch-up rows do not mark changed or trigger Whole reload, while nested field changes are detected");
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
     }
 
     private static async Task FollowAsync()

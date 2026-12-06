@@ -55,6 +55,23 @@ internal static class ProtocolSharedCatalogChecks
         Check(snooze.Holds(key) && !snooze.Holds("snoozed:" + key[7..]) && !snooze.Holds("chatpref:" + key[7..]), "the prefix a snooze holds");
         Check(SharedRows.Snoozes.Category == snooze && SharedRows.Snoozes.KeyOf("profile-sample", new ChatSnooze("profile-sample", "chat-sample", DateTimeOffset.UnixEpoch)) == key,
             "a snooze's row is not filed under its conversation");
+        // Verify KeyOf and ChatPreferencePrefix/ChatPreferenceKey match exact SHA-256 upper-case hex across short, UTF-8, and >512-byte inputs.
+        static string RefKey(string profile, string category, string id) =>
+            category + ":" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(profile + "\n" + id)));
+        (string Profile, string Category, string Id)[] keyCases =
+        [
+            ("profile-sample", "snooze", "chat-sample"),
+            ("", "name", ""),
+            ("utf8-\u4F60\u597D-\U0001F600", "chatpref", "chat:\u00E9\u00F1"),
+            (new string('p', 400), "draft", new string('c', 400)),
+            (new string('\u4E2D', 300), "chat-list", string.Concat(Enumerable.Repeat("\U0001F600", 200))),
+        ];
+        foreach (var (p, c, id) in keyCases)
+        {
+            Check(SharedCategories.KeyOf(p, c, id) == RefKey(p, c, id), $"KeyOf mismatch for lengths ({p.Length}, {id.Length})");
+            Check(SharedCategories.ChatPreferencePrefix(p, id) == RefKey(p, "chatpref", id) + ".", $"ChatPreferencePrefix mismatch for lengths ({p.Length}, {id.Length})");
+            Check(SharedCategories.ChatPreferenceKey(p, id, "Muted") == RefKey(p, "chatpref", id) + ".Muted", $"ChatPreferenceKey mismatch for lengths ({p.Length}, {id.Length})");
+        }
         Console.WriteLine("PASS A category's entry files a row's key from the profile and the id, and holds only its own prefix");
     }
 

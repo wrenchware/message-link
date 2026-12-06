@@ -516,10 +516,7 @@ internal sealed class ReplicatedStateStore : IPrivateStateStore, ICompactableSto
     {
         var found = await ReadBesideAsync(connection => SqliteKeys.Payloads(connection, "rows", "payload IS NOT NULL AND", keys),
             writing => keys.Any(writing.ContainsKey), cancellationToken).ConfigureAwait(false);
-        var values = new byte[]?[keys.Count];
-        for (var i = 0; i < keys.Count; i++)
-            if (found.TryGetValue(keys[i], out var sealedValue)) values[i] = await protector.UnprotectAsync(sealedValue).ConfigureAwait(false);
-        return values;
+        return await SqliteKeys.UnprotectManyAsync(protector, keys, found, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)

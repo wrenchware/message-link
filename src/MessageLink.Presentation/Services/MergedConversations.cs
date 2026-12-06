@@ -129,19 +129,53 @@ public sealed partial class MergedConversations
     private static MergedConversation[] Usable(MergedConversation[] saved) => saved.Where(g => IsMerged(g.Id) && g.Members.Length >= 2).ToArray();
 
     // Provider rows already carry no parent, and a list rebuild observes every loaded row: copying each one anyway would make a
-    // new summary per row per rebuild. A row this already holds as the very same summary changes no membership.
+    // new summary per row per rebuild. A row this already holds as the very same summary changes no membership, and when
+    // membership is already current, a non-merged chat whose account and Voice identity did not change does not rebuild it.
     public void Observe(IEnumerable<ChatSummary> chats)
     {
+        var current = membership;
+        var upToDate = current is not null && current.Version == Interlocked.Read(ref knownVersion) && ReferenceEquals(current.Groups, groups);
         var changed = false;
+        var membershipAffected = false;
         foreach (var chat in chats)
         {
             if (IsMerged(chat.Id)) continue;
             var value = chat.MergedIntoChatId is null ? chat : chat with { MergedIntoChatId = null };
-            if (known.TryGetValue(chat.Id, out var held) && ReferenceEquals(held, value)) continue;
+            var existed = known.TryGetValue(chat.Id, out var held);
+            if (existed && ReferenceEquals(held, value)) continue;
             known[chat.Id] = value;
             changed = true;
+            if (!upToDate || membershipAffected) continue;
+            if (AffectsMembership(current!, value, existed ? held : null)) membershipAffected = true;
         }
-        if (changed) KnownChanged();
+        if (changed && (!upToDate || membershipAffected)) KnownChanged();
+    }
+
+    private static bool AffectsMembership(Membership current, ChatSummary value, ChatSummary? previous)
+    {
+        if (current.Display.ContainsKey(value.Id)) return true;
+        if (!HasAccount(current.Accounts, value.Network, value.AccountId)) return true;
+        if (previous is not null && (previous.Network != value.Network || previous.AccountId != value.AccountId)) return true;
+        var isVoice = value.Network == "Google Voice" && value.Type == "single" && !value.IsSpam;
+        if (previous is null) return isVoice;
+        var wasVoice = previous.Network == "Google Voice" && previous.Type == "single" && !previous.IsSpam;
+        if (isVoice != wasVoice) return true;
+        if (isVoice && !SameVoiceParticipants(previous.Participants, value.Participants)) return true;
+        return false;
+    }
+
+    private static bool HasAccount(Dictionary<string, string[]> accounts, string network, string accountId) =>
+        accounts.TryGetValue(network, out var held) && Array.BinarySearch(held, accountId, StringComparer.Ordinal) >= 0;
+
+    private static bool SameVoiceParticipants(IReadOnlyList<ChatParticipant> a, IReadOnlyList<ChatParticipant> b)
+    {
+        if (ReferenceEquals(a, b)) return true;
+        var others = Others(a);
+        if (others != Others(b)) return false;
+        if (others == 0) return true;
+        for (var i = 0; i < a.Count; i++)
+            if (a[i].IsSelf != true && Carrying(a, a[i].Id) != Carrying(b, a[i].Id)) return false;
+        return true;
     }
     // Enumerating the dictionary itself takes no lock and copies nothing; Values locks every stripe and copies them all.
     private IEnumerable<ChatSummary> KnownChats() { foreach (var pair in known) yield return pair.Value; }
@@ -187,13 +221,14 @@ public sealed partial class MergedConversations
     // The text conversation a Voice call row routes to: the one this PC already knows by that id, else the local destination.
     public ChatSummary? VoiceTextRoute(ChatSummary call) =>
         resolveVoiceText?.Invoke(call) is { } text ? known.GetValueOrDefault(text.Id) ?? text : null;
-    private IReadOnlyList<ChatSummary> Members(MergedConversation group)
+    private IReadOnlyList<ChatSummary> Members(MergedConversation group, Dictionary<string, List<ChatSummary>>? voiceByAccount = null)
     {
         var direct = group.Members.Select(m => known.GetValueOrDefault(m.Id) ?? Saved(m)).ToArray();
         var textRoutes = direct.Where(IsCall).Select(VoiceTextRoute).OfType<ChatSummary>();
         // Only a Voice member takes in other known conversations, so a merge without one reads none of them.
         var voice = direct.Where(m => m.Network == "Google Voice").ToArray();
-        return direct.Concat(voice.Length == 0 ? [] : SameVoicePeople(voice)).Concat(textRoutes).DistinctBy(c => c.Id).ToArray();
+        var same = voice.Length == 0 ? [] : voiceByAccount is not null ? SameVoicePeople(voice, voiceByAccount) : SameVoicePeople(voice);
+        return direct.Concat(same).Concat(textRoutes).DistinctBy(c => c.Id).ToArray();
     }
     // A member's copy saved with the merge says who is in it, not what is unread now: it was taken when the merge was made,
     // and nothing brings it up to date. A member not seen on the list this run is shown from it, read: otherwise an old
@@ -210,6 +245,16 @@ public sealed partial class MergedConversations
         foreach (var pair in known)
             foreach (var member in voice)
                 if (SameVoicePerson(member, pair.Value)) { yield return pair.Value; break; }
+    }
+    private static IEnumerable<ChatSummary> SameVoicePeople(ChatSummary[] voice, Dictionary<string, List<ChatSummary>> voiceByAccount)
+    {
+        for (var i = 0; i < voice.Length; i++)
+        {
+            var member = voice[i];
+            if (member.Type != "single" || !voiceByAccount.TryGetValue(member.AccountId, out var candidates)) continue;
+            for (var j = 0; j < candidates.Count; j++)
+                if (SameVoicePerson(member, candidates[j])) yield return candidates[j];
+        }
     }
 
     // Every merge's members and who shows each conversation, worked out once for the merges and the known conversations as
@@ -237,16 +282,24 @@ public sealed partial class MergedConversations
             Groups = groups;
             Version = version;
             var accounts = new Dictionary<string, HashSet<string>>(StringComparer.Ordinal);
+            Dictionary<string, List<ChatSummary>>? voiceByAccount = null;
             foreach (var chat in owner.KnownChats())
             {
                 if (!accounts.TryGetValue(chat.Network, out var held)) accounts[chat.Network] = held = new(StringComparer.Ordinal);
                 held.Add(chat.AccountId);
+                if (chat.Network == "Google Voice" && chat.Type == "single" && !chat.IsSpam)
+                {
+                    voiceByAccount ??= new(StringComparer.Ordinal);
+                    if (!voiceByAccount.TryGetValue(chat.AccountId, out var bucket)) voiceByAccount[chat.AccountId] = bucket = [];
+                    bucket.Add(chat);
+                }
             }
             Accounts = accounts.ToDictionary(pair => pair.Key, pair => pair.Value.Order(StringComparer.Ordinal).ToArray(), StringComparer.Ordinal);
+            var emptyVoice = voiceByAccount ?? new Dictionary<string, List<ChatSummary>>(StringComparer.Ordinal);
             foreach (var group in groups)
             {
                 // Two merges with one id answer as the first, as Find does.
-                if (!Members.TryGetValue(group.Id, out var members)) Members[group.Id] = members = owner.Members(group);
+                if (!Members.TryGetValue(group.Id, out var members)) Members[group.Id] = members = owner.Members(group, emptyVoice);
                 foreach (var member in members)
                     if (member.Id is not null && Display.TryAdd(member.Id, group.Id)) Sources[member.Id] = member;
             }
@@ -255,6 +308,8 @@ public sealed partial class MergedConversations
     private volatile Membership? membership;
     // Bumped after every change to the known conversations, so a membership worked out before it is worked out again.
     private long knownVersion;
+    private long membershipBuilds;
+    internal long MembershipBuilds => Interlocked.Read(ref membershipBuilds);
     private void KnownChanged() => Interlocked.Increment(ref knownVersion);
     private Membership Current()
     {
@@ -263,6 +318,7 @@ public sealed partial class MergedConversations
         var held = groups;
         var current = membership;
         if (current is not null && current.Version == version && ReferenceEquals(current.Groups, held)) return current;
+        Interlocked.Increment(ref membershipBuilds);
         current = new(this, held, version);
         membership = current;
         return current;
@@ -399,7 +455,8 @@ public sealed partial class MergedConversations
         if (snapshot.Length == 0) return rows;
         var members = current.Members;
         var membership = current.Display;
-        var byId = rows.ToDictionary(c => c.Id);
+        var byId = new Dictionary<string, ChatSummary>(rows.Length, StringComparer.Ordinal);
+        for (var i = 0; i < rows.Length; i++) byId[rows[i].Id] = rows[i];
         var now = Now();
         // A call record its merged row no longer counts is read for the per-service counts too, which count members.
         HashSet<string>? settled = null;
@@ -417,9 +474,16 @@ public sealed partial class MergedConversations
         // The rebuild that follows the save (the window's, after the change's task) tells it then. A save that failed meanwhile completes too, but the merge it
         // carried is undone by then, which moves the version: the merges worked out here are no longer the ones held.
         if (settled is not null && lastSave.IsCompleted && ReferenceEquals(lastSave, row.LastSave) && version == row.Version) AnnounceSettled(settled.Select(id => byId[id]));
-        return rows.Select(c => !membership.TryGetValue(c.Id, out var parent) ? c
-                : settled?.Contains(c.Id) == true ? c with { MergedIntoChatId = parent, UnreadCount = 0 } : c with { MergedIntoChatId = parent })
-            .Concat(snapshot.Select(g => Summary(g, byId, members[g.Id], now, present))).ToArray();
+        var result = new ChatSummary[rows.Length + snapshot.Length];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var c = rows[i];
+            result[i] = !membership.TryGetValue(c.Id, out var parent) ? c
+                : settled?.Contains(c.Id) == true ? c with { MergedIntoChatId = parent, UnreadCount = 0 } : c with { MergedIntoChatId = parent };
+        }
+        for (var i = 0; i < snapshot.Length; i++)
+            result[rows.Length + i] = Summary(snapshot[i], byId, members[snapshot[i].Id], now, present);
+        return result;
     }
 
     public async Task<string> MergeAsync(string title, IReadOnlyList<ChatSummary> members)

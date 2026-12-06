@@ -56,6 +56,14 @@ public abstract record ConsoleCommand
     public sealed record Invalid(string Message, string Command = "") : ConsoleCommand;
 }
 
+/// <summary>What /read all leaves out. Instagram has no account-wide pace for read markers (each is two requests), so a
+/// backlog would go to it back to back; its conversations are marked one at a time with /read name instead.</summary>
+public static class ConsoleReadAll
+{
+    public const string LeftOut = "Instagram";
+    public const string LeftOutWords = "/read all leaves Instagram out. /read name marks one Instagram conversation read.";
+}
+
 /// <summary>Reads a console line into a command. Pure: no lookups, no state.</summary>
 public static class ConsoleCommandParser
 {
@@ -217,6 +225,7 @@ public static class ConsoleCommandParser
         // One Google Voice number isn't a scope /read all keeps: it reads by service.
         if (service.Contains(ConversationTargets.Separator, StringComparison.Ordinal))
             return new ConsoleCommand.Invalid("/read all reads every Google Voice number at once: use /read all @voice.", "read");
+        if (service == ConsoleReadAll.LeftOut) return new ConsoleCommand.Invalid(ConsoleReadAll.LeftOutWords, "read");
         return new ConsoleCommand.ReadAll(middle[0][1..].ToLowerInvariant(), yes);
     }
 

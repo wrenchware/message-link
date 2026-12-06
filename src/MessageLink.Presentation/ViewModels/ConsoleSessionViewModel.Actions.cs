@@ -491,10 +491,18 @@ public sealed partial class ConsoleSessionViewModel
     // never one in Spam, and with a service only that service's. A member that was read when this was taken stays out,
     // so a message arriving there while the others are marked is not marked read with them. A linked person marked
     // unread with nothing unread underneath is kept with no members: reading it clears its mark.
+    // Instagram is left out (ConsoleReadAll).
     private IReadOnlyList<ChatTarget> UnreadToRead(string? network) =>
         [.. targets.Entries().Where(c => c.Unread(network))
-            .Select(c => c with { Members = [.. c.Members.Where(m => !m.IsSpam && (network is null || m.Network == network) && ShownUnread.CountsShown(m, countsSpam: true))] })
+            .Select(c => c with { Members = [.. c.Members.Where(m => ToRead(m, network))] })
             .Where(c => c.Members.Count > 0 || network is null && c.MergedRow is { IsMarkedUnread: true })];
+
+    private static bool ToRead(ChatSummary member, string? network) => !member.IsSpam && member.Network != ConsoleReadAll.LeftOut &&
+        (network is null || member.Network == network) && ShownUnread.CountsShown(member, countsSpam: true);
+
+    // Whether /ls unread lists an Instagram conversation /read all leaves out, for its question to say so.
+    private bool LeftOutUnread() => targets.Entries().Any(c => c.Members.Any(m =>
+        !m.IsSpam && m.Network == ConsoleReadAll.LeftOut && ShownUnread.CountsShown(m, countsSpam: true)));
 
     // A /read all marking conversations read now: a second one waits for it to finish rather than marking the same ones.
     private bool readingAll;
@@ -513,10 +521,11 @@ public sealed partial class ConsoleSessionViewModel
         {
             var set = UnreadToRead(network);
             log($"console confirm name=read_all chats={set.Count.ToString(CultureInfo.InvariantCulture)}");
+            var leftOut = network is null && LeftOutUnread() ? $" {ConsoleReadAll.LeftOut} is left out: /read name marks one there." : "";
             if (set.Count == 0)
             {
                 lock (gate) confirming = null;
-                Out(network is null ? "Nothing unread." : $"Nothing unread on {network}.", ConsoleTone.Dim);
+                Out((network is null ? "Nothing unread." : $"Nothing unread on {network}.") + leftOut, ConsoleTone.Dim);
                 return;
             }
             lock (gate) confirming = new Confirmation("read all", typed, "", now);
@@ -529,7 +538,7 @@ public sealed partial class ConsoleSessionViewModel
                 _ => ", on " + string.Join(", ", services[..^1]) + " and " + services[^1],
             };
             var count = set.Count == 1 ? "1 conversation" : set.Count.ToString(CultureInfo.CurrentCulture) + " conversations";
-            Out($"Mark {count} read{where}? The other people may see that you've read their messages.", ConsoleTone.Warn);
+            Out($"Mark {count} read{where}? The other people may see that you've read their messages." + leftOut, ConsoleTone.Warn);
             Out(new ConsoleSpan("Type ", ConsoleTone.Dim), new ConsoleSpan(typed + " yes", ConsoleTone.Strong),
                 new ConsoleSpan($" within {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds to mark {(set.Count == 1 ? "it" : "them")} read.", ConsoleTone.Dim));
             return;

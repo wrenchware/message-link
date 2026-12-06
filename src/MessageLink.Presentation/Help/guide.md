@@ -709,7 +709,7 @@ Opening a conversation, the tour and pausing notifications are in the Message Li
 | `/w name text` | Messages someone (also `/msg`, `/query`). `/w name` alone makes them the target. Add `@google`, `@messenger`, `@voice`, `@voice:label`, `@instagram` or `@hermes` to choose a service; quote names with spaces |
 | `/to name` | Chooses who plain text goes to, without sending; `/to off` clears it |
 | `/read name` | Marks a conversation read on the service |
-| `/read all` | Marks read every conversation `/ls unread` lists (also `/read *`). Add `@google`, `@messenger`, `@voice` or `@instagram` for one service. It says how many first; type `/read all yes` within 60 seconds to do it. Spam is left alone |
+| `/read all` | Marks read every conversation `/ls unread` lists (also `/read *`). Add `@google`, `@messenger` or `@voice` for one service. It says how many first; type `/read all yes` within 60 seconds to do it. Spam and Instagram are left out; `/read name` marks an Instagram conversation read |
 | `/mute name`, `/unmute name` | Mutes in Message Link |
 | `/reply m3 text` | Replies quoting a message, in that message's conversation; `/reply text` alone is `/r` |
 | `/react m3 👍`, `/like m3`, `/unreact m3` | Reacts to a message with any emoji (or by name: `/react m3 heart`), likes it with the service's own like (👍, or ❤️ on Instagram), or takes your reaction back |

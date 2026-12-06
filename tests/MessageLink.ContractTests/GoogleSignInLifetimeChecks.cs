@@ -31,11 +31,31 @@ internal static class GoogleSignInLifetimeChecks
         await AttemptsCountedAsync();
         await EarlyRenewalAsync();
         await SendsAsync();
+        await QuitDuringConnectAsync();
         OutsideTheBackend();
         VoiceClock();
         VoiceSchedule();
         VoiceWiring();
-        Console.WriteLine("19 Google sign-in lifetime checks passed.");
+        Console.WriteLine("20 Google sign-in lifetime checks passed.");
+    }
+
+    // A quit while a connect waits on Google still asks that helper for its sign-in before closing it: the helper may
+    // have refreshed the sign-in during the connect, and the next start would otherwise connect with the older one.
+    private static async Task QuitDuringConnectAsync()
+    {
+        await using var rig = new GoogleAccountRig();
+        await rig.SaveSessionAsync();
+        var (asked, _) = rig.Hold("connect");
+        rig.Answer("snapshot", () => new
+        {
+            mobile = new { userID = "synthetic-device", sourceID = "synthetic-account" },
+            cookies = new Dictionary<string, string> { ["__Secure-1PSIDTS"] = "refreshed" },
+        });
+        var connecting = GoogleAccountRig.FailureOf(rig.Google.DiscoverAsync());
+        await asked.WaitAsync(Waits.Patience);
+        await rig.Google.StopAsync().WaitAsync(Waits.Patience);
+        Check(await connecting is not null && rig.Calls("snapshot") == 1 && (await rig.SavedSessionAsync()).Contains("refreshed"),
+            "a quit during a connect closed its helper without asking for its last sign-in");
     }
 
     // Google Voice keeps the time its sign-in was made with the saved session, and moves it only when Google issued a

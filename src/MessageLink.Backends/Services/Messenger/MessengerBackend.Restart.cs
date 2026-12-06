@@ -21,7 +21,11 @@ internal sealed partial class MessengerBackend
     /// <summary>This backend's helper: the one current now, its state, and Connection health's Restart of it.</summary>
     internal HelperSlot Helper => LazyInitializer.EnsureInitialized(ref helperSlot, () =>
     {
-        var slot = new HelperSlot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
+        var slot = new HelperSlot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"), (code, fields) =>
+        {
+            MessengerLog.Write($"helper start failed {fields}");
+            return new InvalidOperationException(code);
+        });
         slot.Serve(RestartRefusal, RestartAsync);
         slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new Recoverable(this));
         return slot;
@@ -64,7 +68,7 @@ internal sealed partial class MessengerBackend
                 {
                     // Closes the old helper first, which is not a stop to recover from; adoptLegacy as every
                     // saved-session connect.
-                    await ConnectLockedAsync(cookies, adoptLegacy: true);
+                    await ConnectLockedAsync(cookies, automatic: true, adoptLegacy: true);
                     MessengerLog.Write($"helper restarted; {chats.Length} conversations");
                     return null;
                 }

@@ -553,7 +553,7 @@ internal static class RestartCaseChecks
                 "ui.chats" => Chats.Select(id => new { id, title = "Synthetic", participants = Array.Empty<object>(), preview = "", at = DateTimeOffset.UnixEpoch }).ToArray(),
                 _ => new { },
             }));
-            Messenger = new MessengerBackend(protector, new ProviderAccountSlot(null, Root)) { MayConnect = () => true, Helper = { Launcher = helpers } };
+            Messenger = new MessengerBackend(protector, new ProviderAccountSlot(null, Root)) { Helper = { Launcher = helpers } };
             return Task.CompletedTask;
         }
 

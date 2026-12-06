@@ -426,14 +426,7 @@ internal sealed partial class GoogleVoiceAccounts : IAsyncDisposable, IDisposabl
             foreach (var old in replaced) await old.DisposeAsync();
             foreach (var oldProfile in profilesToDelete) await browser.DeleteProfileAsync(oldProfile);
         }
-        // Windows refused to start the helper (blocked, or gone since its check). Said by its fixed code, which
-        // Settings explains; the exception's own message names the path, so only the number is logged.
-        catch (Exception failure) when (HelperStartFailure.Code(failure) is { } code)
-        {
-            GoogleVoiceLog.Write($"helper start failed {HelperStartFailure.Fields(failure)}");
-            await account.DisposeAsync();
-            throw new InvalidOperationException(code);
-        }
+        // A helper Windows refused to start arrives here already in its fixed code (the account's slot words it).
         catch
         {
             await account.DisposeAsync();
@@ -737,43 +730,55 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         // Its own helper, started from the owner's launcher. Connection health's Restart names the account by its key
         // and reaches whichever account holds it now (GoogleVoiceAccounts.RestartTarget), so this slot serves no
         // restart itself.
-        Helper = new("gvoice", "gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol")) { Launcher = owner.Launcher };
+        Helper = new("gvoice", "gvoice-helper", 1, () => new InvalidOperationException("unsupported_protocol"), (code, fields) =>
+        {
+            GoogleVoiceLog.Write($"helper start failed {fields}");
+            return new InvalidOperationException(code);
+        }) { Launcher = owner.Launcher };
         Helper.Recovery.Serve(HelperRecoveryPolicy.GoogleVoice, new Recoverable(owner, this));
         cookieWriter = new(SaveRenewedAsync, cookies => cookies.Clear());
     }
 
+    // One attempt (HelperSlot.AttemptAsync) with Voice's sign-in steps. Its slot takes no account gate
+    // (HelperSlot.MayStart): a Voice number is no row of the server's added accounts (ProviderAccounts), and a new
+    // sign-in's number is not known until its login names it, so a number signed out meanwhile is refused where the
+    // owner lists it (GoogleVoiceAccounts.SignOutMarks).
     public async Task<string> StartAsync(Dictionary<string, string> cookies, string? knownKey, CancellationToken cancellationToken)
     {
-        if (!Helper.Installed) throw new InvalidOperationException(HelperStartFailure.Missing);
-        // A saved account's key is known before login, so a restore or restart that fails at login still shows in
-        // Connection health as a helper that stopped. A new sign-in has no key until login names the number.
-        var started = await Helper.LaunchAsync(knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, "") : null, null, cancellationToken);
-        GoogleVoiceLog.Write("helper starting");
-        // A helper that ends by itself (a crash, or HelperRequests ending one whose reply was overdue) is started again
-        // (Recoverable). Signing out, replacing and shutting down clear helper before it ends, so they never get there.
-        Helper.Adopt(started, new(Received: OnEvent));
-        await Helper.GreetAsync(started, cancellationToken);
-        GoogleVoiceLog.Write("helper hello ok");
-        var login = await started.CallAsync("login", new { cookies }, cancellationToken);
-        // Google accepted the account but it has no Voice number: told apart from a failed login, which reads as a
-        // network problem and would send someone without a number to check their connection.
-        if (login.GetProperty("number").GetString() is not { Length: > 0 } number)
+        var number = (await Helper.ConnectAsync(automatic: false, null, () => Helper.AttemptAsync(new HelperAttempt<string>(async (started, token) =>
         {
-            GoogleVoiceLog.Write("login no_number");
-            throw new InvalidOperationException("no_voice_number");
-        }
-        Number = number;
-        Key = GoogleVoiceAccounts.KeyFor(Number);
-        // Kept when already set: on an account_mismatch the helper stays listed under the saved account it was started
-        // for.
-        started.Scope ??= GoogleVoiceModels.Qualify(Key, "");
-        GoogleVoiceLog.Write($"login ok account={GoogleVoiceLog.Tag(Key)} attempt={(login.TryGetProperty("attempt", out var attempt) ? attempt.GetString() : "unknown")}");
-        await started.CallAsync("connect", null, cancellationToken);
-        GoogleVoiceLog.Write($"connect ok account={GoogleVoiceLog.Tag(Key)}");
-        Helper.MarkReady(started);
+            GoogleVoiceLog.Write("helper hello ok");
+            var login = await started.CallAsync("login", new { cookies }, token);
+            // Google accepted the account but it has no Voice number: told apart from a failed login, which reads as a
+            // network problem and would send someone without a number to check their connection.
+            if (login.GetProperty("number").GetString() is not { Length: > 0 } number)
+            {
+                GoogleVoiceLog.Write("login no_number");
+                throw new InvalidOperationException("no_voice_number");
+            }
+            Number = number;
+            Key = GoogleVoiceAccounts.KeyFor(Number);
+            // Kept when already set: on an account_mismatch the helper stays listed under the saved account it was
+            // started for.
+            started.Scope ??= GoogleVoiceModels.Qualify(Key, "");
+            GoogleVoiceLog.Write($"login ok account={GoogleVoiceLog.Tag(Key)} attempt={(login.TryGetProperty("attempt", out var attempt) ? attempt.GetString() : "unknown")}");
+            await started.CallAsync("connect", null, token);
+            GoogleVoiceLog.Write($"connect ok account={GoogleVoiceLog.Tag(Key)}");
+            return number;
+        })
+        {
+            // A saved account's key is known before login, so a restore or restart that fails at login still shows in
+            // Connection health as a helper that stopped. A new sign-in has no key until login names the number.
+            Scope = knownKey is { Length: > 0 } ? GoogleVoiceModels.Qualify(knownKey, "") : null,
+            // A helper that ends by itself (a crash, or HelperRequests ending one whose reply was overdue) is started
+            // again (Recoverable). Signing out, replacing and shutting down clear helper before it ends, so they never
+            // get there.
+            Events = new(Received: OnEvent),
+            BeforeLaunch = () => { GoogleVoiceLog.Write("helper starting"); return Task.CompletedTask; },
+        }, cancellationToken), cancellationToken)).Value!;
         Health = AccountHealth.Connected;
         await RefreshCountAsync(cancellationToken);
-        return Number;
+        return number;
     }
 
     // With no helper nothing is written, and the call is answered as a helper not connected would answer it.

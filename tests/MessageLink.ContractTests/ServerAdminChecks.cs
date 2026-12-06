@@ -642,14 +642,22 @@ internal static partial class ServerAdminChecks
         try
         {
             var messenger = composed.Services.GetRequiredService<MessageLink.App.Services.Messenger.MessengerBackend>();
-            var save = typeof(MessageLink.App.Services.Messenger.MessengerBackend).GetMethod("SaveSessionAsync", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-            using (var session = System.Text.Json.JsonDocument.Parse($$$"""{"cookies":{"c_user":"{{{Saved}}}","xs":"synthetic"}}"""))
-                await (Task)save.Invoke(messenger, [session.RootElement.Clone()])!;
-            typeof(MessageLink.App.Services.Messenger.MessengerBackend).GetField("chats", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
-                .SetValue(messenger, new MessageLink.App.Services.Messenger.MessengerChat[]
+            // A stand-in helper saves the session as Saved and lists a conversation naming Stale as the account, then
+            // closes, leaving that list in memory. The real launcher is put back so nothing below could start a helper.
+            var launcher = messenger.Helper.Launcher;
+            messenger.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = messenger.Helper.Protocol },
+                "session" => new { cookies = new { c_user = Saved, xs = "synthetic" } },
+                "ui.chats" => new MessageLink.App.Services.Messenger.MessengerChat[]
                 {
                     new("messenger:synthetic", "Synthetic", [new MessageLink.App.Services.Messenger.MessengerPerson(Stale, "Stale", true, Stale)], "", DateTimeOffset.UtcNow, false, false),
-                });
+                },
+                _ => new { },
+            }));
+            await messenger.ConnectAsync(new() { ["c_user"] = Saved, ["xs"] = "synthetic" });
+            await messenger.ShutdownAsync();
+            messenger.Helper.Launcher = launcher;
             Check(messenger.HistoryAccountKey == MessageLink.App.Services.Messenger.MessengerBackend.AccountKey(Stale), "the stand-in for a stale list did not take");
             File.WriteAllText(flagPath, "");
             string Device(string id)

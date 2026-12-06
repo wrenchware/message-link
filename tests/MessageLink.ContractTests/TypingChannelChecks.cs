@@ -28,7 +28,7 @@ internal static class TypingChannelChecks
             {
                 // Google's send has no part in its typing, which only ever sends starts.
                 if (name == "send" && kind == "google") continue;
-                await using var service = Service.Of(kind);
+                await using var service = await Service.OfAsync(kind);
                 await service.ConnectAsync();
                 await RunAsync(service.Clock, build(service), end);
                 Expect(kind, "out " + name, service.Sent);
@@ -39,7 +39,7 @@ internal static class TypingChannelChecks
             Console.WriteLine($"PASS {Title(kind)} typing goes out at the moments it did: one key, thirty seconds, pauses, a send, another conversation, a new helper and a close");
             foreach (var (name, build, end) in Incoming(kind))
             {
-                await using var service = Service.Of(kind);
+                await using var service = await Service.OfAsync(kind);
                 await service.ConnectAsync();
                 using var stop = new CancellationTokenSource();
                 List<string> seen = [];
@@ -63,7 +63,7 @@ internal static class TypingChannelChecks
     private static async Task ReportedBeforeTheChangeIsToldAsync()
     {
         var clock = new Clock(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
-        var slot = new HelperSlot("instagram", "typing-helper", 1, () => new InvalidOperationException("out of date"));
+        var slot = new HelperSlot("instagram", "typing-helper", 1, () => new InvalidOperationException("out of date"), (code, _) => new InvalidOperationException(code));
         HelperConnection Started() => HelperConnection.Over(new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(new { })), "typing-helper");
         await using var first = Started();
         await using var second = Started();
@@ -467,12 +467,21 @@ internal static class TypingChannelChecks
     // was written.
     private abstract class Service : IAsyncDisposable
     {
-        public static Service Of(string kind) => kind switch
+        public static async Task<Service> OfAsync(string kind)
         {
-            "instagram" => new InstagramService(),
-            "messenger" => new MessengerService(),
-            _ => new GoogleService(),
-        };
+            Service service = kind switch
+            {
+                "instagram" => new InstagramService(),
+                "messenger" => new MessengerService(),
+                _ => new GoogleService(),
+            };
+            await service.PrepareAsync();
+            return service;
+        }
+
+        /// <summary>The account as its own sign-in and list read learn it, from a stand-in helper of their own that is then
+        /// let go: who it is and the two conversations A and B. The check's own helpers then take its place.</summary>
+        protected abstract Task PrepareAsync();
 
         public Clock Clock { get; } = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         public List<string> Sent { get; } = [];
@@ -645,12 +654,27 @@ internal static class TypingChannelChecks
         {
             backend = new(Protector, new Present(), new MessageLink.Storage.InstagramSessionStore(Root, Protector));
             backend.Typing.Clock = Clock;
-            typeof(InstagramBackend).GetField("identity", Private)!.SetValue(backend, identity);
-            typeof(InstagramBackend).GetField("chats", Private)!.SetValue(backend, new[]
-            {
+        }
+
+        protected override async Task PrepareAsync()
+        {
+            InstagramChat[] listed =
+            [
                 new InstagramChat("t1", "Ann", [new("456", "Ann"), new("100", "Me", true)], null, 1_700_000_000_000, false, false, false, false, "inbox"),
                 new InstagramChat("t2", "Bo", [new("789", "Bo"), new("100", "Me", true)], null, 1_700_000_000_000, false, false, false, false, "inbox"),
-            });
+            ];
+            backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = Account, seqID = 1 },
+                "ui.chats" => listed,
+                _ => new { },
+            }));
+            await backend.ConnectAsync(new() { ["ds_user_id"] = "100", ["sessionid"] = "synthetic" });
+            Check(backend.IsConnected);
+            await CloseAsync();
+            // Nothing reconnects by itself here: a helper whose pipe broke stays gone.
+            backend.Helper.MayStart = () => false;
         }
 
         public override ITypingService Typing => backend;
@@ -701,17 +725,32 @@ internal static class TypingChannelChecks
 
         public MessengerService()
         {
-            // Nothing reconnects by itself here: a helper whose pipe broke stays gone.
-            backend = new(Protector, new ProviderAccountSlot(null, Root)) { MayConnect = () => false };
+            backend = new(Protector, new ProviderAccountSlot(null, Root));
             // Ahead of the typing channel's own, so it runs before the channel hears the change.
             backend.Helper.Changed += _ => Interlocked.Exchange(ref beforeReset, null)?.Invoke();
             backend.Typing.Clock = Clock;
+        }
+
+        protected override async Task PrepareAsync()
+        {
             var at = Clock.Start;
-            typeof(MessengerBackend).GetField("chats", Private)!.SetValue(backend, new[]
-            {
+            MessengerChat[] listed =
+            [
                 new MessengerChat("100", "Ann", [new("456", "Ann", false, "456"), new("1", "Me", true, "1")], "", at, false, false),
                 new MessengerChat("200", "Bo", [new("789", "Bo", false, "789"), new("1", "Me", true, "1")], "", at, false, false),
-            });
+            ];
+            backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 4 },
+                "session" => new { cookies = new { c_user = "1", xs = "synthetic" } },
+                "ui.chats" => listed,
+                _ => new { },
+            }));
+            await backend.ConnectAsync(new() { ["c_user"] = "1", ["xs"] = "synthetic" });
+            Check(backend.IsConnected);
+            await CloseAsync();
+            // Nothing reconnects by itself here: a helper whose pipe broke stays gone.
+            backend.Helper.MayStart = () => false;
         }
 
         public override ITypingService Typing => backend;
@@ -754,15 +793,25 @@ internal static class TypingChannelChecks
 
     private sealed class GoogleService : Service
     {
-        private readonly GoogleMessagesBackend backend;
+        // A Google Messages account with nothing real behind it, whose saved pairing its connect reads.
+        private readonly GoogleAccountRig rig = new(firstAccount: true);
+        private GoogleMessagesBackend backend => rig.Google;
 
-        public GoogleService()
+        public GoogleService() => backend.Typing.Clock = Clock;
+
+        protected override async Task PrepareAsync()
         {
-            backend = new(null!, null!, null!, Protector, new ProviderAccountSlot(null, Root));
-            backend.Typing.Clock = Clock;
-            var chats = (System.Collections.Concurrent.ConcurrentDictionary<string, GoogleChat>)typeof(GoogleMessagesBackend).GetField("chats", Private)!.GetValue(backend)!;
-            chats["42"] = new GoogleChat("42", "Ann", [new("p1", "Ann", false, "n1"), new("me", "Me", true, "n0")], "", Clock.Start, false, false);
-            chats["43"] = new GoogleChat("43", "Bo", [new("p2", "Bo", false, "n2"), new("me", "Me", true, "n0")], "", Clock.Start, false, false);
+            GoogleChat[] listed =
+            [
+                new GoogleChat("42", "Ann", [new("p1", "Ann", false, "n1"), new("me", "Me", true, "n0")], "", Clock.Start, false, false),
+                new GoogleChat("43", "Bo", [new("p2", "Bo", false, "n2"), new("me", "Me", true, "n0")], "", Clock.Start, false, false),
+            ];
+            await rig.SaveSessionAsync();
+            // The inbox holds both conversations; the archive and spam folders hold none.
+            rig.Answer("ui.chatList", parameters => Task.FromResult<object?>(parameters.TryGetProperty("folder", out _) ? Array.Empty<GoogleChat>() : listed));
+            await backend.GetChatsAsync();
+            Check(backend.Helper.IsReady);
+            if (backend.Helper.Release() is { } connected) await connected.DisposeAsync();
         }
 
         public override ITypingService Typing => backend;
@@ -812,6 +861,7 @@ internal static class TypingChannelChecks
         public override async ValueTask DisposeAsync()
         {
             backend.Dispose();
+            await rig.DisposeAsync();
             await base.DisposeAsync();
         }
     }

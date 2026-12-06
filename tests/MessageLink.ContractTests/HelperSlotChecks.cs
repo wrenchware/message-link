@@ -5,11 +5,13 @@ using MessageLink.App.Services.GoogleVoice;
 using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Services;
 
-// A service's helper slot (HelperSlot), checked once for every backend: a helper started with its scope, adopted and
-// greeted, and refused in the service's own words when its hello names another protocol, before anything else is asked
-// of it; its events heard only while it is current, its end always; one state at a time (down, ready, restarting) apart
-// from the closing latch; and a restart's seal-then-replace, which seals only with no send in flight or past exactly
-// the sends a mark names, rolls back when it may not, and closes a sealed helper a failed replacement left in place.
+// A service's helper slot (HelperSlot), checked once for every backend: a connect attempt, which starts a helper with its
+// scope, adopts and greets it, signs in and marks it ready, refusing in the service's own words a hello that names another
+// protocol, and holding the rules every backend shares (the account gate, closing, a stop before ready, a refused start,
+// standing aside); its events heard only while it is current, its end always; one state at a time (down, ready,
+// restarting) apart from the closing latch; and a restart's seal-then-replace, which seals only with no send in
+// flight or past exactly the sends a mark names, rolls back when it may not, and closes a sealed helper a failed
+// replacement left in place.
 // Over a stand-in helper (FakeHelper): no process, session or account is involved, and the numbers and cookies are
 // synthetic. Then the helper line reader under the connection.
 internal static class HelperSlotChecks
@@ -19,6 +21,7 @@ internal static class HelperSlotChecks
     public static async Task RunAsync()
     {
         await GreetsAsync();
+        await AttemptRulesAsync();
         await EventsWhileCurrentAsync();
         await StatesAsync();
         RefusalOrder();
@@ -42,37 +45,151 @@ internal static class HelperSlotChecks
     private static HelperSlot Messenger(FakeHelper helpers) =>
         helpers.Slot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
 
+    // One connect attempt through the slot, as a backend makes it: under the start lock, its sign-in steps the given
+    // ones.
+    private static async Task<HelperConnect<T>> Connect<T>(HelperSlot slot, Func<HelperConnection, CancellationToken, Task<T>> signIn,
+        bool automatic = false, HelperRecoveryAttempt? recovery = null, string scope = "messenger:") =>
+        await slot.ConnectAsync(automatic, recovery, () => slot.AttemptAsync(new HelperAttempt<T>(signIn) { Scope = scope, Automatic = automatic }, None), None);
+
+    private static Task<HelperConnection> SignedIn(HelperConnection started, CancellationToken _) => Task.FromResult(started);
+
+    private static async Task<Exception?> Fails(Task attempt)
+    {
+        try { await Within(attempt); return null; }
+        catch (Exception failure) { return failure; }
+    }
+
+    // A connect attempt starts its helper with its scope, puts it in place, greets it, runs the backend's sign-in steps
+    // on it and only then marks it ready. A hello naming another protocol, or none, is refused in the service's words
+    // before anything else is asked of it, and that helper is closed.
     private static async Task GreetsAsync()
     {
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var slot = Messenger(helpers);
         var changed = 0;
         slot.Changed += _ => changed++;
-        var started = await slot.StartAsync("messenger:", null, default, None);
+        string[]? askedAtSignIn = null;
+        var readyAtSignIn = true;
+        var started = (await Connect(slot, (helper, _) =>
+        {
+            askedAtSignIn = [.. helpers.Started.Single().Asked];
+            readyAtSignIn = slot.IsReady;
+            return Task.FromResult(helper);
+        })).Value!;
         await using (started)
         {
-            // Started with its scope, put in place, greeted, and nothing else asked; not ready until the backend says
-            // so.
-            Check(started.Scope == "messenger:" && slot.Installed && slot.IsCurrent(started) && changed == 1);
-            Check(helpers.Started.Single().Asked.SequenceEqual(["hello"]) && slot.State == HelperState.Down && !slot.IsReady);
+            Check(started.Scope == "messenger:" && slot.Installed && slot.IsCurrent(started) && changed == 1 && slot.IsReady);
+            Check(askedAtSignIn!.SequenceEqual(["hello"]) && !readyAtSignIn);
         }
         // A renewal's helper is nobody's in Connection health: it has no scope, and it is not the slot's.
         await using (var renewal = await slot.LaunchAsync(null, null, None)) Check(renewal.Scope is null && !slot.IsCurrent(renewal));
         helpers.IsInstalled = false;
         Check(!slot.Installed);
 
-        // Another protocol, none, or no hello an object: the service's own refusal, and nothing more is asked. The
-        // helper stays current for the backend's cleanup to close.
         foreach (var said in new object?[] { new { protocol = 3 }, new { version = 4 }, new { protocol = "4" }, 4, null })
         {
             var other = new FakeHelper(Hello(said));
             var refusing = other.Slot("instagram", "instagram-helper", 2, () => new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unsupported, $"out of date"), "--app");
-            try { await refusing.StartAsync("instagram:", null, default, None); Check(false, "a hello naming another protocol was accepted: " + JsonSerializer.Serialize(said)); }
-            catch (MessageLink.Core.Backend.BackendException refused) { Check(refused.Message == "out of date"); }
-            Check(other.Started.Single().Asked.SequenceEqual(["hello"]) && refusing.Current is { } kept);
-            await refusing.Release()!.DisposeAsync();
+            var signedIn = false;
+            var refused = await Fails(Connect(refusing, (helper, _) => { signedIn = true; return Task.FromResult(helper); }, scope: "instagram:"));
+            Check(refused is MessageLink.Core.Backend.BackendException { Message: "out of date" }, "a hello naming another protocol was accepted: " + JsonSerializer.Serialize(said));
+            Check(!signedIn && other.Started.Single().Asked.SequenceEqual(["hello"]) && refusing.Current is null && other.Started.Single().HasExited);
         }
-        Console.WriteLine("PASS A helper starts with its scope, is put in place and greeted; one whose hello names another protocol is refused in its service's words before anything else is asked");
+        Console.WriteLine("PASS A connect attempt starts its helper with its scope, greets it and signs in before it is ready; one whose hello names another protocol is refused in its service's words and closed");
+    }
+
+    // The attempt's rules, held once for every service. The account gate asked again once the helper has started; a close
+    // that comes during the sign-in; a helper that stops before it is ready, one the slot lets go and one it holds; a
+    // start the system refused, said in the service's words; a helper missing from the install, refused before the
+    // current one is touched; a closing service reopened only by a start somebody asked for; and an automatic start that
+    // stands aside for another start's helper, or for a close.
+    private static async Task AttemptRulesAsync()
+    {
+        // The gate turns while the helper starts: refused before its hello, and the helper closed.
+        {
+            var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+            var slot = Messenger(helpers);
+            var open = true;
+            slot.MayStart = () => open;
+            helpers.Starting = () => { open = false; return Task.CompletedTask; };
+            var refused = await Fails(Connect(slot, SignedIn));
+            Check(refused is InvalidOperationException { Message: "account_moved_away" } && helpers.Started.Single().Asked.Count == 0);
+            Check(helpers.Started.Single().HasExited && slot.Current is null && !slot.IsReady);
+            // Removed before the start lock was taken: nothing starts.
+            Check(await Fails(Connect(slot, SignedIn)) is InvalidOperationException { Message: "account_moved_away" } && helpers.Started.Count == 1);
+        }
+        // The service is put down during login: the attempt fails, nothing is ready, and its helper is closed.
+        {
+            var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+            var slot = Messenger(helpers);
+            var refused = await Fails(Connect(slot, async (helper, token) =>
+            {
+                await helper.CallAsync("login", null, token);
+                slot.BeginClosing();
+                return helper;
+            }));
+            Check(refused is OperationCanceledException && !slot.IsReady && slot.Current is null && helpers.Started.Single().HasExited);
+            // A start somebody asked for opens it again; an automatic one stands aside, with nothing started.
+            Check((await Connect(slot, SignedIn, automatic: true)).Entry == HelperEntry.Closing && helpers.Started.Count == 1);
+            await using var reopened = (await Connect(slot, SignedIn)).Value!;
+            Check(!slot.IsClosing && slot.IsReady && slot.IsCurrent(reopened));
+            // Closed for good, nothing opens it.
+            slot.CloseForGood();
+            Check(await Fails(Connect(slot, SignedIn)) is OperationCanceledException && helpers.Started.Count == 2);
+        }
+        // The helper stops after its last answer and before it is ready: no connection, whether the slot lets a stopped
+        // helper go (Messenger) or holds it (Google Messages).
+        foreach (var policy in new[] { HelperRecoveryPolicy.Messenger, HelperRecoveryPolicy.GoogleMessages })
+        {
+            var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+            var slot = Messenger(helpers);
+            slot.Recovery.Serve(policy, new HelperRecoveryChecks.Recorded());
+            var refused = await Fails(Connect(slot, async (helper, _) =>
+            {
+                var ended = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                helper.Disconnected += () => ended.TrySetResult();
+                helpers.Started.Single().Kill();
+                await Within(ended.Task);
+                return helper;
+            }));
+            Check(refused is IOException && !slot.IsReady && slot.Current is null, policy.Tries.ToString());
+        }
+        // Windows refuses the start: said in the service's words from the system's number, with the current helper let go.
+        {
+            var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+            var said = new List<string>();
+            var slot = new HelperSlot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"),
+                (code, fields) => { said.Add(fields); return new InvalidOperationException(code); }) { Launcher = helpers };
+            var before = (await Connect(slot, SignedIn)).Value!;
+            helpers.Starting = () => throw new System.ComponentModel.Win32Exception(193);
+            var refused = await Fails(Connect(slot, SignedIn));
+            Check(refused is InvalidOperationException { Message: HelperStartFailure.Failed } && said.SequenceEqual([$"reason={HelperStartFailure.Failed} win32=193"]));
+            Check(slot.Current is null && helpers.Started[0].HasExited && !slot.IsReady);
+            // Missing from the install: refused in the same words before anything changes.
+            helpers.Starting = null;
+            var kept = (await Connect(slot, SignedIn)).Value!;
+            helpers.IsInstalled = false;
+            refused = await Fails(Connect(slot, SignedIn));
+            Check(refused is InvalidOperationException { Message: HelperStartFailure.Missing } && said[^1] == $"reason={HelperStartFailure.Missing} win32=none");
+            Check(slot.IsCurrent(kept) && slot.IsReady && helpers.Started.Count == 2);
+            await kept.DisposeAsync();
+        }
+        // An automatic start stands aside under the start lock: the launch restore for any helper in place, and a
+        // recovery for one put in place since the stop it recovers. Nothing is started, closed or asked.
+        {
+            var helpers = new FakeHelper(Hello(new { protocol = 4 }));
+            var slot = Messenger(helpers);
+            await using var inPlace = (await Connect(slot, SignedIn)).Value!;
+            Check((await Connect(slot, SignedIn, automatic: true)).Entry == HelperEntry.StoodAside);
+            var superseded = new HelperRecoveryAttempt(1, () => true, None);
+            Check((await Connect(slot, SignedIn, automatic: true, recovery: superseded)).Entry == HelperEntry.StoodAside);
+            Check(slot.IsCurrent(inPlace) && slot.IsReady && helpers.Started.Count == 1 && helpers.Started.Single().Asked.SequenceEqual(["hello"]));
+            // A recovery whose stop nothing has replaced since goes ahead, as one somebody asked for does.
+            var own = new HelperRecoveryAttempt(1, () => false, None);
+            await using var replaced = (await Connect(slot, SignedIn, automatic: true, recovery: own)).Value!;
+            Check(slot.IsCurrent(replaced) && helpers.Started[0].HasExited && helpers.Started.Count == 2);
+        }
+        Console.WriteLine("PASS A connect attempt asks the gate again once started, refuses a close or a stop before ready, says a refused or missing start in its service's words, and stands aside when automatic");
     }
 
     // A helper's events reach the backend only while it is the current one, and so does its end: the recovery takes the
@@ -87,8 +204,8 @@ internal static class HelperSlotChecks
             Typing: (from, _) => { lock (heard) heard.Add(ReferenceEquals(from, second) ? "typed" : "typed-by-another"); });
         var recorded = new HelperRecoveryChecks.Recorded();
         slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, recorded);
-        var first = await slot.StartAsync("messenger:", null, Events(), None);
-        second = await slot.StartAsync("messenger:", null, Events(), None);
+        var first = await slot.StandInAsync("messenger:", Events(), None);
+        second = await slot.StandInAsync("messenger:", Events(), None);
         Check(slot.IsCurrent(second) && !slot.IsCurrent(first));
         helpers.Started[0].Emit("changed", new { });
         helpers.Started[0].Emit("typing", new { });
@@ -120,7 +237,7 @@ internal static class HelperSlotChecks
         var slot = Messenger(helpers);
         var changed = 0;
         slot.Changed += _ => changed++;
-        var started = await slot.StartAsync("messenger:", null, default, None);
+        var started = await slot.StandInAsync("messenger:", default, None);
         var other = await helpers.StartAsync("messenger-helper", null, null, None);
         Check(!slot.MarkReady(other) && slot.State == HelperState.Down);
         Check(slot.MarkReady(started) && slot.IsReady);
@@ -227,7 +344,7 @@ internal static class HelperSlotChecks
         IHelperRestartTarget target = slot;
         // No helper, no sends and no mark.
         Check(target.MutationsInFlight == 0 && target.Mark is null);
-        var helper = await slot.StartAsync("messenger:", null, default, None);
+        var helper = await slot.StandInAsync("messenger:", default, None);
         slot.MarkReady(helper);
         Check(target.MutationsInFlight == 0 && target.Mark is not null);
         var replaced = 0;
@@ -278,7 +395,7 @@ internal static class HelperSlotChecks
             return method == "hello" ? new { protocol = 4 } : new { };
         });
         var slot = Messenger(helpers);
-        var helper = await slot.StartAsync("messenger:", null, default, None);
+        var helper = await slot.StandInAsync("messenger:", default, None);
         var send = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
         await Until(() => slot.MutationsInFlight != 0);
         var replaced = 0;
@@ -295,7 +412,7 @@ internal static class HelperSlotChecks
 
         // Prepared for another helper than the current one: nothing sealed, nothing replaced, nothing taken, so nothing
         // handed back.
-        var other = await slot.StartAsync("messenger:", null, default, None);
+        var other = await slot.StandInAsync("messenger:", default, None);
         Check(slot.MarkReady(other));
         var handedBack = 0;
         var taken = 0;
@@ -322,14 +439,14 @@ internal static class HelperSlotChecks
     {
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var slot = Messenger(helpers);
-        var old = await slot.StartAsync("messenger:", null, default, None);
+        var old = await slot.StandInAsync("messenger:", default, None);
         slot.MarkReady(old);
         HelperConnection? fresh = null;
         Check(await slot.ReplaceAsync(false, null, async sealedHelper =>
         {
             Check(slot.Release() == sealedHelper && slot.State == HelperState.Restarting, "letting the sealed helper go ended the restart");
             await sealedHelper!.DisposeAsync();
-            fresh = await slot.StartAsync("messenger:", null, default, None);
+            fresh = await slot.StandInAsync("messenger:", default, None);
             Check(slot.State == HelperState.Restarting);
             slot.MarkReady(fresh);
             return null;
@@ -342,9 +459,9 @@ internal static class HelperSlotChecks
         Check(await slot.ReplaceAsync(false, null, _ => Task.FromResult<string?>("saved_session_unreadable"), Close) == "saved_session_unreadable");
         Check(closed.SequenceEqual([current]) && slot.Current is null && slot.State == HelperState.Down);
         // Failed with another put in place meanwhile: that one is left alone.
-        var sealedOne = await slot.StartAsync("messenger:", null, default, None);
+        var sealedOne = await slot.StandInAsync("messenger:", default, None);
         HelperConnection? meanwhile = null;
-        Check(await slot.ReplaceAsync(false, null, async _ => { meanwhile = await slot.StartAsync("messenger:", null, default, None); return "account_moved_away"; }, Close) == "account_moved_away");
+        Check(await slot.ReplaceAsync(false, null, async _ => { meanwhile = await slot.StandInAsync("messenger:", default, None); return "account_moved_away"; }, Close) == "account_moved_away");
         Check(closed.Count == 1 && slot.IsCurrent(meanwhile!));
         // Failed with no close of the service's own: kept, sealed, for the next connect to replace.
         Check(await slot.ReplaceAsync(false, null, _ => Task.FromResult<string?>("not_connected")) == "not_connected" && slot.IsCurrent(meanwhile!) && slot.State == HelperState.Down);
@@ -443,7 +560,7 @@ internal static class HelperSlotChecks
             }
 
             using (var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new ProviderAccountSlot(null, Path.Combine(root, "messenger")))
-                { MayConnect = () => false, Helper = { Launcher = helpers } })
+                { Helper = { MayStart = () => false, Launcher = helpers } })
             {
                 var clock = new ManualClock();
                 messenger.Helper.Recovery.Clock = clock;
@@ -479,7 +596,7 @@ internal static class HelperSlotChecks
             var recorded = new HelperRecoveryChecks.Recorded();
             slot.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, recorded);
             var before = HelperConnection.LiveCount;
-            var held = await slot.StartAsync("messenger:", null, default, None);
+            var held = await slot.StandInAsync("messenger:", default, None);
             opened.Add(held);
             helpers.Started[^1].Kill();
             await Until(() => recorded.Of<HelperRecoveryNote.NotBegun>().Length == 1);

@@ -504,12 +504,19 @@ internal static class LinuxServerChecks
             var windowsStore = Path.Combine(windows, "messages.db");
             MessengerHistorySearchChecks.CreateStore(windowsStore, account.OwnerKey, 120);
 
-            // Signed in: the conversation list names the account's own id, and one conversation as the list shows it.
+            // Signed in through a stand-in helper: the conversation list names the account's own id, and one conversation as
+            // the list shows it.
             var messenger = composed.Services.GetRequiredService<MessageLink.App.Services.Messenger.MessengerBackend>();
-            var chatsField = typeof(MessageLink.App.Services.Messenger.MessengerBackend).GetField("chats", BindingFlags.NonPublic | BindingFlags.Instance)!;
             var listed = new MessageLink.App.Services.Messenger.MessengerChat("5002", "Trip (as listed)",
                 [new(Self, "Me", true, Self), new("200002", "Ana Synthetic", false, "200002")], "", DateTimeOffset.UtcNow, false, true);
-            chatsField.SetValue(messenger, new[] { listed });
+            messenger.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 4 },
+                "session" => new { cookies = new { c_user = Self, xs = "synthetic" } },
+                "ui.chats" => new[] { listed },
+                _ => new { },
+            }));
+            await messenger.ConnectAsync(new() { ["c_user"] = Self, ["xs"] = "synthetic" });
             Check(messenger.SelfId == Self, "the synthetic list does not name the account");
 
             var protector = new FileKeyStateProtector(keys.StateKey);
@@ -561,7 +568,7 @@ internal static class LinuxServerChecks
 
                 // Signed out: the list names nobody, and the kept source answers nothing rather than the last account's
                 // history.
-                chatsField.SetValue(messenger, Array.CreateInstance(listed.GetType(), 0));
+                await messenger.SignOutAsync();
                 Check((await proxy.SearchAsync(new("birthday", SearchKind.Messages), default)).Count == 0, "a signed-out host answered from the kept history");
             }
             // A cell the helper itself sealed (protectString in protection_linux.go, run under WSL with a throwaway

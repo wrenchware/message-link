@@ -93,7 +93,8 @@ internal sealed partial class InstagramBackend
         }
         finally
         {
-            LeaveAfterResume(shown, lease.Leave);
+            lease.Leave();
+            ShownAfterResume(shown);
             if (expected is { } ours && !IsConnected) ReconnectEnded(ours);
         }
     }

@@ -296,7 +296,7 @@ internal static class HelperRecoveryChecks
 
         public async Task<HelperConnection> StartAsync()
         {
-            var helper = await Slot.StartAsync("messenger:", null, default, None);
+            var helper = await Slot.StandInAsync("messenger:", default, None);
             lock (started) started.Add(helper);
             return helper;
         }

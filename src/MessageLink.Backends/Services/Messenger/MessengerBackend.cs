@@ -145,39 +145,28 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         return chats.Length;
     }
 
-    /// <summary>
-    /// Whether the server lets this account sign in at all (an added account the server still lists, ProviderAccounts).
-    /// Null lets it. Asked under the connect lock, after any shutdown that was waiting for it, so a removal that closes
-    /// the helper cannot be undone by a connect that had already passed the ports' check.
-    /// </summary>
-    internal Func<bool>? MayConnect { get; set; }
-
     // recovery: the attempt of a recovery after a helper stopped (HelperSlot.Recovery), or null for a connect somebody
-    // asked for, which is always connected when it returns.
+    // asked for, which is always connected when it returns. A recovery is automatic: it stands aside for a close it did
+    // not make and for a helper started since the one it recovers stopped (HelperSlot.ConnectAsync), whose close would
+    // take the healthy connection down and a send in flight with it. A connect somebody asked for can reopen a
+    // signed-out backend.
     private async Task<HelperResumed> ConnectCoreAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy, HelperRecoveryAttempt? recovery = null)
     {
-        await Helper.EnterAsync(cancellationToken);
-        try
+        var automatic = recovery is not null;
+        var connected = await Helper.ConnectAsync(automatic, recovery, async () =>
         {
-            if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            // An automatic reconnect (the recovery after a helper stopped) never reopens a close it did not make: a
-            // shutdown that came while it waited stands.
-            if (recovery is not null && Helper.IsClosing) return HelperResumed.Gone;
-            // Nor replaces a helper started since the one it recovers stopped (a Connect from Settings, another
-            // recovery): its close took the healthy connection down, and a send in flight lost its answer.
-            if (recovery is { Superseded: true }) return HelperResumed.StoodAside;
-            // An explicit connect can reopen a signed-out backend. An automatic history restart cannot.
-            if (!Helper.Reopen()) throw new ObjectDisposedException(nameof(MessengerBackend));
-            await ConnectLockedAsync(cookies, cancellationToken, adoptLegacy);
-        }
-        finally { Helper.Leave(); }
+            await ConnectLockedAsync(cookies, automatic, cancellationToken, adoptLegacy);
+            return true;
+        }, cancellationToken);
+        if (connected.Entry == HelperEntry.Closing) return HelperResumed.Gone;
+        if (connected.Entry == HelperEntry.StoodAside) return HelperResumed.StoodAside;
         AnnounceConnected();
         return new HelperResumed.Connected(chats.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     // The gate covers replacing a helper, including a restart's final idle check. Otherwise a user connect could
     // replace the checked helper before the restart got the gate, and the restart would stop that new connection.
-    private async Task ConnectLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken = default, bool adoptLegacy = false)
+    private async Task ConnectLockedAsync(Dictionary<string, string> cookies, bool automatic, CancellationToken cancellationToken = default, bool adoptLegacy = false)
     {
         // A saved session's cookies (adoptLegacy) are read again under this lock, whatever the caller read before
         // taking it: a sign-out that held it meanwhile (a server's removal, Settings' Sign out) has deleted the
@@ -198,7 +187,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                 default: throw new InvalidOperationException(MessengerFailure.SessionGone);
             }
         }
-        try { await ConnectHelperLockedAsync(cookies, cancellationToken, adoptLegacy); }
+        try { await ConnectHelperLockedAsync(cookies, automatic, cancellationToken, adoptLegacy); }
         // Facebook refused the saved session (at launch, in a recovery or a history restart): Messenger stops until the
         // person signs in again, which the feed says as every service says it, so the server's state counts it as
         // waiting on a sign-in. Said once per refusal; nothing is tried again for it.
@@ -210,69 +199,52 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
     }
 
-    private async Task ConnectHelperLockedAsync(Dictionary<string, string> cookies, CancellationToken cancellationToken, bool adoptLegacy)
+    // One attempt (HelperSlot.AttemptAsync) with Messenger's sign-in steps. Shutdown deliberately bypasses the start lock,
+    // so it can close a connect still waiting on Facebook; each step asks whether the helper is still open.
+    private async Task ConnectHelperLockedAsync(Dictionary<string, string> cookies, bool automatic, CancellationToken cancellationToken, bool adoptLegacy)
     {
         if (ValidateAccount is { } validate) await validate(CookieIdentity(cookies), cancellationToken);
-        if (!Helper.Installed) throw new InvalidOperationException(HelperStartFailure.Missing);
-        try
+        // Nothing is readable in Messenger until this whole sequence finishes: an unconnected backend answers a
+        // conversation with NotReady, which is what puts "Updating conversation…" up and keeps it there. On a cold start
+        // that takes most of a minute, so each step says how long it took, the first counted from the start of the
+        // helper's process. Counts and durations only.
+        var step = new System.Diagnostics.Stopwatch();
+        await Helper.AttemptAsync(new HelperAttempt<bool>(async (started, token) =>
         {
-            await CloseAsync();
-            if (Helper.IsClosing) throw new OperationCanceledException("Messenger is closing.");
-            var started = await Helper.LaunchAsync(Models.Qualify(""), Slot.HelperEnvironment, cancellationToken);
-            Adopt(started);
-            void StillOpen()
-            {
-                if (Helper.IsClosing || !Helper.IsCurrent(started)) throw new OperationCanceledException("Messenger is closing.");
-            }
-            // Shutdown deliberately bypasses the gate, so it can close a connect still waiting on Facebook. A hold that
-            // came while the helper started recorded itself first and then shut down: asked again here, now that there
-            // is a helper to put down, so nothing is said to Facebook for an account the server has held.
-            if (MayConnect?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            StillOpen();
-            (catchUpUntil, catchUpLeft) = (DateTimeOffset.UtcNow + CatchUpWindow, CatchUpMessages);
-            _ = NoteCatchUpAsync(started);
-            // Nothing is readable in Messenger until this whole sequence finishes: an unconnected backend answers a
-            // conversation with NotReady, which is what puts "Updating conversation…" up and keeps it there. On a cold
-            // start that takes most of a minute, so each step says how long it took. Counts and durations only.
-            var step = System.Diagnostics.Stopwatch.StartNew();
             void Took(string what)
             {
-                StillOpen();
+                Helper.StillOpen(started);
                 MessengerLog.Write($"connect step={what} ms={step.ElapsedMilliseconds}");
                 step.Restart();
             }
-            await Helper.GreetAsync(started, cancellationToken);
+            (catchUpUntil, catchUpLeft) = (DateTimeOffset.UtcNow + CatchUpWindow, CatchUpMessages);
+            _ = NoteCatchUpAsync(started);
             Took("hello");
-            await started.CallAsync("login", new { cookies, platform = "facebook", adoptLegacy }, cancellationToken);
+            await started.CallAsync("login", new { cookies, platform = "facebook", adoptLegacy }, token);
             Took("login");
-            var session = await started.CallAsync("session", null, cancellationToken);
+            var session = await started.CallAsync("session", null, token);
             Took("session");
             await SaveSessionAsync(session);
             Took("saveSession");
-            await started.CallAsync("connect", null, cancellationToken);
+            await started.CallAsync("connect", null, token);
             Took("connect");
-            chats = await ReadChatsAsync(started, cancellationToken);
+            chats = await ReadChatsAsync(started, token);
             chatsReadAt = DateTimeOffset.UtcNow;
             Took("readChats");
             await SaveChatsAsync(chats);
             Took("saveChats");
-            await RestoreEncryptedAsync(started, cancellationToken);
+            await RestoreEncryptedAsync(started, token);
             Took("restoreEncrypted");
-            if (!Helper.IsClosing) Helper.MarkReady(started);
-        }
-        // Windows refused to start the helper (blocked, or gone since the check above). Said by its fixed code, which
-        // the restore treats as definite and Settings explains; the exception's own message names the path.
-        catch (Exception failure) when (MessageLink.App.Services.HelperStartFailure.Code(failure) is { } code)
+            return true;
+        })
         {
-            MessengerLog.Write($"helper start failed {MessageLink.App.Services.HelperStartFailure.Fields(failure)}");
-            await CloseAsync();
-            throw new InvalidOperationException(code);
-        }
-        catch
-        {
-            await CloseAsync();
-            throw;
-        }
+            Scope = Models.Qualify(""),
+            Environment = Slot.HelperEnvironment,
+            Events = Events,
+            Automatic = automatic,
+            Close = CloseAsync,
+            BeforeLaunch = () => { step.Restart(); return Task.CompletedTask; },
+        }, cancellationToken);
     }
 
     private void AnnounceConnected()
@@ -506,15 +478,17 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     internal AccountHealth Health => HelperSlot.Health(IsConnected, () => SessionSaved, () => signInStop,
         () => helper is not null || !restoreGaveUp && !Helper.Recovery.Exhausted);
 
+    // What the current helper says that this backend hears, with the helper that said it.
+    private HelperEvents Events => new(Received: (from, kind, data) =>
+    {
+        if (kind == "failed") SocketFailed(from);
+        else if (kind == "history_stalled") HistoryStalled(from);
+        else if (kind == "typing") { if (data.ValueKind == JsonValueKind.Object) ReceiveTyping(from, data); }
+        else OnHelperEvent(kind, data);
+    });
+
     // Puts a started helper in place (the slot's lock held).
-    internal void Adopt(HelperConnection started) =>
-        Helper.Adopt(started, new(Received: (_, kind, data) =>
-        {
-            if (kind == "failed") SocketFailed(started);
-            else if (kind == "history_stalled") HistoryStalled(started);
-            else if (kind == "typing") { if (data.ValueKind == JsonValueKind.Object) ReceiveTyping(started, data); }
-            else OnHelperEvent(kind, data);
-        }));
+    internal void Adopt(HelperConnection started) => Helper.Adopt(started, Events);
 
     // The helper process ending is not something the app can paper over: every call after it fails, and without
     // recovery (HelperSlot.Recovery) the backend would keep handing out a dead pipe until the app restarts. Recovery

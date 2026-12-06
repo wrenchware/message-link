@@ -17,7 +17,12 @@ internal sealed partial class GoogleMessagesBackend
     /// (HelperRestartTargets).</summary>
     internal HelperSlot Helper => LazyInitializer.EnsureInitialized(ref helperSlot, () =>
     {
-        var slot = new HelperSlot("google_messages", "gmessages-helper", 7, () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence));
+        var slot = new HelperSlot("google_messages", "gmessages-helper", 7, () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence),
+            (code, fields) =>
+            {
+                GoogleMessagesLog.Write($"connect start_failed {fields}");
+                return new HelperStartException(code);
+            });
         slot.Serve(RestartRefusal, RestartAsync);
         slot.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, new Recoverable(this));
         return slot;
@@ -59,8 +64,8 @@ internal sealed partial class GoogleMessagesBackend
         Helper.RestartHoldingAsync(RestartRefusal, async lease =>
         {
             if (RestartRefusal() is { } later && later != HelperSlot.Busy) return later;
-            // The sealed helper is not closed here when the connect fails: the next connect replaces it, saving what it
-            // last handed over first.
+            // The sealed helper is not closed here when the connect fails: the connect lets it go, saving what it last
+            // handed over, before it starts another, and one refused before that leaves it for the next connect.
             return await Helper.ReplaceAsync(force, through, async _ =>
             {
                 Typing.Forget();

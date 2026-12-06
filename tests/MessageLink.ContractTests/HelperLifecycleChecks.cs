@@ -161,10 +161,13 @@ internal static class HelperLifecycleChecks
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)).ToArray();
         // Only the transport's own factory constructs a connection.
         Check(backends.Where(file => File.ReadAllText(file).Contains("new HelperConnection(", StringComparison.Ordinal)).Select(Path.GetFileName).SequenceEqual(["HelperConnection.cs"]));
+        // Each service connects through its slot's one attempt (HelperSlot.AttemptAsync), and only Google's renewal starts a
+        // helper of its own.
         foreach (var file in new[] { "GoogleMessages/GoogleMessagesBackend.cs", "GoogleMessages/GoogleMessagesBackend.Authentication.cs", "GoogleVoice/GoogleVoiceAccounts.cs", "Messenger/MessengerBackend.cs", "Instagram/InstagramBackend.cs" })
         {
             var text = File.ReadAllText(Path.Combine(root, "src", "MessageLink.Backends", "Services", file.Replace('/', Path.DirectorySeparatorChar)));
-            Check(text.Split("await Helper.StartAsync(").Length + text.Split("await Helper.LaunchAsync(").Length - 2 == 1);
+            var renewal = file.EndsWith("Authentication.cs", StringComparison.Ordinal);
+            Check(text.Split("Helper.AttemptAsync(").Length - 1 == (renewal ? 0 : 1) && text.Split("await Helper.LaunchAsync(").Length - 1 == (renewal ? 1 : 0));
         }
         // ...and the helper slot's launcher alone starts one: nothing else in the backends asks for a process.
         Check(backends.Where(file => File.ReadAllText(file).Contains("HelperConnection.StartAsync(", StringComparison.Ordinal)).Select(Path.GetFileName).Order()

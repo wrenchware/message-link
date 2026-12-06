@@ -231,7 +231,7 @@ internal static class MessagesNameChecks
             && starts.Any(start => start.StartsWith(programStart, StringComparison.Ordinal)) && starts.Any(start => start == stopStart) && starts.Contains(toolStopStart));
         var launches = AppSources()
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && Path.GetFileName(file) != "HelperConnection.cs")
-            .Sum(file => File.ReadLines(file).Count(line => line.Contains("new HelperConnection(", StringComparison.Ordinal) || line.Contains("HelperConnection.StartAsync(", StringComparison.Ordinal) || line.Contains("Helper.StartAsync(", StringComparison.Ordinal) || line.Contains("Helper.LaunchAsync(", StringComparison.Ordinal)));
+            .Sum(file => File.ReadLines(file).Count(line => line.Contains("new HelperConnection(", StringComparison.Ordinal) || line.Contains("HelperConnection.StartAsync(", StringComparison.Ordinal) || line.Contains("Helper.AttemptAsync(", StringComparison.Ordinal) || line.Contains("Helper.LaunchAsync(", StringComparison.Ordinal)));
         Check(launches >= 5);
         Check(Source(@"helpers\Messenger\MessageLink.Messenger.Diagnostics\Program.cs").Contains("HelperConnection.DataRoot = AppPaths.DataRoot;", StringComparison.Ordinal));
         Console.WriteLine("PASS Every helper is started with the app's data folder in its own environment, and the app's own process never is");

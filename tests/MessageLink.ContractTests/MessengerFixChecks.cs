@@ -117,7 +117,7 @@ internal static class MessengerFixChecks
             var protector = new TestKit.XorProtector();
             var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
             using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-            { MayConnect = () => true, Helper = { Launcher = helpers } };
+            { Helper = { Launcher = helpers } };
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             messenger.ValidateAccount = (_, _) => throw new InvalidOperationException("stop_here");
@@ -158,7 +158,9 @@ internal static class MessengerFixChecks
             Check(await Sending(messenger.SendTextAsync("messenger:77", "send_rejected")) is { OutcomeUnknown: false });
             Check(await Sending(messenger.SendTextAsync("messenger:77", "send_failed")) is { OutcomeUnknown: true });
             Check(await Sending(messenger.SendTextAsync("messenger:77", "unlisted_code")) is { OutcomeUnknown: true });
-            // Sealed, as a restart seals it: the helper is still running, and the backend still holds it.
+            // Sealed, as a restart seals it: the helper is still running, and the backend still holds it. A failed send
+            // stops counting as in flight just after its caller hears the failure, so the seal waits for that.
+            await Until(() => connection.OwnMutationsInFlight == 0);
             Check(connection.SealIfIdle());
             Check(await Sending(messenger.SendTextAsync("messenger:77", "anything")) is { OutcomeUnknown: false } unwritten
                 && unwritten.Message == "Not sent. Messenger is reconnecting; send it again in a moment.");
@@ -246,8 +248,7 @@ internal static class MessengerFixChecks
         try
         {
             var protector = new TestKit.XorProtector();
-            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-            { MayConnect = () => true };
+            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root));
             var clock = new ManualClock();
             messenger.Helper.Recovery.Clock = clock;
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);

@@ -128,19 +128,18 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         if (Helper.ReadyHelper is { } ready) return ready;
         ThrowIfNotSetUp();
         ThrowIfNotConnectable();
-        await Helper.EnterAsync(token);
-        var held = true;
-        try
-        {
-            if (Helper.ReadyHelper is { } readyNow) return readyNow;
-            // Another caller's attempt may have failed, or the pairing been lost, while this one waited for the lock.
-            ThrowIfNotConnectable();
-            // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it
-            // would only be refused (connect_refresh at every launch after a couple of hours closed).
-            if (!stopping && Files.SessionSaved && PresumeExpired()) throw GoogleReadFailure.Renewing();
-            held = false;
-        }
-        finally { if (held) Helper.Leave(); }
+        return (await Helper.ConnectAsync(automatic: false, null, () => ConnectLockedAsync(token), token)).Value!;
+    }
+
+    // One attempt under the start lock (HelperSlot.AttemptAsync), with Google's sign-in steps.
+    private async Task<HelperConnection> ConnectLockedAsync(CancellationToken token)
+    {
+        if (Helper.ReadyHelper is { } readyNow) return readyNow;
+        // Another caller's attempt may have failed, or the pairing been lost, while this one waited for the lock.
+        ThrowIfNotConnectable();
+        // A sign-in about as old as Google allows is refreshed from the kept profile first; connecting with it would only
+        // be refused (connect_refresh at every launch after a couple of hours closed).
+        if (!stopping && Files.SessionSaved && PresumeExpired()) throw GoogleReadFailure.Renewing();
         using var current = CancellationTokenSource.CreateLinkedTokenSource(token);
         attempt = current;
         try
@@ -148,36 +147,39 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (stopping) throw new OperationCanceledException();
             GoogleMessagesLog.Write($"connect starting sign_in_age_min={Files.Clock.AgeMinutes(DateTimeOffset.UtcNow)?.ToString() ?? "unknown"}");
             if (!File.Exists(Files.SessionFile)) throw new BackendException(BackendFailure.AuthenticationRequired,$"Pair your Google Messages account to connect.");
-            var oldHelper = helper;
-            if (oldHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(oldHelper,lastKnown,"replaced");
-            Helper.Release();
-            latestSession = null;
-            if (oldHelper is not null) await oldHelper.DisposeAsync();
-            // The old pump is now finished. In particular, a queued Disconnected or
-            // AuthenticationRequired must not arrive after the new Connected event:
-            // SyncViewModel would remain offline even with a healthy new connection.
-            while (realtime.Reader.TryRead(out _)) { }
-            var owner = await Helper.StartAsync(Models.Qualify(""), Slot.HelperEnvironment, new(Received: (from, kind, data) =>
+            var owner = await Helper.AttemptAsync(new HelperAttempt<HelperConnection>(async (started, ct) =>
             {
-                if (kind == "session")
+                GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
+                var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,ct));
+                try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), ct); NoteSessionKind(auth.RootElement); await started.CallAsync("connect",auth.RootElement,ct); }
+                finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
+                // Connect starts the library's listener asynchronously. Verify an authenticated
+                // read before reporting Connected; a running helper alone does not prove login.
+                await started.CallAsync("ui.chatList", new { count = 1 }, ct);
+                Interlocked.Increment(ref connectionNumber);
+                headsAtConnect.Clear(); freshFrom.Clear();
+                return started;
+            })
+            {
+                Scope = Models.Qualify(""),
+                Environment = Slot.HelperEnvironment,
+                Events = new(Received: (from, kind, data) =>
                 {
-                    var snapshot=new SessionSnapshot(data.Clone());
-                    latestSession=snapshot;
-                    if (connected) _=PersistSessionAsync(from,snapshot,"update");
-                    return;
-                }
-                Receive(from, kind, data);
-            }), current.Token);
-            GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
-            var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
-            try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await owner.CallAsync("connect",auth.RootElement,current.Token); }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(bytes); }
-            // Connect starts the library's listener asynchronously. Verify an authenticated
-            // read before reporting Connected; a running helper alone does not prove login.
-            await owner.CallAsync("ui.chatList", new { count = 1 }, current.Token);
-            Interlocked.Increment(ref connectionNumber);
-            headsAtConnect.Clear(); freshFrom.Clear();
-            Helper.MarkReady(owner);
+                    if (kind == "session")
+                    {
+                        var snapshot=new SessionSnapshot(data.Clone());
+                        latestSession=snapshot;
+                        if (connected) _=PersistSessionAsync(from,snapshot,"update");
+                        return;
+                    }
+                    Receive(from, kind, data);
+                }),
+                Close = LetGoAsync,
+                // The old pump is now finished. In particular, a queued Disconnected or
+                // AuthenticationRequired must not arrive after the new Connected event:
+                // SyncViewModel would remain offline even with a healthy new connection.
+                BeforeLaunch = () => { while (realtime.Reader.TryRead(out _)) { } return Task.CompletedTask; },
+            }, current.Token);
             authenticationRequired = false;
             renewalFailure = null;
             NoteConnected();
@@ -185,6 +187,9 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             if (latestSession is { } refreshed) await PersistSessionAsync(owner,refreshed,"connect");
             return owner;
         }
+        // A helper the system would not start is said as that, not as a phone problem; its number is in the line the
+        // slot's words wrote (connect start_failed).
+        catch (HelperStartException failure) { GoogleMessagesLog.Write($"connect failed reason={failure.Code}"); NoteConnectFailed(); throw; }
         catch (BackendException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         // Pairing ended this attempt: the caller hears that Google is busy pairing, not that it was cancelled.
         catch (OperationCanceledException) when (!token.IsCancellationRequested && signingIn)
@@ -192,7 +197,6 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
         catch (OperationCanceledException failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); throw; }
         catch (InvalidOperationException ex)
         {
-            Helper.MarkDown();
             switch (GoogleSignInState.ConnectRefusal(ex.Message))
             {
                 case GoogleConnectRefusal.PairingLost: MarkPairingLost("connect"); throw GoogleReadFailure.Map("pairing_lost");
@@ -205,14 +209,27 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             authenticationRequired=signIn.StillRefused(failure.Failure==BackendFailure.AuthenticationRequired);
             if (!authenticationRequired) NoteConnectFailed();
             GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}");
-            // The window is renewing it: whoever asked hears that, not to go and renew it themselves.
+            // The window is renewing it: whoever asks hears that, not to go and renew it themselves.
             throw authenticationRequired && signIn.Held(DateTimeOffset.UtcNow) ? GoogleReadFailure.Renewing() : failure;
         }
-        // A helper Windows would not start (no existence check here) is said as that, not as a phone problem; its
-        // number is in the line above as reason=win32_<n>.
-        catch (Exception failure) { Helper.MarkDown(); GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,HelperStartFailure.Sentence(failure) ?? $"Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
-        finally { if (ReferenceEquals(attempt, current)) attempt = null; Helper.Leave(); }
+        catch (Exception failure) { GoogleMessagesLog.Write($"connect failed reason={GoogleMessagesLog.Reason(failure)}"); NoteConnectFailed(); throw new BackendException(BackendFailure.Unavailable,$"Google Messages couldn't connect. Check that your phone is on and connected to the internet, then try again."); }
+        finally { if (ReferenceEquals(attempt, current)) attempt = null; }
     }
+
+    // Lets the current helper go, before a connect starts another or when one fails, saving what it last handed over
+    // first: a token it refreshed while the connection was down, or during a connect that then failed. A connect the
+    // quit cancelled leaves its helper to StopAsync, which asks it for the sign-in it holds before closing it: the
+    // helper may have refreshed that sign-in without saying so yet.
+    private async Task LetGoAsync()
+    {
+        if (stopping) return;
+        var oldHelper = helper;
+        if (oldHelper is not null && latestSession is { } lastKnown) await PersistSessionAsync(oldHelper,lastKnown,"replaced");
+        Helper.Release();
+        latestSession = null;
+        if (oldHelper is not null) await oldHelper.DisposeAsync();
+    }
+
     private void Receive(HelperConnection reporter, string kind, JsonElement value)
     {
         try

@@ -35,10 +35,11 @@ internal sealed class GoogleAccountRig : IAsyncDisposable
     // How often the backend told whoever listens that Google refused the sign-in (CountRefusals).
     public int Refusals => Volatile.Read(ref refusals);
 
-    public GoogleAccountRig()
+    // firstAccount: the account in the original slot, whose ids carry no account key, rather than an added one.
+    public GoogleAccountRig(bool firstAccount = false)
     {
         Directory.CreateDirectory(Root);
-        var slot = new ProviderAccountSlot(new string('e', 32), Root);
+        var slot = new ProviderAccountSlot(firstAccount ? null : new string('e', 32), Root);
         var tokens = new GoogleSessionProfile(protector, slot);
         var state = new MessageLink.Storage.SqlitePrivateStateStore(Path.Combine(Root, "state.db"), protector);
         Google = new GoogleMessagesBackend(new GoogleArchive(new MessageLink.Storage.MessageArchive(Path.Combine(Root, "archive.db"), protector)), tokens,

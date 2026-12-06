@@ -354,14 +354,14 @@ internal static class HelperRestartChecks
                 var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
                 backend.Helper.Launcher = helpers;
                 var live = HelperConnection.LiveCount;
-                running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                running = await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
                 // The restart's own read of the saved session, before it seals anything.
-                if (replaced == "preflight") protector.Reads = async () => replacement = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                if (replaced == "preflight") protector.Reads = async () => replacement = await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
                 var abandoned = 0;
                 backend.ReconnectAbandoned += (_, _) => abandoned++;
                 backend.ValidateAccount = async (_, token) =>
                 {
-                    if (replaced == "resume") replacement = await backend.Helper.StartAsync("instagram:", null, default, token);
+                    if (replaced == "resume") replacement = await backend.Helper.StandInAsync("instagram:", default, token);
                     throw new InvalidOperationException("account_check");
                 };
                 var code = await Within(backend.RestartAsync(force: false));
@@ -405,7 +405,7 @@ internal static class HelperRestartChecks
                 return method == "hello" ? new { protocol = 2 } : new { };
             });
             backend.Helper.Launcher = helpers;
-            running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+            running = await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
             var send = running.CallAsync("ui.sendText", new { text = "synthetic" }, CancellationToken.None);
             await Until(() => backend.Helper.MutationsInFlight != 0);
             for (var attempt = 0; attempt < 4; attempt++)
@@ -492,7 +492,7 @@ internal static class HelperRestartChecks
                 return method == "hello" ? new { protocol = 2 } : new { };
             });
             backend.Helper.Launcher = helpers;
-            running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+            running = await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
             var holding = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var go = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var came = new TaskCompletionSource<Task<int>>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -505,7 +505,7 @@ internal static class HelperRestartChecks
                 {
                     holding.TrySetResult();
                     await go.Task;
-                    started = await backend.Helper.StartAsync("instagram:", null, default, token);
+                    started = await backend.Helper.StandInAsync("instagram:", default, token);
                     backend.Helper.MarkReady(started);
                     return 0;
                 }, automatic: true);
@@ -770,46 +770,44 @@ internal static class HelperRestartChecks
         Console.WriteLine("PASS An automatic Instagram resume leaves a helper already connected in place, and a send on it completes once");
     }
 
-    // A conversation that became a message request between the view's CanMarkReadAsync and its MarkReadAsync: the read
-    // is skipped, as it must be, and not answered as done, or the view would show the conversation read and never ask
-    // again. The helper is a stand-in that records what it is asked: nothing past its hello.
+    // A message request is never marked read, even when asked for directly: the backend reads the conversation's folder
+    // as it holds it now rather than trusting an offer the view had before the conversation became a request, and the
+    // read is refused, never answered as done, or the view would show the conversation read and never ask again. The
+    // account connects through its saved session, as the launch does, to a stand-in helper that records what it is
+    // asked: never to mark anything read.
     private static async Task InstagramReadOfRequestAsync()
     {
-        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        const string account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-read-" + Guid.NewGuid().ToString("N"));
-        HelperConnection? running = null;
         try
         {
             var protector = new TestKit.XorProtector();
-            using var backend = new InstagramBackend(protector, new Present(), new MessageLink.Storage.InstagramSessionStore(root, protector));
-            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
-            backend.Helper.Launcher = helpers;
-            var identity = new InstagramIdentity("a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90");
-            running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
-            // Who the session belongs to, as its login would name it.
-            typeof(InstagramBackend).GetField("identity", Private)!.SetValue(backend, identity);
-            Check(backend.Helper.MarkReady(running) && backend.IsConnected);
-            var chats = typeof(InstagramBackend).GetField("chats", Private)!;
+            var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
+            await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
             var inbox = new InstagramChat("t1", "", [], null, 1_700_000_000_000, true, false, false, false, "inbox");
-            chats.SetValue(backend, new[] { inbox });
-            var chatId = identity.Chat("t1");
-            Check(await backend.CanMarkReadAsync(chatId));
-            chats.SetValue(backend, new[] { inbox with { Folder = "pending" } });
+            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = account, seqID = 1 },
+                "ui.chats" => new[] { inbox, inbox with { Id = "t2", Folder = "pending" } },
+                _ => new { },
+            }));
+            backend.Helper.Launcher = helpers;
+            Check(await new InstagramAccountLifecycle(backend).ResumeAsync() == 1 && backend.IsConnected);
+            var identity = new InstagramIdentity(account);
+            Check(await backend.CanMarkReadAsync(identity.Chat("t1")) && !await backend.CanMarkReadAsync(identity.Chat("t2")));
             using var deadline = new CancellationTokenSource(Waits.Patience);
             try
             {
-                await backend.MarkReadAsync(chatId, identity.Message("m1"), deadline.Token);
+                await backend.MarkReadAsync(identity.Chat("t2"), identity.Message("m1"), deadline.Token);
                 throw new Exception("A skipped read of a request was answered as done");
             }
             catch (MessageLink.Core.Backend.BackendException refused) { Check(refused.Failure == MessageLink.Core.Backend.BackendFailure.Unsupported); }
-            Check(!deadline.IsCancellationRequested && helpers.Started.Single().Asked.SequenceEqual(["hello"]));
+            Check(!deadline.IsCancellationRequested && !helpers.Started.Single().Asked.Contains("ui.markRead"));
         }
-        finally
-        {
-            if (running is not null) await running.DisposeAsync();
-            try { Directory.Delete(root, true); } catch (IOException) { }
-        }
-        Console.WriteLine("PASS Instagram refuses a read of a conversation that became a request after it was offered, without asking Instagram");
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS Instagram refuses a read of a message request, even one asked for directly, without asking Instagram");
     }
 
     // A Voice account signed out while its restart runs answers not_started, and nothing throws. Signed out at two fixed
@@ -895,7 +893,7 @@ internal static class HelperRestartChecks
                 await using var backend = new InstagramBackend(protector, new Present(), store);
                 backend.Helper.Launcher = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
-                await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
                 var code = await Within(backend.RestartAsync(force: false));
                 Check(code == refusal && Failed("instagram:", code) == said);
                 // The next Restart on a suspended account is turned away before it starts, and says the same.
@@ -922,7 +920,7 @@ internal static class HelperRestartChecks
                 await File.WriteAllBytesAsync(Path.Combine(root, "accounts", account, "session.protected"), [1, 2, 3]);
                 await using var backend = new InstagramBackend(protector, new Present(), store);
                 backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 2 } : new { }));
-                running = await backend.Helper.StartAsync("instagram:", null, default, CancellationToken.None);
+                running = await backend.Helper.StandInAsync("instagram:", default, CancellationToken.None);
                 var code = await Within(backend.RestartAsync(force: false));
                 Check(code is not null && code.StartsWith("saved_session_", StringComparison.Ordinal) && backend.Helper.IsCurrent(running)
                     && Failed("instagram:", code) == "Message Link can't read its saved Instagram sign-in. Sign in again on your Message Link Server's page.");
@@ -945,7 +943,7 @@ internal static class HelperRestartChecks
                 var helpers = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
                 await using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-                { MayConnect = () => true, Helper = { Launcher = helpers } };
+                { Helper = { Launcher = helpers } };
                 Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
                 // A saved session that is there but can't be read is refused before the helper is touched.
                 await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync(refusal == "saved_session_unreadable" ? "{\"cookies\":"u8.ToArray() : "{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));

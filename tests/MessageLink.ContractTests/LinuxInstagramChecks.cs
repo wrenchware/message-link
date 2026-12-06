@@ -180,7 +180,7 @@ internal static class LinuxInstagramChecks
         // The backend starts its helper only through HelperConnection (so through the rule), and Instagram's pacing is
         // the backends' own, untouched here.
         var backend = Directory.EnumerateFiles(Path.Combine(Backends(), "Services", "Instagram"), "*.cs").Select(File.ReadAllText).ToList();
-        Check(backend.All(text => !Regex.IsMatch(text, "Process\\.Start\\(|new Process\\(|ProcessStartInfo")) && backend.Any(text => text.Contains("new(\"instagram\", \"instagram-helper\", 2,", StringComparison.Ordinal)) && backend.Any(text => text.Contains("await Helper.LaunchAsync(", StringComparison.Ordinal)),
+        Check(backend.All(text => !Regex.IsMatch(text, "Process\\.Start\\(|new Process\\(|ProcessStartInfo")) && backend.Any(text => text.Contains("new(\"instagram\", \"instagram-helper\", 2,", StringComparison.Ordinal)) && backend.Any(text => text.Contains("Helper.AttemptAsync(", StringComparison.Ordinal)),
             "the Instagram backend starts a process another way");
         Check(Directory.EnumerateFiles(folder, "*.cs").Select(File.ReadAllText).All(text => !Regex.IsMatch(text, "InstagramRestore\\.RetryDelay|InstagramPollSchedule|RemoteContactSearch|IAppPresence\\s*\\{")),
             "the Linux host changes Instagram's pacing");

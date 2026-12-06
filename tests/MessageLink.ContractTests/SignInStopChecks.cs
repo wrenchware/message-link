@@ -97,7 +97,7 @@ internal static class SignInStopChecks
                 _ => Task.FromResult<object?>(new { }),
             });
             using var messenger = new MessengerBackend(protector, new ProviderAccountSlot(null, root))
-            { MayConnect = () => true, SessionReadRetry = TimeSpan.FromMilliseconds(10), Helper = { Launcher = helpers } };
+            { SessionReadRetry = TimeSpan.FromMilliseconds(10), Helper = { Launcher = helpers } };
             var clock = new ManualClock();
             messenger.Helper.Recovery.Clock = clock;
             // A recovery as a helper's stop begins one, run to its end.

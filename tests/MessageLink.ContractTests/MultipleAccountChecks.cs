@@ -470,26 +470,22 @@ internal static class MultipleAccountChecks
         Console.WriteLine("PASS A saved Messenger session that can't say whose it is refuses another account into the original slot; the account its saved list names signs in");
     }
 
-    // A saved Instagram pointer in the original slot that can't be read (held by another program here; sealed elsewhere
-    // in life) or names no account (cut short) keeps the slot for its account: another account's sign-in is refused,
-    // and the account its folder names, the one folder still holding a session, still signs in. A folder that moved
-    // away, or a second folder with a session, names nobody. Signing out over such a pointer frees the slot.
     // Read drift asks an Instagram conversation's own account whether a read held, from that account's memory, and asks
-    // any other service's conversation of the router again. The added account's identity is set as its connection
-    // would set it; nothing here reaches a helper.
+    // any other service's conversation of the router again. Both Instagram accounts connect through their own sign-in to
+    // a stand-in helper, and are signed out after.
     private static async Task ReadKeptByAccountAsync(ProviderAccounts pool, GoogleMessagesBackend google, MessengerBackend messenger,
         MessageLink.App.Services.GoogleVoice.GoogleVoiceBackend voice, InstagramBackend first, ProviderAccounts.Account added)
     {
-        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        var field = typeof(InstagramBackend).GetField("identity", Private)!;
         var backend = added.Instagram!;
-        var identity = new InstagramIdentity(new string('d', 64), added.Slot.Ids);
-        var firstIdentity = new InstagramIdentity(new string('d', 64));
-        var (was, firstWas) = (field.GetValue(backend), field.GetValue(first));
-        field.SetValue(backend, identity);
-        field.SetValue(first, firstIdentity);
+        // The added account is the one its slot was bound to above; the first is any other.
+        var addedKey = ProviderAccounts.Identity("instagram", "202");
+        var firstKey = new string('d', 64);
         try
         {
+            await ConnectInstagramAsync(backend, "202", addedKey);
+            await ConnectInstagramAsync(first, "303", firstKey);
+            var identity = new InstagramIdentity(addedKey, added.Slot.Ids);
+            var firstIdentity = new InstagramIdentity(firstKey);
             var router = new MessagingRouter(new ConversationOwners(google, null!, messenger, voice, first)) { Accounts = pool };
             var row = new InstagramChat("t1", "Synthetic", [], null, 1000, true, false, false, false, "inbox");
             var asked = identity.Message("m1");
@@ -504,12 +500,30 @@ internal static class MultipleAccountChecks
         }
         finally
         {
-            backend.ReadMarks.SignedOut();
-            field.SetValue(backend, was);
-            field.SetValue(first, firstWas);
+            await backend.SignOutAsync();
+            await first.SignOutAsync();
         }
     }
 
+    // Connects an Instagram account through its sign-in, to a stand-in helper whose session names the account and whose
+    // list holds one synthetic conversation, t1.
+    private static async Task ConnectInstagramAsync(InstagramBackend backend, string user, string accountKey)
+    {
+        backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+        {
+            "hello" => new { protocol = 2 },
+            "session" => new { accountKey, seqID = 1 },
+            "ui.chats" => new[] { new InstagramChat("t1", "Synthetic", [], null, 1000, true, false, false, false, "inbox") },
+            _ => new { },
+        }));
+        await backend.ConnectAsync(new() { ["ds_user_id"] = user, ["sessionid"] = "synthetic" });
+        Check(backend.IsConnected);
+    }
+
+    // A saved Instagram pointer in the original slot that can't be read (held by another program here; sealed elsewhere
+    // in life) or names no account (cut short) keeps the slot for its account: another account's sign-in is refused,
+    // and the account its folder names, the one folder still holding a session, still signs in. A folder that moved
+    // away, or a second folder with a session, names nobody. Signing out over such a pointer frees the slot.
     private static async Task UnknownInstagramSlotAsync(string root, IStateProtector protector, InstagramBackend instagram)
     {
         var same = ProviderAccounts.Identity("instagram", "101");

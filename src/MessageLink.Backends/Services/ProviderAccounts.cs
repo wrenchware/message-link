@@ -158,9 +158,9 @@ internal sealed partial class ProviderAccounts(IStateProtector protector, IAppPr
             "instagram" => new(row, slot, Instagram: new(protector, presence, accountSlot: slot)),
             _ => throw new InvalidDataException("Unknown account service.")
         };
-        if (made.Google is { } g) g.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct);
-        if (made.Messenger is { } m) { m.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); m.MayConnect = () => Available.Any(a => a.Registration.Key == row.Key); }
-        if (made.Instagram is { } i) { i.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); i.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
+        if (made.Google is { } g) { g.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); g.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
+        if (made.Messenger is { } m) { m.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); m.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
+        if (made.Instagram is { } i) { i.ValidateAccount = (id, ct) => BindAsync(row.Key, row.Service, id, ct); i.Helper.MayStart = () => Available.Any(a => a.Registration.Key == row.Key); }
         if (made.Messenger is { } changedMessenger) changedMessenger.ChatsChanged += (_, _) => NotifyChanged();
         if (made.Instagram is { } changedInstagram) changedInstagram.ChatsChanged += (_, _) => NotifyChanged();
         return made;

@@ -17,16 +17,21 @@ internal sealed class FakeHelper(Func<string, JsonElement, CancellationToken, Ta
     /// <summary>A helper slot whose helpers are these: the service's name, executable, protocol and refusal as the
     /// backend has them.</summary>
     public HelperSlot Slot(string name, string executable, int protocol, Func<Exception> outOfDate, string? arguments = null) =>
-        new(name, executable, protocol, outOfDate, arguments) { Launcher = this };
+        new(name, executable, protocol, outOfDate, (code, _) => new InvalidOperationException(code), arguments) { Launcher = this };
 
     public bool Installed(string executable) => IsInstalled;
 
-    public Task<HelperConnection> StartAsync(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
+    /// <summary>Run as each helper starts, before its process exists: a check's moment inside a launch, or the refusal
+    /// a system gives (a Win32Exception thrown here).</summary>
+    public Func<Task>? Starting { get; set; }
+
+    public async Task<HelperConnection> StartAsync(string executable, string? arguments, IReadOnlyDictionary<string, string>? environment, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
+        if (Starting is { } starting) await starting();
         var process = new FakeHelperProcess(answer);
         lock (started) started.Add(process);
-        return Task.FromResult(HelperConnection.Over(process, executable));
+        return HelperConnection.Over(process, executable);
     }
 }
 
@@ -141,4 +146,17 @@ internal sealed class FakePipe : Stream
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+}
+
+// A stand-in put in place unready, as a check's fixture: started, adopted with its events and greeted, with none of a
+// connect attempt's rules (HelperSlot.AttemptAsync); the checks of those rules go through the attempt.
+internal static class HelperStandIns
+{
+    public static async Task<HelperConnection> StandInAsync(this HelperSlot slot, string? scope, HelperEvents events, CancellationToken cancellationToken)
+    {
+        var started = await slot.LaunchAsync(scope, null, cancellationToken);
+        slot.Adopt(started, events);
+        await started.CallAsync("hello", null, cancellationToken);
+        return started;
+    }
 }

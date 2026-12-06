@@ -67,7 +67,12 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
         // Run in app mode (--app); its default mode contacts nothing.
         Helper = new("instagram", "instagram-helper", 2,
-            () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
+            () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence),
+            (code, fields) =>
+            {
+                InstagramLog.Write($"instagram connect start_failed {fields}");
+                return new HelperStartException(code);
+            }, "--app");
         Helper.Serve(RestartRefusal, RestartAsync);
         Helper.Recovery.Serve(HelperRecoveryPolicy.Instagram, new Recoverable(this));
         Typing = new(Helper, () => IsConnected, TypistName, TypingHeardEnds.WithItsHelper, sends: new(TypingIdle, SendTypingAsync));
@@ -182,32 +187,23 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         return Shown().Length;
     }
 
-    // Resumes under the start lock, or, for an automatic resume (the launch restore's, a recovery's), answers null with
-    // nothing signed in, closed or taken when a helper is already in place once it holds the lock: a Reconnect or a
-    // sign-in that took the lock first. The start would close that helper, cutting off a send begun on it, whose outcome
-    // is then unknown, and sign the account in a second time. Asked here, under the lock the resume holds, because
-    // whoever came first may have put its helper in place after the caller last looked.
-    // A recovery's attempt also stands aside for a helper put in place since the stop it recovers, even one gone again.
+    // Resumes under the start lock, or answers null with nothing signed in, closed or taken when an automatic resume
+    // (the launch restore's, a recovery's) stands aside for another start's helper (HelperSlot.ConnectAsync). A close
+    // somebody asked for wins over it, as a cancellation.
     private async Task<int?> ResumeUnlessInPlaceAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic,
         CancellationToken cancellationToken, HelperRecoveryAttempt? recovery = null)
     {
-        await Helper.EnterAsync(cancellationToken);
-        var shown = -1;
-        try
-        {
-            if (automatic && (helper is not null || recovery is { Superseded: true })) return null;
-            shown = await ResumeLockedAsync(start, automatic, cancellationToken);
-        }
-        finally { LeaveAfterResume(shown); }
-        return shown;
+        var resumed = await Helper.ConnectAsync(automatic, recovery, () => ResumeLockedAsync(start, automatic, cancellationToken), cancellationToken);
+        if (resumed.Entry == HelperEntry.Closing) throw new OperationCanceledException("Instagram is closing.");
+        if (resumed.Entry == HelperEntry.StoodAside) return null;
+        ShownAfterResume(resumed.Value);
+        return resumed.Value;
     }
 
-    // Lets the start lock go after a resume made under it (shown is what it answered, -1 for none), and then says the
-    // list changed when it showed one: after, so a handler that reads the list is not held behind the lock. A restart
-    // lets it go through its lease.
-    private void LeaveAfterResume(int shown, Action? leave = null)
+    // Says the list changed when a resume showed one (shown is what it answered, -1 for none), once the start lock is
+    // let go: after, so a handler that reads the list is not held behind the lock.
+    private void ShownAfterResume(int shown)
     {
-        (leave ?? Helper.Leave)();
         if (shown >= 0) ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -271,20 +267,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // Whether the start in progress resumed a saved session rather than loading the inbox, from the login answer.
     private bool startResumed;
 
-    /// <summary>The host's gate (see MessengerBackend.MayConnect): asked under the start lock, so a removal that closed
-    /// the helper is not undone by a start that had passed the ports' check. Null lets it.</summary>
-    internal Func<bool>? MayStart { get; set; }
-
     private async Task<int> StartAsync(object login, bool automatic, CancellationToken cancellationToken)
     {
-        await Helper.EnterAsync(cancellationToken);
-        int shown;
-        try { shown = await StartLockedAsync(login, automatic, cancellationToken); }
-        finally { Helper.Leave(); }
+        var shown = (await Helper.ConnectAsync(automatic: false, null, () => StartLockedAsync(login, automatic, cancellationToken), cancellationToken)).Value;
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         return shown;
     }
 
+    // One attempt under the start lock (HelperSlot.AttemptAsync), with Instagram's sign-in steps and what it keeps of a
+    // start: the hold a refusal only the user can change leaves, and the wait it ends.
     private async Task<int> StartLockedAsync(object login, bool automatic, CancellationToken cancellationToken)
     {
         if (ValidateAccount is { } validate)
@@ -296,87 +287,69 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             if (key is null && input.TryGetProperty("session", out var saved) && saved.TryGetProperty("accountKey", out var account)) key = account.GetString();
             await validate(key, cancellationToken);
         }
-        if (!Helper.Installed)
-        {
-            InstagramLog.Write($"instagram connect start_failed reason={HelperStartFailure.Missing} win32=none");
-            throw new HelperStartException(HelperStartFailure.Missing);
-        }
+        var clock = new System.Diagnostics.Stopwatch();
+        long helloMs = 0, loginMs = 0, connectMs = 0, chatsMs = 0;
+        var previous = chats;
+        string? previousAccount = null;
+        HelperConnection connected;
         try
         {
-            if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            await CloseCoreAsync();
-            startResumed = false;
-            newestReads.Clear();
-            // The list as the app last held it: saved at the end of the last run, or this run's before a helper
-            // stopped. What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same
-            // account. The launch connects before anything has asked for the list (the app draws its own saved list),
-            // so the saved one is read here: assumed instead, a launch catches up on nothing (`outcome=no_baseline`).
-            if (!restored && !connectedOnce) await RestoreChatsAsync();
-            var previous = chats;
-            var previousAccount = identity?.AccountKey;
-            // A close asked for while this waited for the gate wins. Only a start somebody asked for clears it, since
-            // signing in again after signing out is exactly that; a restore or a recovery never does.
-            if (Helper.IsClosed || automatic && Helper.IsClosing) throw new OperationCanceledException("Instagram is closing.");
-            Helper.Reopen();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            var started = await Helper.LaunchAsync(Slot.Ids.Qualify("instagram:"), Slot.HelperEnvironment, cancellationToken);
-            lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
-            Adopt(started);
-            // The helper took time to start, and the server may have held this account (or the app closed it)
-            // meanwhile: a close that came then found no helper to close. Asked again now that there is one, and still
-            // under this lock, so a hold's close cannot be followed by a login. The helper is put down here without a
-            // word to the service.
-            if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
-            if (Helper.IsClosing) throw new OperationCanceledException("Instagram is closing.");
-            await Helper.GreetAsync(started, cancellationToken);
-            var helloMs = clock.ElapsedMilliseconds;
-            var signedIn = await started.CallAsync("login", login, cancellationToken);
-            startResumed = signedIn.ValueKind == JsonValueKind.Object && signedIn.TryGetProperty("resumed", out var resumed)
-                && resumed.ValueKind == JsonValueKind.True;
-            var loginMs = clock.ElapsedMilliseconds;
-            // Who the session belongs to, for Settings to show. The helper reads it from the viewer record it has just
-            // validated the account against, on a fresh login and on a resume alike, and it is deliberately absent from
-            // the counts frame pushed on every event — so this answer is the only place it arrives.
-            AccountName = InstagramAccount.Named(signedIn);
-            var session = await started.CallAsync("session", null, cancellationToken);
-            if (ValidateAccount is { } verified) await verified(session.GetProperty("accountKey").GetString(), cancellationToken);
-            identity = new InstagramIdentity(session.GetProperty("accountKey").GetString()
-                ?? throw new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is."), Slot.Ids);
-            if (previousAccount != identity.AccountKey) previous = [];
-            await SaveSessionAsync(started, session, "login");
-            await started.CallAsync("connect", null, cancellationToken);
-            var connectMs = clock.ElapsedMilliseconds;
-            // Every page, as a launch, a resume and a recovery always have: the poll after it reads the first page and
-            // counts its ten minutes to the next whole read from here.
-            chats = await ReadChatsAsync(started, false, "all", cancellationToken);
-            chatsReadAt = DateTimeOffset.UtcNow;
-            schedule.Swept();
-            var chatsMs = clock.ElapsedMilliseconds;
-            AdoptReads(chats, announce: true);
-            // What a new connection can already see is not news; only what arrives after it is.
-            considered = InstagramArrivals.Seed(chats);
-            await SaveChatsAsync();
-            // The session was saved before connecting, with the cursor it was started from. Connecting has moved it,
-            // and a resume from the old one replays everything since the last full sign-in or is refused outright.
-            await ResaveSessionAsync(started, "connected", cancellationToken);
-            // A helper that stopped while this finished is not a connection, whatever the calls above answered.
-            if (!ReferenceEquals(helper, started)) throw new IOException("Helper disconnected.");
-            refused = null;
-            // A session that couldn't be read before this one is no longer the account's word (Health).
-            SavedSessionProblem = null;
-            startRefused = null;
-            ReleaseHold();
-            connectedOnce = true;
-            // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
-            // say.
-            lock (reconnectGate) reconnectComing = false;
-            Helper.MarkReady(started);
-            WaitEnded("connected");
-            realtime.Writer.TryWrite(new(RealtimeKind.Connected, ReceivedAt: DateTimeOffset.UtcNow));
-            InstagramLog.Write($"instagram connect resumed={startResumed} hello_ms={helloMs} login_ms={loginMs - helloMs} " +
-                $"connect_ms={connectMs - loginMs} chats_ms={chatsMs - connectMs} total_ms={clock.ElapsedMilliseconds}");
-            _ = CountFirstMinuteAsync(started);
-            StartCatchUp(started, previous, chats);
+            connected = await Helper.AttemptAsync(new HelperAttempt<HelperConnection>(async (started, token) =>
+            {
+                helloMs = clock.ElapsedMilliseconds;
+                var signedIn = await started.CallAsync("login", login, token);
+                startResumed = signedIn.ValueKind == JsonValueKind.Object && signedIn.TryGetProperty("resumed", out var resumed)
+                    && resumed.ValueKind == JsonValueKind.True;
+                loginMs = clock.ElapsedMilliseconds;
+                // Who the session belongs to, for Settings to show. The helper reads it from the viewer record it has
+                // just validated the account against, on a fresh login and on a resume alike, and it is deliberately
+                // absent from the counts frame pushed on every event, so this answer is the only place it arrives.
+                AccountName = InstagramAccount.Named(signedIn);
+                var session = await started.CallAsync("session", null, token);
+                if (ValidateAccount is { } verified) await verified(session.GetProperty("accountKey").GetString(), token);
+                identity = new InstagramIdentity(session.GetProperty("accountKey").GetString()
+                    ?? throw new BackendException(BackendFailure.InvalidResponse, $"Instagram did not say which account this is."), Slot.Ids);
+                if (previousAccount != identity.AccountKey) previous = [];
+                await SaveSessionAsync(started, session, "login");
+                await started.CallAsync("connect", null, token);
+                connectMs = clock.ElapsedMilliseconds;
+                // Every page, as a launch, a resume and a recovery always have: the poll after it reads the first page
+                // and counts its ten minutes to the next whole read from here.
+                chats = await ReadChatsAsync(started, false, "all", token);
+                chatsReadAt = DateTimeOffset.UtcNow;
+                schedule.Swept();
+                chatsMs = clock.ElapsedMilliseconds;
+                AdoptReads(chats, announce: true);
+                // What a new connection can already see is not news; only what arrives after it is.
+                considered = InstagramArrivals.Seed(chats);
+                await SaveChatsAsync();
+                // The session was saved before connecting, with the cursor it was started from. Connecting has moved it,
+                // and a resume from the old one replays everything since the last full sign-in or is refused outright.
+                await ResaveSessionAsync(started, "connected", token);
+                return started;
+            })
+            {
+                Scope = Slot.Ids.Qualify("instagram:"),
+                Environment = Slot.HelperEnvironment,
+                Events = Events,
+                Automatic = automatic,
+                Close = CloseCoreAsync,
+                BeforeLaunch = async () =>
+                {
+                    startResumed = false;
+                    newestReads.Clear();
+                    // The list as the app last held it: saved at the end of the last run, or this run's before a helper
+                    // stopped. What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for
+                    // the same account. The launch connects before anything has asked for the list (the app draws its
+                    // own saved list), so the saved one is read here: assumed instead, a launch catches up on nothing
+                    // (`outcome=no_baseline`).
+                    if (!restored && !connectedOnce) await RestoreChatsAsync();
+                    previous = chats;
+                    previousAccount = identity?.AccountKey;
+                    lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
+                    clock.Restart();
+                },
+            }, cancellationToken);
         }
         catch (Exception failure)
         {
@@ -387,16 +360,22 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // A start somebody asked for, with nothing else to reconnect after it: whatever waited on it has its
             // answer. A restore or a recovery with tries left keeps waiting, and says how it ended when it gives up.
             if (!reconnectComing) WaitEnded("failed");
-            await CloseCoreAsync();
-            // Windows would not start the helper: a backend failure that names it, which the restore does not retry
-            // (InstagramConnectionFailure.Definitive) and Settings shows as it is. Only the number is logged.
-            if (HelperStartFailure.Code(failure) is { } start)
-            {
-                InstagramLog.Write($"instagram connect start_failed {HelperStartFailure.Fields(failure)}");
-                throw new HelperStartException(start);
-            }
             throw;
         }
+        refused = null;
+        // A session that couldn't be read before this one is no longer the account's word (Health).
+        SavedSessionProblem = null;
+        startRefused = null;
+        ReleaseHold();
+        connectedOnce = true;
+        // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to say.
+        lock (reconnectGate) reconnectComing = false;
+        WaitEnded("connected");
+        realtime.Writer.TryWrite(new(RealtimeKind.Connected, ReceivedAt: DateTimeOffset.UtcNow));
+        InstagramLog.Write($"instagram connect resumed={startResumed} hello_ms={helloMs} login_ms={loginMs - helloMs} " +
+            $"connect_ms={connectMs - loginMs} chats_ms={chatsMs - connectMs} total_ms={clock.ElapsedMilliseconds}");
+        _ = CountFirstMinuteAsync(connected);
+        StartCatchUp(connected, previous, chats);
         return Shown().Length;
     }
 
@@ -830,10 +809,12 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception) { return false; }
     }
 
+    // What the current helper says that this backend hears: its realtime state, and typing.
+    private HelperEvents Events => new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping);
+
     // Puts a started helper in place with its events. The checks put their stand-in helpers in place here too, so a
     // pipe that fails under them stops them as it stops a real one.
-    internal void Adopt(HelperConnection started) =>
-        Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping));
+    internal void Adopt(HelperConnection started) => Helper.Adopt(started, Events);
 
     // A helper that stops by itself takes every call after it down with it. Without recovery (HelperSlot.Recovery)
     // Instagram stays down, silently, until the next launch or a Reconnect by hand. Recovery starts again from the

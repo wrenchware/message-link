@@ -35,18 +35,24 @@ internal enum HelperClosing
 /// <summary>
 /// One service's helper as its backend holds it: which helper is current, the lock a connect holds while it replaces
 /// one, the state that helper is in (<see cref="HelperState"/>) and whether the service is being put down
-/// (<see cref="HelperClosing"/>), how a helper comes to be running (started with its scope, its events adopted,
-/// greeted), and a restart's seal-then-replace. It owns the rules the services' restarts share: the order a restart is
-/// refused in (<see cref="RefuseRestart"/>), the start lock a restart holds (<see cref="RestartHoldingAsync"/>), and the
-/// order an account's health is asked in (<see cref="Health"/>), and what happens when a helper stops by itself
-/// (<see cref="Recovery"/>). The backend supplies what only it knows: its own refusal steps, its restart, which reads
-/// its saved session and connects from it, its recovery's resume, and its account's facts.
+/// (<see cref="HelperClosing"/>), one connect attempt (<see cref="ConnectAsync{T}"/> and <see cref="AttemptAsync{T}"/>:
+/// the account gate, standing aside, the helper started with its scope, its events adopted and greeted, the backend's
+/// sign-in, then ready or closed), and a restart's seal-then-replace. It owns the rules the services' restarts share:
+/// the order a restart is refused in (<see cref="RefuseRestart"/>), the start lock a restart holds
+/// (<see cref="RestartHoldingAsync"/>), and the order an account's health is asked in (<see cref="Health"/>), and what
+/// happens when a helper stops by itself (<see cref="Recovery"/>). The backend supplies what only it knows: its sign-in
+/// steps and failure words, its own refusal steps, its restart, which reads its saved session and connects from it, its
+/// recovery's resume, and its account's facts.
 /// </summary>
 /// <remarks>
 /// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
 /// read from whichever helper is current. Each Voice account has a slot of its own (GoogleVoiceAccount).
 /// </remarks>
-internal sealed class HelperSlot(string name, string executable, int protocol, Func<Exception> outOfDate, string? arguments = null) : IHelperRestartTarget
+/// <param name="outOfDate">What a hello naming another protocol, or none, is refused with.</param>
+/// <param name="startFailed">What a start the system refused is said as, from its code (HelperStartFailure) and the fields
+/// a log line names it by; the backend writes its own line.</param>
+internal sealed class HelperSlot(string name, string executable, int protocol, Func<Exception> outOfDate, Func<string, string, Exception> startFailed,
+    string? arguments = null) : IHelperRestartTarget
 {
     // The refusals every service gives in these words (HelperRestarts.Describe words them for a person).
     public const string NotSignedIn = "not_signed_in";
@@ -177,18 +183,105 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public bool Entered => startLock.CurrentCount == 0;
 
     /// <summary>
-    /// Starts a helper with the connection scope it serves, adopts it as the current one with its events, and greets
-    /// it. A hello that names another protocol, or none, is refused in the service's words before anything else is
-    /// asked of it, and the helper stays current for the caller's cleanup to close. A backend with checks of its own
-    /// between the adoption and the hello makes the three steps itself.
+    /// The server's gate on this account (ProviderAccounts): false once the account it serves is removed. Null lets it.
+    /// Every connect asks it under the start lock, before its helper starts and again once it has, so a removal that
+    /// closed the helper while it started is not followed by a sign-in.
     /// </summary>
-    public async Task<HelperConnection> StartAsync(string? scope, IReadOnlyDictionary<string, string>? environment, HelperEvents events,
+    public Func<bool>? MayStart { get; set; }
+
+    private void RefuseMovedAway()
+    {
+        if (MayStart?.Invoke() == false) throw new InvalidOperationException("account_moved_away");
+    }
+
+    /// <summary>
+    /// A connect under the start lock. The account gate is asked first. An <paramref name="automatic"/> connect (the
+    /// launch restore, a recovery's attempt) then stands aside: <see cref="HelperEntry.Closing"/> while the service is
+    /// being put down, since it never undoes a close somebody asked for, and <see cref="HelperEntry.StoodAside"/> when
+    /// another start's helper is in place, since replacing it would cut off a send begun on it and sign the account in
+    /// a second time. For a recovery that is a helper put in place since the stop it recovers
+    /// (<see cref="HelperRecoveryAttempt.Superseded"/>); for the launch restore, any. Both are asked here because
+    /// whoever held the lock first may have put its helper in place after the caller last looked. Otherwise
+    /// <paramref name="locked"/> runs under the lock: the backend reads what it signs in with and makes its
+    /// <see cref="AttemptAsync{T}"/>.
+    /// </summary>
+    public async Task<HelperConnect<T>> ConnectAsync<T>(bool automatic, HelperRecoveryAttempt? recovery, Func<Task<T>> locked,
         CancellationToken cancellationToken)
     {
-        var started = await LaunchAsync(scope, environment, cancellationToken);
-        Adopt(started, events);
-        await GreetAsync(started, cancellationToken);
-        return started;
+        await EnterAsync(cancellationToken);
+        try
+        {
+            RefuseMovedAway();
+            if (automatic && IsClosing) return new(HelperEntry.Closing, default);
+            if (automatic && (recovery is { } attempt ? attempt.Superseded : current is not null)) return new(HelperEntry.StoodAside, default);
+            return new(HelperEntry.Entered, await locked());
+        }
+        finally { Leave(); }
+    }
+
+    /// <summary>
+    /// One connect attempt, made under the start lock (a <see cref="ConnectAsync{T}"/>'s, or a restart's), in the order
+    /// every service shares. A helper missing from the install is refused before anything changes. Then the account
+    /// gate; the current helper let go (<see cref="HelperAttempt{T}.Close"/>); a close somebody asked for wins over an
+    /// automatic attempt, and a start somebody asked for opens it again, but never once closed for good. The helper is
+    /// started, adopted and greeted, with the gate and the close asked again once it has started, since either may have
+    /// come while it started and found no helper to close. The backend's sign-in steps follow
+    /// (<see cref="HelperAttempt{T}.SignIn"/>), and the helper is ready only if it is still the current one and nothing
+    /// closed the service meanwhile: a helper that stopped during the sign-in is no connection, whatever its calls
+    /// answered. When the attempt fails, the helper it let in is closed, and a start the system refused is said in the
+    /// service's words.
+    /// </summary>
+    public async Task<T> AttemptAsync<T>(HelperAttempt<T> attempt, CancellationToken cancellationToken)
+    {
+        if (!Installed) throw startFailed(HelperStartFailure.Missing, $"reason={HelperStartFailure.Missing} win32=none");
+        var close = attempt.Close ?? CloseCurrentAsync;
+        HelperConnection? started = null;
+        var stopped = false;
+        try
+        {
+            RefuseMovedAway();
+            await close();
+            if (attempt.Automatic ? IsClosing : !Reopen()) throw new OperationCanceledException("The helper is closing.");
+            if (attempt.BeforeLaunch is { } beforeLaunch) await beforeLaunch();
+            started = await LaunchAsync(attempt.Scope, attempt.Environment, cancellationToken);
+            // Heard before anything is asked of it. A service that holds a stopped helper
+            // (HelperRecoveryPolicy.HoldsStopped) keeps it current, so being current alone does not say it still runs.
+            started.Disconnected += () => Volatile.Write(ref stopped, true);
+            Adopt(started, attempt.Events);
+            RefuseMovedAway();
+            StillOpen(started);
+            await GreetAsync(started, cancellationToken);
+            var signedIn = await attempt.SignIn(started, cancellationToken);
+            lock (sync)
+            {
+                if (Volatile.Read(ref stopped) || !ReferenceEquals(current, started)) throw new IOException("Helper disconnected.");
+                if (closing != HelperClosing.Open) throw new OperationCanceledException("The helper is closing.");
+                MarkReady(started);
+            }
+            return signedIn;
+        }
+        catch (Exception failure)
+        {
+            // Only the attempt's own helper, or the one it was replacing when it failed before starting another: one
+            // that stopped or was let go meanwhile has been closed by whoever let it go.
+            if (started is null || IsCurrent(started))
+                try { await close(); } catch (Exception) { }
+            if (HelperStartFailure.Code(failure) is { } code) throw startFailed(code, HelperStartFailure.Fields(failure));
+            throw;
+        }
+    }
+
+    /// <summary>Throws when the service is being put down or <paramref name="started"/> is no longer the current helper:
+    /// a sign-in step's check that it still has a helper to sign in.</summary>
+    public void StillOpen(HelperConnection started)
+    {
+        if (IsClosing || !IsCurrent(started)) throw new OperationCanceledException("The helper is closing.");
+    }
+
+    // An attempt's letting go of the current helper when its backend has nothing of its own to do around it.
+    private async Task CloseCurrentAsync()
+    {
+        if (Release() is { } released) await released.DisposeAsync();
     }
 
     /// <summary>
@@ -242,7 +335,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
 
     /// <summary>The helper's hello. One that names another protocol, or none, is refused in the service's
     /// words.</summary>
-    public async Task GreetAsync(HelperConnection helper, CancellationToken cancellationToken)
+    private async Task GreetAsync(HelperConnection helper, CancellationToken cancellationToken)
     {
         var hello = await helper.CallAsync("hello", null, cancellationToken);
         if (hello.ValueKind != JsonValueKind.Object || !hello.TryGetProperty("protocol", out var spoken)
@@ -410,6 +503,31 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// (HelperConnection.OwnMutationMark).</summary>
     public string? Mark => current?.OwnMutationMark;
     public Task<string?> RestartAsync(bool force, string? through = null) => restart(force, through);
+}
+
+/// <summary>How far a <see cref="HelperSlot.ConnectAsync{T}"/> got: its locked part ran, or it stood aside for another
+/// start's helper or for a close.</summary>
+internal enum HelperEntry { Entered, StoodAside, Closing }
+
+/// <summary>A <see cref="HelperSlot.ConnectAsync{T}"/>'s answer: what its locked part returned, when it ran.</summary>
+internal readonly record struct HelperConnect<T>(HelperEntry Entry, T? Value);
+
+/// <summary>
+/// One connect attempt's own parts (<see cref="HelperSlot.AttemptAsync{T}"/>): the backend's sign-in steps on the
+/// started helper (login, session, save, connect, the first list read) and what they return; the connection scope and
+/// environment it starts with and the events it hears; whether it is automatic (a launch restore, a recovery, a
+/// restart), which never opens a close somebody asked for; the backend's own letting go of the current helper, before
+/// the start and when the attempt fails (null: let go and closed); and what the backend resets once the old helper is
+/// gone and before the new one starts.
+/// </summary>
+internal sealed record HelperAttempt<T>(Func<HelperConnection, CancellationToken, Task<T>> SignIn)
+{
+    public string? Scope { get; init; }
+    public IReadOnlyDictionary<string, string>? Environment { get; init; }
+    public HelperEvents Events { get; init; }
+    public bool Automatic { get; init; }
+    public Func<Task>? Close { get; init; }
+    public Func<Task>? BeforeLaunch { get; init; }
 }
 
 /// <summary>What a backend hears from its current helper: its events, with the helper they came from, only while it is

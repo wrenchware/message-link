@@ -427,11 +427,11 @@ internal static class MlinkSessionChecks
         new(id, "messenger:me", title, "Messenger", "single", activity, 0, false, false, false, false, null, preview, [], null, null, ChatCapabilities.Unknown,
             [new("me", "Me", IsSelf: true), new("them", title)], 2);
 
+    // The harness's server (HarnessServer) over the made-up provider, which also stands in for its whole history: the
+    // checks hold the terminal to a server whose history answers what they set.
     internal sealed class Host : IDisposable
     {
-        private readonly string folder = Path.Combine(Path.GetTempPath(), "mlink-host-" + Guid.NewGuid().ToString("N"));
-        private readonly ProtocolServices services;
-        private readonly List<IFrameChannel> open = [];
+        private readonly HarnessServer server;
 
         /// <param name="initial">The state the server publishes first; <see cref="State"/> when none is given.</param>
         /// <param name="serve">What serves state.* in place of the store itself, given the store (MlinkFixtureChecks
@@ -439,20 +439,23 @@ internal static class MlinkSessionChecks
         public Host(ServerState? initial = null, Func<SharedStateStore, ISharedState>? serve = null)
         {
             Current = initial ?? State;
-            Directory.CreateDirectory(folder);
-            Log = new EventLog(new Idle());
-            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new Scrambling(), _ => { });
-            Store.Attach(change => Log.AppendShared(change), _ => Task.FromResult<string?>(Profile));
-            Publisher = new StatePublisher(Log, () => Current, TimeSpan.FromHours(1));
-            Publisher.Start();
-            services = new ProtocolServices(Chats: Provider, Sender: Provider, Peek: Provider, ReadState: Provider, Settings: Provider, Deletion: Provider, Events: Log,
-                State: Publisher, SharedState: serve?.Invoke(Store) ?? Store, Snoozes: SharedChatSnoozes.Over(Store, new NoSnoozes()), Diagnostics: Provider, Logs: Provider, WholeHistory: Provider, Actions: Provider, Mutations: Provider);
+            server = new HarnessServer(new HarnessServerOptions
+            {
+                Provider = Provider, State = () => Current,
+                Ports = new(ReadState: Provider, Settings: Provider, Deletion: Provider, Diagnostics: Provider, Logs: Provider),
+            });
+            ISharedState? serving = null;
+            server.Serve = services => services with
+            {
+                WholeHistory = Provider,
+                SharedState = serve is null ? services.SharedState : serving ??= serve(server.Store), Snoozes = SharedChatSnoozes.Over(server.Store, new NoSnoozes()),
+            };
         }
 
         public Provider Provider { get; } = new();
-        public EventLog Log { get; }
-        public SharedStateStore Store { get; }
-        public StatePublisher Publisher { get; }
+        public EventLog Log => server.Log;
+        public SharedStateStore Store => server.Store;
+        public StatePublisher Publisher => server.Server.StatePublisher;
 
         // Messenger connected with its helper running; Instagram set up and offline; Google not set up.
         public static ServerState State { get; } = new(
@@ -467,20 +470,9 @@ internal static class MlinkSessionChecks
 
         /// <summary>Every connection to this server ends at once, as a network that drops does; the clients connect
         /// again by themselves.</summary>
-        public void Drop()
-        {
-            IFrameChannel[] all;
-            lock (open) { all = [.. open]; open.Clear(); }
-            foreach (var channel in all) channel.Close();
-        }
+        public void Drop() => server.Sever();
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
-        {
-            var (client, server) = LoopbackChannel.CreatePair();
-            _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, _ => { }).Start();
-            lock (open) open.Add(client);
-            return Task.FromResult(client);
-        }
+        public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => server.Connect(cancellationToken);
 
         /// <summary>A connection as mlink's connector hands one over: a client of its own, and the server's state
         /// already in hand.</summary>
@@ -497,14 +489,7 @@ internal static class MlinkSessionChecks
 
         public async Task<IReadOnlyList<SharedRow>> RowsAsync() => (await Store.SyncAsync(new StateSyncParams())).Rows;
 
-        public void Dispose()
-        {
-            lock (open) foreach (var channel in open) channel.Close();
-            Publisher.Dispose();
-            Log.Dispose();
-            SqliteConnection.ClearAllPools();
-            try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
-        }
+        public void Dispose() => server.Dispose();
     }
 
     // The provider behind the server, made up: two conversations, and a count of everything asked of it.
@@ -676,11 +661,6 @@ internal static class MlinkSessionChecks
         }
         public Task<HistoryVerifyResult> VerifyAsync(HistoryVerifyParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryVerifyResult([]));
         public Task<HistoryMirrorResult> MirrorAsync(HistoryMirrorParams request, CancellationToken cancellationToken = default) => Task.FromResult(new HistoryMirrorResult(false, []));
-    }
-
-    private sealed class Idle : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     private sealed class NoSnoozes : IChatSnoozes, IChatSnoozeFiles

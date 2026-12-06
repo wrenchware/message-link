@@ -228,7 +228,8 @@ internal static class SuiteCatalogue
         OverPipe(ProtocolTransportChecks.RunAsync, 1.7, throughSeams: true),
         OverPipe(ProtocolMutationChecks.RunAsync, 2.7, throughSeams: true),
         OverPipe(ProtocolReadingChecks.RunAsync, 1.3, throughSeams: true),
-        // The shared state over its transports: every client of the harness's server connects over the wire.
+        // The shared state and the incoming unarchive over the transports: every client of the harness's server
+        // connects over the wire.
         OverPipe(ProtocolSharedStateChecks.RunAsync, 3.0),
         OverPipe(ProtocolSharedPreferenceChecks.RunAsync, 1.4),
         OverPipe(ProtocolSharedListChecks.RunAsync, 3.5),
@@ -239,6 +240,7 @@ internal static class SuiteCatalogue
         OverPipe(SharedRowConvergenceChecks.RunAsync, 1.7),
         OverPipe(SharedRowWireChecks.RunAsync, 0.2),
         OverPipe(PrivateStateFileChecks.RunAsync, 2.4),
+        OverPipe(ServerUnarchiveChecks.RunAsync, 0.7),
         Of(DoorAdmissionChecks.Run, 0.1),
         Of(ProtocolNetworkChecks.RunAsync, 5.7),
         OverNetwork(ProtocolTransportChecks.RunAsync, 1.8),
@@ -268,6 +270,7 @@ internal static class SuiteCatalogue
         OverNetwork(SharedRowConvergenceChecks.RunAsync, 1.7),
         OverNetwork(SharedRowWireChecks.RunAsync, 0.2),
         OverNetwork(PrivateStateFileChecks.RunAsync, 2.4),
+        OverNetwork(ServerUnarchiveChecks.RunAsync, 0.7),
         Of(TailnetDoorChecks.RunAsync, 3.2),
         Of(ServerRouteChecks.RunAsync, 3.7),
         Of(PcTailnetChecks.RunAsync, 1.5),

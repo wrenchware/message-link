@@ -10,9 +10,9 @@ using MessageLink.Protocol;
 
 // In the client modes a server returns an archived group conversation to the inbox when a message arrives, once for all
 // its clients, and each client returns the rest (its merges, and one-to-one conversations through chats.set). The
-// server is a real event log, roster and journal over a fake provider, with real dispatchers and ProtocolClients for
-// its clients, each composed as App.Protocol.cs composes a client of a server (or, for an older client, as the app
-// before protocol 4). Nothing touches a provider, an account or the person's data.
+// server is the harness's (HarnessServer) over a fake provider, with ProtocolClients for its clients, each composed as
+// App.Protocol.cs composes a client of a server (or, for an older client, as the app before protocol 4). Nothing touches
+// a provider, an account or the person's data.
 internal static class ServerUnarchiveChecks
 {
     private const string LocalKey = "google-direct:synthetic-device";
@@ -134,7 +134,9 @@ internal static class ServerUnarchiveChecks
     {
         private Func<RealtimeEvent, CancellationToken, Task>? receive;
         private CancellationToken token;
-        public readonly TaskCompletionSource Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource Started { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        /// <summary>Another run of the server comes: Started waits for it.</summary>
+        public void Rearm() => Started = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
         {
             this.receive = receive; token = cancellationToken;
@@ -180,42 +182,42 @@ internal static class ServerUnarchiveChecks
 
     private sealed class Host : IDisposable
     {
+        private readonly HarnessServer server;
+        private readonly int ownSubscribers;
         public Provider Provider { get; }
         public Feed Feed { get; } = new();
         public List<string> Lines { get; } = [];
-        public OperationJournal Journal { get; }
-        public EventLog Log { get; }
+        public OperationJournal Journal => server.Journal;
+        public EventLog Log => server.Log;
+        /// <summary>The incoming unarchive's watermarks.</summary>
         public MemoryState State { get; }
-        /// <param name="merges">The server's shared state, whose merges row it reads and returns an archived merge in, as
-        /// every server's assembly gives it (ProtocolServer.Compose); without one there are no merges.</param>
-        public Host(Provider provider, MemoryState? state = null, SharedStateStore? merges = null)
+        /// <summary>The server's shared state, whose merges row it reads and returns an archived merge in.</summary>
+        public SharedStateStore Store => server.Store;
+
+        public Host(Provider provider, MemoryState? state = null)
         {
             Provider = provider;
             State = state ?? new MemoryState();
-            Journal = new OperationJournal(log: Add);
-            // As every server's assembly has it (ProtocolServer.Compose): the incoming unarchive in the log's source,
-            // asking through the server's one journal.
-            var options = new ServerUnarchive(new PrivateState(State, new Tokens()),
-                Merges: merges is null ? null : new SharedMergeMembership(merges), ArchivesHere: merges is null ? null : new SharedArchivesHere(merges));
-            Log = new EventLog(ServerIncomingUnarchive.Over(Feed, provider, provider, Journal, options, Add));
-            // The state a client reads before any event, saying what a server's would.
-            Log.AppendState(new ServerState([], new(false, false, false, MessengerEncryption.Unknown), new(false, false, null, null),
-                new(false, false, false, false, null, null, false), [], [], new ServerLimits(UnarchivesChats: true),
-                new TypingState(), new AccountRevisions()));
+            server = new HarnessServer(new HarnessServerOptions { Provider = provider, Feed = Feed, UnarchiveRows = State, Log = Add });
+            ownSubscribers = server.Log.SubscriberCount;
         }
+
+        /// <summary>The clients subscribed to the server's events, beside the server's own parts.</summary>
+        public int Subscribers => Log.SubscriberCount - ownSubscribers;
 
         public void Add(string line) { lock (Lines) Lines.Add(line); }
         public int Count(string pattern) { lock (Lines) return Lines.Count(line => Regex.IsMatch(line, pattern)); }
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
+        /// <summary>The server started again over the same files and watermarks.</summary>
+        public void Restart()
         {
-            var (client, server) = LoopbackChannel.CreatePair();
-            var services = new ProtocolServices(Events: Log, Settings: Provider, Sender: Provider, Chats: Provider);
-            _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, Add, Journal) .Start();
-            return Task.FromResult(client);
+            Feed.Rearm();
+            server.Restart();
         }
 
-        public void Dispose() => Log.Dispose();
+        public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => server.Connect(cancellationToken);
+
+        public void Dispose() => server.Dispose();
     }
 
     // A client of a server as App.xaml.cs composes one: it hears the server's events and judges their notifications, and
@@ -275,7 +277,7 @@ internal static class ServerUnarchiveChecks
     private static async Task<Host> StartAsync(Host host, params Client[] clients)
     {
         await Within(host.Feed.Started.Task);
-        await Until(() => host.Log.SubscriberCount == clients.Length, "every client to subscribe");
+        await Until(() => host.Subscribers == clients.Length, "every client to subscribe");
         return host;
     }
 
@@ -333,22 +335,18 @@ internal static class ServerUnarchiveChecks
     private static async Task TwoClientsOneToOneAsync()
     {
         // An archived one-to-one conversation is the server's to return as a group is, once for both clients, which ask
-        // nothing themselves; a server with no merges to read takes it too, since none can hold it.
-        foreach (var withMerges in new[] { true, false })
-        {
-            var provider = new Provider();
-            provider.Add("messenger:one", "single", archived: true);
-            using var shared = new SharedMerges();
-            using var host = new Host(provider, merges: withMerges ? shared.Store : null);
-            using var a = new Client(host);
-            using var b = new Client(host);
-            await StartAsync(host, a, b);
-            await ArriveAsync(host, "messenger:one", readers: 1);
-            await Until(() => a.Heard(RealtimeKind.ChatChanged, "messenger:one") && b.Heard(RealtimeKind.ChatChanged, "messenger:one"), "both clients to hear it returned");
-            Check(provider.Mutations == 1 && !provider.Chats["messenger:one"].IsArchived, $"{provider.Mutations} unarchives reached the provider");
-            Check(host.Count("^incoming unarchive via=host outcome=done archived=false$") == 1 && host.State.Count("incoming-unarchive:") == 1, "the host did not take it");
-        }
-        Console.WriteLine("PASS Host unarchive: an archived one-to-one conversation is returned once by the host, with or without merges to read, and both clients hear it");
+        // nothing themselves, when no merge holds it.
+        var provider = new Provider();
+        provider.Add("messenger:one", "single", archived: true);
+        using var host = new Host(provider);
+        using var a = new Client(host);
+        using var b = new Client(host);
+        await StartAsync(host, a, b);
+        await ArriveAsync(host, "messenger:one", readers: 1);
+        await Until(() => a.Heard(RealtimeKind.ChatChanged, "messenger:one") && b.Heard(RealtimeKind.ChatChanged, "messenger:one"), "both clients to hear it returned");
+        Check(provider.Mutations == 1 && !provider.Chats["messenger:one"].IsArchived, $"{provider.Mutations} unarchives reached the provider");
+        Check(host.Count("^incoming unarchive via=host outcome=done archived=false$") == 1 && host.State.Count("incoming-unarchive:") == 1, "the host did not take it");
+        Console.WriteLine("PASS Host unarchive: an archived one-to-one conversation no merge holds is returned once by the host, and both clients hear it");
     }
 
     private static async Task UnnamedArrivalAsync()
@@ -372,19 +370,11 @@ internal static class ServerUnarchiveChecks
         Console.WriteLine("PASS Host unarchive: an arrival whose event names no usable message is not asked for, and is counted");
     }
 
-    // A server's shared state holding the clients' merges, in a folder of its own.
-    private sealed class SharedMerges : IDisposable
+    // The server's shared state as its clients write their merges and preferences in it.
+    private sealed class SharedMerges(Host host)
     {
-        private readonly string folder = Path.Combine(Path.GetTempPath(), "messages-unarchive-" + Guid.NewGuid().ToString("N"));
         private static readonly string Profile = NotificationIdentity.ProfileOf(LocalKey)!;
-        public SharedStateStore Store { get; }
-
-        public SharedMerges()
-        {
-            Directory.CreateDirectory(folder);
-            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new ProtocolTransportChecks.ClientProtector());
-            Store.Attach(null, _ => Task.FromResult<string?>(Profile));
-        }
+        private SharedStateStore Store => host.Store;
 
         // The row a client's MergedConversations writes, as it writes it.
         public Task MergeAsync(params ChatSummary[] members) => MergeAsync(false, members);
@@ -405,12 +395,6 @@ internal static class ServerUnarchiveChecks
                 new LocalChatPreferenceStore.Entry(1, true, At: at?.ToUnixTimeMilliseconds()), LocalChatPreferenceStore.Writing))]));
         public async Task<bool> PreferredAsync(string chatId, string setting) =>
             (await Store.GetAsync(new StateGetParams([PreferenceKey(chatId, setting)]))).Rows.SingleOrDefault() is { Deleted: false, Value: not null };
-
-        public void Dispose()
-        {
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            try { Directory.Delete(folder, true); } catch (IOException) { }
-        }
     }
 
     private static async Task ArchivedMergeWithNoClientAsync()
@@ -421,11 +405,10 @@ internal static class ServerUnarchiveChecks
         var provider = new Provider();
         var one = provider.Add("messenger:one", "single", archived: false);
         var other = provider.Add("messenger:other", "single", archived: false);
-        using var shared = new SharedMerges();
+        using var host = new Host(provider);
+        var shared = new SharedMerges(host);
         await shared.MergeAsync(archived: true, one, other);
-        using var host = new Host(provider, merges: shared.Store);
-        // As a server runs its log, with nobody connected.
-        host.Log.Start();
+        // The server runs its log with nobody connected.
         await Within(host.Feed.Started.Task);
         await ArriveAsync(host, "messenger:one", readers: 1);
         await Until(() => shared.MergeNowAsync().Result is { Archived: false }, "the server to return the merge");
@@ -445,12 +428,11 @@ internal static class ServerUnarchiveChecks
         // the conversation leaves it in the inbox, and a later archive by the person is never undone.
         var provider = new Provider();
         var chat = provider.Add("instagram:account:one", "single", archived: false);
-        using var shared = new SharedMerges();
+        using var host = new Host(provider);
+        var shared = new SharedMerges(host);
         await shared.PreferAsync(chat.Id, "Archived", provider.At.AddMinutes(-5));
         await shared.PreferAsync(chat.Id, "Pinned");
-        using (var host = new Host(provider, merges: shared.Store))
         {
-            host.Log.Start();
             await Within(host.Feed.Started.Task);
             await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
             await ArriveAsync(host, chat.Id, readers: 1);
@@ -467,9 +449,9 @@ internal static class ServerUnarchiveChecks
             Check(await shared.PreferredAsync(chat.Id, "Archived"), "a replayed arrival lifted the archive again");
         }
         // Nor after a restart that forgot the watermark: the arrival is older than the archive, so the archive stays.
-        using (var host = new Host(provider, merges: shared.Store))
+        host.State.Clear("incoming-unarchive:");
+        host.Restart();
         {
-            host.Log.Start();
             await Within(host.Feed.Started.Task);
             await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
             await ArriveAsync(host, chat.Id, readers: 1);
@@ -478,9 +460,8 @@ internal static class ServerUnarchiveChecks
         }
         // A conversation not archived here resolves no message, so its service is asked nothing for it.
         var open = provider.Add("instagram:account:two", "single", archived: false);
-        using (var host = new Host(provider, merges: shared.Store))
+        host.Restart();
         {
-            host.Log.Start();
             await Within(host.Feed.Started.Task);
             await host.Feed.Emit(Connected(provider.At) with { Scope = "instagram:" });
             await ArriveAsync(host, open.Id, readers: 1);
@@ -496,11 +477,10 @@ internal static class ServerUnarchiveChecks
         var provider = new Provider();
         var one = provider.Add("messenger:one", "single", archived: false);
         var other = provider.Add("messenger:other", "single", archived: false);
-        using (var shared = new SharedMerges())
         {
+            using var host = new Host(provider);
+            var shared = new SharedMerges(host);
             await shared.MergeAsync(archived: false, one, other);
-            using var host = new Host(provider, merges: shared.Store);
-            host.Log.Start();
             await Within(host.Feed.Started.Task);
             await ArriveAsync(host, "messenger:one", readers: 1);
             Check(!provider.Resolved.Contains("messenger:one") && provider.Mutations == 0, "a message was resolved for a merge with nothing to change");
@@ -515,11 +495,9 @@ internal static class ServerUnarchiveChecks
         var groups = new Provider();
         groups.Add("messenger:group", "group", archived: true);
         groups.Add("messenger:alone", "single", archived: true);
-        using (var shared = new SharedMerges())
         {
-            await shared.Write("not merges");
-            using var host = new Host(groups, merges: shared.Store);
-            host.Log.Start();
+            using var host = new Host(groups);
+            await new SharedMerges(host).Write("not merges");
             await Within(host.Feed.Started.Task);
             await ArriveAsync(host, "messenger:group", readers: 1);
             await host.Feed.Emit(Arrival("messenger:alone"));

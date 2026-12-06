@@ -128,30 +128,22 @@ internal static class ServerViewFixtureChecks
 
     // ---- A server whose version, shared state and connections the check decides ----
 
-    private sealed class Idle : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
-    }
-
+    // The harness's server, whose version, shared state and connections the check decides: state.* is served through
+    // this, which can hold a sync.
     private sealed class ViewServer : ISharedState, IDisposable
     {
-        private readonly List<IFrameChannel> open = [];
+        private readonly HarnessServer host = new();
         private TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public Folder Folder { get; } = new();
-        public EventLog Log { get; } = new(new Idle());
-        public SharedStateStore Store { get; }
-        public volatile int Highest = ProtocolVersion.Current;
+        public SharedStateStore Store => host.Store;
+        public int Highest { get => host.Highest; set => host.Highest = value; }
         public volatile Serving Serving = Serving.Store;
-        public volatile bool Allowed = true;
+        public bool Allowed { get => !host.Down; set => host.Down = !value; }
         // The next sync waits until Release; Holding is set once it is waiting.
         public volatile bool Hold;
         public TaskCompletionSource Holding { get; private set; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ViewServer()
-        {
-            Store = new SharedStateStore(Path.Combine(Folder.Path, SharedStateStore.FileName), new ClientProtector());
-            Store.Attach(change => Log.AppendShared(change), _ => Task.FromResult<string?>(Profile));
-        }
+        public ViewServer() => host.Serve = services => services with { SharedState = Serving == Serving.Store ? this : null };
 
         public void HoldNextSync()
         {
@@ -166,24 +158,9 @@ internal static class ServerViewFixtureChecks
             release.TrySetResult();
         }
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
-        {
-            if (!Allowed) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreatePair();
-            _ = new ProtocolDispatcher(server, new ProtocolServices(Events: Log, SharedState: Serving == Serving.Store ? this : null), "0.0.0-test", null, _ => { })
-                { HighestProtocol = Highest }.Start();
-            lock (open) open.Add(client);
-            return Task.FromResult(client);
-        }
+        public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => host.Connect(cancellationToken);
 
-        public void Sever()
-        {
-            lock (open)
-            {
-                foreach (var channel in open) channel.Close();
-                open.Clear();
-            }
-        }
+        public void Sever() => host.Sever();
 
         public async Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol = ProtocolVersion.Current, CancellationToken cancellationToken = default)
         {
@@ -204,8 +181,7 @@ internal static class ServerViewFixtureChecks
         public void Dispose()
         {
             Release();
-            Sever();
-            Log.Dispose();
+            host.Dispose();
             SqliteConnection.ClearAllPools();
             Folder.Dispose();
         }

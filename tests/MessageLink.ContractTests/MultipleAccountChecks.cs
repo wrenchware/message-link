@@ -22,21 +22,9 @@ internal static class MultipleAccountChecks
         var draftB = new AccountNamespace(new string('b', 32)).Qualify("messenger:same");
         Check(!DraftOwners.Partitioned(draftA) && DraftOwners.Partitioned("messenger:same"));
         Check(PrivateState.KeyOf(DraftOwners.FileUnder("sample", draftA, null), "draft", draftA) != PrivateState.KeyOf(DraftOwners.FileUnder("sample", draftB, null), "draft", draftB));
-        var root = Path.Combine(Path.GetTempPath(), "messages-accounts-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(root);
-        var protector = new StateImportChecks.Protector();
-        var slot = new ProviderAccountSlot(null, root);
-        var tokens = new GoogleSessionProfile(protector, slot);
-        var state = new SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector);
-        var disk = new MediaDiskCache(Path.Combine(root, "media.db"), protector);
-        using var google = new GoogleMessagesBackend(new GoogleArchive(new MessageArchive(Path.Combine(root, "archive.db"), protector)), tokens, new PrivateState(state, tokens), protector, slot);
-        await using var messenger = new MessengerBackend(protector, slot);
-        var presence = new Presence();
-        await using var instagram = new InstagramBackend(protector, presence, accountSlot: slot);
-        using var keeper = new GoogleSignInKeeper(google, new Browser(), tokens);
-        await using var idle = new TestKit.IdleBackends();
-        await using var pool = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, root);
-        await pool.LoadAsync();
+        await using var set = await AccountSet.OpenAsync();
+        var (root, protector, tokens, state, disk, google, messenger, presence, instagram, keeper, idle, pool) =
+            (set.Root, set.Protector, set.Tokens, set.State, set.Disk, set.Google, set.Messenger, set.Presence, set.Instagram, set.Keeper, set.Idle, set.Pool);
         Check(!pool.RequiresAccountProtocol);
         // The first account of each service is an entry like an added one, in the original slot, with no session and
         // nothing saved for it.
@@ -364,9 +352,6 @@ internal static class MultipleAccountChecks
         await Within(waiting);
         Console.WriteLine("PASS A restart of an added account is answered busy while its lifecycle is held, and holds the lock when it runs");
         await BackupAsync(root, protector, pool);
-        await NativeAuthenticationChecks.RunAsync();
-        await MultipleAccountProtocolChecks.RunAsync();
-        await MultipleAccountBackupChecks.RunAsync(root, protector, pool);
         var recoveryRoot = Path.Combine(root, "pending-recovery");
         var recoverable = new ProviderAccounts.Registration(new string('a', 32), "messenger", ProviderAccounts.Identity("messenger", "404"), Pending: true);
         var abandoned = new ProviderAccounts.Registration(new string('b', 32), "messenger", Pending: true);
@@ -732,6 +717,58 @@ internal static class MultipleAccountChecks
                 Dispose();
                 return ValueTask.CompletedTask;
             }
+        }
+    }
+
+    // The account set over the first account of each service, in a scratch folder: what MultipleAccountChecks and
+    // MultipleAccountBackupChecks each start from.
+    internal sealed class AccountSet : IAsyncDisposable
+    {
+        public required string Root { get; init; }
+        public required StateImportChecks.Protector Protector { get; init; }
+        public required GoogleSessionProfile Tokens { get; init; }
+        public required SqlitePrivateStateStore State { get; init; }
+        public required MediaDiskCache Disk { get; init; }
+        public required GoogleMessagesBackend Google { get; init; }
+        public required MessengerBackend Messenger { get; init; }
+        public required IAppPresence Presence { get; init; }
+        public required InstagramBackend Instagram { get; init; }
+        public required GoogleSignInKeeper Keeper { get; init; }
+        public required TestKit.IdleBackends Idle { get; init; }
+        public required ProviderAccounts Pool { get; init; }
+
+        public static async Task<AccountSet> OpenAsync()
+        {
+            var root = Path.Combine(Path.GetTempPath(), "messages-accounts-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+            var protector = new StateImportChecks.Protector();
+            var slot = new ProviderAccountSlot(null, root);
+            var tokens = new GoogleSessionProfile(protector, slot);
+            var state = new SqlitePrivateStateStore(Path.Combine(root, "state.db"), protector);
+            var disk = new MediaDiskCache(Path.Combine(root, "media.db"), protector);
+            var google = new GoogleMessagesBackend(new GoogleArchive(new MessageArchive(Path.Combine(root, "archive.db"), protector)), tokens, new PrivateState(state, tokens), protector, slot);
+            var messenger = new MessengerBackend(protector, slot);
+            var presence = new Presence();
+            var instagram = new InstagramBackend(protector, presence, accountSlot: slot);
+            var keeper = new GoogleSignInKeeper(google, new Browser(), tokens);
+            var pool = new ProviderAccounts(protector, presence, new Browser(), state, disk, google, new(google, tokens, disk), keeper, messenger, instagram, root);
+            var set = new AccountSet
+            {
+                Root = root, Protector = protector, Tokens = tokens, State = state, Disk = disk, Google = google, Messenger = messenger, Presence = presence,
+                Instagram = instagram, Keeper = keeper, Idle = new TestKit.IdleBackends(), Pool = pool,
+            };
+            await pool.LoadAsync();
+            return set;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await Pool.DisposeAsync();
+            await Idle.DisposeAsync();
+            Keeper.Dispose();
+            await Instagram.DisposeAsync();
+            await Messenger.DisposeAsync();
+            Google.Dispose();
         }
     }
 

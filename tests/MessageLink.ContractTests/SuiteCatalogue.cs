@@ -3,7 +3,19 @@ using System.Runtime.CompilerServices;
 /// <summary>One suite as a run knows it. <paramref name="Seconds"/>: what it took in a measured run, which the
 /// coordinator splits shards by. <paramref name="Alone"/>: it must have a shard process to itself.
 /// <paramref name="PicksOwnChecks"/>: `--only` may match its checks by their own names (StandaloneChecks).</summary>
-internal sealed record CatalogueEntry(string Name, Func<Task> Run, double Seconds, bool Alone = false, bool PicksOwnChecks = false);
+internal sealed record CatalogueEntry(string Name, Func<Task> Run, double Seconds, bool Alone = false, bool PicksOwnChecks = false)
+{
+    /// <summary>The type whose suite this entry runs.</summary>
+    public required Type Suite { get; init; }
+}
+
+/// <summary>A type named like a suite that is not one: a fixture other suites share, or checks run by hand only. Every
+/// other `*Checks` type is in the catalogue (SuiteCatalogue.Unlisted).</summary>
+[AttributeUsage(AttributeTargets.Class)]
+internal sealed class NotASuiteAttribute(string why) : Attribute
+{
+    public string Why { get; } = why;
+}
 
 // The one list of the suites a run runs, in the order a serial run takes them. A new suite goes here, with its time from
 // `--serial --times` (a guess will do until the next measurement); the times below are a serial run's on 16 cores.
@@ -12,12 +24,13 @@ internal sealed record CatalogueEntry(string Name, Func<Task> Run, double Second
 internal static class SuiteCatalogue
 {
     public static readonly IReadOnlyList<CatalogueEntry> All = [
-        new(nameof(StandaloneChecks), StandaloneChecks.RunAsync, 2.3, PicksOwnChecks: true),
+        new(nameof(StandaloneChecks), StandaloneChecks.RunAsync, 2.3, PicksOwnChecks: true) { Suite = typeof(StandaloneChecks) },
         Of(MessagingChecks.RunAsync, 4.0),
         Of(HelperConcurrencyChecks.RunAsync, 0.3),
         Of(HelperOutcomeChecks.RunAsync, 0.1),
         Of(LaunchWaitingChecks.RunAsync, 0.4),
         Of(SendingChecks.RunAsync, 0.5),
+        Of(PhotoBatchConfirmationChecks.RunAsync, 0.1),
         Of(SyncChecks.RunAsync, 5.7),
         Of(OptimizationChecks.RunAsync, 0.9),
         Of(ConversationOpenChecks.RunAsync, 0.1),
@@ -37,6 +50,7 @@ internal static class SuiteCatalogue
         Of(AttachmentChecks.RunAsync, 0.1),
         Of(MessageActionChecks.RunAsync, 0.1),
         Of(SearchChecks.RunAsync, 0.1),
+        Of(UniversalSearchChecks.RunAsync, 0.1),
         Of(SharedContentChecks.RunAsync, 0.1),
         Of(SharedLinkChecks.RunAsync, 0.1),
         Of(StartupConversationChecks.RunAsync, 0.1),
@@ -60,6 +74,8 @@ internal static class SuiteCatalogue
         Of(MessengerHistoryBackupChecks.RunAsync, 0.1),
         Of(BackupChecks.RunAsync, 1.5),
         Of(ChatFilterChecks.RunAsync, 0.1),
+        Of(PinnedDropChecks.Run, 0.1),
+        Of(RealizedRowsChecks.Run, 0.1),
         Of(LabelChecks.RunAsync, 0.1),
         Of(AccountIdentityChecks.RunAsync, 0.1),
         Of(ChatPreviewChecks.RunAsync, 0.1),
@@ -250,6 +266,7 @@ internal static class SuiteCatalogue
         Of(IncomingPhotoChecks.RunAsync, 0.2),
         Of(PictureWaitChecks.RunAsync, 2.1),
         Of(MediaTileChecks.RunAsync, 0.1),
+        Of(MediaTileRandomChecks.RunAsync, 0.5),
         Of(HelperRestartPictureChecks.RunAsync, 1.3),
         Of(VideoStillChecks.RunAsync, 0.5),
         Of(SessionEndChecks.RunAsync, 0.1),
@@ -283,6 +300,9 @@ internal static class SuiteCatalogue
         Of(BackupVerifyChecks.RunAsync, 0.1),
         Of(ServerBackupChecks.RunAsync, 11.6),
         Of(MultipleAccountChecks.RunAsync, 3.6),
+        Of(NativeAuthenticationChecks.RunAsync, 0.3),
+        Of(MultipleAccountProtocolChecks.RunAsync, 0.5),
+        Of(MultipleAccountBackupChecks.RunAsync, 1.0),
         Of(StorageUsageChecks.RunAsync, 5.1),
         Of(EndedAccountChecks.Run, 0.1),
         Of(SavedPhotoChecks.RunAsync, 0.7),
@@ -344,6 +364,7 @@ internal static class SuiteCatalogue
         Of(SavedScopeChecks.RunAsync, 0.1),
         Of(ServerLogChecks.RunAsync, 0.3),
         Of(ProtocolSupportWindowChecks.RunAsync, 0.5),
+        Of(ProtocolVisibilityChecks.RunAsync, 0.3),
         Of(ServerAdminChecks.RunAsync, 0.6),
         Of(ServerAdminReviewChecks.RunAsync, 0.1),
         Of(ServerPageChecks.RunAsync, 5.2),
@@ -404,25 +425,36 @@ internal static class SuiteCatalogue
     /// checks pick themselves).</summary>
     public static IReadOnlyList<CatalogueEntry> Chosen() => Only.Active ? [.. All.Where(entry => Only.Runs(entry.Name) || entry.PicksOwnChecks)] : All;
 
+    /// <summary>The `*Checks` types that are neither a suite in the catalogue nor marked <see cref="NotASuiteAttribute"/>: a
+    /// suite no run would reach.</summary>
+    public static IReadOnlyList<string> Unlisted()
+    {
+        var listed = All.Select(entry => entry.Suite).ToHashSet();
+        return [.. typeof(SuiteCatalogue).Assembly.GetTypes()
+            .Where(type => !type.IsNested && type.Name.EndsWith("Checks", StringComparison.Ordinal) && !listed.Contains(type)
+                && type.GetCustomAttributes(typeof(NotASuiteAttribute), false).Length == 0)
+            .Select(type => type.Name).Order(StringComparer.Ordinal)];
+    }
+
     public static CatalogueEntry Named(string name) =>
         ByName.TryGetValue(name, out var entry) ? entry : throw new ArgumentException("No suite in the catalogue is named " + name);
 
     private static CatalogueEntry Of(Func<Task> run, double seconds, bool alone = false, [CallerArgumentExpression(nameof(run))] string name = "") =>
-        new(Short(name), run, seconds, alone);
+        new(Short(name), run, seconds, alone) { Suite = run.Method.DeclaringType! };
 
     private static CatalogueEntry Of(Action run, double seconds, bool alone = false, [CallerArgumentExpression(nameof(run))] string name = "") =>
-        new(Short(name), () => { run(); return Task.CompletedTask; }, seconds, alone);
+        new(Short(name), () => { run(); return Task.CompletedTask; }, seconds, alone) { Suite = run.Method.DeclaringType! };
 
     private static CatalogueEntry OverPipe(Func<Task> run, double seconds, bool throughSeams = false, [CallerArgumentExpression(nameof(run))] string name = "")
     {
         var entry = Short(name) + (throughSeams ? " over a pipe through the client half" : " over a pipe");
-        return new(entry, () => ProtocolPipeChecks.OverPipeAsync(run, entry, throughSeams), seconds);
+        return new(entry, () => ProtocolPipeChecks.OverPipeAsync(run, entry, throughSeams), seconds) { Suite = run.Method.DeclaringType! };
     }
 
     private static CatalogueEntry OverNetwork(Func<Task> run, double seconds, [CallerArgumentExpression(nameof(run))] string name = "")
     {
         var entry = Short(name) + " over TCP+TLS";
-        return new(entry, () => ProtocolNetworkChecks.OverNetworkAsync(run, entry), seconds);
+        return new(entry, () => ProtocolNetworkChecks.OverNetworkAsync(run, entry), seconds) { Suite = run.Method.DeclaringType! };
     }
 
     // MessagingChecks.RunAsync reads MessagingChecks; WholeHistoryChecks.IndexAsync keeps its method.

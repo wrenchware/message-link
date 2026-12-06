@@ -7,7 +7,6 @@ internal static class SendingChecks
 {
     public static async Task RunAsync()
     {
-        await PhotoBatchConfirmationChecks.RunAsync();
         var count = 0;
         async Task Test(string name, Func<Task> action) { await action(); count++; Console.WriteLine("PASS " + name); }
         await Test("Authentication failure keeps the draft and explains renewal without sending", async () =>

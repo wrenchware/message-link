@@ -11,6 +11,7 @@ using static RemoteSignInChecks;
 
 // Helpers shared by suites that run a dispatcher over a loopback pair: a tap on what the host sent, a journal store
 // that keeps every write, a wire with peers, and a search of a folder for strings that must never be written to it.
+[NotASuite("Helpers for suites that run a dispatcher over a loopback pair.")]
 internal static class RemoteSignInProtocolChecks
 {
     internal sealed class SendTap(IFrameChannel inner) : IFrameChannel

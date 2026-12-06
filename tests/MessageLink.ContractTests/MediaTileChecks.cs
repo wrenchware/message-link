@@ -23,7 +23,6 @@ internal static class MediaTileChecks
             Check(took.Elapsed < Second, $"{check.Method.Name} took {took.ElapsedMilliseconds} ms");
         }
         await ListenersWeakAsync(ui);
-        await MediaTileRandomChecks.RunAsync(ui);
     }
 
     // Shown, asked once; nothing shows for a load under 300 ms, "Loading image" with a ring after, and the picture

@@ -50,7 +50,6 @@ internal static class SearchChecks
             Pass("Status leads with the count, and each result keeps the words that found it");
         }
         Console.WriteLine($"{passed} search checks passed.");
-        await UniversalSearchChecks.RunAsync();
         void Pass(string name) { passed++; Console.WriteLine("PASS Search: " + name); }
     }
     private static void Check(bool condition) { if (!condition) throw new Exception("Search assertion failed"); }

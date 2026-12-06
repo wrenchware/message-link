@@ -5,8 +5,6 @@ internal static class ChatFilterChecks
 {
     public static async Task RunAsync()
     {
-        PinnedDropChecks.Run();
-        RealizedRowsChecks.Run();
         using var model = new ChatListViewModel(Inbox());
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("b", "Google Messages", "Two", "connected", "b", "cloud"), new("c", "Voice", "Three", "connected", "v", "local")]);
         Check(model.Filters.Count == 5 && model.Filters[0].Label == "All services" &&

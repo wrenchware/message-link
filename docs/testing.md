@@ -35,7 +35,8 @@ the phone are held to the same cases.
 **How to run it.** The commands are in AGENTS.md, "Build and test".
 
 - A run splits `SuiteCatalogue.cs` into shard processes, about a third of the cores (`--shards <n>` sets it), each
-  with its own `%TEMP%` and data root, by the times in the catalogue. A new suite goes in that catalogue.
+  with its own `%TEMP%` and data root, by the times in the catalogue. A new suite goes in that catalogue, never inside another
+  suite: a run fails on a `*Checks` type that is neither listed nor marked `NotASuite`.
 - `--serial` runs everything in one process, for an ordering or load problem. Both modes count the same checks and
   print a `SUITE` line per suite. Refresh the catalogue's times from a `--serial --times` run when the shares drift
   apart.

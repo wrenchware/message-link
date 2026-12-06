@@ -11,6 +11,12 @@ internal static class StandaloneChecks
 {
     public static async Task RunAsync()
     {
+        await Test("Every suite is in the catalogue, so a run reaches it", () =>
+        {
+            var unlisted = SuiteCatalogue.Unlisted();
+            if (unlisted.Count > 0) throw new Exception("Not in SuiteCatalogue and not marked NotASuite: " + string.Join(", ", unlisted));
+            return Task.CompletedTask;
+        });
         await Test("The harness keeps to its own data root", () =>
         {
             var root = Path.GetFullPath(HarnessIsolation.DataRoot);

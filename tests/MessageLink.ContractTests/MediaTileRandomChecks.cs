@@ -13,8 +13,9 @@ internal static class MediaTileRandomChecks
 {
     private const int Steps = 300;
 
-    public static async Task RunAsync(UiThread ui)
+    public static async Task RunAsync()
     {
+        using var ui = new UiThread();
         var count = int.TryParse(Environment.GetEnvironmentVariable("MESSAGELINK_TILE_SEEDS"), out var seeds) && seeds > 0 ? seeds : 3;
         var first = int.TryParse(Environment.GetEnvironmentVariable("MESSAGELINK_TILE_FIRST"), out var from) ? from : 1;
         for (var seed = first; seed < first + count; seed++)

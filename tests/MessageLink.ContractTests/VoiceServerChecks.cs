@@ -16,8 +16,8 @@ using static RemoteSignInChecks;
 // accounts' profiles kept by the start's sweep. Everything runs against fakes (an X display that records, a Chrome that
 // is not started, a cookie store that says what it is told, SQLite fixtures with known plaintext, accounts that record
 // what they are handed); every cookie is synthetic and nothing reaches Google. What only a live server can show is
-// checked there. The protocol half (version 15, the flag, the refusal of the cookie hand-over) is
-// RemoteSignInProtocolChecks.VoiceAsync.
+// checked there. The host's half (the flag in its state, the refusal of the cookie hand-over) is WiringAsync
+// below.
 internal static class VoiceServerChecks
 {
     public static async Task RunAsync()

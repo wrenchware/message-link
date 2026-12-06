@@ -77,8 +77,6 @@ internal static class ProtocolSupportWindowChecks
         Policy();
         Detects();
         await OlderClientsAsync();
-        // What each version is served and sent, method by method, kind by kind and signal by signal.
-        await ProtocolVisibilityChecks.RunAsync();
     }
 
     // A params record with a member marked required, as a newer protocol might add one.

@@ -7,6 +7,7 @@ using MessageLink.Core.Services;
 // base address), MESSAGES_HERMES_LIVE_PROFILE (the test profile) and MESSAGES_HERMES_LIVE_KEY_FILE (a file holding its
 // key, read here and never printed). Hermes is not a contact, and the test profile exists for this. Never run against
 // another profile.
+[NotASuite("Run by hand only (--hermes-live), against a real test profile.")]
 internal static class HermesLiveChecks
 {
 

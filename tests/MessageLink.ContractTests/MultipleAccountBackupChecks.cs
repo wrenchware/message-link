@@ -7,7 +7,19 @@ using MessageLink.Server.Backup;
 
 internal static class MultipleAccountBackupChecks
 {
-    internal static async Task RunAsync(string root, IStateProtector protector, ProviderAccounts accounts)
+    public static async Task RunAsync()
+    {
+        await using var set = await MultipleAccountChecks.AccountSet.OpenAsync();
+        // Two added Messenger accounts beside the first, whose pages the backups below count.
+        foreach (var id in new[] { "202", "303" })
+        {
+            var added = await set.Pool.AddAsync("messenger");
+            await added.Messenger!.ValidateAccount!(ProviderAccounts.Identity("messenger", id), default);
+        }
+        await RunAsync(set.Root, set.Protector, set.Pool);
+    }
+
+    private static async Task RunAsync(string root, IStateProtector protector, ProviderAccounts accounts)
     {
         // Fixed v1 payload with the original manifest shape (no Accounts member), independent of today's writer. It
         // says the earlier format names, which are not read: refused as it is, as in an older format, and read for its
@@ -32,8 +44,6 @@ internal static class MultipleAccountBackupChecks
             old.Verify(default);
             Check(old.Manifest.Version == 1 && old.Manifest.Accounts is null && old.Manifest.MessengerPageCount == 1 && old.ReadMessengerPages().Count() == 1);
         }
-        var extra = await accounts.AddAsync("messenger");
-        await extra.Messenger!.ValidateAccount!(ProviderAccounts.Identity("messenger", "303"), default);
         var sources = accounts.Added.Where(a => a.Messenger is not null).ToDictionary(a => a.Registration.Key,
             a => new Exporter(a.Registration.Identity![..32]));
         var parent = new Exporter(new string('f', 32)) { Additional = sources.ToDictionary(p => p.Key, p => (IServerBackupMessenger)p.Value) };

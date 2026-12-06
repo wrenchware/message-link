@@ -1,8 +1,15 @@
 package com.wrenchware.messages.push
 
 import android.content.Context
+import com.wrenchware.messages.live.InboxCache
+import com.wrenchware.messages.live.OfflineInbox
+import com.wrenchware.messages.live.Remembered
 import com.wrenchware.messages.live.SavedServer
+import com.wrenchware.messages.protocol.ClientStateParams
 import com.wrenchware.messages.protocol.Connection
+import com.wrenchware.messages.protocol.Methods
+import com.wrenchware.messages.protocol.SharedKeys
+import com.wrenchware.messages.protocol.paramsOf
 import com.wrenchware.messages.tailnet.PhoneTailnet
 
 /**
@@ -16,11 +23,33 @@ internal suspend fun <T> withServer(context: Context, saved: SavedServer, call: 
     try { call(connection) } finally { connection.close() }
 }
 
-/** Opens a connection to the joined server, starting the phone's node first for one on the tailnet. The caller holds the node ([holdingTunnel]) and closes it. */
+/**
+ * Opens a connection to the joined server with the app closed, starting the phone's node first for one on the tailnet, already stated away ([openAway]).
+ * The caller holds the node ([holdingTunnel]) and closes it.
+ */
 internal suspend fun openServer(context: Context, saved: SavedServer): Connection {
     if (saved.address.tailnet) { PhoneTailnet.init(context); PhoneTailnet.start() }
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.1"
-    return saved.connect("$version-android")
+    return openAway({ saved.connect("$version-android") }, runCatching { InboxCache(context, saved).readHead() }.getOrNull())
+}
+
+/**
+ * A connection made with the app closed, which tells the server this phone is away (client.state) before any other call. One that has said nothing counts
+ * as in front (the server's DevicePresence), so while it is open no push would reach the phone, and a message announced again after it closes would stay
+ * quiet too. It also states the private-reading choice of [kept], every service where none is known, so it never loosens the server's choice. Closed
+ * again when the server does not take the statement.
+ */
+internal suspend fun openAway(connect: suspend () -> Connection, kept: Remembered?): Connection {
+    val connection = connect()
+    val inbox = kept?.let(::OfflineInbox)
+    val privateReading = SharedKeys.PrivateReadingWords.filter { inbox?.readsPrivately(it) ?: true }
+    try {
+        connection.call(Methods.ClientState, paramsOf(ClientStateParams(presence = false, busy = false, privateReading = privateReading, linkPreviews = true)))
+    } catch (e: Throwable) {
+        connection.close()
+        throw e
+    }
+    return connection
 }
 
 /**

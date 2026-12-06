@@ -762,7 +762,7 @@ class LiveInboxTest {
         } finally { sending.close() }
         say("Dad A whole-text push wakes the phone")
         delay(500)
-        val connection = saved.connect("0.1-test")
+        val connection = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             val before = connection.call(com.wrenchware.messages.protocol.Methods.ChatsGet,
                 com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.ChatIdParams("google-direct:dad")),
@@ -797,7 +797,7 @@ class LiveInboxTest {
         val target = pushTarget(inbox, memory)
         say("Dad Arrived while the activity was stopped")
         delay(500)
-        val connection = saved.connect("0.1-test")
+        val connection = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             com.wrenchware.messages.push.PushRefresh.read(connection, memory.readHead(), target.feedSince(null),
                 take = { result, from, done -> assertTrue(target.take(result, from, done)) })
@@ -916,7 +916,7 @@ class LiveInboxTest {
         val target = pushTarget(inbox, memory)
         say("Dad Arrived after a skipped read")
         delay(500)
-        val connection = saved.connect("0.1-test")
+        val connection = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             com.wrenchware.messages.push.PushRefresh.read(connection, memory.readHead(), target.feedSince(null),
                 take = { result, from, done -> assertTrue(target.take(result, from, done)) })
@@ -941,7 +941,7 @@ class LiveInboxTest {
         val target = pushTarget(inbox, memory)
         say("Dad The first push of the morning")
         delay(500)
-        val first = saved.connect("0.1-test")
+        val first = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         val afterFirst: String?
         try {
             com.wrenchware.messages.push.PushRefresh.read(first, memory.readHead(), target.feedSince(null),
@@ -951,7 +951,7 @@ class LiveInboxTest {
         say("messenger:sam The second push of the morning")
         delay(500)
         val changed = Collections.synchronizedSet(HashSet<String>())
-        val second = saved.connect("0.1-test")
+        val second = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             com.wrenchware.messages.push.PushRefresh.read(second, memory.readHead(), afterFirst,
                 take = { result, from, done -> changed += result.changes.map { it.chatId }; assertTrue(target.take(result, from, done)) })
@@ -1010,6 +1010,39 @@ class LiveInboxTest {
     }
 
     @Test
+    fun aConnectionOpenedWithTheAppClosedHoldsBackNoPush() = runBlocking {
+        val pair = java.security.KeyPairGenerator.getInstance("EC").apply {
+            initialize(java.security.spec.ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        val address = object : PushAddress {
+            override val packageName = "com.wrenchware.messages.dev"
+            override suspend fun tokenFor(offer: com.wrenchware.messages.protocol.PushOffer) = "sample-push-token"
+            override fun publicKey() = com.wrenchware.messages.push.PushCrypto.encode(pair.public as java.security.interfaces.ECPublicKey)
+            override fun auth() = ByteArray(16) { it.toByte() }
+        }
+        val saved = joined()
+        val inbox = LiveInbox(scope, saved, "0.1-test", Kept(), pushes = address)
+        inbox.start()
+        withTimeout(10_000) { inbox.pushOn.first { it } }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:crew" } }
+        inbox.setForeground(false).join()
+        inbox.stop()
+        inbox.close()
+        // A notification's Reply, held open while a message comes in from the PC: the phone is still away, so the message is pushed.
+        val reply = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
+        val pc = saved.connect("0.1-test-pc")
+        try {
+            pc.call(com.wrenchware.messages.protocol.Methods.ClientState, com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.ClientStateParams(
+                false, false, com.wrenchware.messages.protocol.SharedKeys.PrivateReadingWords, true)))
+            pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.SendTextParams(
+                java.util.UUID.randomUUID().toString(), "messenger:crew", "Sent while a notification's reply was open")), com.wrenchware.messages.protocol.SendReceipt.serializer())
+            val file = File(folder, "pushes/0001.txt")
+            try { withTimeout(5000) { while (!file.isFile || file.length() == 0L) delay(20) } }
+            catch (e: kotlinx.coroutines.TimeoutCancellationException) { throw AssertionError("no push while the reply's connection was open", e) }
+        } finally { pc.close(); reply.close() }
+    }
+
+    @Test
     fun aBackgroundCatchUpMovesTheKeptFeedSoOpeningHasNothingToReplay() = runBlocking {
         val saved = joined()
         val memory = Kept()
@@ -1027,7 +1060,7 @@ class LiveInboxTest {
         inbox.stop()
         inbox.close()
         val kept = memory.kept!!
-        val phone = saved.connect("0.1-test")
+        val phone = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             // A send and a shared row written at the PC while the phone was away: a realtime and a shared change in the replay.
             pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.SendTextParams(
@@ -1059,7 +1092,7 @@ class LiveInboxTest {
     @Test
     fun aLingeringCatchUpReadsASendThatComesAfterIt() = runBlocking {
         val saved = joined()
-        val phone = saved.connect("0.1-test")
+        val phone = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         val pc = saved.connect("0.1-test-pc")
         try {
             val answers = java.util.concurrent.ConcurrentLinkedQueue<com.wrenchware.messages.protocol.HistoryFeedResult>()
@@ -1094,7 +1127,7 @@ class LiveInboxTest {
         relaunch(port)
         say("Dad The server restarted while the phone was away")
         delay(500)
-        val connection = saved.connect("0.1-test")
+        val connection = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             com.wrenchware.messages.push.PushRefresh.read(connection, memory.readHead(), memory.kept!!.listRevision,
                 take = { result, _, done -> memory.keepFed(result, done) })
@@ -1125,7 +1158,7 @@ class LiveInboxTest {
     @Test
     fun aCatchUpReadsNothingOnceTheScreensHaveTheirFeed() = runBlocking {
         val saved = joined()
-        val connection = saved.connect("0.1-test")
+        val connection = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             var taken = 0
             val count = com.wrenchware.messages.push.PushRefresh.read(connection, null, null, take = { _, _, _ -> taken++ }, stillWanted = { false })
@@ -2333,7 +2366,7 @@ class LiveInboxTest {
             // A catch-up reads the one feed from the kept list's revision: only what changed comes, and it goes into the cached copy from its revision.
             send("Sent at the PC before a push")
             delay(500)
-            val phone = saved.connect("0.1-test")
+            val phone = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
             try {
                 val changes = mutableListOf<com.wrenchware.messages.protocol.HistoryChange>()
                 com.wrenchware.messages.push.PushRefresh.read(phone, memory.readHead(), memory.kept!!.listRevision,

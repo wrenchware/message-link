@@ -2,7 +2,6 @@ package com.wrenchware.messages.push
 
 import com.wrenchware.messages.live.Remembered
 import com.wrenchware.messages.live.Replica
-import com.wrenchware.messages.live.OfflineInbox
 import com.wrenchware.messages.protocol.*
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
@@ -37,11 +36,7 @@ internal object PushRefresh {
         advance: (suspend (FeedPosition, Replica) -> Unit)? = null,
         from: FeedPosition? = kept?.feed,
     ): Int = coroutineScope {
-        // A connection that has not stated its presence counts as in front. Background reads must never suppress the next push, mark a conversation
-        // read, resume an outbox, or change the server's private-reading preference.
-        val inbox = kept?.let(::OfflineInbox)
-        val privateReading = SharedKeys.PrivateReadingWords.filter { inbox?.readsPrivately(it) ?: true }
-        connection.call(Methods.ClientState, paramsOf(ClientStateParams(false, false, privateReading, true)))
+        // [connection] was opened away (openAway): this read never holds back the next push.
         val subscribed = connection.call(Methods.EventsSubscribe, paramsOf(EventsSubscribeParams(from?.seq, from?.epoch)), EventsSubscribed.serializer())
         val guard = Any()
         var whole = subscribed.resync

@@ -1436,7 +1436,7 @@ class LiveInbox(
     }
 
     // [wanted] is asked again before each call: a read decided before a wait (the connection, canMarkRead) is not made if the person has left.
-    // Reading a conversation takes off its mark as unread and calls off its reminder, on every device (the PC's MarkedUnread_Cleared and ChatMenu).
+    // Reading a conversation takes off its mark as unread and calls off its reminder, on every device (ReadClears).
     // True when it changed a row of the person's settings, which the list then draws again.
     private fun clearOnRead(id: String, view: SharedView): Boolean {
         val me = profile ?: return false
@@ -2311,6 +2311,12 @@ class LiveInbox(
         writer.change(key) { MergeEdits.set(it, id, fields, Instant.now()) }
     }
 
+    // Writes what a preference change returns (ConversationPreferences): the merge's own fields first, which a gone merge refuses, then the rows.
+    private fun apply(id: String, change: ConversationPreferences.Change) {
+        if (change.mergeFields.isNotEmpty()) setMergeFields(id, change.mergeFields)
+        change.rows.forEach { (key, value) -> writer.set(key, value) }
+    }
+
     /** Archives or brings back a conversation: a merge's own setting, Instagram's archive here (it cannot archive from here), or the service's archive. */
     fun setArchived(id: String, archived: Boolean) = scope.launch { archive(id, archived) }
 
@@ -2320,8 +2326,9 @@ class LiveInbox(
      */
     suspend fun archive(id: String, archived: Boolean): Boolean = withContext(scope.coroutineContext) {
         if (isMerge(id)) return@withContext writeShared("archive") { setMergeFields(id, mapOf("Archived" to JsonPrimitive(archived))) }
-        if (serviceOf(id)?.archivesHere == true) {
-            return@withContext writeShared("archive") { writer.set(PreferenceRows.key(profile!!, id, "Archived"), if (archived) PreferenceRows.on(at = Instant.now().toEpochMilli()) else null) }
+        if (!ConversationPreferences.canArchive(id)) return@withContext false
+        if (ConversationPreferences.archivesHere(id)) {
+            return@withContext writeShared("archive") { apply(id, ConversationPreferences.archiveHere(profile!!, id, archived, Instant.now())) }
         }
         val operationId = ProtocolSession.newOperationId()
         try {
@@ -2412,13 +2419,8 @@ class LiveInbox(
     /** Pins or unpins: a merge's own setting, or this device's pin with the conversation first in the pinned order (merges are not in the order). */
     fun setPinned(id: String, pinned: Boolean) = scope.launch {
         writeShared {
-            if (isMerge(id)) setMergeFields(id, mapOf("Pinned" to JsonPrimitive(pinned)))
-            else {
-                val me = profile!!
-                writer.set(PreferenceRows.key(me, id, "Pinned"), if (pinned) PreferenceRows.on() else PreferenceRows.off())
-                val order = PreferenceRows.pinnedOrderKey(me)
-                writer.set(order, PreferenceRows.pinnedOrder(replica[order], id, pinned))
-            }
+            val me = profile!!
+            apply(id, ConversationPreferences.pin(me, id, pinned, isMerge(id), replica[PreferenceRows.pinnedOrderKey(me)]))
         }
     }
 
@@ -2451,36 +2453,20 @@ class LiveInbox(
 
     /** Mutes until [until] (null: until unmuted), or unmutes; unmuting a mute the service reports sets that mute aside rather than deleting a row. */
     fun setMuted(id: String, muted: Boolean, until: Instant? = null) = scope.launch {
-        writeShared {
-            if (isMerge(id)) setMergeFields(id, mapOf("Muted" to JsonPrimitive(muted), "MutedUntil" to (until?.takeIf { muted }?.let { JsonPrimitive(it.toString()) } ?: JsonNull)))
-            else {
-                val key = PreferenceRows.key(profile!!, id, "Muted")
-                val service = summaries[id]?.serviceMute?.takeIf { it.holdsAt(Instant.now()) }
-                writer.set(key, when {
-                    muted -> PreferenceRows.on(until = until?.toEpochMilli())
-                    service != null -> PreferenceRows.off(setAside = service.key)
-                    else -> null
-                })
-            }
-        }
+        writeShared { apply(id, ConversationPreferences.mute(profile!!, id, muted, until, isMerge(id), summaries[id]?.serviceMute, Instant.now())) }
     }
 
-    /** Marks a conversation unread on every device, or takes the mark off (reading it does too). */
+    /**
+     * Marks a conversation unread on every device, or takes the mark off (reading it does too); a merge's Mark as read takes its members' own marks off
+     * as well.
+     */
     fun setMarkedUnread(id: String, unread: Boolean) = scope.launch {
-        writeShared {
-            if (isMerge(id)) setMergeFields(id, mapOf("MarkedUnread" to JsonPrimitive(unread)))
-            else writer.set(PreferenceRows.key(profile!!, id, "MarkedUnread"), if (unread) PreferenceRows.on() else PreferenceRows.off())
-        }
+        writeShared { apply(id, ConversationPreferences.markUnread(profile!!, id, unread, isMerge(id), membersOf(id), shared())) }
     }
 
     /** Remind me later at [until], or calls it off (null). A merge keeps it on its own row as well. */
     fun snooze(id: String, until: Instant?) = scope.launch {
-        writeShared {
-            val me = profile!!
-            // The merge's own row first: it may refuse (the merge is gone), and then nothing is written.
-            if (isMerge(id)) setMergeFields(id, mapOf("SnoozedUntil" to (until?.let { JsonPrimitive(it.toString()) } ?: JsonNull)))
-            writer.set(SharedKeys.Snooze.keyOf(me, id), until?.let { PreferenceRows.snooze(me, id, it) })
-        }
+        writeShared { apply(id, ConversationPreferences.snooze(profile!!, id, until, isMerge(id))) }
     }
 
     /** A new label, on [applyTo] straight away when it was made from a conversation. */
@@ -2516,20 +2502,15 @@ class LiveInbox(
     private fun shownOn(mergeId: String): List<ChatMessage> = shown(shared().merges.firstOrNull { it.id == mergeId }?.let(::textRoutesOf).orEmpty())
     private fun shown(routes: List<ChatSummary>): List<ChatMessage> = listedOf(routes).let { listed -> loadedOf(listed) + listed.mapNotNull { it.preview } }
 
-    // An arrival lifts Instagram's archive here for good, as it does on the PC (LocalPreferenceChatReader.ArchivedHere): the row goes, so a reply sent afterwards, an outgoing preview newer
-    // than the arrival, can't put the conversation back in Archived. The server lifts it for each arrival it announces (SharedArchivesHere); one that came
-    // while the server was down is never announced, so only this preview lifts it.
+    // An arrival lifts Instagram's archive here for good (ConversationPreferences.lifted). The server lifts it for each arrival it announces
+    // (SharedArchivesHere); one that came while the server was down is never announced, so only this preview lifts it.
     private fun settleArchives(view: SharedView) {
         val me = profile ?: return
-        val lifted = summaries.values.filter { chat ->
-            serviceOf(chat.id)?.archivesHere == true && view.preference(chat.id, "Archived")?.takeIf { it.value }?.let { row -> row.at != null && arrivedSince(chat, row.at) } == true
-        }
+        val lifted = ConversationPreferences.lifted(me, summaries.values, view)
         if (lifted.isEmpty()) return
-        lifted.forEach { writer.set(PreferenceRows.key(me, it.id, "Archived"), null) }
+        lifted.forEach { writer.set(it, null) }
         scope.launch { writer.flush() }
     }
-
-    private fun arrivedSince(chat: ChatSummary, archivedAt: Long): Boolean = ListState.arrivedSince(chat, archivedAt)
 
     /** Puts a label on what the list shows as [id], or takes it off. */
     fun setLabel(id: String, labelId: String, on: Boolean) = scope.launch { writeShared { writer.change(labelsKey()!!) { LabelEdits.set(it, id, labelId, on) } } }
@@ -2650,7 +2631,7 @@ class LiveInbox(
             .mapNotNull { summary ->
                 val chat = drawn[summary.id] ?: memberOf(summary)?.let { member -> Chat(
                     summary.id, summary.title, peopleOf(summary), listOf(member), messages = listOfNotNull(summary.preview?.let { messageOf(it, summary) }), canMerge = true,
-                    archived = archivedOf(summary, view), searchNames = MergeSuggestions.others(summary).flatMap { listOfNotNull(it.displayName, it.username) },
+                    archived = ConversationPreferences.archived(summary, view), searchNames = MergeSuggestions.others(summary).flatMap { listOfNotNull(it.displayName, it.username) },
                     searchPhones = MergeSuggestions.others(summary).mapNotNull { it.phone },
                 ) } ?: return@mapNotNull null
                 MergeOption(chat, summary, reasons[summary.id])
@@ -2710,18 +2691,6 @@ class LiveInbox(
 
     /** The unread count alone, read here or not, without a mark as unread. */
     private fun unreadCountOf(chat: ChatSummary, view: SharedView?): Int = reads.unreadCount(chat, view)
-
-    // Muted as the PC's LocalPreferenceChatReader decides it: this device's mute (timed or not), or the service's own, unless that very mute was set
-    // aside here (a Muted row that is off and names it).
-    private fun mutedOf(chat: ChatSummary, view: SharedView, now: Instant): Boolean {
-        val row = view.preference(chat.id, "Muted")
-        if (row?.value == true && (row.until == null || row.until > now.toEpochMilli())) return true
-        val service = chat.serviceMute
-        if (service != null) return service.holdsAt(now) && !(row?.value == false && row.until == service.key)
-        return chat.isMuted
-    }
-
-    private fun archivedOf(chat: ChatSummary, view: SharedView): Boolean = ListState.archived(chat, view)
 
     // What one publishing draws every row from: the shared rows as they are now, and what follows from them for the whole list.
     private inner class Drawing(val view: SharedView) {
@@ -2969,6 +2938,7 @@ class LiveInbox(
         val typers = typingNotes.shown(members, now)
         val photoId = AvatarRows.conversationId(merge.id)
         val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
+        val shown = ConversationPreferences.ofMerge(merge, members.filter { it.id in summaries }, view, now)
         Chat(
             id = merge.id,
             title = merge.title,
@@ -2988,13 +2958,13 @@ class LiveInbox(
                     .distinctBy { MergeSuggestions.phoneKey(it.phone) ?: it.phone }
             },
             labels = labelsOf(merge.id),
-            pinned = merge.pinned,
-            snoozed = merge.snoozedUntil?.isAfter(now) == true || view.snooze(merge.id)?.isAfter(now) == true,
-            snoozedUntil = listOfNotNull(merge.snoozedUntil, view.snooze(merge.id)).filter { it.isAfter(now) }.maxOrNull(),
-            muted = merge.muted && (merge.mutedUntil == null || merge.mutedUntil.isAfter(now)),
-            archived = merge.archived,
+            pinned = shown.pinned,
+            snoozed = shown.snoozed,
+            snoozedUntil = shown.snoozedUntil,
+            muted = shown.muted,
+            archived = shown.archived,
             unread = members.filter { !it.isSpam && !ShownUnread.quietCall(it) && !MergeEdits.settled(it, through) }.sumOf { effectiveUnread(it, view) } + if (merge.markedUnread) 1 else 0,
-            markedUnread = merge.markedUnread,
+            markedUnread = shown.markedUnread,
             draft = draft.text,
             draftReply = draft.reply,
             messages = messages,
@@ -3040,6 +3010,7 @@ class LiveInbox(
         val people = peopleOf(chat)
         val asGroup = chat.isGroup && people.size > 1
         val picture = groupPictureOf(chat)
+        val shown = ConversationPreferences.of(chat, view, now)
         Chat(
             id = chat.id,
             title = chat.title,
@@ -3053,21 +3024,21 @@ class LiveInbox(
             nameId = photoId,
             customName = view.name(photoId) != null,
             labels = labelsOf(chat.id),
-            pinned = view.preference(chat.id, "Pinned")?.value ?: false,
-            snoozed = view.snooze(chat.id)?.isAfter(now) == true,
-            snoozedUntil = view.snooze(chat.id)?.takeIf { it.isAfter(now) },
-            muted = mutedOf(chat, view, now),
-            archived = archivedOf(chat, view),
+            pinned = shown.pinned,
+            snoozed = shown.snoozed,
+            snoozedUntil = shown.snoozedUntil,
+            muted = shown.muted,
+            archived = shown.archived,
             unread = effectiveUnread(chat, view),
-            markedUnread = chat.isMarkedUnread || view.preference(chat.id, "MarkedUnread")?.value == true,
+            markedUnread = shown.markedUnread,
             draft = draft.text,
             draftReply = draft.reply,
             messages = messages,
             sendNotes = lifecycle.notesOf(listOf(chat.id), view),
             spam = chat.isSpam,
             pinRank = order.indexOf(chat.id).takeIf { it >= 0 } ?: Int.MAX_VALUE,
-            // Every service archives: Instagram on this device's shared row.
-            canArchive = true,
+            // Instagram archives on the person's devices' shared row; Hermes is never archived.
+            canArchive = ConversationPreferences.canArchive(chat.id),
             // Worked out here, on the inbox's thread, once for the whole list (a merge picker asking for each row would be seconds of work).
             canMerge = MergeEdits.canMerge(chat),
             searchNames = MergeSuggestions.others(chat).flatMap { listOfNotNull(it.displayName, it.username) },

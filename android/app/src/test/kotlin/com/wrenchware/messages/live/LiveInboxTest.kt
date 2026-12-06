@@ -499,6 +499,8 @@ class LiveInboxTest {
             NameRows.key(profile, AvatarRows.idOf(first)) to NameRows.value("Given first")!!,
             PreferenceRows.key(profile, archivedHere.id, "Archived") to PreferenceRows.on(at = at.plusSeconds(60).toEpochMilli()),
             PreferenceRows.key(profile, markedHere.id, "MarkedUnread") to PreferenceRows.on(),
+            // A member marked unread before the merge marks the merge (ConversationPreferences.ofMerge).
+            PreferenceRows.key(profile, second.id, "MarkedUnread") to PreferenceRows.on(),
         )
         val head = Remembered(chats, shared = shared, profile = profile)
         val inbox = LiveInbox(scope, saved, "0.1-test", Kept().apply { kept = head })
@@ -512,6 +514,7 @@ class LiveInboxTest {
         val drawn = live.getValue(merge.id)
         assertEquals(drawn.title, merge.title)
         assertEquals(drawn.archived, merge.archived)
+        assertTrue(drawn.markedUnread && offline.markedUnread(merge))
         assertEquals(drawn.sourceChatIds.toSet(), members.toSet())
         assertTrue(call.id in members)
         // A member named on any device is drawn with that name and says so, as Add to contacts asks (contactOffers); the others are as the service names them.
@@ -537,7 +540,8 @@ class LiveInboxTest {
         assertEquals("Given member", offline.givenName(group, "p2"))
         assertTrue(offline.archived(archivedHere))
         assertEquals(1, offline.unread(markedHere))
-        assertEquals(1, offline.unread(markedThere))
+        // A flag the service reports is not a mark as unread (ConversationPreferences): no service sends one.
+        assertEquals(0, offline.unread(markedThere))
         assertTrue(folded.id in live)
     }
 

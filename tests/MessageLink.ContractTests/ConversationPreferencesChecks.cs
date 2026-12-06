@@ -102,6 +102,13 @@ internal static class ConversationPreferencesChecks
         Check(f.Merges.Members(f.Merged).Count == 2);
         foreach (var member in f.Merges.Members(f.Merged))
             Check(await f.Store.GetAsync(f.Profile, member.Id) is { Pinned: false, MarkedUnread: false } && f.Calls.Count == 0);
+        // A conversation marked unread before the merge keeps the merge marked unread, and the merge's Mark as read takes its mark off too.
+        var marked = f.Merges.Members(f.Merged)[1].Id;
+        await f.Store.SetAsync(f.Profile, marked, ChatSetting.MarkedUnread, true);
+        f.Chats.ApplyLocalSetting(marked, ChatSetting.MarkedUnread, true);
+        Check(await f.Module.SetAsync(f.Row(f.Merged), ChatSetting.MarkedUnread, false) == ConsoleActionResult.Done);
+        Check(f.Merges.Find(f.Merged) is { MarkedUnread: false } && !(await f.Store.GetAsync(f.Profile, marked)).MarkedUnread && !f.Row(f.Merged).IsMarkedUnread,
+            "Mark as read left the merge or its conversation marked unread");
         var until = DateTimeOffset.UtcNow.AddHours(1);
         Check(await f.Module.MuteAsync(merged, true, until, "1h") == ConsoleActionResult.Done);
         Check(f.Merges.MutedUntil(f.Merged) == until && f.Row(f.Merged) is { IsMuted: true, MutedUntil: { } shown } && shown == until);
@@ -114,7 +121,7 @@ internal static class ConversationPreferencesChecks
         Check(f.Merges.Find(f.Merged) is { Muted: true, MutedUntil: null } && f.Row(f.Merged) is { IsMuted: true, MutedUntil: null });
         Check(await f.Module.MuteAsync(f.Row(f.Merged), false, null) == ConsoleActionResult.Done && f.Merges.Find(f.Merged) is { Muted: false, MutedUntil: null });
         Check(f.Logs.SequenceEqual(["chat mute set duration=1h"]), string.Join(",", f.Logs));
-        Console.WriteLine("PASS Conversation preferences: a merged conversation's pin, marked unread and mute (timed, until turned off) are its merges row, its members untouched");
+        Console.WriteLine("PASS Conversation preferences: a merged conversation's pin, marked unread and mute (timed, until turned off) are its merges row, its members untouched but for Mark as read, which takes their own marks off too");
     }
 
     private static async Task ServiceMuteAsync(string directory)

@@ -51,10 +51,14 @@ class OfflineInbox(private val head: Remembered) {
     /** The unread count alone, without a mark as unread (ListState.unreadCount). */
     fun unreadCount(chat: ChatSummary, readHere: Map<String, Instant> = emptyMap()): Int = ListState.unreadCount(chat, view, readHere)
 
-    fun markedUnread(chat: ChatSummary): Boolean = ListState.markedUnread(chat, view)
+    /** Marked unread on a device (ConversationPreferences). */
+    fun markedUnread(chat: ChatSummary): Boolean = ConversationPreferences.markedUnread(chat, view)
 
-    /** Archived as the list shows a conversation (ListState.archived). */
-    fun archived(chat: ChatSummary): Boolean = ListState.archived(chat, view)
+    /** Whether [merge] shows as marked unread: its own mark, or a kept member's from before the merge (ConversationPreferences.ofMerge). */
+    fun markedUnread(merge: MergeRow): Boolean = ConversationPreferences.ofMerge(merge, membersOf(merge).filter { it.id in byId }, view, Instant.now()).markedUnread
+
+    /** Archived as the list shows a conversation (ConversationPreferences). */
+    fun archived(chat: ChatSummary): Boolean = ConversationPreferences.archived(chat, view)
 
     /** Whether reading [word]'s conversations is kept from the service; with no profile known, kept, the safe answer (SharedView.readsPrivately). */
     fun readsPrivately(word: String): Boolean = !view.known || view.readsPrivately(word)

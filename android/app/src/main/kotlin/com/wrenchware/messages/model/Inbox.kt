@@ -18,8 +18,8 @@ enum class Service(val title: String) {
 
     /** Private reading is a choice only where the service hears of a read or of typing; Hermes hears of neither. */
     val privateReading get() = this != Hermes
-    /** Archived on the person's devices only, as neither Instagram nor Hermes archives from here. */
-    val archivesHere get() = this == Instagram || this == Hermes
+    /** Archived on the person's devices only, as Instagram does not archive from here. Hermes is never archived (ConversationPreferences.canArchive). */
+    val archivesHere get() = this == Instagram
     /**
      * Every read is a request on the real account out of a budget (Instagram's, as the server's HistoryFacts.ReadsCostBudget says): nothing is read ahead
      * of it, and the server builds its rows from its last read of the whole list rather than reading each one again.

@@ -14,10 +14,12 @@ import com.wrenchware.messages.tailnet.PhoneTailnet
 
 /**
  * One short connection to the joined server with the app closed (a notification's Reply or Mark as read, a push's catch-up): through the phone's Tailscale
- * for a server on the tailnet, for [call], closed again. The node is held for the call ([holdingTunnel]).
+ * for a server on the tailnet, for [call], closed again. The node is held for the call ([holdingTunnel]). [kept]: the copy whose private-reading choice
+ * the connection states ([openAway]), for a caller that has read one already; the kept head otherwise.
  */
-internal suspend fun <T> withServer(context: Context, saved: SavedServer, call: suspend (Connection) -> T): T = holdingTunnel(context, saved) {
-    val connection = openServer(context, saved)
+internal suspend fun <T> withServer(context: Context, saved: SavedServer, kept: () -> Remembered? = { keptHead(context, saved) },
+    call: suspend (Connection) -> T): T = holdingTunnel(context, saved) {
+    val connection = openServer(context, saved, kept)
     // Reached: a sign of the server for its deadline (ServerWatch), as a push is.
     ServerWatch.heard(context)
     try { call(connection) } finally { connection.close() }
@@ -27,11 +29,13 @@ internal suspend fun <T> withServer(context: Context, saved: SavedServer, call: 
  * Opens a connection to the joined server with the app closed, starting the phone's node first for one on the tailnet, already stated away ([openAway]).
  * The caller holds the node ([holdingTunnel]) and closes it.
  */
-internal suspend fun openServer(context: Context, saved: SavedServer): Connection {
+internal suspend fun openServer(context: Context, saved: SavedServer, kept: () -> Remembered? = { keptHead(context, saved) }): Connection {
     if (saved.address.tailnet) { PhoneTailnet.init(context); PhoneTailnet.start() }
     val version = runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: "0.1"
-    return openAway({ saved.connect("$version-android") }, runCatching { InboxCache(context, saved).readHead() }.getOrNull())
+    return openAway({ saved.connect("$version-android") }, kept())
 }
+
+private fun keptHead(context: Context, saved: SavedServer): Remembered? = runCatching { InboxCache(context, saved).readHead() }.getOrNull()
 
 /**
  * A connection made with the app closed, which tells the server this phone is away (client.state) before any other call. One that has said nothing counts

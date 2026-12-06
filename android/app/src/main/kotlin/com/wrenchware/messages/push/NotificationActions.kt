@@ -183,7 +183,7 @@ class NotificationActions : BroadcastReceiver() {
 
         private suspend fun <T> withServer(context: Context, call: suspend (Connection) -> T): T = withTimeout(BUDGET_MS) {
             val saved = ServerStore(context).read() ?: throw IllegalStateException("not joined")
-            withServer(context, saved, call)
+            withServer(context, saved, call = call)
         }
     }
 }

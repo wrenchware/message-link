@@ -117,7 +117,7 @@ object PushCatchUp {
             var count = 0
             // The messages' conversations are read once, after the feed's first answer, while this connection is open.
             var aheadDone = ahead.isEmpty()
-            withServer(context, saved) { connection ->
+            withServer(context, saved, kept = { kept }) { connection ->
                 // Each step in the diary, so a job that stalls says where.
                 PhoneDiary.write("catch-up connected live=${target.toLive}")
                 // A PC's Add to contacts first (protocol 29): a search is waited on at the PC, and the feed can take a while. Only once the switch was turned on.

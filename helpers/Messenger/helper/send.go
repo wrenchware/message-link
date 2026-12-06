@@ -79,18 +79,34 @@ func (a *adapter) sendText(ctx context.Context, key int64, text, replyTo string)
 		logf("send chat=%s accepted message=%s", tag(key), tagOf(id))
 		return map[string]any{"id": id, "otid": pending}, ""
 	}
-	// No id came back. Facebook says why when it refuses a message outright.
+	// No id came back. Facebook names the message when it refuses it outright; otherwise whether it went is not known.
+	if sendRefusal(tbl, pending, false) == "rejected" {
+		logf("send chat=%s refused", tag(key))
+		return nil, "send_rejected"
+	}
+	logf("send chat=%s accepted with no id", tag(key))
+	return nil, "send_failed"
+}
+
+// What Facebook's failure rows say about one send, text or media. Only a row naming this send's OTID refuses it. A row
+// naming none may belong to the mark-read task sent in the same request, so it says nothing about the send, which stays
+// unknown without an id. A send both confirmed and named as failed is unknown too, never refused. The app offers Retry on
+// a refusal, which would send a message Facebook took a second time.
+func sendRefusal(tbl *table.LSTable, pending string, known bool) string {
+	named := false
 	for _, row := range tbl.LSMarkOptimisticMessageFailed {
-		if row.OTID == "" || row.OTID == pending {
-			return nil, "send_rejected"
-		}
+		named = named || row.OTID == pending
 	}
 	for _, row := range tbl.LSHandleFailedTask {
-		if row.OTID == "" || row.OTID == pending {
-			return nil, "send_rejected"
-		}
+		named = named || row.OTID == pending
 	}
-	return nil, "send_failed"
+	switch {
+	case named && known:
+		return "unknown"
+	case named:
+		return "rejected"
+	}
+	return ""
 }
 
 // Facebook names the people in a conversation but often sends no picture for them, which leaves the conversation

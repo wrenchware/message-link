@@ -126,7 +126,7 @@ func (a *adapter) sendMediaBatch(ctx context.Context, r request) (any, string) {
 			id, known = sent.ID, true
 		}
 	}
-	switch mediaSendRefusal(tbl, pending, known) {
+	switch sendRefusal(tbl, pending, known) {
 	case "rejected":
 		return nil, "send_rejected"
 	case "unknown":

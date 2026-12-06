@@ -343,7 +343,9 @@ internal static class ScheduledSendTraceChecks
         await rig.MoveAsync(TimeSpan.FromMinutes(5));
         Check(rig.Sender.Calls == 1 && rig.Scheduled.Find(item.Id)?.State == ScheduledSendState.Sending);
         rig.Sender.Block.SetResult(new SendReceipt(Chat, "pending-blocked"));
-        await Until(() => rig.Scheduled.Find(item.Id) is null);
+        // The row leaves the list before the sent log, its change and the store's delete are traced, so wait for the
+        // delete, the trace's last line, before comparing: under a full run's load they land a moment later.
+        await Until(() => rig.Scheduled.Find(item.Id) is null && trace.Last("store") == "store -");
         trace.Expect("sending refuses",
             "00:00:00 changed *",
             "00:00:00 ask",

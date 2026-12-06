@@ -411,6 +411,8 @@ internal static class ProtocolSharedDraftChecks
         composer.Text = "a";
         await HostHoldsAsync(host, chat, "a", "the first put");
         var first = Stopwatch.StartNew();
+        // The answer reaches A after the host holds the row, later over a real wire.
+        await Until(() => a.Lines.Count("^shared put n=1") >= 1, "the first put's answer");
         Check(a.Lines.Count("^shared put n=1") == 1);
         // Typed again with pauses long enough to save each time (400 ms), three times in a second: one put more, and
         // not before the interval is out.

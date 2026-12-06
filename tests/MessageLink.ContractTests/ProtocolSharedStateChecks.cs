@@ -65,6 +65,8 @@ internal static class ProtocolSharedStateChecks
     public static bool Owns(string method) => Methods.Contains(method);
 
     private static readonly string QuickKey = SharedCategories.QuickReplies.KeyOf(Profile);
+    // A row of another category, outside the quick replies the checks follow: a commit that moves the rev on.
+    private static readonly string OtherKey = SharedCategories.KeyOf(Profile, SharedCategories.ContactName.Category, "messenger:other");
 
     /// <summary>Samples of every params and result record, for the round trips every record of the protocol is held to
     /// (ProtocolChecks).</summary>
@@ -541,6 +543,21 @@ internal static class ProtocolSharedStateChecks
     // Stands between the dispatcher and the store. LoseNext: the next put is committed, then every connection is cut
     // before its answer can be written (and, with StayDown, the server stays down). RefuseNext: the next put is refused
     // at the door, as a server that would not read it.
+    // Every write answered refused and nothing kept, as a server that files keys under another profile than the
+    // client's answers.
+    private sealed class RefusingPuts(TestServer host) : ISharedState
+    {
+        public Task<StateSyncResult> SyncAsync(StateSyncParams request, int protocol, CancellationToken cancellationToken = default) => host.Store.SyncAsync(request, protocol, cancellationToken);
+        public Task<StateGetResult> GetAsync(StateGetParams request, int protocol, CancellationToken cancellationToken = default) => host.Store.GetAsync(request, protocol, cancellationToken);
+        public async Task<StatePutResult> PutAsync(StatePutParams request, int protocol, CancellationToken cancellationToken = default)
+        {
+            var rows = (await host.Store.GetAsync(new StateGetParams([.. request.Writes.Select(write => write.Key)]), protocol, cancellationToken)).Rows;
+            var latest = (await host.Store.SyncAsync(new StateSyncParams(), protocol, cancellationToken)).Rev;
+            return new StatePutResult(latest, [.. request.Writes.Select(write => new SharedWriteResult(write.Key, SharedWriteStatus.Refused,
+                rows.FirstOrDefault(row => row.Key == write.Key)?.Rev ?? 0))]);
+        }
+    }
+
     private sealed class LosingAnswer(TestServer host) : ISharedState
     {
         public volatile bool LoseNext, StayDown, RefuseNext;
@@ -625,10 +642,7 @@ internal static class ProtocolSharedStateChecks
         using var host = NewHost();
         var losing = new LosingAnswer(host);
         host.Serving = losing;
-        var oldProfile = NotificationIdentity.ProfileOf("google-direct:earlier-device")!;
-        var other = SharedCategories.QuickReplies.KeyOf(oldProfile);
-        void AsOtherProfile(Action write) { host.UseProfile(oldProfile); write(); host.UseProfile(Profile); }
-        AsOtherProfile(() => host.Store.PutAsync(new StatePutParams("op-other", [new SharedWrite(other, Value("[]"))])).GetAwaiter().GetResult());
+        await host.Store.PutAsync(new StatePutParams("op-other", [new SharedWrite(OtherKey, Value("\"Other\""))]));
         using var a = new Device(host, root.Sub("a"));
         await a.SyncedAsync();
         Check((await a.Replica.PositionAsync()).Rev == 1);
@@ -638,7 +652,7 @@ internal static class ProtocolSharedStateChecks
         host.Down = true;
         host.Sever();
         await Until(() => !a.Client.IsConnected);
-        AsOtherProfile(() => host.Store.PutAsync(new StatePutParams("op-other-delete", [new SharedWrite(other)])).GetAwaiter().GetResult());
+        await host.Store.PutAsync(new StatePutParams("op-other-delete", [new SharedWrite(OtherKey)]));
         host.Clock.Now += TimeSpan.FromDays(91);
         // Back, but the server cannot answer a sync for now: A's position stays where it was.
         losing.FailSyncs = true;
@@ -680,15 +694,18 @@ internal static class ProtocolSharedStateChecks
         await a.SyncedAsync();
         await a.Book.SaveAsync(Profile, [new QuickReply("", "Kept", "On the host")]);
         await Until(async () => await a.Replica.PendingCountAsync() == 0, "the first write");
-        // The server now files keys under another profile: A's next write is answered refused, and A takes the server's
-        // row back instead of keeping words the server never took.
-        host.UseProfile(NotificationIdentity.ProfileOf("google-direct:repaired")!);
+        // The server now answers A's writes refused, as one filing keys under another profile does: A's next write is
+        // answered refused, and A takes the server's row back instead of keeping words the server never took.
+        host.Serving = new RefusingPuts(host);
+        // A new connection, which is served through it.
+        var reconnects = a.Lines.Count("^shared sync reset=");
+        host.Sever();
+        await Until(() => a.Lines.Count("^shared sync reset=") > reconnects, "A reconnecting");
         await a.Book.SaveAsync(Profile, [new QuickReply("", "Refused", "Not on the host")]);
         await Until(async () => await a.Replica.PendingCountAsync() == 0 && (await a.Book.LoadAsync(Profile)).SingleOrDefault()?.Name == "Kept", "A taking the host's row back");
         Check(a.Lines.Has("^shared put refused n=1$") && (await host.RowsAsync()).Single().Rev == 1);
         // Where the server holds no row at all, the replica's goes.
-        using var other = NewHost();
-        other.UseProfile(NotificationIdentity.ProfileOf("google-direct:repaired")!);
+        using var other = new TestServer(localKey: "google-direct:repaired");
         using var b = new Device(other, root.Sub("b"));
         await b.SyncedAsync();
         await b.Book.SaveAsync(Profile, [new QuickReply("", "Alone", "Never kept")]);
@@ -700,7 +717,6 @@ internal static class ProtocolSharedStateChecks
         // write waits and goes again.
         var losing = new LosingAnswer(host) { RefuseNext = true };
         host.Serving = losing;
-        host.UseProfile(Profile);
         // A new connection, which is served through it.
         var syncs = a.Lines.Count("^shared sync reset=");
         host.Sever();
@@ -1163,16 +1179,13 @@ internal static class ProtocolSharedStateChecks
         Check((await a.Book.LoadAsync(Profile)).Single().Name == "Old");
 
         // Away for over 90 days: the row was deleted and that delete forgotten, so an incremental read would never say
-        // it went. (The commit that lets the store forget it is another profile's row, which A does not share.)
+        // it went. (The commit that lets the store forget it is a contact's name, which A takes only by a sync.)
         host.Down = true;
         host.Sever();
         await Until(() => !a.Client.IsConnected);
         await host.Store.PutAsync(new StatePutParams("op-delete", [new SharedWrite(QuickKey)]));
         host.Clock.Now += TimeSpan.FromDays(91);
-        var oldProfile = NotificationIdentity.ProfileOf("google-direct:earlier-device")!;
-        host.UseProfile(oldProfile);
-        await host.Store.PutAsync(new StatePutParams("op-after", [new SharedWrite(SharedCategories.QuickReplies.KeyOf(oldProfile), Value("[]"))]));
-        host.UseProfile(Profile);
+        await host.Store.PutAsync(new StatePutParams("op-after", [new SharedWrite(OtherKey, Value("\"Other\""))]));
         Check(host.Lines.Has("^shared store pruned applied=\\d+ tombstones=1$"));
         // A server that restarted remembers no events, so the feed cannot hand over the delete either: only state.sync
         // can bring the client up to date.

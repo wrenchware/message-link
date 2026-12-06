@@ -122,6 +122,9 @@ internal sealed record ServerCoreOptions(ServerConversations Conversations, Prot
 {
     /// <summary>How long after starting the history's first walk begins; null keeps the history's own.</summary>
     public TimeSpan? HistoryWalkDelay { get; init; }
+    /// <summary>The clock the journal and the records of unsettled sends read; null is the system's. The harness's server
+    /// gives its own, to move a schedule's time on.</summary>
+    public TimeProvider? Clock { get; init; }
 }
 
 /// <summary>What a server's state is built from, once the assembly has made it: the identity with its space attached,
@@ -289,7 +292,7 @@ internal sealed class ProtocolServer : IDisposable
         // that announced it. The publisher and the log refer to each other, so the hook is set through a local.
         StatePublisher? publisher = null;
         // Made ahead of the log: the incoming unarchive asks through it, as a client's chats.set would.
-        var journal = new OperationJournal(log: log, store: core.JournalStore);
+        var journal = new OperationJournal(core.Clock, log, core.JournalStore);
         // The whole history sees each event first, nearest the providers: the messages it names are in the copy before
         // anything else reads them.
         var history = new ConversationHistory(core.WholeHistory, conversations.Chats, conversations.Sender, conversations.Peek, conversations.Windows,
@@ -316,7 +319,7 @@ internal sealed class ProtocolServer : IDisposable
         // goes into the log in rev order.
         var identity = shared.AttachSpace(change => eventLog.AppendShared(change), core.Identity);
         // The records of sends that may not have gone, ordinary and scheduled, have this one writer.
-        var unsettled = new ServerUnsettledSends(shared, log: log);
+        var unsettled = new ServerUnsettledSends(shared, core.Clock, log);
         unsettled.Watch(eventLog, history);
         unsettled.Serve(journal);
         // Files on their way to a send spill under a per-run key (UploadCipher).

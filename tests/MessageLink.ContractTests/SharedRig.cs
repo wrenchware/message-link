@@ -89,29 +89,37 @@ internal static class SharedRig
 
     // ---- The server ----
 
-    // A server that outlives its connections: its shared store and the snoozes over it (or, standing in for a server
-    // from before protocol 3, a snooze file store), served by a dispatcher per connection that speaks at most
-    // `Highest`.
+    // The harness's server (HarnessServer) as the shared-state suites use it: its shared store and the snoozes over it,
+    // the system's clock unless a check sets the moment, and connections that speak at most `Highest`.
     internal sealed class TestServer : IDisposable
     {
-        private readonly List<IFrameChannel> open = [];
-        private int stores;
-        private string profile = Profile;
+        private readonly HarnessServer host;
+        private (SharedStateStore Store, IChatSnoozes Snoozes)? snoozes;
+        /// <summary>A scratch folder for the check's clients, deleted with the server.</summary>
         public Folder Folder { get; } = new();
-        public EventLog Log { get; private set; } = new(new Idle());
         public Lines Lines { get; } = new();
         public ProtocolCallStats Served { get; }
         public StoreClock Clock { get; } = new();
-        public SharedStateStore Store { get; private set; }
+        public SharedStateStore Store => host.Store;
+        public EventLog Log => host.Log;
         /// <summary>The file of the store now served.</summary>
-        public string StorePath { get; private set; } = "";
-        public IChatSnoozes Snoozes { get; }
-        public int Highest { get; set; } = ProtocolVersion.Current;
+        public string StorePath => host.StorePath;
+        /// <summary>The snoozes over the store now served, as every server keeps them.</summary>
+        public IChatSnoozes Snoozes
+        {
+            get
+            {
+                var store = Store;
+                if (snoozes is not { } held || !ReferenceEquals(held.Store, store)) snoozes = held = (store, SharedChatSnoozes.Over(store, new NoSnoozes()));
+                return held.Snoozes;
+            }
+        }
+        public int Highest { get => host.Highest; set => host.Highest = value; }
         /// <summary>What a connection's dispatcher serves state.* with; the store unless a test stands
         /// between.</summary>
         public ISharedState? Serving { get; set; }
         /// <summary>A connection made from now on is served by a server without the store, which answers state.* not
-        /// supported and has no shared change to send: turned on, the event log starts again.</summary>
+        /// supported and has no shared change to send: turned on, the server starts again.</summary>
         public bool KeepsNone
         {
             get => keepsNone;
@@ -126,39 +134,30 @@ internal static class SharedRig
         /// one.</summary>
         public IMediaReader? Media { get; set; }
         /// <summary>The Voice accounts port and the host's word of an account ended that a connection's dispatcher
-        /// serves; none unless a check gives them.</summary>
+        /// serves; the server's own word unless a check gives one.</summary>
         public IGoogleVoiceAccounts? VoiceAccounts { get; set; }
         public Action<string, string?>? AccountEnded { get; set; }
-        public volatile bool Down;
+        public bool Down { get => host.Down; set => host.Down = value; }
 
-        /// <param name="snoozes">What serves snoozes.*: by default the store's rows (a server of this version), or a
-        /// file store (one from before protocol 3).</param>
-        public TestServer(Func<TestServer, IChatSnoozes>? snoozes = null)
+        /// <param name="localKey">The key the server is paired as, which its space is filed under.</param>
+        public TestServer(string localKey = LocalKey)
         {
             Served = new ProtocolCallStats("protocol served", Lines.Add);
-            Store = Replace();
-            Snoozes = snoozes?.Invoke(this) ?? SharedChatSnoozes.Over(Store, new NoSnoozes());
+            host = new HarnessServer(new HarnessServerOptions { LocalKey = localKey, Clock = Clock, Log = Lines.Add, Served = Served });
+            host.Committed += _ => Interlocked.Exchange(ref committed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
+            host.Serve = services => services with
+            {
+                SharedState = KeepsNone ? null : Serving ?? services.SharedState, Snoozes = Snoozes, Media = Media, VoiceAccounts = VoiceAccounts,
+                AccountEnded = AccountEnded ?? services.AccountEnded,
+            };
         }
 
-        /// <summary>A store in a file of its own: a new epoch, as a server whose shared.db was made anew (its snoozes
-        /// stay over the first).</summary>
+        /// <summary>A store in a file of its own: a new epoch, as a server whose shared.db was made anew. The server
+        /// starts again over it.</summary>
         public SharedStateStore Replace()
         {
-            StorePath = Path.Combine(Folder.Path, "store-" + Interlocked.Increment(ref stores), SharedStateStore.FileName);
-            Store = new SharedStateStore(StorePath, new ClientProtector(), Lines.Add, Clock);
-            UseProfile(profile);
+            host.Restart(freshStore: true);
             return Store;
-        }
-
-        /// <summary>The profile the server files keys under from now on (another Google pairing).</summary>
-        public void UseProfile(string filedUnder)
-        {
-            profile = filedUnder;
-            Store.Attach(change =>
-            {
-                Log.AppendShared(change);
-                Interlocked.Exchange(ref committed, new(TaskCreationOptions.RunContinuationsAsynchronously)).TrySetResult();
-            }, _ => Task.FromResult<string?>(filedUnder));
         }
 
         // Completed by the store's next commit (its continuations run outside the store's gate).
@@ -180,49 +179,19 @@ internal static class SharedRig
 
         /// <summary>The server started again: another event log, so a client's feed cannot resume and is handed a
         /// resync. The store is the same file.</summary>
-        public void RestartLog()
-        {
-            Log.Dispose();
-            Log = new EventLog(new Idle());
-        }
+        public void RestartLog() => host.Restart();
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
-        {
-            if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreatePair();
-            var services = new ProtocolServices(Events: Log, SharedState: KeepsNone ? null : Serving ?? Store, Snoozes: Snoozes, Media: Media, VoiceAccounts: VoiceAccounts, AccountEnded: AccountEnded);
-            _ = new ProtocolDispatcher(server, services, "0.0.0-test", Served, Lines.Add) { HighestProtocol = Highest }.Start();
-            lock (open)
-            {
-                // Taken down while this one was being made (Down, then Sever): it ends with the rest, rather than
-                // outliving the Sever that missed it.
-                if (Down)
-                {
-                    client.Close();
-                    return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-                }
-                open.Add(client);
-            }
-            return Task.FromResult(client);
-        }
+        public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => host.Connect(cancellationToken);
 
         /// <summary>Every connection ends under its client, as a server that stopped or a network that
         /// dropped.</summary>
-        public void Sever()
-        {
-            lock (open)
-            {
-                foreach (var channel in open) channel.Close();
-                open.Clear();
-            }
-        }
+        public void Sever() => host.Sever();
 
         public async Task<IReadOnlyList<SharedRow>> RowsAsync() => (await Store.SyncAsync(new StateSyncParams())).Rows;
 
         public void Dispose()
         {
-            Sever();
-            Log.Dispose();
+            host.Dispose();
             Folder.Dispose();
         }
 

@@ -17,6 +17,7 @@ internal static class PrivateStateFileChecks
         await ListMigratesAsync();
         await ListMigratesLegacyRowsAsync();
         await ListRowsAsync();
+        await ListFollowedPositionWithBucketAsync();
         await ListOffCallerAsync();
         await ListFailedBatchAsync();
         await ListTwoSaversAsync();
@@ -25,7 +26,7 @@ internal static class PrivateStateFileChecks
         await ListMigrationFailsAsync();
         await BatchTrimsAsync();
         await LetGoAsync();
-        Console.WriteLine("13 private state file checks passed.");
+        Console.WriteLine("14 private state file checks passed.");
     }
 
     // ---- A conversation's saved thread copy (SavedThreadCopies) ----
@@ -244,6 +245,33 @@ internal static class PrivateStateFileChecks
             store.Last.Any(change => change.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.IndexId)),
             "removing the last conversation in a bucket did not delete its bucket");
         Console.WriteLine("PASS The saved list writes one bucket for one conversation's change, nothing for an equal copy, the index alone for a move, deletes empty buckets, and clears stale buckets on a first save");
+    }
+
+    // Two concurrent savers sharing a store: when one writes a bucket while its own feed position is unchanged, it
+    // rewrites its position in the same batch so a newer position written by the other saver cannot be left over the
+    // older snapshot's rows.
+    private static async Task ListFollowedPositionWithBucketAsync()
+    {
+        var store = new Batches();
+        var state = new PrivateState(store, () => Task.FromResult<string?>(Profile));
+        // Pick two ids that land in the same bucket.
+        var first = "a";
+        var bucket = SavedChatList.BucketIndex(first);
+        var second = Enumerable.Range(0, 1000).Select(i => $"peer{i}").First(id => SavedChatList.BucketIndex(id) == bucket);
+        var initial = new[] { Chat(first, "OldA"), Chat(second, "OldB") };
+        var saverA = new SavedChatList(state);
+        var saverB = new SavedChatList(state);
+        await saverA.SaveAsync(Profile, initial, "e1.10");
+        await saverB.ReadAsync(Profile);
+        // Saver B advances the second conversation and saves a newer feed position.
+        await saverB.SaveAsync(Profile, [initial[0], initial[1] with { Title = "NewB" }], "e1.20");
+        // Saver A updates the first conversation while still at e1.10; its bucket write must bring disk position back to e1.10.
+        await saverA.SaveAsync(Profile, [initial[0] with { Title = "NewA" }, initial[1]], "e1.10");
+        var fresh = new SavedChatList(state);
+        var read = await fresh.ReadAsync(Profile);
+        Check(read is { Length: 2 } && fresh.PositionOf(Profile) == "e1.10",
+            $"expected feed position e1.10 after bucket rewrite, got {fresh.PositionOf(Profile)}");
+        Console.WriteLine("PASS Writing a bucket with a followed position writes that position in the same batch");
     }
 
     // The caller (the interface thread) only hands the list over: the rows are serialized and compared elsewhere.

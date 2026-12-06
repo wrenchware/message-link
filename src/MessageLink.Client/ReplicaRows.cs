@@ -68,9 +68,6 @@ internal sealed class ReplicaRows : IDisposable
         return loaded is not null;
     }
 
-    public async ValueTask<bool> IsEmptyAsync(CancellationToken cancellationToken = default) =>
-        (await LoadedAsync(cancellationToken).ConfigureAwait(false)).Count == 0;
-
     public ValueTask<Dictionary<string, byte[]>> LoadedAsync(CancellationToken cancellationToken = default) =>
         rows is { } held ? ValueTask.FromResult(held) : LoadSlowAsync(cancellationToken);
 
@@ -203,7 +200,12 @@ internal sealed class ReplicaChatPreferences(ReplicaPreferenceSource source, Loc
         if (loaded.Count == 0) return Empty;
         // "chatpref:" (9) + 64 hex + "." (1) + "MarkedUnread" (12) = 86 chars max.
         Span<char> buffer = stackalloc char[96];
-        SharedCategories.TryFormatChatPreferencePrefix(profile, chatId, buffer, out var prefixLen);
+        if (!SharedCategories.TryFormatChatPreferencePrefix(profile, chatId, buffer, out var prefixLen) ||
+            prefixLen + nameof(ChatSetting.MarkedUnread).Length > buffer.Length)
+        {
+            buffer = new char[SharedCategories.ChatPreference.Category.Length + 1 + 64 + 1 + 32];
+            SharedCategories.TryFormatChatPreferencePrefix(profile, chatId, buffer, out prefixLen);
+        }
         var lookup = loaded.GetAlternateLookup<ReadOnlySpan<char>>();
         var found = false;
         var pinned = Read(lookup, buffer, prefixLen, nameof(ChatSetting.Pinned), ref found);
@@ -339,8 +341,10 @@ internal sealed class ReplicaContactNames(ReplicaPreferenceSource source, LocalC
     {
         if (loaded.Count == 0) return null;
         Span<char> key = stackalloc char[80];
-        SharedCategories.TryFormatKey(profile, SharedCategories.ContactName.Category, identity, key, out var len);
-        if (!loaded.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key[..len], out var value)) return null;
+        var hit = SharedCategories.TryFormatKey(profile, SharedCategories.ContactName.Category, identity, key, out var len)
+            ? loaded.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key[..len], out var value)
+            : loaded.TryGetValue(SharedCategories.ContactName.KeyOf(profile, identity), out value);
+        if (!hit || value is null) return null;
         if (decoded.TryGetValue(value, out var cached)) return cached.Value;
         // As a file: a name that is not one is no name, and the conversation keeps the provider's own.
         var parsed = SharedRows.Names.Decode(value) is { Length: > 0 and <= LocalContactNameStore.MaxNameLength } name ? name : null;
@@ -444,8 +448,10 @@ internal sealed class ReplicaChatSnoozes : IChatSnoozes, IChangingChatSnoozes, I
     {
         if (loaded.Count == 0) return null;
         Span<char> key = stackalloc char[80];
-        SharedCategories.TryFormatKey(profile, SharedCategories.Snooze.Category, chatId, key, out var len);
-        if (!loaded.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key[..len], out var value)) return null;
+        var hit = SharedCategories.TryFormatKey(profile, SharedCategories.Snooze.Category, chatId, key, out var len)
+            ? loaded.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key[..len], out var value)
+            : loaded.TryGetValue(SharedCategories.Snooze.KeyOf(profile, chatId), out value);
+        if (!hit || value is null) return null;
         if (decoded.TryGetValue(value, out var cached)) return cached.Value;
         var parsed = SharedRows.Snoozes.Decode(value) is { } snooze ? snooze.Until : (DateTimeOffset?)null;
         decoded.AddOrUpdate(value, new StrongBox<DateTimeOffset?>(parsed));

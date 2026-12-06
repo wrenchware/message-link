@@ -821,7 +821,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
                 ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id);
                 if (loaded.RemoveAll(c => c.Id == id) > 0) dirty = true;
             }
-            var refill = !changes.Whole && (catchUp || changes.Removed.Count > 0) &&
+            var refill = !changes.Whole && catchUp &&
                 changes.HeldCount is { } heldCount && loaded.Count < 2000 && loaded.Count < heldCount;
             if (changes.Whole || refill)
             {
@@ -906,7 +906,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     public async Task ReconcileUnreadAsync()
     {
         if (follower is null || !loaded.Any(chat => chat.UnreadCount > 0 && !chat.IsMarkedUnread)) return;
+        var version = generation;
         await follower.ReadNewestAsync(lifetime.Token);
+        if (version == generation && !disposed) _ = FillMissingPreviewsAsync(lifetime.Token);
     }
 
     // A list with no server written back to the protected store (SavedChatList), at most once a second however often it changes. A followed list's

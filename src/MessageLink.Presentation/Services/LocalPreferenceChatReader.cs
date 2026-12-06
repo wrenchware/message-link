@@ -256,21 +256,20 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     {
         if (names is null) return chat;
         ChatParticipant[]? people = null;
-        var otherCount = 0;
+        var single = AvatarOverrideIdentity.SingleContact(chat);
         string? singleName = null;
         for (var index = 0; index < chat.Participants.Count; index++)
         {
             var person = chat.Participants[index];
             if (person.IsSelf == true || string.IsNullOrWhiteSpace(person.Id)) continue;
-            otherCount++;
             var local = await names.GetAsync(profile, AvatarOverrideIdentity.ForParticipant(chat, person.Id), token).ConfigureAwait(false);
-            if (otherCount == 1) singleName = local;
+            if (single is not null && ReferenceEquals(person, single)) singleName = local;
             if (local is null) continue;
             // Copied only once something is actually renamed, so a conversation with no local names is untouched.
             people ??= [.. chat.Participants];
             people[index] = person with { DisplayName = local };
         }
-        var title = chat.Type != "group" && chat.MemberChatIds.Count == 0 && otherCount == 1
+        var title = single is not null
             ? singleName
             : await names.GetAsync(profile, AvatarOverrideIdentity.ForChat(chat), token).ConfigureAwait(false);
         if (title is null && people is null) return chat;

@@ -117,12 +117,61 @@ internal static class ProtocolListFollowChecks
             Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Reactions = [] } }), "SameSummary missed Reactions change");
             Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Delivery = clone.Preview.Delivery with { SeenBy = new Dictionary<string, bool?> { ["them"] = false } } } }), "SameSummary missed Delivery.SeenBy change");
             Check(!ListFollower.SameSummary(baseline, clone with { Preview = clone.Preview! with { Approval = clone.Preview.Approval! with { State = AgentApprovalStates.Approved } } }), "SameSummary missed Approval change");
-            Console.WriteLine("PASS Unchanged catch-up rows do not mark changed or trigger Whole reload, while nested field changes are detected");
+            CheckSameSummaryCoversEveryProperty(baseline, now);
+            Console.WriteLine("PASS Unchanged catch-up rows do not mark changed or trigger Whole reload, and SameSummary covers every property");
         }
         finally
         {
             SqliteConnection.ClearAllPools();
             try { Directory.Delete(root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+    }
+
+    private static void CheckSameSummaryCoversEveryProperty(ChatSummary baseline, DateTimeOffset now)
+    {
+        object? Mutate(Type type, object? current)
+        {
+            if (type == typeof(string)) return (current as string ?? "") + "!";
+            if (type == typeof(int)) return (int)current! + 1;
+            if (type == typeof(int?)) return current is int n ? n + 1 : 1;
+            if (type == typeof(bool)) return !(bool)current!;
+            if (type == typeof(bool?)) return current is true ? false : true;
+            if (type == typeof(DateTimeOffset)) return ((DateTimeOffset)current!).AddSeconds(1);
+            if (type == typeof(DateTimeOffset?)) return (current is DateTimeOffset dt ? dt : now).AddSeconds(1);
+            if (type == typeof(ChatCapabilities)) return new ChatCapabilities(2, 2, 2, 2, false, false);
+            if (type == typeof(SavedEncryptionSwitch)) return new SavedEncryptionSwitch(true, now);
+            if (type == typeof(ServiceMute)) return new ServiceMute(now.AddHours(2));
+            if (type == typeof(IReadOnlyList<string>)) return (IReadOnlyList<string>)["different"];
+            if (type == typeof(IReadOnlyList<ChatParticipant>)) return (IReadOnlyList<ChatParticipant>)[new ChatParticipant("other", "Other")];
+            if (type == typeof(IReadOnlyList<MessageAttachment>)) return (IReadOnlyList<MessageAttachment>)[new MessageAttachment("x", "file", "application/octet-stream", 1, false, false, false)];
+            if (type == typeof(IReadOnlyList<MessageReaction>)) return (IReadOnlyList<MessageReaction>)[new MessageReaction("!", "other")];
+            if (type == typeof(IReadOnlyDictionary<string, bool?>)) return (IReadOnlyDictionary<string, bool?>)new Dictionary<string, bool?> { ["other"] = false };
+            if (type == typeof(ChatMessage)) return baseline.Preview! with { Text = "different" };
+            if (type == typeof(MessageDelivery)) return baseline.Preview!.Delivery with { SendState = "different" };
+            if (type == typeof(NoticeAction)) return new NoticeAction("Open", "https://example.invalid");
+            if (type == typeof(AgentApproval)) return new AgentApproval("ls", "other", AgentApprovalStates.Approved);
+            if (type == typeof(LocalSend)) return new LocalSend(LocalSendState.Sending);
+            throw new InvalidOperationException($"Add a mutation rule for {type.Name} in CheckSameSummaryCoversEveryProperty");
+        }
+
+        foreach (var prop in typeof(ChatSummary).GetProperties().Where(p => p.CanWrite))
+        {
+            var mutated = baseline with { };
+            prop.SetValue(mutated, Mutate(prop.PropertyType, prop.GetValue(mutated)));
+            Check(!ListFollower.SameSummary(baseline, mutated), $"SameSummary missed ChatSummary.{prop.Name}");
+        }
+        foreach (var prop in typeof(ChatMessage).GetProperties().Where(p => p.CanWrite))
+        {
+            var preview = baseline.Preview! with { };
+            prop.SetValue(preview, Mutate(prop.PropertyType, prop.GetValue(preview)));
+            Check(!ListFollower.SameSummary(baseline, baseline with { Preview = preview }), $"SameSummary missed ChatMessage.{prop.Name}");
+        }
+        foreach (var prop in typeof(MessageDelivery).GetProperties().Where(p => p.CanWrite))
+        {
+            var delivery = baseline.Preview!.Delivery with { };
+            prop.SetValue(delivery, Mutate(prop.PropertyType, prop.GetValue(delivery)));
+            Check(!ListFollower.SameSummary(baseline, baseline with { Preview = baseline.Preview with { Delivery = delivery } }),
+                $"SameSummary missed MessageDelivery.{prop.Name}");
         }
     }
 

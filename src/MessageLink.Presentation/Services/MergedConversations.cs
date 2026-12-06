@@ -151,14 +151,17 @@ public sealed partial class MergedConversations
         if (changed && (!upToDate || membershipAffected)) KnownChanged();
     }
 
+    private static bool IsVoiceCandidate(ChatSummary chat) =>
+        chat.Network == "Google Voice" && chat.Type == "single" && !chat.IsSpam;
+
     private static bool AffectsMembership(Membership current, ChatSummary value, ChatSummary? previous)
     {
         if (current.Display.ContainsKey(value.Id)) return true;
         if (!HasAccount(current.Accounts, value.Network, value.AccountId)) return true;
         if (previous is not null && (previous.Network != value.Network || previous.AccountId != value.AccountId)) return true;
-        var isVoice = value.Network == "Google Voice" && value.Type == "single" && !value.IsSpam;
+        var isVoice = IsVoiceCandidate(value);
         if (previous is null) return isVoice;
-        var wasVoice = previous.Network == "Google Voice" && previous.Type == "single" && !previous.IsSpam;
+        var wasVoice = IsVoiceCandidate(previous);
         if (isVoice != wasVoice) return true;
         if (isVoice && !SameVoiceParticipants(previous.Participants, value.Participants)) return true;
         return false;
@@ -182,8 +185,8 @@ public sealed partial class MergedConversations
     public void Forget(string id) { if (known.TryRemove(id, out _)) KnownChanged(); }
     public MergedConversation? Find(string id) => groups.FirstOrDefault(g => g.Id == id);
     public static bool SameVoicePerson(ChatSummary member, ChatSummary candidate) =>
-        member.Network == "Google Voice" && candidate.Network == "Google Voice" && member.AccountId == candidate.AccountId &&
-        member.Type == "single" && candidate.Type == "single" && !candidate.IsSpam && SameOthers(member.Participants, candidate.Participants);
+        member.Network == "Google Voice" && member.Type == "single" && member.AccountId == candidate.AccountId &&
+        IsVoiceCandidate(candidate) && SameOthers(member.Participants, candidate.Participants);
     // The same people besides the account itself, each as many times: what comparing the two lists of ids sorted said, without
     // sorting a copy of each. It runs for every known conversation against each Voice member whenever the merges' members are
     // worked out, and sorted copies would be most of what that allocates. One-to-one rows hold a person or two, so counting
@@ -287,7 +290,7 @@ public sealed partial class MergedConversations
             {
                 if (!accounts.TryGetValue(chat.Network, out var held)) accounts[chat.Network] = held = new(StringComparer.Ordinal);
                 held.Add(chat.AccountId);
-                if (chat.Network == "Google Voice" && chat.Type == "single" && !chat.IsSpam)
+                if (IsVoiceCandidate(chat))
                 {
                     voiceByAccount ??= new(StringComparer.Ordinal);
                     if (!voiceByAccount.TryGetValue(chat.AccountId, out var bucket)) voiceByAccount[chat.AccountId] = bucket = [];

@@ -273,37 +273,62 @@ internal static class ChatPreviewChecks
         // First load populates from follower, catch-up sees no changes, initial fill fails.
         await model.RefreshCommand.ExecuteAsync(null);
         await Until(() => reader.HistoryReads == 1, "initial fill attempted");
-        Check(model.Chats.Single().Preview == "");
+        Check(model.Chats.Single().Line.Words == "");
         // Next Refresh: follower again reports no changes, yet FillMissingPreviewsAsync retries and succeeds.
         reader.HistoryPending = null;
         await model.RefreshChosenAsync();
-        await Until(() => model.Chats.Single().Preview == "visible message", "missing preview filled on unchanged refresh");
+        await Until(() => model.Chats.Single().Line.Words == "visible message", "missing preview filled on unchanged refresh");
         Check(reader.HistoryReads == 2);
 
-        // Over 2,000 rows held by the follower: deleting one drops loaded to 1,999, and an unchanged Refresh refills to 2,000.
+        // Returning to the window (ReconcileUnreadAsync -> ReadNewestAsync with unchanged rows) also retries a failed fill.
+        var reconReader = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        reconReader.HistoryPending.SetException(new InvalidOperationException("transient read failure"));
+        using var reconModel = new ChatListViewModel(reconReader, follower: new QuietCatchUpFollower(1));
+        await reconModel.RefreshCommand.ExecuteAsync(null);
+        await Until(() => reconReader.HistoryReads == 1, "initial fill attempted before reconcile");
+        Check(reconModel.Chats.Single().Line.Words == "");
+        reconReader.HistoryPending = null;
+        await reconModel.ReconcileUnreadAsync();
+        await Until(() => reconModel.Chats.Single().Line.Words == "visible message", "missing preview retried on reconcile");
+        Check(reconReader.HistoryReads == 2);
+
+        // Over 2,000 rows held by the follower: live removals must not evict a jump-list-revealed older conversation,
+        // while an unchanged Refresh refills the capped inbox back to 2,000.
         var capReader = new LargeFollowerReader(2005);
         var capFollower = new QuietCatchUpFollower(2005);
         using var capModel = new ChatListViewModel(capReader, follower: capFollower);
         await capModel.RefreshCommand.ExecuteAsync(null);
         Check(capModel.AllLoadedChats.Count == 2000);
-        var dropped = capModel.AllLoadedChats[0].Id;
-        capReader.Remove(dropped);
-        capFollower.HeldCount = 2004;
-        capModel.RemoveChat(dropped);
-        Check(capModel.AllLoadedChats.Count == 1999);
+        var older = await capReader.GetChatAsync("c2004");
+        var (revealed, _) = capModel.RevealChat(older);
+        Check(revealed is not null && capModel.AllLoadedChats.Count == 2001);
+        // Deleting two other rows via live events drops loaded to 1,999 without dropping the revealed older chat.
+        var drop1 = capModel.AllLoadedChats[0].Id;
+        var drop2 = capModel.AllLoadedChats[1].Id;
+        capReader.Remove(drop1);
+        capReader.Remove(drop2);
+        capFollower.HeldCount = 2003;
+        capFollower.NextRemoved = [drop1];
+        await capModel.ApplyEventsAsync([], false, default);
+        capFollower.NextRemoved = [drop2];
+        await capModel.ApplyEventsAsync([], false, default);
+        capFollower.NextRemoved = null;
+        Check(capModel.AllLoadedChats.Count == 1999 && capModel.AllLoadedChats.Any(c => c.Id == "c2004"));
+        // An unchanged Refresh refills the 2,000-row inbox from the follower.
         await capModel.RefreshChosenAsync();
-        Check(capModel.AllLoadedChats.Count == 2000 && capModel.AllLoadedChats.All(c => c.Id != dropped));
-        Console.WriteLine("PASS An unchanged catch-up still fills missing previews and refills a 2,000-row inbox after a deletion");
+        Check(capModel.AllLoadedChats.Count == 2000 && capModel.AllLoadedChats.All(c => c.Id != drop1 && c.Id != drop2));
+        Console.WriteLine("PASS Unchanged catch-up and reconcile retry missing previews, live deletions keep revealed chats, and Refresh refills a 2,000-row inbox");
     }
 
     private sealed class QuietCatchUpFollower(int heldCount) : MessageLink.Presentation.Services.IListFollower
     {
         public int HeldCount = heldCount;
+        public string[]? NextRemoved;
         private bool initial = true;
         public Task<MessageLink.Presentation.Services.ListChanges> FollowAsync(IReadOnlyList<RealtimeEvent> events, bool catchUp, CancellationToken cancellationToken)
         {
             if (initial) { initial = false; return Task.FromResult(new MessageLink.Presentation.Services.ListChanges([], [], Whole: true, HeldCount: HeldCount)); }
-            return Task.FromResult(new MessageLink.Presentation.Services.ListChanges([], [], Whole: false, HeldCount: HeldCount));
+            return Task.FromResult(new MessageLink.Presentation.Services.ListChanges([], NextRemoved ?? [], Whole: false, HeldCount: HeldCount));
         }
         public Task ReadNewestAsync(CancellationToken cancellationToken) => Task.CompletedTask;
         public IDisposable Held() => new Noop();

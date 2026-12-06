@@ -296,7 +296,9 @@ public sealed class SavedChatList(PrivateState state)
         if (!orderKnown || !ids.SequenceEqual(order, StringComparer.Ordinal))
             changes.Add((Category, IndexId, JsonSerializer.SerializeToUtf8Bytes(ids, PrivateStateJson.Options)));
         if (dropBlob) changes.Add((BlobCategory, BlobId, null));
-        if (followed is not null && (!positionKnown || positionProfile != profile || followed != position))
+        // Whenever any bucket or index row changes alongside a followed feed position, rewrite the position in the
+        // same batch so a concurrent process cannot leave a newer disk position paired with this snapshot's older rows.
+        if (followed is not null && (changes.Count > 0 || !positionKnown || positionProfile != profile || followed != position))
             changes.Add((Category, PositionId, JsonSerializer.SerializeToUtf8Bytes(followed, PrivateStateJson.Options)));
         if (changes.Count > 0) await state.WriteBatchAsync(profile, changes).ConfigureAwait(false);
         Know(profile, nextById, nextBucketCounts, nextBucketDigests, nextBucketActive, nextBucketsList, ids, orderKnown: true);

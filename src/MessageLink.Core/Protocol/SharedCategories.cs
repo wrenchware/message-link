@@ -238,7 +238,7 @@ public static class SharedCategories
 
     /// <summary>A chat preference's prefix (<c>chatpref:&lt;H(profile, chat)&gt;.</c>): hashed once per conversation before looking up its settings.</summary>
     public static string ChatPreferencePrefix(string profile, string chatId) =>
-        string.Create("chatpref:".Length + SHA256.HashSizeInBytes * 2 + 1, (profile, chatId), static (span, state) =>
+        string.Create(ChatPreference.Category.Length + 1 + SHA256.HashSizeInBytes * 2 + 1, (profile, chatId), static (span, state) =>
         {
             TryFormatChatPreferencePrefix(state.profile, state.chatId, span, out _);
         });
@@ -246,22 +246,20 @@ public static class SharedCategories
     /// <summary>Formats <c>chatpref:&lt;H(profile, chat)&gt;.</c> directly into <paramref name="destination"/> without allocating.</summary>
     public static bool TryFormatChatPreferencePrefix(string profile, string chatId, Span<char> destination, out int written)
     {
-        const int PrefixLen = 9; // "chatpref:".Length
-        var length = PrefixLen + SHA256.HashSizeInBytes * 2 + 1;
-        if (destination.Length < length) { written = 0; return false; }
-        "chatpref:".CopyTo(destination);
-        Span<byte> hash = stackalloc byte[SHA256.HashSizeInBytes];
-        HashProfileId(profile, chatId, hash);
-        Convert.TryToHexString(hash, destination[PrefixLen..], out _);
-        destination[PrefixLen + SHA256.HashSizeInBytes * 2] = '.';
-        written = length;
+        if (!TryFormatKey(profile, ChatPreference.Category, chatId, destination, out var keyLen) || destination.Length < keyLen + 1)
+        {
+            written = 0;
+            return false;
+        }
+        destination[keyLen] = '.';
+        written = keyLen + 1;
         return true;
     }
 
     /// <summary>A chat preference's key: the digest its <c>ChatPreferences-v1</c> file is named by, a dot and the
     /// setting's name, so each setting of a chat is a row of its own.</summary>
     public static string ChatPreferenceKey(string profile, string chatId, string setting) =>
-        string.Create("chatpref:".Length + SHA256.HashSizeInBytes * 2 + 1 + setting.Length, (profile, chatId, setting), static (span, state) =>
+        string.Create(ChatPreference.Category.Length + 1 + SHA256.HashSizeInBytes * 2 + 1 + setting.Length, (profile, chatId, setting), static (span, state) =>
         {
             TryFormatChatPreferencePrefix(state.profile, state.chatId, span, out var pos);
             state.setting.CopyTo(span[pos..]);

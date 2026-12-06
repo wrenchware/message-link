@@ -60,8 +60,11 @@ public sealed partial class ChatListViewModel
     private async Task FillMissingPreviewsAsync(CancellationToken token)
     {
         var version = generation;
-        var targets = loaded.Where(c => c.Preview is null || c.Preview.IsHidden).ToArray();
-        if (targets.Length == 0) return;
+        List<ChatSummary>? missing = null;
+        for (var i = 0; i < loaded.Count; i++)
+            if (loaded[i].Preview is null || loaded[i].Preview!.IsHidden) (missing ??= []).Add(loaded[i]);
+        if (missing is null) return;
+        var targets = missing.ToArray();
         var filled = false;
         async Task FillAsync(ChatSummary target)
         {

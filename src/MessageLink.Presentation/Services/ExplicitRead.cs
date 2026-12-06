@@ -6,6 +6,9 @@ namespace MessageLink.Presentation.Services;
 
 public enum ReadOutcome { Complete, NothingUnread, Unavailable, Failed }
 
+/// <summary>What marking several conversations read came to, one count per <see cref="ReadOutcome"/>.</summary>
+public sealed record ReadCounts(int Complete, int NothingUnread, int Unavailable, int Failed);
+
 /// <summary>
 /// Marks a conversation read without opening it, only because the user asked (the console's /read). Each member is
 /// marked through its newest incoming message the way a notification's Mark read and an open merged conversation do:
@@ -75,6 +78,32 @@ public sealed class ExplicitRead(IReadStateWriter reads, ChatListViewModel chats
             catch (Exception) when (!ct.IsCancellationRequested) { failed = true; }
         }
         return failed ? ReadOutcome.Failed : done > 0 ? ReadOutcome.Complete : ReadOutcome.Unavailable;
+    }
+
+    /// <summary>
+    /// Marks each conversation read as <see cref="MarkAsync"/> does, one after another: the services' own pacing and
+    /// read budgets apply per call, and a burst of markers at once is what they exist to stop. One that fails does not
+    /// stop the rest, and none is retried.
+    /// </summary>
+    public async Task<ReadCounts> MarkAllAsync(IEnumerable<ChatTarget> targets, Func<string, ChatMessage?> newestIncoming, CancellationToken ct = default)
+    {
+        int complete = 0, nothing = 0, unavailable = 0, failed = 0;
+        foreach (var target in targets)
+        {
+            ct.ThrowIfCancellationRequested();
+            ReadOutcome outcome;
+            try { outcome = await MarkAsync(target, newestIncoming, ct); }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
+            catch (Exception) { outcome = ReadOutcome.Failed; }
+            switch (outcome)
+            {
+                case ReadOutcome.Complete: complete++; break;
+                case ReadOutcome.NothingUnread: nothing++; break;
+                case ReadOutcome.Unavailable: unavailable++; break;
+                default: failed++; break;
+            }
+        }
+        return new ReadCounts(complete, nothing, unavailable, failed);
     }
 
     // The newest incoming message this member can be marked through: what the console has seen, or the list's own last

@@ -60,6 +60,7 @@ internal static partial class ChatConsoleChecks
         await SendingAsync();
         await EchoAsync();
         await ReadMuteSearchAsync();
+        await ReadAllAsync();
         await MergedTimedMuteAsync();
         await VerbosityAndFilterAsync();
         await KeysAsync();
@@ -116,6 +117,12 @@ internal static partial class ChatConsoleChecks
         Check(P("/exit") is ConsoleCommand.Exit && P("/QUIT") is ConsoleCommand.Exit && P("/clear") is ConsoleCommand.Clear && P("/HELP") is ConsoleCommand.Help { Topic: null } &&
             P("/help w") is ConsoleCommand.Help { Topic: "w" });
         Check(P("/read") is ConsoleCommand.Read { Name: null } && P("/read Alex") is ConsoleCommand.Read { Name: "Alex" });
+        Check(P("/read all") is ConsoleCommand.ReadAll { Service: null, Confirmed: false } && P("/read *") is ConsoleCommand.ReadAll { Service: null, Confirmed: false } &&
+            P("/READ ALL YES") is ConsoleCommand.ReadAll { Service: null, Confirmed: true } && P("/read all @IG yes") is ConsoleCommand.ReadAll { Service: "ig", Confirmed: true } &&
+            P("/read * @messenger") is ConsoleCommand.ReadAll { Service: "messenger", Confirmed: false });
+        Check(P("/read all @pigeon") is ConsoleCommand.Invalid { Command: "read" } && P("/read all of them") is ConsoleCommand.Invalid { Command: "read" } &&
+            P("/read Allison") is ConsoleCommand.Read { Name: "Allison" } && P("/read yes") is ConsoleCommand.Read { Name: "yes" });
+        Check(ConsoleCatalog.StartsWithAct("/read all") && ConsoleCatalog.StartsWithAct("/read * yes") && !ConsoleCatalog.StartsWithAct("/read Alex") && !ConsoleCatalog.StartsWithAct("/read"));
         Check(P("/mute Alex") is ConsoleCommand.Mute { Name: "Alex" } && P("/unmute Alex") is ConsoleCommand.Unmute { Name: "Alex" } && P("/mute") is ConsoleCommand.Invalid);
         Check(P("/events quiet") is ConsoleCommand.Events { Level: ConsoleVerbosity.Quiet } && P("/events ALL") is ConsoleCommand.Events { Level: ConsoleVerbosity.All } &&
             P("/events loud") is ConsoleCommand.Invalid { Message: "Use /events quiet, normal or all." });
@@ -561,6 +568,72 @@ internal static partial class ChatConsoleChecks
         await Until(() => Lines(session).Any(l => l.Line.Body == "You → Alex: from my phone"));
         Check(Lines(session).Count(l => l.Line.Body == "You → Alex: from my phone") == 1);
         Console.WriteLine("PASS Console: the provider's echo of a console send attaches to its line, early or late; another device's text still prints");
+    }
+
+    // /read all: two steps, the set /ls unread lists when yes is typed (no spam), one service with @service, and never
+    // from a chain, a pipe, an alias or !!.
+    private static async Task ReadAllAsync()
+    {
+        await using var env = await Env.CreateAsync();
+        ChatSummary Unread(ChatSummary chat, string message) => chat with { UnreadCount = 1, Preview = Msg(message, chat.Id, "hi") };
+        env.Add(Chat("messenger:quiet", "Messenger", "Quiet"));
+        var session = env.Start();
+        await session.SubmitAsync("/read all");
+        Check(Bodies(session).Last() == "Nothing unread." && env.Reads.Marks.Count == 0);
+        await session.SubmitAsync("/read all yes");
+        Check(Bodies(session).Last() == "Nothing is waiting for that yes. Type /read all first: it says what will happen.");
+
+        var alex = env.Add(Unread(Chat("messenger:alex", "Messenger", "Alex"), "a1"));
+        var sam = env.Add(Unread(Chat("instagram:sam", "Instagram", "Sam"), "s1"));
+        var gina = env.Add(Unread(Chat("google-direct:gina", "Google Messages", "Gina"), "g1") with { IsArchived = true });
+        env.Add(Unread(Chat("google-direct:offer", "Google Messages", "Offer"), "o1") with { IsSpam = true });
+        // Unread, with nothing incoming to mark through: it can't be marked read.
+        var blank = env.Add(Chat("messenger:blank", "Messenger", "Blank") with { UnreadCount = 1 });
+        await session.SubmitAsync("/read all");
+        var asked = Bodies(session).TakeLast(2).ToArray();
+        Check(asked[0] == "Mark 4 conversations read, on Google Messages, Messenger and Instagram? The other people may see that you've read their messages." &&
+            asked[1] == "Type /read all yes within 60 seconds to mark them read." && env.Reads.Marks.Count == 0);
+        env.Clock.Advance(ConsoleSessionViewModel.ConfirmWindow + TimeSpan.FromSeconds(1));
+        await session.SubmitAsync("/read all yes");
+        Check(Bodies(session).Last() == "That waited more than 60 seconds. Type /read all again." && env.Reads.Marks.Count == 0);
+
+        // A yes for another service's question is not this one's.
+        await session.SubmitAsync("/read all @messenger");
+        Check(Bodies(session).TakeLast(2).First() == "Mark 2 conversations read, on Messenger? The other people may see that you've read their messages.");
+        await session.SubmitAsync("/read all yes");
+        Check(Bodies(session).Last() == "Nothing is waiting for that yes. Type /read all first: it says what will happen." && env.Reads.Marks.Count == 0);
+
+        await session.SubmitAsync("/read *");
+        await session.SubmitAsync("/read all yes");
+        Check(env.Reads.Marks.ToHashSet().SetEquals([(gina.Id, "g1"), (sam.Id, "s1"), (alex.Id, "a1")]) && env.Reads.Marks.Count == 3 &&
+            !env.Reads.Marks.Any(m => m.Chat == blank.Id));
+        Check(Bodies(session).Last() == "Marked 3 conversations read. 1 couldn't be: its service isn't available or didn't confirm it. Nothing was retried.");
+        // Its yes is used up.
+        await session.SubmitAsync("/read all yes");
+        Check(Bodies(session).Last().StartsWith("Nothing is waiting for that yes.", StringComparison.Ordinal) && env.Reads.Marks.Count == 3);
+
+        env.Reads.Marks.Clear();
+        await session.SubmitAsync("/read all @ig");
+        Check(Bodies(session).Last() == "Type /read all @ig yes within 60 seconds to mark it read.");
+        await session.SubmitAsync("/read all @ig yes");
+        Check(env.Reads.Marks.SequenceEqual([(sam.Id, "s1")]) && Bodies(session).Last() == "Marked 1 conversation read.");
+
+        // Never from a chain, a pipe, an alias or !!.
+        env.Reads.Marks.Clear();
+        var suggested = new List<string>();
+        session.InputSuggested += suggested.Add;
+        await session.SubmitAsync("/read all; /ls");
+        Check(Bodies(session).Last().StartsWith("/read all changes", StringComparison.Ordinal));
+        await session.SubmitAsync("/read all | grep Sam");
+        Check(Bodies(session).Last().StartsWith("/read all changes", StringComparison.Ordinal));
+        await session.SubmitAsync("/alias everything=/read all");
+        Check(Bodies(session).Last().StartsWith("Aliases can't change conversations", StringComparison.Ordinal));
+        await session.SubmitAsync("/read all");
+        await session.SubmitAsync("!!");
+        Check(suggested.LastOrDefault() == "/read all");
+        await session.SubmitAsync("/ls unread");
+        Check(env.Reads.Marks.Count == 0);
+        Console.WriteLine("PASS Console: /read all asks first, marks what /ls unread lists on yes within 60 seconds (no spam), one service with @service, never chained, piped, aliased or by !!");
     }
 
     // A merged person's timed mute, as /ls sees it: counted until its end, not after, though the group still says Muted

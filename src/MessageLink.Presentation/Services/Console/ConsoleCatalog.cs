@@ -81,9 +81,13 @@ public static class ConsoleCatalog
             ["N is a number from the last /ls or /search list. . is the conversation the prompt shows.",
              "off clears the target. The prompt shows the target: mlink:Robin>"],
             ["/to Robin", "/to 3", "/to .", "/to off"], Names: true, Options: ["off", "."], SeeAlso: ["route", "w"]),
-        new("read", "talk", "/read [name|N]", "mark a conversation read without opening it",
-            ["Tells the service, as reading it would. With no name: the target, else whoever wrote last. Never retried."],
-            ["/read", "/read Robin"], Names: true),
+        new("read", "talk", "/read [name|N|all]", "mark a conversation read without opening it",
+            ["Tells the service, as reading it would. With no name: the target, else whoever wrote last. Never retried.",
+             "/read all (or /read *) marks read every conversation /ls unread lists; /read all @messenger only that",
+             "service's. Two steps: /read all says how many and on which services; /read all yes, typed within 60",
+             "seconds, does it, one conversation at a time. Spam is left alone."],
+            ["/read", "/read Robin", "/read all", "/read all yes", "/read all @instagram"], Names: true,
+            Seen: "The other people may see that you've read their messages. /read all runs only typed on a line of its own: never chained, piped, aliased or repeated by !!."),
         new("mute", "talk", "/mute name|N", "mute a conversation in Message Link",
             ["Kept in Message Link, not on the service; /unmute undoes it. /filter muted shows muted lines."],
             ["/mute \"Soccer parents\""], Names: true, SeeAlso: ["unmute", "filter"]),
@@ -317,14 +321,15 @@ public static class ConsoleCatalog
         return Find(text[1..end])?.Sends == true;
     }
 
-    /// <summary>Whether the command line starts with a command that changes a conversation or a message.</summary>
+    /// <summary>Whether the command line starts with a command that changes a conversation or a message. /read of one
+    /// conversation doesn't count; /read all does, because it reads many at once.</summary>
     public static bool StartsWithAct(string line)
     {
         var text = line.TrimStart();
         if (text.Length < 2 || text[0] != '/') return false;
         var end = 1;
         while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
-        return Find(text[1..end])?.Acts == true;
+        return Find(text[1..end])?.Acts == true || ConsoleCommandParser.IsReadAll(text);
     }
 
     /// <summary>

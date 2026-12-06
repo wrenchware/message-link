@@ -692,7 +692,7 @@ Opening a conversation, the tour and pausing notifications are in the Message Li
 
 > **Safe:** Only four things send: plain text you type, `/r`, `/reply` and `/w`. They go through the same path as the message box. A send is never chained, piped, aliased or repeated by `!!`, and the console never shows you as typing. Once its line has scrolled, a send's outcome is printed on a line of its own: "sent", or a note when it was not sent or its outcome is unknown. Nothing is sent again by itself, except a repeat you set up with `/repeat`, which the server sends to Hermes at its times until you cancel it.
 
-> **Real people see these:** `/react`, `/like`, `/unreact`, `/reply`, `/edit`, `/unsend`, `/delete` and `/block` act on real conversations: a reaction, a reply or an edit is seen by everyone in the conversation, a delete changes your account and can't be undone, and a block reports the number to Google. Each runs only when you type it on a line of its own, never from a chain, a pipe, an alias or `!!`, and only once each time you type it.
+> **Real people see these:** `/react`, `/like`, `/unreact`, `/reply`, `/edit`, `/unsend`, `/delete`, `/block` and `/read all` act on real conversations: a reaction, a reply or an edit is seen by everyone in the conversation, the people you mark read may see that you've read them, a delete changes your account and can't be undone, and a block reports the number to Google. Each runs only when you type it on a line of its own, never from a chain, a pipe, an alias or `!!`, and only once each time you type it.
 
 ### The screen {#console-screen}
 
@@ -709,6 +709,7 @@ Opening a conversation, the tour and pausing notifications are in the Message Li
 | `/w name text` | Messages someone (also `/msg`, `/query`). `/w name` alone makes them the target. Add `@google`, `@messenger`, `@voice`, `@voice:label`, `@instagram` or `@hermes` to choose a service; quote names with spaces |
 | `/to name` | Chooses who plain text goes to, without sending; `/to off` clears it |
 | `/read name` | Marks a conversation read on the service |
+| `/read all` | Marks read every conversation `/ls unread` lists (also `/read *`). Add `@google`, `@messenger`, `@voice` or `@instagram` for one service. It says how many first; type `/read all yes` within 60 seconds to do it. Spam is left alone |
 | `/mute name`, `/unmute name` | Mutes in Message Link |
 | `/reply m3 text` | Replies quoting a message, in that message's conversation; `/reply text` alone is `/r` |
 | `/react m3 👍`, `/like m3`, `/unreact m3` | Reacts to a message with any emoji (or by name: `/react m3 heart`), likes it with the service's own like (👍, or ❤️ on Instagram), or takes your reaction back |

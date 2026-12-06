@@ -14,6 +14,9 @@ public abstract record ConsoleCommand
     /// </summary>
     public sealed record Whisper(string Name, string? Service, string? Text, bool Exact = true) : ConsoleCommand;
     public sealed record Read(string? Name) : ConsoleCommand;
+    /// <summary>/read all (or *): every conversation /ls unread lists, or only <paramref name="Service"/>'s (the word
+    /// typed after @). Confirmed: the line ended in "yes", its second step.</summary>
+    public sealed record ReadAll(string? Service, bool Confirmed) : ConsoleCommand;
     public sealed record Mute(string Name) : ConsoleCommand;
     public sealed record Unmute(string Name) : ConsoleCommand;
     /// <summary>The words after /filter, a quoted name kept whole and unquoted.</summary>
@@ -103,7 +106,7 @@ public static class ConsoleCommandParser
             case "w" or "msg" or "query":
                 return Whisper(rest);
             case "read":
-                return new ConsoleCommand.Read(rest.Length == 0 ? null : rest);
+                return ReadAll(rest) ?? new ConsoleCommand.Read(rest.Length == 0 ? null : rest);
             case "mute":
                 return rest.Length == 0 ? new ConsoleCommand.Invalid("Type a name: /mute name", "mute") : new ConsoleCommand.Mute(rest);
             case "unmute":
@@ -196,6 +199,24 @@ public static class ConsoleCommandParser
         if (args.Rest == ConsoleArgRest.None && more.Length > 0) return new ConsoleCommand.Invalid($"/{verb} takes one message: /{verb} m3", verb);
         // What follows a conversation is one of your labels, which may be quoted as a name is.
         return new ConsoleCommand.Act(verb, first, args.On == ConsoleActsOn.Conversation ? more.Trim('"') : more);
+    }
+
+    /// <summary>Whether the line is /read all (or /read *), in any form: the one /read that acts on many conversations.</summary>
+    public static bool IsReadAll(string line) => Parse(line) is ConsoleCommand.ReadAll or ConsoleCommand.Invalid { Command: "read" };
+
+    // "/read all", "/read * @messenger", "/read all yes": null when the line reads one conversation.
+    private static ConsoleCommand? ReadAll(string rest)
+    {
+        var words = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0 || !(words[0] == "*" || words[0].Equals("all", StringComparison.OrdinalIgnoreCase))) return null;
+        var yes = words.Length > 1 && words[^1].Equals("yes", StringComparison.OrdinalIgnoreCase);
+        var middle = words[1..(yes ? words.Length - 1 : words.Length)];
+        if (middle.Length == 0) return new ConsoleCommand.ReadAll(null, yes);
+        if (middle.Length == 1 && middle[0].Length > 1 && middle[0][0] == '@' && ConversationTargets.ServiceOf(middle[0]) is not null)
+            return new ConsoleCommand.ReadAll(middle[0][1..].ToLowerInvariant(), yes);
+        return new ConsoleCommand.Invalid(middle.Length == 1 && middle[0].StartsWith('@')
+            ? $"There's no service called “{middle[0][1..]}”. Use @google, @messenger, @voice, @instagram or @hermes."
+            : "Use /read all, or /read all @service for one service, such as /read all @messenger.", "read");
     }
 
     private static readonly System.Text.RegularExpressions.Regex MessageRefShape =

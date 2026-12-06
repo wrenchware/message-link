@@ -309,6 +309,17 @@ internal static class ConsoleTargetChecks
         // Shown read while the marker was written, and unread again once it failed: the badge comes back.
         Check(during == unreadBefore - 3 && chats.UnreadChatCount == unreadBefore - 2);
         Console.WriteLine("PASS A failed mark read is not retried, and the list's unread badge returns");
+
+        // Many at once (/read all): each target as one MarkAsync, in order, counted by outcome; the failed one is not
+        // tried again, and one failing or unavailable does not stop the rest.
+        var other = Chat("google:other", "Google Messages", "Other", 15) with { UnreadCount = 1 };
+        f.Reader.Chats = [lauren, quiet, locked, broken, patG, patM, other];
+        await chats.RefreshCommand.ExecuteAsync(null);
+        reads.Marks.Clear(); reads.Asks = 0; reads.During = null;
+        var counts = await read.MarkAllAsync([Target(locked.Id), Target(broken.Id), Target(quiet.Id), Target(other.Id)], _ => null);
+        Check(counts == new ReadCounts(Complete: 1, NothingUnread: 1, Unavailable: 1, Failed: 1));
+        Check(reads.Marks.SequenceEqual([(broken.Id, broken.Preview!.Id), (other.Id, other.Preview!.Id)]) && reads.Asks == 3);
+        Console.WriteLine("PASS Marking many read goes one by one, counts each outcome, and retries nothing");
     }
 
     private static void TagInk()

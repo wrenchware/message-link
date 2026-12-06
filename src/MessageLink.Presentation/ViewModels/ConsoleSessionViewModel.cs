@@ -832,6 +832,9 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
             case ConsoleCommand.Whisper whisper:
                 await WhisperAsync(whisper);
                 return;
+            case ConsoleCommand.ReadAll all:
+                await ReadAllAsync(all, direct);
+                return;
             case ConsoleCommand.Read read:
                 Command("read");
                 await ReadAsync(read.Name);

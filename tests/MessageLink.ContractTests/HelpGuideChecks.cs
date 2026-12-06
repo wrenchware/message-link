@@ -95,6 +95,8 @@ internal static class HelpGuideChecks
         var console = guide.ChapterOf("the-chat-console");
         Check(console is not null && console.Title.Contains("The chat console", StringComparison.Ordinal) &&
             string.Join("\n", console.Blocks.Select(HelpGuide.PlainText)).Contains("mlink", StringComparison.Ordinal));
+        // Marking everything read is a command a person looks for by name.
+        Check(string.Join("\n", console!.Blocks.Select(HelpGuide.PlainText)).Contains("/read all", StringComparison.Ordinal), "the console chapter doesn't name /read all");
         // People read it: no internal names, no notes for the developer.
         foreach (var word in new[] { "Beeper", "UNCONFIRMED", "TODO", "helper.log", "mautrix", ".cs:", "ViewModel" })
             Check(!text.Contains(word, StringComparison.Ordinal), "the guide says " + word);

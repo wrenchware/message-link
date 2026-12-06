@@ -483,6 +483,70 @@ public sealed partial class ConsoleSessionViewModel
         Report(act.Verb, provider, await Safely(action), done, failed);
     }
 
+    // ---- /read all: say how many and where, then mark them read on "yes" ----
+
+    private static readonly string[] ServiceOrder = ["Google Messages", "Messenger", "Google Voice", "Instagram", "Hermes"];
+
+    // What /ls unread lists (or /ls unread for one service), each conversation narrowed to the members to read: never
+    // one in Spam, and with a service only that service's.
+    private IReadOnlyList<ChatTarget> UnreadToRead(string? network) =>
+        [.. targets.Entries().Where(c => c.Unread(network))
+            .Select(c => c with { Members = [.. c.Members.Where(m => !m.IsSpam && (network is null || m.Network == network))] })
+            .Where(c => c.Members.Count > 0)];
+
+    private async Task ReadAllAsync(ConsoleCommand.ReadAll all, bool direct)
+    {
+        Command("read");
+        var typed = "/read all" + (all.Service is { } word ? " @" + word : "");
+        if (!direct) { Fail(NotAlone("read all")); return; }
+        var network = all.Service is { } service ? ConversationTargets.ServiceOf(service)!.Split(" · ")[0] : null;
+        var now = clock.GetUtcNow();
+        if (!all.Confirmed)
+        {
+            var set = UnreadToRead(network);
+            log($"console confirm name=read_all chats={set.Count.ToString(CultureInfo.InvariantCulture)}");
+            if (set.Count == 0)
+            {
+                lock (gate) confirming = null;
+                Out(network is null ? "Nothing unread." : $"Nothing unread on {network}.", ConsoleTone.Dim);
+                return;
+            }
+            lock (gate) confirming = new Confirmation("read all", typed, "", now);
+            var services = set.SelectMany(c => c.Members.Select(m => m.Network)).Where(n => n.Length > 0).Distinct()
+                .OrderBy(n => Array.IndexOf(ServiceOrder, n) is var i && i < 0 ? int.MaxValue : i).ToArray();
+            var where = services.Length switch
+            {
+                0 => "",
+                1 => ", on " + services[0],
+                _ => ", on " + string.Join(", ", services[..^1]) + " and " + services[^1],
+            };
+            var count = set.Count == 1 ? "1 conversation" : set.Count.ToString(CultureInfo.CurrentCulture) + " conversations";
+            Out($"Mark {count} read{where}? The other people may see that you've read their messages.", ConsoleTone.Warn);
+            Out(new ConsoleSpan("Type ", ConsoleTone.Dim), new ConsoleSpan(typed + " yes", ConsoleTone.Strong),
+                new ConsoleSpan($" within {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds to mark {(set.Count == 1 ? "it" : "them")} read.", ConsoleTone.Dim));
+            return;
+        }
+        Confirmation? waiting;
+        lock (gate) { waiting = confirming; confirming = null; }
+        if (waiting is null || waiting.Verb != "read all" || !string.Equals(waiting.Typed, typed, StringComparison.OrdinalIgnoreCase))
+        { log("console confirm name=read_all outcome=nothing_waiting"); Fail($"Nothing is waiting for that yes. Type {typed} first: it says what will happen."); return; }
+        if (now - waiting.At > ConfirmWindow)
+        { log("console confirm name=read_all outcome=expired"); Fail($"That waited more than {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds. Type {typed} again."); return; }
+        // The set as it is now: what /ls unread would list at this moment, not when the question was asked.
+        var unread = UnreadToRead(network);
+        if (unread.Count == 0) { log("console read_all chats=0"); Out("Nothing unread now.", ConsoleTone.Dim); return; }
+        ReadCounts counts;
+        try { counts = await reads.MarkAllAsync(unread, NewestByChat); }
+        catch (Exception) { counts = new ReadCounts(0, 0, 0, unread.Count); }
+        log($"console read_all chats={unread.Count.ToString(CultureInfo.InvariantCulture)} complete={counts.Complete.ToString(CultureInfo.InvariantCulture)} " +
+            $"nothing={counts.NothingUnread.ToString(CultureInfo.InvariantCulture)} unavailable={counts.Unavailable.ToString(CultureInfo.InvariantCulture)} failed={counts.Failed.ToString(CultureInfo.InvariantCulture)}");
+        var marked = counts.Complete == 1 ? "Marked 1 conversation read." : $"Marked {counts.Complete.ToString(CultureInfo.CurrentCulture)} conversations read.";
+        var couldnt = counts.Unavailable + counts.Failed;
+        if (couldnt == 0) { Out(marked, ConsoleTone.Ok); return; }
+        Out(marked + $" {couldnt.ToString(CultureInfo.CurrentCulture)} couldn't be: {(couldnt == 1 ? "its service isn't available or didn't confirm it" : "their services aren't available or didn't confirm them")}. Nothing was retried.",
+            ConsoleTone.Warn);
+    }
+
     // A number of the last list that is a search result with a message: /delete 3 then means that message.
     private bool IsMessageRow(string typed)
     {

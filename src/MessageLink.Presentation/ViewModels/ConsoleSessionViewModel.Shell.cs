@@ -115,7 +115,7 @@ public sealed partial class ConsoleSessionViewModel
         if ((chain.Count > 1 || depth > 0 || chain.Any(p => p.Filters.Count > 0)) &&
             chain.FirstOrDefault(p => ConsoleCatalog.StartsWithAct(p.Command)) is { } acting)
         {
-            var verb = ConsoleCatalog.Find(SplitWord(acting.Command).Word)!.Name;
+            var verb = ConsoleCommandParser.IsReadAll(acting.Command) ? "read all" : ConsoleCatalog.Find(SplitWord(acting.Command).Word)!.Name;
             log("console command name=shell refused=act");
             Fail(NotAlone(verb));
             return false;

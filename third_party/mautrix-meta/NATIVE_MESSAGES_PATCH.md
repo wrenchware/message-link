@@ -1,7 +1,7 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261204232107-39c2b27876f9` (upstream `main` at 39c2b27,
-2026-12-04), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261206192035-351707456703` (upstream `main` at 3517074,
+2026-12-06), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
@@ -41,6 +41,17 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-06, from 39c2b27 to 3517074: upstream's diff applied without conflict, since it touches no local change, and
+`go.mod` is unchanged. Its one commit, `3517074`, keeps Messenger community chats selectively synced in the bridge
+layer (`pkg/connector`), which neither helper runs. What reaches `pkg/messagix` is decoding only: five Lightspeed
+stored procedures about community chats' sync state (`updateSelectiveSyncState`, its `V2`,
+`updateCommunityThreadStaleState`, `verifyAndUpsertThreadQueueSequenceID`, `markJoinedCommunityThreadsStale`) now
+decode into table rows instead of being skipped with a warning, and a `ReportThreadViewOpen` task type exists. Neither
+helper reads those rows or sends that task, and the Instagram helper doesn't use this decoder. The one effect is on the
+Messenger helper's history watchdog (`history_recovery.go`), which counts any decoded row as an answer: a history reply
+holding only these rows would no longer count as empty. Its recovery covers only one-to-one, group and Marketplace
+chats, not community chats, so no such reply is expected.
 
 2026-12-05, from 920eb0e to 39c2b27: upstream's whole diff applied without conflict, since none of it touches a local
 change. `go.mod` is unchanged, so no dependency moved. Four commits touch `pkg/messagix` and none `pkg/instameow`. The
@@ -109,4 +120,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/39c2b27876f97bdd435736da46bd49845bae18e7
+Source: https://github.com/mautrix/meta/tree/35170745670342797ff91472b4aabcffbe8a2942

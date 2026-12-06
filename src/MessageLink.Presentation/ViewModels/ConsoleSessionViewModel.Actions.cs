@@ -487,18 +487,26 @@ public sealed partial class ConsoleSessionViewModel
 
     private static readonly string[] ServiceOrder = ["Google Messages", "Messenger", "Google Voice", "Instagram", "Hermes"];
 
-    // What /ls unread lists (or /ls unread for one service), each conversation narrowed to the members to read: never
-    // one in Spam, and with a service only that service's.
+    // What /ls unread lists (or /ls unread for one service), each conversation narrowed to the members unread right now:
+    // never one in Spam, and with a service only that service's. A member that was read when this was taken stays out,
+    // so a message arriving there while the others are marked is not marked read with them. A linked person marked
+    // unread with nothing unread underneath is kept with no members: reading it clears its mark.
     private IReadOnlyList<ChatTarget> UnreadToRead(string? network) =>
         [.. targets.Entries().Where(c => c.Unread(network))
-            .Select(c => c with { Members = [.. c.Members.Where(m => !m.IsSpam && (network is null || m.Network == network))] })
-            .Where(c => c.Members.Count > 0)];
+            .Select(c => c with { Members = [.. c.Members.Where(m => !m.IsSpam && (network is null || m.Network == network) && ShownUnread.CountsShown(m, countsSpam: true))] })
+            .Where(c => c.Members.Count > 0 || network is null && c.MergedRow is { IsMarkedUnread: true })];
+
+    // A /read all marking conversations read now: a second one waits for it to finish rather than marking the same ones.
+    private bool readingAll;
 
     private async Task ReadAllAsync(ConsoleCommand.ReadAll all, bool direct)
     {
         Command("read");
         var typed = "/read all" + (all.Service is { } word ? " @" + word : "");
         if (!direct) { Fail(NotAlone("read all")); return; }
+        bool busy;
+        lock (gate) busy = readingAll;
+        if (busy) { Fail("/read all is still marking conversations read. Wait for its last line."); return; }
         var network = all.Service is { } service ? ConversationTargets.ServiceOf(service)!.Split(" · ")[0] : null;
         var now = clock.GetUtcNow();
         if (!all.Confirmed)
@@ -536,8 +544,10 @@ public sealed partial class ConsoleSessionViewModel
         var unread = UnreadToRead(network);
         if (unread.Count == 0) { log("console read_all chats=0"); Out("Nothing unread now.", ConsoleTone.Dim); return; }
         ReadCounts counts;
+        lock (gate) readingAll = true;
         try { counts = await reads.MarkAllAsync(unread, NewestByChat); }
         catch (Exception) { counts = new ReadCounts(0, 0, 0, unread.Count); }
+        finally { lock (gate) readingAll = false; }
         log($"console read_all chats={unread.Count.ToString(CultureInfo.InvariantCulture)} complete={counts.Complete.ToString(CultureInfo.InvariantCulture)} " +
             $"nothing={counts.NothingUnread.ToString(CultureInfo.InvariantCulture)} unavailable={counts.Unavailable.ToString(CultureInfo.InvariantCulture)} failed={counts.Failed.ToString(CultureInfo.InvariantCulture)}");
         var marked = counts.Complete == 1 ? "Marked 1 conversation read." : $"Marked {counts.Complete.ToString(CultureInfo.CurrentCulture)} conversations read.";

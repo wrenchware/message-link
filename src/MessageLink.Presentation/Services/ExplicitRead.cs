@@ -66,8 +66,12 @@ public sealed class ExplicitRead(IReadStateWriter reads, ChatListViewModel chats
         }
 
         // A merged conversation's own Mark unread and snooze live in the merge, and end when it is read, as they do when
-        // it is read in its window.
-        if (group is not null && (done > 0 || unread.Length == 0) && (group.MarkedUnread || group.SnoozedUntil is not null))
+        // it is read in its window. Only when it is all read, though: a target narrowed to some members (/read all
+        // @messenger) leaves them while another member is still unread.
+        var marked = members.Select(m => m.Id).ToHashSet(StringComparer.Ordinal);
+        var restRead = group is null || group.Members.Where(m => !marked.Contains(m.Id))
+            .All(m => (current.GetValueOrDefault(m.Id) ?? m) is { UnreadCount: <= 0, IsMarkedUnread: false });
+        if (group is not null && restRead && (done > 0 || unread.Length == 0) && (group.MarkedUnread || group.SnoozedUntil is not null))
         {
             try
             {

@@ -320,6 +320,19 @@ internal static class ConsoleTargetChecks
         Check(counts == new ReadCounts(Complete: 1, NothingUnread: 1, Unavailable: 1, Failed: 1));
         Check(reads.Marks.SequenceEqual([(broken.Id, broken.Preview!.Id), (other.Id, other.Preview!.Id)]) && reads.Asks == 3);
         Console.WriteLine("PASS Marking many read goes one by one, counts each outcome, and retries nothing");
+
+        // A linked person read through one service keeps its own Mark unread while another member is still unread.
+        var kimG = Chat("google:kim", "Google Messages", "Kim", 16) with { UnreadCount = 1 };
+        var kimM = Chat("messenger:kim", "Messenger", "Kim", 17) with { UnreadCount = 1 };
+        var kimId = await f.Merges.MergeAsync("Kim", [kimG, kimM]);
+        await f.Merges.SetAsync(kimId, g => g with { MarkedUnread = true });
+        f.Reader.Chats = [lauren, quiet, locked, broken, patG, patM, other, kimG, kimM];
+        await chats.RefreshCommand.ExecuteAsync(null);
+        var kim = Target(kimId);
+        Check(await read.MarkAsync(kim with { Members = [.. kim.Members.Where(m => m.Id == kimM.Id)] }, _ => null) == ReadOutcome.Complete);
+        Check(f.Merges.Find(kimId) is { MarkedUnread: true });
+        Check(await read.MarkAsync(Target(kimId), _ => null) == ReadOutcome.Complete && f.Merges.Find(kimId) is { MarkedUnread: false });
+        Console.WriteLine("PASS A linked person read through one service keeps its Mark unread until every member is read");
     }
 
     private static void TagInk()

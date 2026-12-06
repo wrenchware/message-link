@@ -120,8 +120,10 @@ internal static partial class ChatConsoleChecks
         Check(P("/read all") is ConsoleCommand.ReadAll { Service: null, Confirmed: false } && P("/read *") is ConsoleCommand.ReadAll { Service: null, Confirmed: false } &&
             P("/READ ALL YES") is ConsoleCommand.ReadAll { Service: null, Confirmed: true } && P("/read all @IG yes") is ConsoleCommand.ReadAll { Service: "ig", Confirmed: true } &&
             P("/read * @messenger") is ConsoleCommand.ReadAll { Service: "messenger", Confirmed: false });
-        Check(P("/read all @pigeon") is ConsoleCommand.Invalid { Command: "read" } && P("/read all of them") is ConsoleCommand.Invalid { Command: "read" } &&
-            P("/read Allison") is ConsoleCommand.Read { Name: "Allison" } && P("/read yes") is ConsoleCommand.Read { Name: "yes" });
+        // A name that starts with All is still a name; one Voice number isn't a scope /read all takes.
+        Check(P("/read All Hands") is ConsoleCommand.Read { Name: "All Hands" } && P("/read all @pigeon") is ConsoleCommand.Read { Name: "all @pigeon" } &&
+            P("/read Allison") is ConsoleCommand.Read { Name: "Allison" } && P("/read yes") is ConsoleCommand.Read { Name: "yes" } &&
+            P("/read all @voice:work") is ConsoleCommand.Invalid { Command: "read" } && !ConsoleCatalog.StartsWithAct("/read All Hands"));
         Check(ConsoleCatalog.StartsWithAct("/read all") && ConsoleCatalog.StartsWithAct("/read * yes") && !ConsoleCatalog.StartsWithAct("/read Alex") && !ConsoleCatalog.StartsWithAct("/read"));
         Check(P("/mute Alex") is ConsoleCommand.Mute { Name: "Alex" } && P("/unmute Alex") is ConsoleCommand.Unmute { Name: "Alex" } && P("/mute") is ConsoleCommand.Invalid);
         Check(P("/events quiet") is ConsoleCommand.Events { Level: ConsoleVerbosity.Quiet } && P("/events ALL") is ConsoleCommand.Events { Level: ConsoleVerbosity.All } &&
@@ -618,6 +620,22 @@ internal static partial class ChatConsoleChecks
         await session.SubmitAsync("/read all @ig yes");
         Check(env.Reads.Marks.SequenceEqual([(sam.Id, "s1")]) && Bodies(session).Last() == "Marked 1 conversation read.");
 
+        // A second /read all can't start while one is still marking: it would mark the same conversations again.
+        env.Reads.Marks.Clear();
+        var hold = new TaskCompletionSource();
+        env.Reads.Hold = hold.Task;
+        await session.SubmitAsync("/read all @ig");
+        var first = session.SubmitAsync("/read all @ig yes");
+        await Until(() => env.Reads.Marks.Count == 1);
+        await session.SubmitAsync("/read all @ig");
+        var second = session.SubmitAsync("/read all @ig yes");
+        await Until(() => second.IsCompleted || env.Reads.Marks.Count > 1);
+        Check(second.IsCompleted && Bodies(session).Last() == "/read all is still marking conversations read. Wait for its last line." && env.Reads.Marks.Count == 1);
+        env.Reads.Hold = null;
+        hold.SetResult();
+        await first;
+        Check(env.Reads.Marks.Count == 1 && Bodies(session).Last() == "Marked 1 conversation read.");
+
         // Never from a chain, a pipe, an alias or !!.
         env.Reads.Marks.Clear();
         var suggested = new List<string>();
@@ -633,6 +651,15 @@ internal static partial class ChatConsoleChecks
         Check(suggested.LastOrDefault() == "/read all");
         await session.SubmitAsync("/ls unread");
         Check(env.Reads.Marks.Count == 0);
+
+        // A linked person unread only through a member in Spam is left alone, and not counted under its read member's service.
+        var leeG = env.Add(Chat("google-direct:lee", "Google Messages", "Lee"));
+        var leeI = env.Add(Chat("instagram:lee", "Instagram", "Lee"));
+        await env.Merges.MergeAsync("Lee", [leeG, leeI]);
+        env.Replace(Unread(leeI, "l1") with { IsSpam = true });
+        Check(env.Targets.Entries().Single(t => t.Title == "Lee").Unread());
+        await session.SubmitAsync("/read all");
+        Check(Bodies(session).TakeLast(2).First() == "Mark 4 conversations read, on Google Messages, Messenger and Instagram? The other people may see that you've read their messages.");
         Console.WriteLine("PASS Console: /read all asks first, marks what /ls unread lists on yes within 60 seconds (no spam), one service with @service, never chained, piped, aliased or by !!");
     }
 
@@ -1123,6 +1150,15 @@ internal static partial class ChatConsoleChecks
             return chat;
         }
 
+        // A row as the list has it now, in place of its earlier copy.
+        public ChatSummary Replace(ChatSummary chat)
+        {
+            list[list.FindIndex(c => c.Id == chat.Id)] = chat;
+            snapshot = [.. list];
+            Merges.Observe(snapshot);
+            return chat;
+        }
+
         // A session with the console's history, not yet attached: the check attaches it as the window does.
         public ConsoleSessionViewModel Build(ConsoleHistory history)
         {
@@ -1216,7 +1252,9 @@ internal static partial class ChatConsoleChecks
         public readonly List<(string Chat, string Message)> Marks = [];
         public int Asks;
         public Task<bool> CanMarkReadAsync(string chatId, CancellationToken cancellationToken = default) { Asks++; return Task.FromResult(true); }
-        public Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default) { Marks.Add((chatId, messageId)); return Task.CompletedTask; }
+        // Holds each marker until it completes, as a slow service does.
+        public Task? Hold;
+        public Task MarkReadAsync(string chatId, string messageId, CancellationToken cancellationToken = default) { Marks.Add((chatId, messageId)); return Hold ?? Task.CompletedTask; }
     }
 
     private sealed class FakeHost : IConsoleHost

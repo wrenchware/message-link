@@ -204,7 +204,8 @@ public static class ConsoleCommandParser
     /// <summary>Whether the line is /read all (or /read *), in any form: the one /read that acts on many conversations.</summary>
     public static bool IsReadAll(string line) => Parse(line) is ConsoleCommand.ReadAll or ConsoleCommand.Invalid { Command: "read" };
 
-    // "/read all", "/read * @messenger", "/read all yes": null when the line reads one conversation.
+    // "/read all", "/read * @messenger", "/read all yes": null when the line reads one conversation, so a name that
+    // starts with All ("/read All Hands") is still a name.
     private static ConsoleCommand? ReadAll(string rest)
     {
         var words = rest.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
@@ -212,11 +213,11 @@ public static class ConsoleCommandParser
         var yes = words.Length > 1 && words[^1].Equals("yes", StringComparison.OrdinalIgnoreCase);
         var middle = words[1..(yes ? words.Length - 1 : words.Length)];
         if (middle.Length == 0) return new ConsoleCommand.ReadAll(null, yes);
-        if (middle.Length == 1 && middle[0].Length > 1 && middle[0][0] == '@' && ConversationTargets.ServiceOf(middle[0]) is not null)
-            return new ConsoleCommand.ReadAll(middle[0][1..].ToLowerInvariant(), yes);
-        return new ConsoleCommand.Invalid(middle.Length == 1 && middle[0].StartsWith('@')
-            ? $"There's no service called “{middle[0][1..]}”. Use @google, @messenger, @voice, @instagram or @hermes."
-            : "Use /read all, or /read all @service for one service, such as /read all @messenger.", "read");
+        if (middle.Length != 1 || middle[0].Length < 2 || middle[0][0] != '@' || ConversationTargets.ServiceOf(middle[0]) is not { } service) return null;
+        // One Google Voice number isn't a scope /read all keeps: it reads by service.
+        if (service.Contains(ConversationTargets.Separator, StringComparison.Ordinal))
+            return new ConsoleCommand.Invalid("/read all reads every Google Voice number at once: use /read all @voice.", "read");
+        return new ConsoleCommand.ReadAll(middle[0][1..].ToLowerInvariant(), yes);
     }
 
     private static readonly System.Text.RegularExpressions.Regex MessageRefShape =

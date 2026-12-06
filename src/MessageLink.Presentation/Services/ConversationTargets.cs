@@ -67,7 +67,7 @@ public sealed class ConversationTargets : IDisposable
 {
     public const int AmbiguousShown = 5;
     private const string LinkedLabel = "Linked";
-    private const string Separator = " · ";
+    internal const string Separator = " · ";
 
     private readonly Func<IReadOnlyList<ChatSummary>> loaded;
     private readonly MergedConversations merges;

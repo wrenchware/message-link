@@ -290,7 +290,16 @@ internal static class HelperRecoveryChecks
         public Recorded Recorded { get; } = new();
         public int Resumes => Volatile.Read(ref resumes);
 
-        public Task<HelperConnection> StartAsync() => Slot.StartAsync("messenger:", null, default, None);
+        // Every helper this rig started, closed when it is put down: an unclosed one stays in HelperConnection's live
+        // count for the rest of the process, where a later suite expects none.
+        private readonly List<HelperConnection> started = [];
+
+        public async Task<HelperConnection> StartAsync()
+        {
+            var helper = await Slot.StartAsync("messenger:", null, default, None);
+            lock (started) started.Add(helper);
+            return helper;
+        }
 
         public async Task<HelperConnection> ReadyAsync()
         {
@@ -325,6 +334,9 @@ internal static class HelperRecoveryChecks
             Slot.CloseForGood();
             foreach (var process in Helpers.Started) process.Kill();
             await Until(() => !Slot.Recovery.IsRunning);
+            HelperConnection[] all;
+            lock (started) all = [.. started];
+            foreach (var helper in all) await helper.DisposeAsync();
         }
     }
 

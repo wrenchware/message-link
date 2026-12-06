@@ -7,6 +7,7 @@
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperConnection.cs" Link="HelperConnection.cs" />
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperLineReader.cs" Link="HelperLineReader.cs" />
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperErrorCodes.cs" Link="HelperErrorCodes.cs" />
+    <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperOutcome.cs" Link="HelperOutcome.cs" />
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperCallGate.cs" Link="HelperCallGate.cs" />
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperRequests.cs" Link="HelperRequests.cs" />
     <Compile Include="../../../src/MessageLink.Backends/Services/Helpers/HelperMethods.cs" Link="HelperMethods.cs" />

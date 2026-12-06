@@ -33,10 +33,6 @@ internal sealed record HelperMediaFile(long Length, Func<CancellationToken, Task
     public static HelperMediaFile Of(byte[] bytes) => new(bytes.Length, _ => Task.FromResult<Stream>(new MemoryStream(bytes, false)));
 }
 
-/// <summary>A file that never reached the helper whole, so its send never began: nothing was sent, whatever failed
-/// (<see cref="HelperFailure.Outcome"/>). A definite refusal while staging is passed on as the helper gave it.</summary>
-internal sealed class HelperStageException(Exception cause) : IOException("The file was not staged.", cause);
-
 /// <summary>
 /// Media to and from a helper, in chunks: the pipe carries a line of JSON at a time, so a photograph in one piece would
 /// be a line of megabytes. Every service reads and stages through here; each gives its own rules and parameters.

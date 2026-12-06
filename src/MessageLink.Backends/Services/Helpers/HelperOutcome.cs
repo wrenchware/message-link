@@ -32,6 +32,10 @@ internal sealed class HelperTransportException(string message, HelperOutcome out
     internal static HelperTransportException Unwritten() => new("Helper disconnected.", HelperOutcome.Unwritten);
 }
 
+/// <summary>A file that never reached the helper whole, so its send never began: nothing was sent, whatever failed
+/// (<see cref="HelperFailure.Outcome"/>). A definite refusal while staging is passed on as the helper gave it.</summary>
+internal sealed class HelperStageException(Exception cause) : IOException("The file was not staged.", cause);
+
 internal static class HelperFailure
 {
     /// <summary>What became of a helper call that failed with <paramref name="failure"/>. A failure that did not come

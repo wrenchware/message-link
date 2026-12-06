@@ -385,6 +385,10 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 if (!Helper.IsCurrent(owner!)) throw GoogleReadFailure.Map("connection_closed");
                 MarkPairingLost("read"); throw failure;
             }
+            // The phone answered a conversation lookup with no conversation (read_errors.go): the typed refusal the
+            // server counts toward forgetting the conversation (RefusalLedger), still Unavailable to everyone else. Only
+            // from the helper in place and connected now, as for pairing_lost: the server forgets on this answer.
+            if (ex.Message == "unknown_chat") throw Helper.IsCurrent(owner!) && connected ? new NoSuchChatException(failure.Sentence) : failure;
             if (failure.Failure == BackendFailure.AuthenticationRequired)
             {
                 // A single failed operation is not proof that saved credentials are dead.

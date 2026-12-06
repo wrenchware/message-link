@@ -37,7 +37,8 @@ func TestReadErrorPrivacy(t *testing.T) {
 
 // A read of one conversation names why it failed in a word from conversationReadReasons, where it used to say only
 // history_failed. Words the app would act on (a sign-in to renew, a rate limit, a malformed answer) are renamed, so the
-// app still treats every one as it treated history_failed.
+// app still treats every one as it treated history_failed. The one exception is the phone's own empty answer, which is
+// unknown_chat: the server forgets a conversation that keeps getting it, so no error, timeout or mismatch may say it.
 func TestConversationReadFailureNamesTheReason(t *testing.T) {
 	const chatID = "1234567"
 	refused := func(status int) error {
@@ -50,7 +51,7 @@ func TestConversationReadFailureNamesTheReason(t *testing.T) {
 		want string
 	}{
 		{"answered", &gmproto.Conversation{ConversationID: chatID}, nil, ""},
-		{"empty answer", nil, nil, "chat_not_returned"},
+		{"empty answer", nil, nil, "unknown_chat"},
 		{"another conversation", &gmproto.Conversation{ConversationID: "7654321"}, nil, "chat_id_mismatch"},
 		{"401", nil, refused(401), "history_http_401"},
 		{"403", nil, refused(403), "history_http_403"},
@@ -68,7 +69,10 @@ func TestConversationReadFailureNamesTheReason(t *testing.T) {
 		if got != c.want {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
-		if got != "" && !slices.Contains(conversationReadReasons, got) {
+		if got == "unknown_chat" && (c.err != nil || c.c != nil) {
+			t.Errorf("%s: only the phone's empty answer is a refusal", c.name)
+		}
+		if got != "" && got != "unknown_chat" && !slices.Contains(conversationReadReasons, got) {
 			t.Errorf("%s: %q is not in the fixed vocabulary", c.name, got)
 		}
 		if c.err != nil && historyReadFailure(c.err) != got {

@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using System.Text;
 using MessageLink.App.Services;
+using MessageLink.App.Services.GoogleMessages;
 using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
@@ -13,8 +14,8 @@ using Microsoft.Data.Sqlite;
 // A conversation a connected service keeps saying it doesn't have. The ledger's rule through its interface over a
 // scratch history store and a clock moved a day at a time: refused on at least five separate UTC days spanning at least
 // fourteen, no answer in between, an outage never counting, the record kept (sealed) across a restart and until its
-// forget has finished. And the boundary that gives the ledger its typed answer: Messenger's unknown_chat, and nothing
-// else.
+// forget has finished. And the boundary that gives the ledger its typed answer: each helper's unknown_chat (Messenger's
+// store, Google Messages' phone answering a lookup with no conversation), and nothing else.
 internal static class RefusedChatChecks
 {
     private const string Chat = "svc:r";
@@ -26,6 +27,8 @@ internal static class RefusedChatChecks
         await RestartAsync();
         await ForgetAsync();
         await MessengerAsync();
+        await GoogleAsync();
+        await GoogleLedgerAsync();
     }
 
     private static async Task RuleAsync()
@@ -239,6 +242,89 @@ internal static class RefusedChatChecks
         Console.WriteLine("PASS Messenger's unknown_chat is a typed refusal, still Unavailable; its other failures and a disconnected helper are not");
     }
 
+    // Google Messages' router: the helper's unknown_chat (the phone answered the lookup with no conversation) is the typed
+    // refusal; every other way a lookup fails, the same answer from a helper since replaced or marked down, and an
+    // account that never connected are not.
+    private static async Task GoogleAsync()
+    {
+        foreach (var (code, refused) in new[] { ("unknown_chat", true), ("chat_id_mismatch", false), ("phone_unavailable", false),
+                     ("connection_closed", false), ("no_server_response", false), ("request_cancelled", false), ("history_failed", false) })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            rig.Refuse("ui.chat", code);
+            var failure = await GoogleAccountRig.FailureOf(rig.Google.GetChatAsync(rig.Google.Models.Qualify(GoogleId)));
+            Check(failure is BackendException { Failure: BackendFailure.Unavailable } && failure is NoSuchChatException == refused,
+                $"{code}: {failure?.GetType().Name}");
+        }
+        foreach (var (what, leave) in new (string, Func<GoogleMessagesBackend, Task>)[]
+                 {
+                     // A new helper connected while the old one's answer was on its way.
+                     ("replaced", async google => { google.Helper.Release(); await Within(google.DiscoverAsync()); Check(google.Helper.IsReady, "the new helper"); }),
+                     ("marked down", google => { google.Helper.MarkDown(); return Task.CompletedTask; }),
+                 })
+        {
+            await using var rig = new GoogleAccountRig();
+            await rig.SaveSessionAsync();
+            await Within(rig.Google.DiscoverAsync());
+            rig.Refuse("ui.chat", "unknown_chat");
+            var (asked, release) = rig.Hold("ui.chat");
+            var lookup = rig.Google.GetChatAsync(rig.Google.Models.Qualify(GoogleId));
+            await Within(asked);
+            await leave(rig.Google);
+            release.SetResult();
+            var failure = await GoogleAccountRig.FailureOf(lookup);
+            Check(failure is BackendException { Failure: BackendFailure.Unavailable } and not NoSuchChatException, $"{what}: {failure?.GetType().Name}");
+        }
+        await using (var signedOut = new GoogleAccountRig())
+        {
+            signedOut.Refuse("ui.chat", "unknown_chat");
+            var failure = await GoogleAccountRig.FailureOf(signedOut.Google.GetChatAsync(signedOut.Google.Models.Qualify(GoogleId)));
+            Check(failure is BackendException and not NoSuchChatException && signedOut.Calls("ui.chat") == 0, $"not connected: {failure?.GetType().Name}");
+        }
+        Console.WriteLine("PASS Google Messages' empty answer to a lookup is a typed refusal, still Unavailable; a failed lookup, a replaced or down helper and no connection are not");
+    }
+
+    // The ledger over the Google Messages backend: refusals on five days spanning fourteen forget the conversation, and a
+    // lookup the phone answered in between clears them, so counting starts again from the next refusal.
+    private static async Task GoogleLedgerAsync()
+    {
+        await using (var rig = await Rig.OpenAsync())
+        {
+            await using var google = new GoogleAccountRig();
+            await google.SaveSessionAsync();
+            google.Refuse("ui.chat", "unknown_chat");
+            rig.Service = google.Google;
+            var chat = google.Google.Models.Qualify(GoogleId);
+            foreach (var day in new[] { 0, 1, 2, 3, 14 }) await rig.AskAsync(day, chat);
+            Check(rig.Forgotten.SequenceEqual([chat]), "Google's refusals on five days spanning fourteen did not forget the conversation");
+        }
+        await using (var rig = await Rig.OpenAsync())
+        {
+            await using var answering = new GoogleAccountRig();
+            await answering.SaveSessionAsync();
+            answering.Refuse("ui.chat", "unknown_chat");
+            rig.Service = answering.Google;
+            var chat = answering.Google.Models.Qualify(GoogleId);
+            foreach (var day in new[] { 0, 1, 2, 3 }) await rig.AskAsync(day, chat);
+            answering.Answer("ui.chat", () => new GoogleChat(GoogleId, "Ann", [new("p1", "Ann", false, "n1"), new("me", "Me", true, "n0")], "",
+                DateTimeOffset.UnixEpoch, false, false));
+            await rig.AskAsync(13, chat);
+            // The backend that answered now holds the conversation, so the next refusals come from a fresh one.
+            await using var refusing = new GoogleAccountRig();
+            await refusing.SaveSessionAsync();
+            refusing.Refuse("ui.chat", "unknown_chat");
+            rig.Service = refusing.Google;
+            foreach (var day in new[] { 14, 15, 16, 17 }) await rig.AskAsync(day, chat);
+            Check(rig.Forgotten.Count == 0, "an answered lookup left Google's refusals counted");
+            await rig.AskAsync(28, chat);
+            Check(rig.Forgotten.SequenceEqual([chat]), "counting did not start again after the answer");
+        }
+        Console.WriteLine("PASS Google Messages' refusals forget a conversation through the ledger, and a lookup the phone answered clears them");
+    }
+
+    private const string GoogleId = "77";
+
     private static async Task<Exception?> FailureAsync(Func<Task> lookup)
     {
         try { await lookup(); return null; }
@@ -308,6 +394,18 @@ internal static class RefusedChatChecks
             if (wait) await Ledger.Counted;
         }
 
+        /// <summary>A real service looked up in place of the one that answers as told.</summary>
+        public IChatReader? Service { set => lookup.Service = value; }
+
+        /// <summary>Looks a conversation up in <see cref="Service"/> on that day, whatever it answers.</summary>
+        public async Task AskAsync(int day, string chatId)
+        {
+            Today(day);
+            try { await over.GetChatAsync(chatId).WaitAsync(Waits.Patience); }
+            catch (BackendException) { }
+            await Ledger.Counted;
+        }
+
         /// <summary>The service's list, with the conversation in it.</summary>
         public async Task ListAsync()
         {
@@ -334,8 +432,10 @@ internal static class RefusedChatChecks
     private sealed class Lookup : IChatReader
     {
         public Exception? Failure;
+        public IChatReader? Service;
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
-            Failure is { } failure ? Task.FromException<ChatSummary>(failure) : Task.FromResult(Row(chatId));
+            Service is { } service ? service.GetChatAsync(chatId, cancellationToken)
+            : Failure is { } failure ? Task.FromException<ChatSummary>(failure) : Task.FromResult(Row(chatId));
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatSummary>([Row("svc:other"), Row(Chat)], false, null, null));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();

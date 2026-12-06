@@ -84,6 +84,10 @@ library, not a Google API.
   tablet, so a PC and the server can both be paired. The phone's pairing challenge lasts 5 minutes, so `pair.finish`
   gets 6.
 - Leaving the Google Messages beta renumbered the phone's conversations, which made all state keyed by their ids stale.
+- The phone can answer a conversation lookup with no conversation in it. On 0.1.519, two conversations got that answer
+  on every catch-up while every other one read normally. The helper reports it as `unknown_chat`, which the server
+  counts toward forgetting the conversation, as it does for Messenger's. libgm returns a response only once the reply
+  to that request has arrived over the long poll, so an offline or slow phone gives an error, never this answer.
 - Google refused every sign-in this app made through WebView2 two hours after it was made. That held for a browser
   sign-in and for a renewal from the kept WebView2 profile, for Messages and Voice alike, and whether the app was
   running or closed. RotateCookies never moves that two-hour clock; loading the kept WebView2 profile does. A refused

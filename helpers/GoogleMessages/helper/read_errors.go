@@ -46,20 +46,22 @@ func readErrorCode(err error) string {
 // unexpected_response, unknown_chat): the app treats every one as it treats history_failed and only logs the word, so
 // naming a reason changes no retry and nothing a person sees. HelperErrorCodes on the app side admits the same words.
 var conversationReadReasons = []string{
-	"chat_not_returned", "chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
+	"chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
 	"history_unexpected_type", "remote_unavailable", "phone_unavailable", "connection_closed", "network_unavailable",
 	"request_cancelled", "no_server_response", "history_failed",
 }
 
-// Why a lookup of one conversation gave no usable conversation, or "" when it did. A lookup the phone answered with no
-// conversation (chat_not_returned) is told apart from one that failed, which is what decides whether Google still has
-// the conversation.
+// Why a lookup of one conversation gave no usable conversation, or "" when it did. The phone answering the lookup with
+// no conversation in it is unknown_chat, the answer the server counts toward forgetting the conversation (RefusalLedger),
+// as Messenger's helper says for a conversation it doesn't hold. Only an answer can be empty: libgm hands back a
+// response only once the reply to this request arrived over the long poll, so a disconnected phone, a closed connection
+// or a timeout is an error here and keeps its own word (docs/PROVIDERS.md, Google Messages).
 func conversationReadFailure(chatID string, c *gmproto.Conversation, err error) string {
 	switch {
 	case err != nil:
 		return historyReadFailure(err)
 	case c == nil:
-		return "chat_not_returned"
+		return "unknown_chat"
 	case c.GetConversationID() != chatID:
 		return "chat_id_mismatch"
 	}

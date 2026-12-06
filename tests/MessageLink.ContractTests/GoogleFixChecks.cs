@@ -42,7 +42,7 @@ internal static class GoogleFixChecks
         // exactly as history_failed does: same failure, same sentence, so naming the reason changes nothing a person
         // sees and no retry.
         var unnamed = GoogleReadFailure.Map(HelperErrorCodes.Sanitize("history_failed"));
-        foreach (var code in new[] { "chat_not_returned", "chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
+        foreach (var code in new[] { "chat_id_mismatch", "history_http_401", "history_http_403", "history_http_429",
                      "history_unexpected_type", "remote_unavailable", "phone_unavailable", "connection_closed", "network_unavailable",
                      "request_cancelled", "no_server_response", "history_failed" })
         {

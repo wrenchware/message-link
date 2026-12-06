@@ -83,7 +83,6 @@ internal static class HelperErrorCodes
         ["delete_everyone_unsupported"] = Yes,
         // Google Messages, why a read of one conversation failed (read_errors.go conversationReadReasons): a reaction's
         // lookup before it is sent. Elsewhere the app treats each as history_failed and only logs the word.
-        ["chat_not_returned"] = Yes,
         ["chat_id_mismatch"] = Yes,
         ["history_http_401"] = Yes,
         ["history_http_403"] = Yes,
@@ -96,7 +95,7 @@ internal static class HelperErrorCodes
         ["voice_unavailable"] = No,
         // Refusals: the service, or the helper's own look at what it holds, said no before anything changed
         // (Messenger send.go, react.go, mutate.go, updatechat.go, deletechat.go, directory.go; Google Messages
-        // deletemessage.go; Google Voice send.go, delete.go).
+        // deletemessage.go, read_errors.go; Google Voice send.go, delete.go).
         ["send_rejected"] = Yes,
         ["upload_failed"] = Yes,
         ["react_rejected"] = Yes,

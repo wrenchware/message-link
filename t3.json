@@ -1,0 +1,21 @@
+{
+  "$schema": "https://t3.codes/schema/t3.json",
+  "scripts": [
+    {
+      "name": "Build",
+      "icon": "build",
+      "command": "dotnet build MessageLink.slnx -p:Platform=x64"
+    },
+    {
+      "name": "Harness",
+      "icon": "test",
+      "command": "dotnet run --project tests/MessageLink.ContractTests --no-build",
+      "stopOnSettle": true
+    },
+    {
+      "name": "Preview",
+      "icon": "play",
+      "command": "powershell -NoProfile -File tools\\Run-DevBuild.ps1 -Preview"
+    }
+  ]
+}

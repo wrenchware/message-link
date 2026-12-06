@@ -491,9 +491,11 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (stored is null) return;
         try
         {
-            if (ReferenceEquals(chats, before) && JsonSerializer.Deserialize<InstagramChat[]>(stored, Json) is { } saved)
+            // Swapped in only if the list is still the one noted, in one step, so a connection that sets it meanwhile
+            // (even during the parse) keeps its own.
+            if (JsonSerializer.Deserialize<InstagramChat[]>(stored, Json) is { } saved
+                && ReferenceEquals(Interlocked.CompareExchange(ref chats, saved, before), before))
             {
-                chats = saved;
                 // Positions last time were true then, and positions only move forward.
                 AdoptReads(saved, announce: false);
             }

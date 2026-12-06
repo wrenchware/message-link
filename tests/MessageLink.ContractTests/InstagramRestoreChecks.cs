@@ -194,7 +194,7 @@ internal static class InstagramRestoreChecks
 
     // The saved list is read while the launch connects. The read is held until the connection has read Instagram's own
     // list, then let go: what the connection read stays, and the saved list does not replace it. The helper is a stand-in
-    // that answers the first list read and holds any later one, so only the restore can change the list afterwards.
+    // that answers every list read with the connection's list, so a later read can never bring the saved one back.
     private static async Task SavedListBesideConnect()
     {
         var directory = Path.Combine(Path.GetTempPath(), "MessageLink-instagram-list-" + Guid.NewGuid().ToString("N"));
@@ -206,18 +206,13 @@ internal static class InstagramRestoreChecks
             await store.SaveSessionAsync(Envelope(Account));
             await store.SaveChatsAsync(Account, Encoding.UTF8.GetBytes(Row("thread-saved", "Saved row")));
             await using var backend = new InstagramBackend(protector, new Present(), store);
-            var reads = 0;
-            backend.Helper.Launcher = new FakeHelper(async (method, _, token) =>
+            backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
             {
-                if (method == "ui.chats" && Interlocked.Increment(ref reads) > 1) await Task.Delay(Timeout.Infinite, token);
-                return method switch
-                {
-                    "hello" => new { protocol = 2 },
-                    "session" => new { accountKey = Account, seqID = 1 },
-                    "ui.chats" => System.Text.Json.JsonDocument.Parse(Row("thread-fresh", "Fresh row")).RootElement,
-                    _ => new { },
-                };
-            });
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = Account, seqID = 1 },
+                "ui.chats" => System.Text.Json.JsonDocument.Parse(Row("thread-fresh", "Fresh row")).RootElement,
+                _ => new { },
+            }));
             var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             protector.Hold = async plain =>

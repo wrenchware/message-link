@@ -31,6 +31,10 @@ internal sealed record HarnessServerOptions
     /// <summary>Where the incoming unarchive keeps its watermarks; a store in the server's folder by default.</summary>
     public IPrivateStateStore? UnarchiveRows { get; init; }
     public long ScheduledFilesCapacity { get; init; } = ScheduledFileStore.DefaultCapacity;
+    /// <summary>What seals the server's stores; none by default, so a check can read them.</summary>
+    public IStateProtector? Protector { get; init; }
+    /// <summary>Where the journal keeps itself across a restart; in memory by default.</summary>
+    public IOperationJournalStore? JournalStore { get; init; }
     public Action<string>? Log { get; init; }
     /// <summary>What counts the calls every connection serves, as a server's <c>protocol served</c> lines do.</summary>
     public ProtocolCallStats? Served { get; init; }
@@ -49,9 +53,9 @@ internal sealed class HarnessServer : IDisposable
 
     private readonly HarnessServerOptions options;
     private readonly List<IFrameChannel> open = [];
-    private readonly MemoryJournalStore journal = new();
+    private readonly IOperationJournalStore journal;
     private readonly IPrivateStateStore unarchiveRows;
-    private readonly ProtocolTransportChecks.ClientProtector protector = new();
+    private readonly IStateProtector protector;
     private int stores;
     private string storeFolder;
 
@@ -60,6 +64,8 @@ internal sealed class HarnessServer : IDisposable
         this.options = options ?? new();
         Directory.CreateDirectory(Folder);
         storeFolder = Path.Combine(Folder, "Server");
+        journal = this.options.JournalStore ?? new MemoryJournalStore();
+        protector = this.options.Protector ?? new ProtocolTransportChecks.ClientProtector();
         unarchiveRows = this.options.UnarchiveRows ?? new SqlitePrivateStateStore(Path.Combine(Folder, "unarchive.db"), protector);
         Server = Compose();
     }
@@ -72,8 +78,8 @@ internal sealed class HarnessServer : IDisposable
     public string StorePath => Path.Combine(storeFolder, SharedStateStore.FileName);
     public EventLog Log => Server.EventLog;
     public OperationJournal Journal => Server.Journal;
-    /// <summary>The journal's blob as the server last kept it.</summary>
-    public byte[]? JournalBlob => journal.Blob;
+    /// <summary>The scheduled sends' files of the server now running.</summary>
+    public ScheduledFileStore ScheduledFiles { get; private set; } = null!;
     /// <summary>The highest protocol a connection made from now on speaks.</summary>
     public int Highest { get; set; } = ProtocolVersion.Current;
     /// <summary>What a connection made from now on is served instead of the server's own services: a check standing
@@ -120,9 +126,10 @@ internal sealed class HarnessServer : IDisposable
     /// The process stopped and started again: its connections end, nothing it was doing is finished, and another server
     /// starts over the same files, journal and watermarks, with a new event log, so a client's feed cannot resume.
     /// <paramref name="freshStore"/>: its shared state (and the space key beside it) made anew, another epoch.
+    /// <paramref name="whileDown"/>: what happens between the two, as time passing while it was down.
     /// Connections are refused until the new server stands.
     /// </summary>
-    public void Restart(bool freshStore = false)
+    public void Restart(bool freshStore = false, Action? whileDown = null)
     {
         var wasDown = Down;
         Down = true;
@@ -131,6 +138,7 @@ internal sealed class HarnessServer : IDisposable
             Sever();
             Server.Dispose();
             if (freshStore) storeFolder = Path.Combine(Folder, "Server-" + Interlocked.Increment(ref stores));
+            whileDown?.Invoke();
             Server = Compose();
         }
         finally { Down = wasDown; }
@@ -152,9 +160,10 @@ internal sealed class HarnessServer : IDisposable
             Port<IAttachmentBatchBackend>(provider) ?? Refusing<IAttachmentBatchBackend>(), Port<IFirstMessageStarter>(provider) ?? Refusing<IFirstMessageStarter>(),
             Port<ITypingService>(provider) ?? Plain.Instance);
         var state = options.State ?? (() => StateFor(options.LocalKey));
+        ScheduledFiles = new ScheduledFileStore(Path.Combine(Folder, "scheduled-files.db"), protector, options.ScheduledFilesCapacity);
         return ProtocolServer.Compose(new ServerCoreOptions(conversations, options.Ports, options.Feed ?? new SharedRig.Idle(), options.Identity ?? new Paired(options.LocalKey),
             store, new HistoryDatabase(Path.Combine(Folder, "history.db"), protector), journal, new ServerUnarchive(new PrivateState(unarchiveRows, () => store.ProfileAsync()), clock),
-            new ServerScheduled(clock, new ScheduledFileStore(Path.Combine(Folder, "scheduled-files.db"), protector, options.ScheduledFilesCapacity)),
+            new ServerScheduled(clock, ScheduledFiles),
             new SqlitePrivateStateStore(Path.Combine(Folder, "sync.db"), protector), Path.Combine(Folder, "uploads"),
             new SavedPhotos(new SavedPhotoStore(Path.Combine(Folder, "saved-photos.db"), protector), () => options.Ports.Media, log), Hermes: null,
             _ => state, Version, log)
@@ -215,7 +224,6 @@ internal sealed class HarnessServer : IDisposable
     private sealed class MemoryJournalStore : IOperationJournalStore
     {
         private byte[]? blob;
-        public byte[]? Blob => Volatile.Read(ref blob);
         public Task<byte[]?> ReadAsync() => Task.FromResult(Volatile.Read(ref blob));
         public Task WriteAsync(byte[] value)
         {

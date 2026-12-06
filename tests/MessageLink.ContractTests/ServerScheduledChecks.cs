@@ -17,11 +17,10 @@ using static ProtocolTransportChecks;
 using static SharedRig;
 
 // A server keeps its clients' scheduled sends and fires them itself, once, even with every client closed. The server is
-// a real shared state (SharedStateStore in a temporary folder), event log, operation journal and ServerScheduledSends
-// over a fake provider that counts every frame asked of it, with real dispatchers for its clients, each a client
-// composed by the client composition (SharedRig's TestClient) over a ProtocolClient, with the window's ScheduledSends
-// over its link. Time moves only when a check moves it. Nothing touches a provider, an account, a real send or the
-// person's data.
+// the harness's server, composed as every server is (HarnessServer), over a fake provider that counts every frame asked
+// of it, with real dispatchers for its clients on the suite's transport, each a client composed by the client
+// composition (SharedRig's TestClient) over a ProtocolClient, with the window's ScheduledSends over its link. Time moves
+// only when a check moves it. Nothing touches a provider, an account, a real send or the person's data.
 internal static partial class ServerScheduledChecks
 {
     private const string Chat = "google-direct:thread";
@@ -128,24 +127,16 @@ internal static partial class ServerScheduledChecks
         /// <summary>Every write fails, as a full disk's does.</summary>
         public volatile bool FailWrites;
         /// <summary>While set, a write waits on it and never lands: the process died while it was being
-        /// written.</summary>
+        /// written. Completed, the write fails, so nothing of that process goes on as if it had.</summary>
         public volatile TaskCompletionSource? Dying;
         public int DyingWrites;
         public Task<byte[]?> ReadAsync() => Task.FromResult(Blob is null ? null : (byte[]?)Blob.Clone());
         public async Task WriteAsync(byte[] value)
         {
             if (FailWrites) throw new IOException("Synthetic disk full.");
-            if (Dying is { } dying) { Interlocked.Increment(ref DyingWrites); await dying.Task; return; }
+            if (Dying is { } dying) { Interlocked.Increment(ref DyingWrites); await dying.Task.ConfigureAwait(false); throw new IOException("The process ended while this was written."); }
             Blob = (byte[])value.Clone();
         }
-    }
-
-    private sealed class Identity(Func<IReadOnlyList<AccountScope>> scopes, Func<string?>? key = null) : IServerIdentity
-    {
-        public bool GooglePaired => true;
-        public Task<ServerIdentity> ReadAsync(CancellationToken cancellationToken = default) => Task.FromResult(new ServerIdentity(true, key is null ? LocalKey : key(), scopes()));
-        public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-        public event EventHandler? Changed { add { } remove { } }
     }
 
     // Time moves only when a check advances it; a timer fires when its moment is passed.
@@ -191,16 +182,6 @@ internal static partial class ServerScheduledChecks
             public void Dispose() { lock (clock.gate) clock.timers.Remove(this); }
             public ValueTask DisposeAsync() { Dispose(); return ValueTask.CompletedTask; }
         }
-    }
-
-    private sealed class History(Provider provider) : IMessageSender, IMessageActions
-    {
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => provider.GetSendPermissionAsync(chatId, cancellationToken);
-        public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => provider.SendTextAsync(chatId, text, cancellationToken);
-        public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => provider.ResolveMessageAsync(chatId, messageId, cancellationToken);
-        public Task<MessageActionOptions> GetOptionsAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => provider.GetOptionsAsync(chatId, messageId, cancellationToken);
-        public Task<SendReceipt> ReplyAsync(string chatId, string messageId, string text, CancellationToken cancellationToken = default) => provider.ReplyAsync(chatId, messageId, text, cancellationToken);
-        public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default) => provider.ReactAsync(chatId, messageId, reaction, remove, cancellationToken);
     }
 
     // The provider behind the server: every send asked of it is a frame, counted, with the words it carried.
@@ -271,47 +252,43 @@ internal static partial class ServerScheduledChecks
             if (ChatGate is { } gate) await gate.Task;
             return Chats.TryGetValue(chatId, out var chat) ? chat : throw new KeyNotFoundException();
         }
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([], false, null, null));
+        /// <summary>What the account's conversations hold, as a page of them reads: only what a check put here.</summary>
+        public readonly List<ChatMessage> Kept = [];
+        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
+        {
+            lock (Kept) return Task.FromResult(new Page<ChatMessage>([.. Kept.Where(message => message.ChatId == chatId)], false, null, null));
+        }
     }
 
     // ---- A server and its clients ----
 
-    /// <summary>The schedule and what it runs on, made here rather than by the server's assembly so a check can fail a key
-    /// read or stop the server between steps: the shared state, one journal over a store that outlives the server, the
-    /// event log, the schedule. ServerCompositionChecks holds the assembly to the same parts.</summary>
+    /// <summary>The harness's server (HarnessServer) over the provider below, its time this check's clock, its identity
+    /// one a check can fail or pause a read of the key through, and its journal a store that outlives it. Composed as
+    /// every server is, so its schedule starts by itself, its shared state is filed under a pinned space key, and its
+    /// sends go through the whole history.</summary>
     private sealed class Host : IDisposable
     {
-        private readonly Folder folder = new();
-        private readonly List<IFrameChannel> open = [];
+        private readonly HarnessServer server;
         private readonly MemoryJournal journalStore = new();
         public byte[]? JournalBlob => journalStore.Blob;
         public MemoryJournal JournalStore => journalStore;
-        private readonly List<IDisposable> retired = [];
-        public string Root => folder.Path;
+        public string Root => server.Folder;
         public ManualClock Clock { get; } = new(Start);
         public Provider Provider { get; } = new();
+        public Feed Feed { get; } = new();
         public Lines Lines { get; } = new();
-        public MemoryState State { get; } = new();
         public Func<IReadOnlyList<AccountScope>> Scopes { get; set; } = () => [];
-        public SharedStateStore Store { get; private set; } = null!;
-        public OperationJournal Journal { get; private set; } = null!;
-        public ServerUnsettledSends Unsettled { get; private set; } = null!;
-        public EventLog Log { get; private set; } = null!;
-        public UploadStore Uploads { get; } = new();
-        /// <summary>What the server's whole history holds, as its held reads answer.</summary>
-        public HeldCopies Held { get; } = new();
-        public MessageLink.Storage.ScheduledFileStore Files { get; private set; } = null!;
-        public long FilesCapacity { get; } = MessageLink.Storage.ScheduledFileStore.DefaultCapacity;
-        public ServerScheduledSends? Scheduled { get; private set; }
-        public int Highest { get; set; } = ProtocolVersion.Current;
-        public bool Schedules { get; }
-        /// <summary>Filed under a pinned space key, as the two servers file their shared state; otherwise under the
-        /// profile, as a bare store is.</summary>
-        public bool Spaced { get; }
-        /// <summary>Sends through a stand-in for the whole history, which knows nothing of connections, as a server
-        /// keeping whole history does (ProtocolServer).</summary>
-        public bool WholeHistory { get; }
+        public SharedStateStore Store => server.Store;
+        public OperationJournal Journal => server.Journal;
+        public ServerUnsettledSends Unsettled => server.Server.Unsettled;
+        public EventLog Log => server.Log;
+        public UploadStore Uploads => server.Server.Services.Uploads!;
+        public MessageLink.Storage.ScheduledFileStore Files => server.ScheduledFiles;
+        public ServerScheduledSends Scheduled => server.Server.Scheduled;
+        /// <summary>Nothing is listening: a connection is refused.</summary>
+        public bool Down { get => server.Down; set => server.Down = value; }
+        public int Highest { get => server.Highest; set => server.Highest = value; }
         /// <summary>The key the server has now (null: nothing signed in), and how many reads of it fail
         /// first.</summary>
         public Func<string?> LiveKey { get; set; } = () => LocalKey;
@@ -321,92 +298,73 @@ internal static partial class ServerScheduledChecks
         /// <summary>How many times the key has been read, and the number of the read that fails (0: none).</summary>
         public int KeyReads => Volatile.Read(ref keyReads);
         public volatile int FailKeyRead;
-        /// <summary>Pauses the next read of the key (see Boot) until the returned source is completed.</summary>
+        /// <summary>Pauses the next read of the key until the returned source is completed.</summary>
         public TaskCompletionSource HoldKey() { var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); keyHold = hold; return hold; }
         /// <summary>No hold is armed: one armed has been reached by a read of the key, which now waits on it.</summary>
         public bool KeyHoldReached => Volatile.Read(ref keyHold) is null;
-        public volatile bool Down;
 
-        public Host(bool schedules = true, bool spaced = false, bool wholeHistory = false, long filesCapacity = MessageLink.Storage.ScheduledFileStore.DefaultCapacity)
+        /// <param name="schedules">False: a server from before the schedule, which serves no scheduled.*.</param>
+        /// <param name="keyFailures">How many of the first reads of the key fail, its schedule's start among them.</param>
+        /// <param name="liveKey">The key it has at its start; <see cref="LocalKey"/> by default.</param>
+        public Host(bool schedules = true, long filesCapacity = MessageLink.Storage.ScheduledFileStore.DefaultCapacity, int keyFailures = 0, Func<string?>? liveKey = null)
         {
-            Schedules = schedules; Spaced = spaced; WholeHistory = wholeHistory; FilesCapacity = filesCapacity;
-            Boot();
+            KeyFailures = keyFailures;
+            if (liveKey is not null) LiveKey = liveKey;
+            server = new(new HarnessServerOptions
+            {
+                Provider = Provider, Feed = Feed, Identity = new Identity(this), Clock = Clock, JournalStore = journalStore, Protector = new FileSeal(), ScheduledFilesCapacity = filesCapacity,
+                Log = Lines.Add,
+            });
+            if (!schedules) server.Serve = services => services with { Scheduled = null };
         }
 
-        /// <summary>The server started: its files are the same ones, everything else is new.</summary>
-        private void Boot()
+        // The server's identity: its scopes and live key as the check sets them, every read of the key counted and open to
+        // a failure or a pause, the only way to stop the server at a point inside one of its steps.
+        private sealed class Identity(Host host) : IServerIdentity
         {
-            Log = new EventLog(new Idle());
-            Store = new SharedStateStore(Path.Combine(folder.Path, "Server", SharedStateStore.FileName), new ClientProtector(), Lines.Add, Clock);
-            var log = Log;
-            IServerIdentity identity = new Identity(() => Scopes(), () => LiveKey());
-            // As every server attaches its store (ProtocolServer.Compose): the key is the pinned one, and the first row
-            // kept pins it.
-            if (Spaced) identity = Store.AttachSpace(change => log.AppendShared(change), identity);
-            else
-                Store.Attach(change => log.AppendShared(change), async _ =>
-                {
-                    // The first read of the profile after a check armed HoldKey waits until the check lets it go: the
-                    // only way to stop the server at a point inside one of its steps.
-                    if (Interlocked.Exchange(ref keyHold, null) is { } hold) await hold.Task;
-                    if (Interlocked.Increment(ref keyReads) == FailKeyRead) throw new IOException("The key could not be read.");
-                    if (Interlocked.Decrement(ref KeyFailures) >= 0) throw new IOException("The key could not be read.");
-                    return NotificationIdentity.ProfileOf(LiveKey());
-                });
-            Journal = new OperationJournal(Clock, Lines.Add, journalStore);
-            Unsettled = new ServerUnsettledSends(Store, Clock, Lines.Add);
-            Unsettled.Watch(Log, Held);
-            Unsettled.Serve(Journal);
-            if (!Schedules) return;
-            var history = WholeHistory ? new History(Provider) : null;
-            Files = new MessageLink.Storage.ScheduledFileStore(Path.Combine(folder.Path, "scheduled-files.db"), new FileSeal(), FilesCapacity);
-            Scheduled = new ServerScheduledSends(Store, history ?? (IMessageSender)Provider, history ?? (IMessageActions)Provider, Provider, identity, Journal, Unsettled,
-                new ServerScheduled(Clock, Files: Files), Lines.Add, new ScheduledFilePorts(Files, Uploads, Provider, Provider));
+            public bool GooglePaired => true;
+            public async Task<ServerIdentity> ReadAsync(CancellationToken cancellationToken = default)
+            {
+                if (Interlocked.Exchange(ref host.keyHold, null) is { } hold) await hold.Task;
+                if (Interlocked.Increment(ref host.keyReads) == host.FailKeyRead) throw new IOException("The key could not be read.");
+                if (Interlocked.Decrement(ref host.KeyFailures) >= 0) throw new IOException("The key could not be read.");
+                return new ServerIdentity(true, host.LiveKey(), host.Scopes());
+            }
+            public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+            public event EventHandler? Changed { add { } remove { } }
         }
 
         /// <summary>The process died: nothing it was doing is finished or told, and the next server finds what it left
-        /// on disk and in its journal.</summary>
-        public async Task CrashAsync(bool start = true, bool freshStore = false)
+        /// on disk and in its journal, and starts its schedule. <paramref name="whileDown"/>: what happens before it
+        /// starts (time passing, a pause armed).</summary>
+        public async Task CrashAsync(bool freshStore = false, Action? whileDown = null)
         {
-            var wasDown = Down;
-            Down = true;
-            try
-            {
-                Sever();
-                retired.Add(Scheduled!);
-                // Stopped, not drained: a send the old server had begun stays begun (its provider call is whatever the
-                // check holds open).
-                Scheduled!.Dispose();
-                Log.Dispose();
-                // A shared.db made anew: another epoch, so every client is handed a snapshot.
-                if (freshStore) foreach (var file in Directory.GetFiles(Path.Combine(folder.Path, "Server"), SharedStateStore.FileName + "*")) File.Delete(file);
-                Boot();
-                if (start) await Scheduled!.StartAsync();
-            }
-            // As a real server does, accept connections only after its service graph is rebuilt. Otherwise a reconnect
-            // can capture the disposed old scheduler.
-            finally { Down = wasDown; }
+            Restart(freshStore, whileDown);
+            // Its start's load, which a command made now waits behind.
+            await Scheduled.StartAsync();
         }
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
+        /// <summary>A message of this account the provider names in its feed, once the server's whole history holds
+        /// it.</summary>
+        public async Task HoldAsync(ChatMessage copy)
         {
-            if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = LoopbackChannel.CreatePair();
-            var services = new ProtocolServices(Events: Log, SharedState: Store, Scheduled: Scheduled, Sender: Provider, Actions: Provider,
-                Attachments: Provider, AttachmentBatches: Provider, Uploads: Uploads);
-            _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, Lines.Add, Journal) { HighestProtocol = Highest }.Start();
-            lock (open) open.Add(client);
-            return Task.FromResult(client);
+            lock (Provider.Kept) Provider.Kept.Add(copy);
+            Provider.Messages[copy.Id] = copy;
+            await Feed.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, copy.ChatId, [copy.Id], IsNewMessage: true));
+            var history = server.Server.Services.History!;
+            await Until(async () => (await history.ReadHeldAsync(copy.ChatId, copy.Timestamp.AddTicks(-1), 10))?.Messages.Any(held => held.Id == copy.Id) == true, "the copy in the whole history");
         }
 
-        public void Sever()
+        /// <summary>As <see cref="CrashAsync"/>, without waiting for the new server's start.</summary>
+        public void Restart(bool freshStore = false, Action? whileDown = null)
         {
-            lock (open)
-            {
-                foreach (var channel in open) channel.Close();
-                open.Clear();
-            }
+            Feed.Rearm();
+            server.Restart(freshStore, whileDown);
         }
+
+        public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => server.Connect(cancellationToken);
+
+        public void Sever() => server.Sever();
 
         /// <summary>The rows the server holds, as the engine reads them.</summary>
         public async Task<ScheduledSend[]> RowsAsync() =>
@@ -422,25 +380,41 @@ internal static partial class ServerScheduledChecks
         public async Task MoveAsync(TimeSpan by)
         {
             Clock.Advance(by);
-            if (Scheduled is not null) await Scheduled.Idle;
+            await Scheduled.Idle;
         }
 
         /// <summary>A command as a client's dispatcher would hand it to the schedule, with the rev read from the row
         /// now.</summary>
         public async Task<ScheduledAnswer> CancelNowAsync(string id) =>
-            await Scheduled!.CancelAsync(new ScheduledCommandParams(ProtocolClient.NewOperationId(), id, (await RowAsync(id)).Rev));
+            await Scheduled.CancelAsync(new ScheduledCommandParams(ProtocolClient.NewOperationId(), id, (await RowAsync(id)).Rev));
 
         public void Dispose()
         {
-            Sever();
             Provider.SendGate?.TrySetResult();
             Provider.PermissionGate?.TrySetResult();
             Provider.ChatGate?.TrySetResult();
             Provider.Hold = 0;
-            Scheduled?.Dispose();
-            foreach (var old in retired) old.Dispose();
-            Log.Dispose();
-            folder.Dispose();
+            server.Dispose();
+        }
+    }
+
+    // The providers' feed, driven by the check: a message it names reaches the server's whole history.
+    private sealed class Feed : IRealtimeFeed
+    {
+        private Func<RealtimeEvent, CancellationToken, Task>? receive;
+        private CancellationToken token;
+        private TaskCompletionSource started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public void Rearm() => started = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
+        {
+            this.receive = receive; token = cancellationToken;
+            started.TrySetResult();
+            await Task.Delay(Timeout.Infinite, cancellationToken);
+        }
+        public async Task Emit(RealtimeEvent change)
+        {
+            await started.Task;
+            await receive!(change, token);
         }
     }
 
@@ -596,18 +570,6 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Ordinary text, reply, photo and album outcomes are shared, successful sends leave no warning, dismissal clears both and journal replay never resends");
     }
 
-    // The server's whole history, as the records of uncertain sends read it: the messages held, nothing more.
-    private sealed class HeldCopies : IHistoryWindowReader
-    {
-        public List<ChatMessage> Messages { get; } = [];
-        public bool CanReadWindow(string chatId) => false;
-        public Task<HistoryWindow> ReadWindowAsync(string chatId, DateTimeOffset at, int older, int newer, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<HeldHistory?> ReadHeldAsync(string chatId, DateTimeOffset after, int limit, CancellationToken cancellationToken = default)
-        {
-            lock (Messages) return Task.FromResult<HeldHistory?>(new([.. Messages.Where(m => m.ChatId == chatId && m.Timestamp > after)], true));
-        }
-    }
-
     private static ChatMessage OwnCopy(string id, string? text, DateTimeOffset at) =>
         new(id, Chat, "self", "You", at, id, text, "text", true, false, false, null, null, [], [], new("SUCCESS", null, null, null, new Dictionary<string, bool?>()));
 
@@ -644,7 +606,7 @@ internal static partial class ServerScheduledChecks
         host.Log.AppendHistory(new HistoryChange(Chat, "w2", "w3", [OwnCopy("written-copy", "written later", Start.AddSeconds(1))], []));
         await Until(async () => (await Unsettled(host)).Length == 0, "the record settled at the next change");
         // Already in the history when the record is made: settled at once. A reply is a text send too.
-        lock (host.Held.Messages) host.Held.Messages.Add(OwnCopy("held-reply-copy", "a reply's words", Start.AddSeconds(1)));
+        await host.HoldAsync(OwnCopy("held-reply-copy", "a reply's words", Start.AddSeconds(1)));
         await Unknown(ProtocolMethods.MessagesReply, new ReplyParams("unknown-reply", Chat, "prior", "a reply's words"), recorded: false);
         await Until(() => host.Lines.All.Count(line => line == "unsettled record outcome=settled_by_copy") == 3, "the reply's record settled by the copy held already");
         Check((await Unsettled(host)).Length == 0);
@@ -946,9 +908,7 @@ internal static partial class ServerScheduledChecks
         // And the message that was not due in the window of a server that was down is held, not sent: not a thing a
         // server does by itself that late.
         var late = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-late", Chat, "synthetic late words", host.Clock.GetUtcNow().AddMinutes(5)));
-        await host.CrashAsync(start: false);
-        host.Clock.Advance(TimeSpan.FromHours(2));
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync(whileDown: () => host.Clock.Advance(TimeSpan.FromHours(2)));
         Check((await host.RowAsync(late.Id!)).Item is { State: ScheduledSendState.NotSent, Reason: ScheduledSendReason.Closed } && host.Provider.Sends == 1);
         // Held with nobody listening yet, as pushes start after the schedule: told when somebody is. Told once, and not
         // days later.
@@ -956,9 +916,7 @@ internal static partial class ServerScheduledChecks
         host.Scheduled!.OnHeld(told.Add);
         Check(told.SequenceEqual([Chat]), "a message held at the start was not told");
         _ = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-old", Chat, "synthetic old words", host.Clock.GetUtcNow().AddMinutes(5)));
-        await host.CrashAsync(start: false);
-        host.Clock.Advance(TimeSpan.FromHours(2));
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync(whileDown: () => host.Clock.Advance(TimeSpan.FromHours(2)));
         host.Clock.Advance(TimeSpan.FromHours(2));
         var lateTold = new List<string>();
         host.Scheduled!.OnHeld(lateTold.Add);
@@ -1297,7 +1255,7 @@ internal static partial class ServerScheduledChecks
     // service is away, so neither scheduling nor the message's time asks that service anything.
     private static async Task WholeHistoryAsksNoServiceAwayAsync()
     {
-        using var host = new Host(wholeHistory: true);
+        using var host = new Host();
         await host.Scheduled!.StartAsync();
         host.Provider.Connected = false;
         var asks = host.Provider.PermissionAsks;
@@ -1459,7 +1417,8 @@ internal static partial class ServerScheduledChecks
         Check(JsonSerializer.SerializeToUtf8Bytes(longest).Length <= SharedLimits.ValueBytes && ScheduledRowJson.Write(longest).Length > SharedLimits.ValueBytes, "the long row's size");
         foreach (var page in items.Append(longest).Chunk(SharedLimits.PageRows))
             await host.Store.WriteOwnBatchAsync([.. page.Select(item => (Key(item.Id), (byte[]?)JsonSerializer.SerializeToUtf8Bytes(item)))], pin: true, makes: [.. page.Select(item => item.Id)]);
-        await host.Scheduled!.StartAsync();
+        // Rows a server before protocol 38 left: the next one's first load names them.
+        await host.CrashAsync();
         var stored = (await host.Store.LiveRowsWithRevAsync("scheduled:")).ToDictionary(row => row.Key, row => row.Value);
         Check(items.All(item => ScheduledRowJson.Read(stored[Key(item.Id)]) == item), "a page of rows was not named");
         Check(ScheduledRowJson.Read(stored[Key(longest.Id)]) is null && ScheduledRowJson.ReadSaved(stored[Key(longest.Id)]) == longest, "the long row was changed");
@@ -1478,7 +1437,7 @@ internal static partial class ServerScheduledChecks
         var numbered = JsonSerializer.SerializeToUtf8Bytes(late);
         Check(ScheduledRowJson.Read(numbered) is null && ScheduledRowJson.ReadSaved(numbered) == late, "a numbered row read as a client reads one");
         await host.Store.WriteOwnBatchAsync([(Key(late.Id), numbered), (Key(waiting.Id), JsonSerializer.SerializeToUtf8Bytes(waiting))], pin: true, makes: [late.Id, waiting.Id]);
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync();
         async Task<Dictionary<string, (string Json, long Rev)>> Stored() =>
             (await host.Store.LiveRowsWithRevAsync("scheduled:")).ToDictionary(row => row.Key, row => (System.Text.Encoding.UTF8.GetString(row.Value), row.Rev));
         var named = await Stored();
@@ -1497,7 +1456,7 @@ internal static partial class ServerScheduledChecks
 
     private static async Task ReviewScheduledRowsPinTheSpaceAsync()
     {
-        using var host = new Host(spaced: true);
+        using var host = new Host();
         await host.Scheduled!.StartAsync();
         Check(!File.Exists(host.Store.Space.FilePath));
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-pin", Chat, Words, Start.AddHours(1)));
@@ -1596,11 +1555,9 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         for (var i = 0; i < 70; i++)
             Check((await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-bulk-" + i, Chat, "synthetic bulk " + i, Start.AddMinutes(5)))).Status == ScheduledStatuses.Done);
-        await host.CrashAsync(start: false);
-        host.Clock.Advance(TimeSpan.FromHours(2));
         var before = (await host.Store.SyncAsync(new StateSyncParams())).Rev;
         // The start holds every overdue message in one save.
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync(whileDown: () => host.Clock.Advance(TimeSpan.FromHours(2)));
         var after = (await host.Store.SyncAsync(new StateSyncParams())).Rev;
         Check((await host.RowsAsync()).All(item => item.State == ScheduledSendState.NotSent) && (await host.RowsAsync()).Length == 70);
         Check(after == before + 1, $"one save was {after - before} commits");
@@ -1618,8 +1575,7 @@ internal static partial class ServerScheduledChecks
         var other = PrivateState.KeyOf(NotificationIdentity.ProfileOf("local:unpaired")!, "scheduled", "all");
         await device.Replica.WriteAsync(other, System.Text.Encoding.UTF8.GetBytes("[]"));
         // A shared.db made anew: another epoch, so the client is handed a snapshot.
-        await host.CrashAsync(start: false, freshStore: true);
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync(freshStore: true);
         await Until(() => device.Lines.Count("^shared sync reset=true") >= 2, "the second snapshot");
         Check(await device.Replica.ReadAsync(other) is not null, "a snapshot dropped another profile's whole-list row");
         Console.WriteLine("PASS Scheduled sends: a snapshot keeps the in-process whole-list rows of every profile");
@@ -1627,21 +1583,21 @@ internal static partial class ServerScheduledChecks
 
     private static async Task ReviewStartRetriesAsync()
     {
-        // A start whose first read fails is tried again, not left for the whole life of the server.
-        using var host = new Host { KeyFailures = 1 };
-        var starting = host.Scheduled!.StartWithRetryAsync();
+        // A start whose read fails is tried again, not left for the whole life of the server: the key can't be read until
+        // the first start has failed.
+        using var host = new Host(keyFailures: int.MaxValue);
         await Until(() => host.Lines.Count("^scheduled start failed error=IOException retry_s=5$") == 1, "the first start to fail");
-        Check(!starting.IsCompleted);
+        Interlocked.Exchange(ref host.KeyFailures, 0);
         host.Clock.Advance(TimeSpan.FromSeconds(5));
-        await Within(starting);
+        await Within(host.Scheduled.StartAsync());
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-retry", Chat, Words, Start.AddMinutes(1)));
         Check(created.Status == ScheduledStatuses.Done);
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => host.Provider.Sends == 1, "the message to go from a schedule that started on its second try");
         // Nothing signed in at the start: the schedule loads empty, refuses a message for want of a key, and takes one
         // once there is a key, without a restart.
-        using var quiet = new Host { LiveKey = () => null };
-        await quiet.Scheduled!.StartWithRetryAsync();
+        using var quiet = new Host(liveKey: () => null);
+        await quiet.Scheduled.StartAsync();
         var refused = await quiet.Scheduled.CreateAsync(new ScheduledCreateParams("op-quiet", Chat, Words, Start.AddMinutes(30)));
         Check(refused.Status == ScheduledStatuses.Refused);
         quiet.LiveKey = () => LocalKey;
@@ -1655,15 +1611,15 @@ internal static partial class ServerScheduledChecks
 
     private static async Task ReviewUnrecordedStaysSendingAsync()
     {
-        // The record of an unknown outcome could not be kept (no key to file it under): the message stays sending,
+        // The record of an unknown outcome could not be kept (the key could not be read): the message stays sending,
         // nothing is sent again, and the next start carries it.
         using var host = new Host();
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unrecorded", Chat, Words, Start.AddMinutes(1)));
-        host.Provider.Fail = _ => { host.LiveKey = () => null; return new SendException(true, $"The service did not say."); };
+        host.Provider.Fail = _ => { Interlocked.Exchange(ref host.KeyFailures, int.MaxValue); return new SendException(true, $"The service did not say."); };
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => host.Lines.Count("^scheduled fire kept_sending ") == 1, "the record to fail");
-        host.LiveKey = () => LocalKey;
+        Interlocked.Exchange(ref host.KeyFailures, 0);
         Check((await host.RowAsync(created.Id!)).Item.State == ScheduledSendState.Sending && (await Unsettled(host)).Length == 0);
         await host.CrashAsync();
         var records = await Unsettled(host);
@@ -1776,9 +1732,7 @@ internal static partial class ServerScheduledChecks
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => host.Provider.Sends == 1, "the send");
         // The server is down for eight days; its restart finds the message sending and records the warning.
-        await host.CrashAsync(start: false);
-        host.Clock.Advance(TimeSpan.FromDays(8));
-        await host.Scheduled!.StartAsync();
+        await host.CrashAsync(whileDown: () => host.Clock.Advance(TimeSpan.FromDays(8)));
         var kept = await Unsettled(host);
         Check(kept.Length == 1 && kept[0].ScheduledId == created.Id, "the warning for a send interrupted eight days ago was pruned as it was recorded");
         // A week after it was recorded, it goes: at the next start, which does not wait for it.
@@ -1836,15 +1790,14 @@ internal static partial class ServerScheduledChecks
         await Until(() => host.Provider.Sends == 1, "the send");
         // The server ends mid-send. Its successor is starting, its load paused on reading the key, when the create is
         // replayed.
-        await host.CrashAsync(start: false);
-        var hold = host.HoldKey();
-        var starting = host.Scheduled!.StartAsync();
+        TaskCompletionSource hold = null!;
+        host.Restart(whileDown: () => hold = host.HoldKey());
         var replay = host.Scheduled.CreateAsync(request);
         // Fixed: the replayed create is parked on the held key read with no signal that it got there.
         await Task.Delay(300);
         hold.SetResult();
-        await starting;
         var answer = await replay;
+        await host.Scheduled.StartAsync();
         Check(answer.Status == ScheduledStatuses.Retired && (await host.RowsAsync()).Length == 0, "a create replayed during the load made the message again: " + answer.Status);
         await host.MoveAsync(TimeSpan.FromHours(40));
         Check(host.Provider.Sends == 1, "the message was sent again");
@@ -2012,15 +1965,16 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled sends: an edit or cancel of a stand-in whose answer was lost is the same command when pressed again, and the words come back");
     }
 
-    // A server that cannot tell whose messages these are (signed out) loads nothing, so it cannot say "no such
-    // message": a discard there is refused, closes nothing, and the message the row still holds is as it was, to be
-    // cancelled or sent when the profile is back.
+    // A server that cannot tell whose messages these are (signed out, its rows from before a key was pinned beside them)
+    // loads nothing, so it cannot say "no such message": a discard there is refused, closes nothing, and the message the
+    // row still holds is as it was, to be cancelled or sent when the profile is back.
     private static async Task DiscardWithNoKeyChangesNothingAsync()
     {
         using var host = new Host();
         await host.Scheduled!.StartAsync();
         var made = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-no-key", Chat, Words, Start.AddHours(2)));
-        host.LiveKey = () => null;
+        var pin = host.Store.Space.FilePath;
+        await host.CrashAsync(whileDown: () => { File.Delete(pin); host.LiveKey = () => null; });
         var cancel = await host.Scheduled.CancelAsync(new(ProtocolClient.NewOperationId(), made.Id!, 0));
         Check(cancel.Status == ScheduledStatuses.Refused, "a discard with no key was answered " + cancel.Status);
         Check(!await host.Store.IsRetiredAsync(made.Id!), "an id was closed while its row still existed");
@@ -2093,19 +2047,21 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unstarted", Chat, Words, Start.AddMinutes(1)));
         Check(created.Status == ScheduledStatuses.Done, created.Message);
-        var dying = new TaskCompletionSource();
+        var dying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         host.JournalStore.Dying = dying;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => Volatile.Read(ref host.JournalStore.DyingWrites) == 1, "the send's start being written");
         Check((await host.RowsAsync()) is [{ State: ScheduledSendState.Sending, Attempt: 1 }] && host.Provider.Sends == 0);
+        // The process dies here: its schedule stops first, then the write it was making ends without landing.
         host.JournalStore.Dying = null;
+        host.Scheduled.Dispose();
+        dying.SetResult();
         await host.CrashAsync();
         await host.MoveAsync(TimeSpan.FromSeconds(1));
         await Until(async () => (await host.RowsAsync()).Length == 0 && host.Provider.Sends == 1, "the message to go after the restart");
         Check(host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 2)).State == OpState.Done && (await Unsettled(host)).Length == 0);
         await host.MoveAsync(TimeSpan.FromHours(1));
         Check(host.Provider.Sends == 1);
-        dying.SetResult();
         Console.WriteLine("PASS Scheduled sends: a server that stops while a send's start is written finds it never asked, and the message goes once after the restart");
     }
 

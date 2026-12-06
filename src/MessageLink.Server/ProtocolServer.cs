@@ -169,11 +169,11 @@ internal sealed class ProtocolServer : IDisposable
     internal TailnetOutbound? Tailnet { get; private set; }
 
     private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads,
-        TypingHub typingHub, IServerIdentity identity, ServerScheduledSends scheduled, ServerRepeats? repeats, ServerSavedPhotos savedPhotos, ConversationHistory history,
+        TypingHub typingHub, IServerIdentity identity, ServerScheduledSends scheduled, ServerUnsettledSends unsettled, ServerRepeats? repeats, ServerSavedPhotos savedPhotos, ConversationHistory history,
         MessageLink.App.Services.Hermes.HermesBackend? hermes)
     {
         Services = services; Version = version; EventLog = eventLog; StatePublisher = statePublisher; Journal = journal; this.uploads = uploads; this.typingHub = typingHub;
-        Identity = identity; Scheduled = scheduled; Repeats = repeats; this.savedPhotos = savedPhotos; this.history = history; HermesSetup = hermes;
+        Identity = identity; Scheduled = scheduled; Unsettled = unsettled; Repeats = repeats; this.savedPhotos = savedPhotos; this.history = history; HermesSetup = hermes;
     }
 
     public ProtocolServices Services { get; private set; }
@@ -191,6 +191,8 @@ internal sealed class ProtocolServer : IDisposable
     internal IServerIdentity Identity { get; }
     /// <summary>The clients' scheduled sends, which this server keeps and fires.</summary>
     internal ServerScheduledSends Scheduled { get; }
+    /// <summary>The records of sends that may not have gone, ordinary and scheduled: their one writer.</summary>
+    internal ServerUnsettledSends Unsettled { get; }
     /// <summary>Hermes's repeats; null where Hermes does not run.</summary>
     internal ServerRepeats? Repeats { get; }
 
@@ -360,7 +362,7 @@ internal sealed class ProtocolServer : IDisposable
             // A PC's choices taken into the shared state once, and a key it adopts put in the server's state.
             Imports = new ServerStateImport(shared, uploads, () => Task.Run(() => statePublisher.Refresh()), log),
         };
-        server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, repeats, savedPhotos, history, core.Hermes);
+        server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, unsettled, repeats, savedPhotos, history, core.Hermes);
         step.Took("host.rest");
         // Loaded and started off this thread: a message found sending is carried as interrupted, one whose window
         // passed while the server was down is held, and the rest wait for their time. A start that fails is tried again

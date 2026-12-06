@@ -20,6 +20,7 @@ internal static class InstagramRestoreChecks
         Refusals();
         HelperExits();
         await SavedSessionProblems();
+        await SavedListBesideConnect();
         AccountPort();
     }
 
@@ -191,6 +192,53 @@ internal static class InstagramRestoreChecks
         finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
     }
 
+    // The saved list is read while the launch connects. The read is held until the connection has read Instagram's own
+    // list, then let go: what the connection read stays, and the saved list does not replace it. The helper is a stand-in
+    // that answers the first list read and holds any later one, so only the restore can change the list afterwards.
+    private static async Task SavedListBesideConnect()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "MessageLink-instagram-list-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var protector = new Holding();
+            var store = new InstagramSessionStore(directory, protector);
+            await store.SaveSessionAsync(Envelope(Account));
+            await store.SaveChatsAsync(Account, Encoding.UTF8.GetBytes(Row("thread-saved", "Saved row")));
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            var reads = 0;
+            backend.Helper.Launcher = new FakeHelper(async (method, _, token) =>
+            {
+                if (method == "ui.chats" && Interlocked.Increment(ref reads) > 1) await Task.Delay(Timeout.Infinite, token);
+                return method switch
+                {
+                    "hello" => new { protocol = 2 },
+                    "session" => new { accountKey = Account, seqID = 1 },
+                    "ui.chats" => System.Text.Json.JsonDocument.Parse(Row("thread-fresh", "Fresh row")).RootElement,
+                    _ => new { },
+                };
+            });
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            protector.Hold = async plain =>
+            {
+                if (!Encoding.UTF8.GetString(plain).Contains("Saved row", StringComparison.Ordinal)) return;
+                held.TrySetResult();
+                await release.Task;
+            };
+            var listing = backend.GetChatsAsync();
+            await Within(held.Task);
+            Check(await Within(backend.ResumeAsync(automatic: true)) == 1 && backend.IsConnected);
+            release.SetResult();
+            Check((await Within(listing)).Items.Select(chat => chat.Title).SequenceEqual(["Fresh row"]));
+        }
+        finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
+        Console.WriteLine("PASS Instagram's saved list never replaces the list a connection read while it was being read");
+    }
+
+    private static string Row(string id, string title) =>
+        $$"""[{"id":"{{id}}","title":"{{title}}","participants":[],"at":1,"folder":"inbox"}]""";
+
     private static byte[] Envelope(string accountKey) =>
         Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{accountKey}\",\"cookies\":{{\"sessionid\":\"synthetic\"}},\"seqID\":42}}");
 
@@ -209,5 +257,25 @@ internal static class InstagramRestoreChecks
             var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
             aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
         }
+    }
+
+    // The same, running Hold on what it has just unsealed before handing it back.
+    private sealed class Holding : IStateProtector
+    {
+        private readonly Protector inner = new();
+        public Func<byte[], Task>? Hold { get; set; }
+        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
+        public async Task<byte[]> UnprotectAsync(byte[] value)
+        {
+            var plain = await inner.UnprotectAsync(value);
+            if (Hold is { } hold) await hold(plain);
+            return plain;
+        }
+    }
+
+    private sealed class Present : IAppPresence
+    {
+        bool IAppPresence.Present => true;
+        public event Action<bool>? Changed { add { } remove { } }
     }
 }

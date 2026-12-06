@@ -482,6 +482,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private async Task RestoreChatsAsync()
     {
         restored = true;
+        // Taken before the first read, so a list a connection sets during any of them is the one kept.
+        var before = chats;
         var key = await store.ActiveAccountAsync();
         if (key is null) return;
         identity ??= new InstagramIdentity(key, Slot.Ids);
@@ -489,7 +491,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         if (stored is null) return;
         try
         {
-            var before = chats;
             if (ReferenceEquals(chats, before) && JsonSerializer.Deserialize<InstagramChat[]>(stored, Json) is { } saved)
             {
                 chats = saved;

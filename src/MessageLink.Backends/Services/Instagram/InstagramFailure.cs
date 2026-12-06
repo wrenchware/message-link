@@ -1,5 +1,6 @@
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.Instagram;
 
@@ -122,7 +123,8 @@ internal enum InstagramSettled { AccountCheck, Suspended, SignedOut }
 /// <remarks>
 /// A code the helper answers before it contacts Instagram is definite: nothing was sent, so the action can simply be
 /// tried again. Everything else — including every network code, since the same code can come from before or after the
-/// send — stays outcome-unknown, because an unknown outcome is never retried and a definite one is never feared.
+/// send — stays outcome-unknown, because an unknown outcome is never retried and a definite one is never feared. Which
+/// is which is the helper transport's to say (HelperErrorCodes); this class only words it.
 /// </remarks>
 internal static class InstagramRefusal
 {
@@ -135,56 +137,38 @@ internal static class InstagramRefusal
         _ => Sentence.Of("removal"),
     };
 
-    // Answered by the helper before any mutation reaches Instagram (send.go writeClientFor and writable).
-    private static readonly HashSet<string> BeforeSending = new(StringComparer.Ordinal)
-    {
-        "invalid_params", "chat_unknown", "chat_not_writable", "read_only", "login_required", "unsupported", "unknown_method",
-    };
-
-    // A file adds the staging and the upload, neither of which sends a message (sendmedia.go).
-    private static readonly HashSet<string> BeforeSendingFile = new(BeforeSending, StringComparer.Ordinal)
-    {
-        "no_media_staged", "upload_failed",
-    };
-
-    // A first message resolves the conversation before it sends: its invalid_response comes only from that lookup,
-    // since a failed send is mapped by failureCode, which never answers it (startchat.go).
-    private static readonly HashSet<string> BeforeFirstMessage = new(BeforeSending, StringComparer.Ordinal)
-    {
-        "chat_is_self", "invalid_response",
-    };
-
-    // A group's members are checked before it is created (startchat.go uiCreateGroup).
-    private static readonly HashSet<string> BeforeCreating = new(StringComparer.Ordinal)
-    {
-        "invalid_params", "chat_is_self", "read_only", "login_required", "unsupported", "unknown_method",
-    };
-
     private static string? CodeOf(Exception failure) => failure is InvalidOperationException ? failure.Message : null;
 
     // A failure as a word fit for the log: the helper's own code when it is one, else the failure's type.
     public static string LogCode(Exception failure) => CodeOf(failure) is { Length: > 0 and <= 40 } code && code.All(c => char.IsAsciiLetterLower(c) || c == '_')
         ? code : failure.GetType().Name;
 
-    public static SendException Send(Exception failure) =>
-        new(!BeforeSending.Contains(CodeOf(failure) ?? ""), SendSentence(failure));
+    // Whether it may have happened is the transport's to say (HelperFailure); this only words it. A call that never
+    // began says so in the words given for that.
+    private static SendException Failed(Exception failure, Sentence words, Sentence notStarted) => HelperFailure.Outcome(failure) switch
+    {
+        HelperOutcome.Unwritten => new(false, notStarted),
+        var outcome => new(outcome == HelperOutcome.Unknown, words),
+    };
+
+    private static readonly Sentence NotReadyToSend = Sentence.Of("Instagram is not ready to send yet. Nothing was sent; try again in a moment.");
+    private static readonly Sentence NotReady = Sentence.Of("Instagram is not ready yet. Nothing was changed; try again in a moment.");
+
+    public static SendException Send(Exception failure) => Failed(failure, SendSentence(failure), NotReadyToSend);
 
     /// <summary>
-    /// A reaction, an edit or taking a message back. Only a code the helper answers before it contacts Instagram is a
-    /// plain refusal; everything else, a dropped pipe or a timeout included, may have reached the conversation and is
+    /// A reaction, an edit or taking a message back. Only a refusal the helper gave before it contacted Instagram is
+    /// plain; everything else, a dropped pipe or a timeout included, may have reached the conversation and is
     /// outcome-unknown, so it is reported and never offered again.
     /// </summary>
-    public static SendException Change(Exception failure, MessageChange kind) =>
-        new(!BeforeSending.Contains(CodeOf(failure) ?? ""), ChangeSentence(failure, kind));
+    public static SendException Change(Exception failure, MessageChange kind) => Failed(failure, ChangeSentence(failure, kind), NotReady);
 
     public static SendException File(Exception failure) =>
-        new(!BeforeSendingFile.Contains(CodeOf(failure) ?? ""), FileSentence(failure));
+        Failed(failure, FileSentence(failure), Sentence.Of("The file was not sent to Instagram. Try again in a moment."));
 
-    public static SendException FirstMessage(Exception failure) =>
-        new(!BeforeFirstMessage.Contains(CodeOf(failure) ?? ""), FirstMessageSentence(failure));
+    public static SendException FirstMessage(Exception failure) => Failed(failure, FirstMessageSentence(failure), NotReadyToSend);
 
-    public static SendException Group(Exception failure) =>
-        new(!BeforeCreating.Contains(CodeOf(failure) ?? ""), GroupSentence(failure));
+    public static SendException Group(Exception failure) => Failed(failure, GroupSentence(failure), NotReady);
 
     /// <summary>
     /// Opening a conversation is a lookup and never sends, so its refusals are all definite. One of them is not a

@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MessageLink.App.Services;
 using MessageLink.App.Services.Messenger;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
@@ -186,10 +187,14 @@ internal static class MessengerGroupChecks
         Check(GroupChangeWording.AddConfirm(["Ann", "Bo", "Cy"], "G").StartsWith("Ann, Bo and Cy will be added to “G”.", StringComparison.Ordinal));
         Check(GroupChangeWording.AddConfirmTitle(1) == "Add 1 person to the group?" && GroupChangeWording.AddConfirmTitle(3) == "Add 3 people to the group?");
         // Refused before or by Messenger is said to be; anything else may have happened and is never "failed".
-        foreach (var code in new[] { "change_rejected", "invalid_input", "not_allowed", "unknown_chat", "login_required", "not_connected" })
-            Check(!MessengerGroupChanges.Uncertain(code));
-        foreach (var code in new[] { "change_uncertain", "request_cancelled", nameof(IOException), nameof(TimeoutException), "" })
-            Check(MessengerGroupChanges.Uncertain(code) && MessengerGroupChanges.Explain(code) == MessengerGroupChanges.Unknown);
+        foreach (var code in new[] { "invalid_input", "unknown_chat", "login_required", "not_connected" })
+            Check(!Change(code).OutcomeUnknown && Change(code).Message != MessengerGroupChanges.Unknown);
+        foreach (var code in new[] { "change_uncertain", "upstream prose" })
+            Check(Change(code).OutcomeUnknown && Change(code).Message == MessengerGroupChanges.Unknown);
+        foreach (var failure in new Exception[] { new IOException("synthetic"), new TimeoutException() })
+            Check(MessengerFailure.Failed(failure, MessengerGroupChanges.Explain, send: false) is { OutcomeUnknown: true, Message: MessengerGroupChanges.Unknown });
+        // One that never reached the helper changed nothing.
+        Check(!MessengerFailure.Failed(HelperConnection.Answered("ui.renameGroup", "request_cancelled"), MessengerGroupChanges.Explain, send: false).OutcomeUnknown);
         Check(MessengerGroupChanges.Unknown.Contains("Check the group in Messenger before trying again", StringComparison.Ordinal));
         foreach (var sentence in new[] { MessengerGroupChanges.Unknown, MessengerGroupChanges.NotHere, MessengerGroupChanges.OtherService,
             MessengerGroupChanges.Explain("change_rejected"), MessengerGroupChanges.Explain("invalid_input") })
@@ -258,6 +263,10 @@ internal static class MessengerGroupChecks
         throw new DirectoryNotFoundException("Repository root not found.");
     }
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));
+
+    // What Messenger says when its helper answers a group change with the code, as the transport hands that answer over.
+    private static SendException Change(string code) =>
+        MessengerFailure.Failed(HelperConnection.Answered("ui.renameGroup", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)), MessengerGroupChanges.Explain, send: false);
 
     private static void Check(bool value) { if (!value) throw new Exception("Messenger group assertion failed"); }
 

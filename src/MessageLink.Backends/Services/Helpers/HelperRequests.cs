@@ -41,13 +41,13 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
         if (mutation) { Interlocked.Increment(ref started); Interlocked.Increment(ref mutations); }
         if (skipIfBusy)
         {
-            waiting.Token.ThrowIfCancellationRequested();
+            ThrowIfStopped(waiting.Token, token, mutation);
             if (!capacity.Wait(0)) return Skipped;
         }
         else
         {
             try { await capacity.WaitAsync(waiting.Token); }
-            catch { if (mutation) Interlocked.Decrement(ref mutations); throw; }
+            catch (OperationCanceledException) { if (mutation) Interlocked.Decrement(ref mutations); ThrowIfStopped(waiting.Token, token, mutation); throw; }
         }
         var entered = false;
         var registered = false;
@@ -59,12 +59,16 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
             {
                 if (!writes.TryEnter()) return Skipped;
             }
-            else await writes.EnterAsync(ahead, waiting.Token);
+            else
+            {
+                try { await writes.EnterAsync(ahead, waiting.Token); }
+                catch (OperationCanceledException) { ThrowIfStopped(waiting.Token, token, mutation); throw; }
+            }
             entered = true;
-            waiting.Token.ThrowIfCancellationRequested();
+            ThrowIfStopped(waiting.Token, token, mutation);
             lock (sync)
             {
-                if (closed) throw new IOException("Helper disconnected.");
+                if (closed) throw HelperTransportException.Unwritten();
                 id = checked(++nextId);
                 pending.Add(id, completion);
                 registered = true;
@@ -78,7 +82,8 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
             deadline.CancelAfter(TimeSpan.FromSeconds(10));
             _ = ExpireAsync(id, completion.Task, replyTimeout ?? TimeoutFor(method));
             try { await write(JsonSerializer.Serialize(new { id, method, @params = parameters }), deadline.Token); }
-            catch { if (Close()) failed(); throw new IOException("Helper transport failed."); }
+            // Part of the frame may have gone, so what it did is unknown.
+            catch { if (Close()) failed(); throw new HelperTransportException("Helper transport failed.", HelperOutcome.Unknown); }
         }
         finally
         {
@@ -101,6 +106,17 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
     }
 
     private void MutationSettled() => Interlocked.Decrement(ref mutations);
+
+    // Before its frame is written, a mutation stopped by this generation closing rather than by its caller was never
+    // made, and says so as unwritten instead of as a cancellation nobody asked for. A read stopped so is cancelled, as
+    // it always was.
+    private static void ThrowIfStopped(CancellationToken waiting, CancellationToken caller, bool mutation)
+    {
+        if (!waiting.IsCancellationRequested) return;
+        if (!mutation) waiting.ThrowIfCancellationRequested();
+        caller.ThrowIfCancellationRequested();
+        throw HelperTransportException.Unwritten();
+    }
 
     // Whether every contact-visible call settled within the budget. Polled: this runs once, at shutdown, and a wait
     // that had to be woken by every reply would cost every reply something for the sake of that one moment.
@@ -213,7 +229,8 @@ internal sealed class HelperRequests(Func<string, CancellationToken, Task> write
         foreach (var completion in remaining)
         {
             capacity.Release();
-            completion.TrySetException(new IOException("Helper disconnected."));
+            // Registered means written or about to be, so what it did is unknown.
+            completion.TrySetException(new HelperTransportException("Helper disconnected.", HelperOutcome.Unknown));
         }
     }
 }

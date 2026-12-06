@@ -2,6 +2,7 @@ using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -56,10 +57,10 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(TimeSpan.FromSeconds(135));
             JsonElement result;
-            // The helper answers a send with a code only when it never sent it: the checks before the one SendMessage
-            // request, or Google's relay refusing that request (4xx), which it never passes to the phone (send.go). A
-            // sign-in Google refused at the conversation lookup would otherwise be reported as "outcome unknown" for a
-            // message that certainly never went. Only the call itself is read this way; anything after it has an answer
+            // The helper answers a send with a refusal code only when it never sent it: the checks before the one
+            // SendMessage request, or Google's relay refusing that request (4xx), which it never passes to the phone
+            // (send.go). Which codes those are is HelperErrorCodes'. A sign-in Google refused at the conversation lookup
+            // would otherwise be reported as "outcome unknown" for a message that certainly never went. Only the call itself is read this way; anything after it has an answer
             // and keeps the uncertain wording. A helper replaced by a renewal just before the call means the call never
             // happened either.
             ThrowIfGoneFromList(chatId);
@@ -70,19 +71,14 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
                 throw new SendException(false, $"Not sent. Google Messages is reconnecting; send it again in a moment.");
             }
             try { result = await connection.CallAsync("ui.sendText",new { chatId = Models.Native(chatId), text, replyTo = replyTo is null ? null : Models.Native(replyTo) },timeout.Token); }
-            catch (InvalidOperationException refused)
+            // Any other code, or a failure after the request was written, falls through to the unknown outcome below.
+            catch (Exception refused) when (HelperFailure.Outcome(refused) != HelperOutcome.Unknown)
             {
                 GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=not_sent reason={GoogleMessagesLog.Reason(refused)}");
-                if (refused.Message == "authentication_required") MarkSignInExpired("send");
-                else if (refused.Message == "pairing_lost") MarkPairingLost("send");
-                throw new SendException(false, refused.Message switch
-                {
-                    "authentication_required" when signIn.Held(DateTimeOffset.UtcNow) => Sentence.Of("Not sent. Google Messages is renewing its sign-in; send it again in a moment."),
-                    "authentication_required" or "pairing_lost" or "pairing_required" or "access_denied" or "rate_limited" => Sentence.Of("Not sent. ") + GoogleReadFailure.Map(refused.Message).Sentence,
-                    "send_rejected" => Sentence.Of("Not sent. Google refused the message before it reached your phone. Send it again in a moment."),
-                    // That wording ("the connection will retry automatically") promises a resend nothing makes.
-                    _ => Sentence.Of("Not sent. Google Messages couldn't reach your phone. Send it again when your phone is online."),
-                });
+                var code = HelperFailure.Code(refused);
+                if (code == "authentication_required") MarkSignInExpired("send");
+                else if (code == "pairing_lost") MarkPairingLost("send");
+                throw new SendException(false, NotSent(code));
             }
             // Durations only: the check, then waiting for the helper plus Google accepting the send.
             SendTimingSummary = $"Last text send: {System.Diagnostics.Stopwatch.GetElapsedTime(began, checkedAt).TotalSeconds:0.0} s send check, " +
@@ -110,6 +106,17 @@ internal sealed partial class GoogleMessagesBackend : INotificationActionHints
         catch (SendException) { throw; }
         catch (Exception failure) { GoogleMessagesLog.Write($"send chat={GoogleMessagesLog.Tag(chatId)} outcome=unknown reason={GoogleMessagesLog.Reason(failure)}"); throw new SendException(true,$"The send outcome is unknown. Check Google Messages before sending again; this app will not retry automatically."); }
     }
+    // A send the helper refused before it reached the phone, by its code; "" for one that never reached the helper.
+    internal Sentence NotSent(string code) => code switch
+    {
+        "" => Sentence.Of("Not sent. Google Messages is reconnecting; send it again in a moment."),
+        "authentication_required" when signIn.Held(DateTimeOffset.UtcNow) => Sentence.Of("Not sent. Google Messages is renewing its sign-in; send it again in a moment."),
+        "authentication_required" or "pairing_lost" or "pairing_required" or "access_denied" or "rate_limited" => Sentence.Of("Not sent. ") + GoogleReadFailure.Map(code).Sentence,
+        "send_rejected" => Sentence.Of("Not sent. Google refused the message before it reached your phone. Send it again in a moment."),
+        // That wording ("the connection will retry automatically") promises a resend nothing makes.
+        _ => Sentence.Of("Not sent. Google Messages couldn't reach your phone. Send it again when your phone is online."),
+    };
+
     // The helper's class for an error after the request (phone_unavailable while it stays pending), from the fixed
     // codes only. Google's own word for a refusal (send.go): FAILURE_ and a number, nothing else written.
     internal static string RefusalStatus(JsonElement result)

@@ -24,17 +24,12 @@ internal sealed partial class MessengerBackend : IChatSettingsBackend
             return Models.Map(updated);
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
             // Nothing here moves the conversation: the helper's copy is what Messenger last said, and the list keeps
             // it.
             MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome={MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUpdateUnknown(failure.Message), MessengerFailure.ExplainUpdate(failure.Message));
-        }
-        catch (Exception ex) when (ex is not SendException)
-        {
-            MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome={ex.GetType().Name}");
-            throw new SendException(true, MessengerFailure.ExplainUpdate(""));
+            throw MessengerFailure.Failed(failure, MessengerFailure.ExplainUpdate, send: false);
         }
     }
 }

@@ -810,8 +810,10 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
         return Number;
     }
 
+    // With no helper nothing is written, and the call is answered as a helper not connected would answer it.
     public Task<JsonElement> CallAsync(string method, object? parameters, CancellationToken cancellationToken) =>
-        helper is { } started ? started.CallAsync(method, parameters, cancellationToken) : throw new InvalidOperationException("not_connected");
+        helper is { } started ? started.CallAsync(method, parameters, cancellationToken)
+            : throw HelperConnection.Answered(method, "not_connected");
 
     public async Task<Dictionary<string, string>> SessionCookiesAsync(CancellationToken cancellationToken)
     {

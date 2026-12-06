@@ -15,10 +15,6 @@ internal static class MessengerGroupChanges
     public const string OtherService = "This service's groups can't be changed from here.";
     public const string Unknown = "Messenger didn't say whether that change was made. Check the group in Messenger before trying again.";
 
-    // Whether the change may have happened: anything but a refusal made before or by Messenger.
-    public static bool Uncertain(string code) => code is not ("change_rejected" or "invalid_input" or "not_allowed" or "unknown_chat" or
-        "login_required" or "not_connected");
-
     public static Sentence Explain(string code) => code switch
     {
         "change_rejected" => Sentence.Of("Messenger wouldn't make that change. Nothing in the group changed."),

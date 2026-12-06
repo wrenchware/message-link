@@ -667,6 +667,10 @@ internal static class GoogleSignInLifetimeChecks
         rig.Answer("ui.sendText", () => new { outcome = "unknown" });
         Check(await GoogleAccountRig.FailureOf(rig.Google.SendTextAsync(chat, "synthetic")) is MessageLink.Core.Services.SendException { OutcomeUnknown: true }
             && rig.Calls("ui.sendText") == 2, "an error after the call");
+        // A code the helper does not list as a refusal may have come after the send (internal_error is its catch-all).
+        rig.Refuse("ui.sendText", "internal_error");
+        Check(await GoogleAccountRig.FailureOf(rig.Google.SendTextAsync(chat, "synthetic")) is MessageLink.Core.Services.SendException { OutcomeUnknown: true }
+            && rig.Calls("ui.sendText") == 3, "an unlisted code");
         Console.WriteLine("PASS A send the helper refused never went and says so; an error after the call is uncertain");
     }
 

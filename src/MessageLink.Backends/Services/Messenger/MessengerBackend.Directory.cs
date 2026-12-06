@@ -72,34 +72,29 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         try
         {
             var result = await started.CallAsync("ui.startDirect", new { personId = MessengerGroupChanges.NativePerson(contact.Id) }, cancellationToken);
-            var created = result.Deserialize<MessengerChat>(Json) ?? throw new InvalidOperationException("start_failed");
+            var created = result.Deserialize<MessengerChat>(Json) ?? throw new SendException(true, Sentence.Of(StartMayHaveHappened));
             chats = chats.Where(chat => chat.Id != created.Id).Append(created).ToArray();
             _ = SaveChatsAsync(chats);
             ChatsChanged?.Invoke(this, EventArgs.Empty);
             return Models.Map(created);
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException ex) when (ex.Message is "start_rejected" or "start_failed" or "start_unavailable")
+        catch (SendException) { throw; }
+        // A refusal before Facebook was asked anything made nothing, and must not be reported as unknown: that would
+        // close New chat to that person for good.
+        catch (Exception failure)
         {
-            throw new SendException(ex.Message is not "start_rejected", ex.Message switch
+            throw MessengerFailure.Failed(failure, code => code switch
             {
                 "start_rejected" => Sentence.Of("Messenger would not start that conversation."),
                 "start_unavailable" => Sentence.Of("Messenger started the conversation but hasn't finished setting it up. Refresh chats, then try again."),
-                _ => Sentence.Of("Messenger may have started the conversation. Refresh chats before trying again.")
-            });
-        }
-        // The helper refuses these before asking Facebook anything, so nothing was made: a plain failure. Reported as
-        // an unknown outcome, it would close New chat to that person for good.
-        catch (InvalidOperationException ex) when (ex.Message is "invalid_input" or "login_required" or "not_connected")
-        {
-            throw new SendException(false, ex.Message is "invalid_input"
-                ? Sentence.Of("Messenger couldn't start a conversation with that person.")
-                : Sentence.Of("Messenger isn't connected right now. Try again in a moment."));
-        }
-        catch (Exception ex) when (ex is not SendException)
-        {
-            _ = ex;
-            throw new SendException(true, $"The result is unknown. Refresh chats before trying again.");
+                "start_failed" => Sentence.Of(StartMayHaveHappened),
+                "invalid_input" => Sentence.Of("Messenger couldn't start a conversation with that person."),
+                "login_required" or "not_connected" => Sentence.Of("Messenger isn't connected right now. Try again in a moment."),
+                _ => Sentence.Of("The result is unknown. Refresh chats before trying again."),
+            }, send: false);
         }
     }
+
+    private const string StartMayHaveHappened = "Messenger may have started the conversation. Refresh chats before trying again.";
 }

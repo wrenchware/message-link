@@ -7,21 +7,36 @@ using MessageLink.Core.Services;
 // reaches it.
 internal static class VoiceDeleteChecks
 {
+    // What a delete says when the helper answers with the code, as the transport hands that answer over.
+    private static SendException Deleting(string code) =>
+        GoogleVoiceModels.DeleteFailed(MessageLink.App.Services.Helpers.HelperConnection.Answered("ui.deleteChat", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)));
+
     public static Task RunAsync()
     {
         // Only answers given before anything reached Google, or Google's own refusal, are certain.
         foreach (var certain in new[] { "delete_rejected", "auth_required", "invalid_input", "login_required", "not_connected", "request_cancelled", "unknown_method" })
-            Check(!GoogleVoiceModels.DeleteOutcomeUnknown(certain));
-        foreach (var unknown in new[] { "delete_failed", "voice_unavailable", "Helper request failed.", "", "send_failed" })
-            Check(GoogleVoiceModels.DeleteOutcomeUnknown(unknown));
+            Check(!Deleting(certain).OutcomeUnknown);
+        // Any other answer, one the helper does not list as a refusal included, may have reached Google.
+        foreach (var unknown in new[] { "delete_failed", "voice_unavailable", "Helper request failed.", "send_failed", "upstream prose" })
+            Check(Deleting(unknown) is { OutcomeUnknown: true } said && said.Message == GoogleVoiceModels.ExplainDelete(""));
+        Check(GoogleVoiceModels.DeleteFailed(new IOException("synthetic")).OutcomeUnknown);
         Check(GoogleVoiceModels.ExplainDelete("delete_rejected") == "Google Voice didn't delete this conversation.");
         Check(GoogleVoiceModels.ExplainDelete("auth_required").Text.EndsWith("The conversation wasn't deleted.", StringComparison.Ordinal));
         Check(GoogleVoiceModels.ExplainDelete("delete_failed") == "Google Voice didn't confirm the delete. Check Google Voice before trying again.");
         Check(GoogleVoiceModels.ExplainDelete("anything else") == GoogleVoiceModels.ExplainDelete("delete_failed"));
         // Each certain answer says nothing was deleted; the unknown one never says it was or was not.
         foreach (var certain in new[] { "auth_required", "login_required", "not_connected", "request_cancelled", "unknown_method" })
-            Check(GoogleVoiceModels.ExplainDelete(certain).Text.Contains("deleted", StringComparison.Ordinal));
+            Check(Deleting(certain).Message.Contains("deleted", StringComparison.Ordinal));
         Console.WriteLine("PASS Google Voice delete: only a refusal or a request that never left is certain; anything else is unknown");
+
+        // A folder change libgv may have repeated is unknown; an expired sign-in keeps saying what to do.
+        static SendException Updating(string code) => GoogleVoiceModels.UpdateFailed(
+            MessageLink.App.Services.Helpers.HelperConnection.Answered("ui.updateChat", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)),
+            Sentence.Of("refused"), Sentence.Of("unknown"));
+        Check(Updating("auth_required") is { OutcomeUnknown: true } signIn && signIn.Message == "Google Voice needs you to sign in again in Settings.");
+        Check(Updating("update_failed") is { OutcomeUnknown: true, Message: "unknown" });
+        Check(Updating("invalid_input") is { OutcomeUnknown: false, Message: "refused" } && Updating("login_required") is { OutcomeUnknown: false, Message: "refused" });
+        Console.WriteLine("PASS Google Voice archive and Not spam: an expired sign-in is unknown and still says to sign in again");
 
         // On success the summary and messages go before the deletion is announced, and a read that began earlier cannot
         // put the summary back.

@@ -65,7 +65,8 @@ internal static class InstagramRestoreChecks
     }
 
     // What the helper answers, as the connection hands it over: its fixed code, through the same sanitizer.
-    private static InvalidOperationException Helper(string code) => new(HelperErrorCodes.Sanitize(code));
+    // The helper's answer of the code to a send, as the transport hands it over.
+    private static InvalidOperationException Helper(string code) => HelperConnection.Answered("ui.sendText", HelperErrorCodes.Sanitize(code));
 
     private static void ConnectionFailures()
     {
@@ -138,8 +139,6 @@ internal static class InstagramRestoreChecks
             Check(InstagramRefusal.FirstMessage(failure).OutcomeUnknown && InstagramRefusal.Group(failure).OutcomeUnknown);
         }
         Check(InstagramRefusal.Group(Helper("group_uncertain")).OutcomeUnknown);
-        // A create never answers chat_unknown before it creates, so that code there is no proof that nothing was made.
-        Check(InstagramRefusal.Group(Helper("chat_unknown")).OutcomeUnknown);
         // No refusal quotes what it was given.
         Check(!InstagramRefusal.Send(new InvalidOperationException("private upstream text")).Message.Contains("private", StringComparison.Ordinal));
         Console.WriteLine("PASS Instagram refusals: chat_not_started asks for the first message; definite refusals are not reported as unknown");

@@ -10,11 +10,12 @@ internal sealed partial class MessengerBackend
     private volatile bool recovering;
 
     // From just before the old helper is closed off until the new one is ready or the restart has failed
-    // (HelperState.Restarting), a send is refused as not sent: the closed-off helper would refuse it unwritten, and the
-    // transport failure that reaches the send path cannot tell that from one whose outcome is unknown.
+    // (HelperState.Restarting), a send is refused as not sent. The replacement is current before it has signed in, so
+    // a send that reached it would be refused in words about connecting Messenger, and a file staged on the closed-off
+    // helper would stop as a cancellation.
     private void ThrowIfRestarting()
     {
-        if (Helper.IsRestarting) throw new MessageLink.Core.Services.SendException(false, $"Not sent. Messenger is reconnecting; send it again in a moment.");
+        if (Helper.IsRestarting) throw new MessageLink.Core.Services.SendException(false, MessageLink.Core.Services.Sentence.Of(MessengerFailure.Reconnecting));
     }
 
     // Built on first use: the primary constructor can't hand the slot this backend's own refusal and restart.

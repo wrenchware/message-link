@@ -675,12 +675,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             ForgetChat(Models.Native(chatId), DateTimeOffset.UtcNow);
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
             MessengerLog.Write($"delete chat refused: {MessengerFailure.Code(failure)}");
-            // An errored request is an uncertain outcome and a plain refusal a known one; the other way round, anything
-            // that consulted the flag would repeat a deletion.
-            throw new SendException(MessengerFailure.IsDeleteUnknown(failure.Message), MessengerFailure.ExplainDelete(failure.Message));
+            throw MessengerFailure.Failed(failure, MessengerFailure.ExplainDelete, send: false);
         }
     }
 
@@ -932,12 +930,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             }, cancellationToken);
         }
         catch (OperationCanceledException) { MessengerLog.Write("send cancelled"); throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
-            MessengerLog.Write($"send refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), MessengerFailure.Explain(failure.Message));
+            MessengerLog.Write($"send refused: {MessengerFailure.Code(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw MessengerFailure.Failed(failure, MessengerFailure.Explain);
         }
-        catch (Exception) { MessengerLog.Write("send failed in transport"); throw new SendException(true, $"Messenger did not confirm the message."); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id))
         {
@@ -1026,10 +1023,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"edit chat={MessengerLog.Tag(chatId)} accepted");
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
             MessengerLog.Write($"edit refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), MutationReason(failure.Message, edit: true));
+            throw MessengerFailure.Failed(failure, code => MutationReason(code, edit: true), send: false);
         }
     }
 
@@ -1045,10 +1042,10 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             MessengerLog.Write($"delete chat={MessengerLog.Tag(chatId)} everyone={forEveryone} accepted");
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
             MessengerLog.Write($"delete refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), MutationReason(failure.Message, edit: false));
+            throw MessengerFailure.Failed(failure, code => MutationReason(code, edit: false), send: false);
         }
     }
 
@@ -1083,17 +1080,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             }, cancellationToken);
         }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
             MessengerLog.Write($"react refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
+            throw MessengerFailure.Failed(failure, code => code switch
             {
                 "react_rejected" => Sentence.Of("Facebook refused the reaction."),
                 "reaction_unavailable" => Sentence.Of("That message is no longer loaded, so it cannot be reacted to."),
-                _ => MessengerFailure.Explain(failure.Message),
-            });
+                // A failure in the transport carries no code.
+                "" => Sentence.Of("Messenger did not confirm the reaction."),
+                _ => MessengerFailure.Explain(code),
+            }, send: false);
         }
-        catch (Exception) { throw new SendException(true, $"Messenger did not confirm the reaction."); }
         if (!result.TryGetProperty("outcome", out var outcome) || outcome.GetString() != "accepted")
             throw new SendException(true, $"Reaction outcome is unknown. Check the message before trying again.");
         MessengerLog.Write($"react chat={MessengerLog.Tag(chatId)} remove={remove}");
@@ -1163,7 +1161,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // Attachments. Facebook takes the file first and gives it a number, and the message then names that number, so
     // the bytes go over the pipe a chunk at a time before anything is sent. An encrypted conversation uploads them
     // itself instead, which the helper decides; both are the same call from here.
-    private const string EncryptedNotYet = "Files can't be sent to an end-to-end encrypted conversation from Message Link.";
     private readonly SemaphoreSlim transfers = new(1);
 
     private SendPermission FilePermission(string chatId)
@@ -1250,23 +1247,18 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
-            MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
+            MessengerLog.Write($"sendMediaBatch refused: {MessengerFailure.Code(failure)} submitted={submitted}");
+            throw FileFailed(failure, submitted, code => code switch
             {
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send photos to it."),
                 "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the photos were not sent. They will work once Messenger reconnects."),
                 "upload_failed" => Sentence.Of("Messenger could not upload the photo set. Nothing was sent."),
                 "send_rejected" => Sentence.Of("Facebook refused the photo set. Its size or image kinds may not be allowed."),
-                _ => MessengerFailure.Explain(failure.Message),
-            });
-        }
-        catch (Exception)
-        {
-            throw new SendException(submitted, submitted
-                ? Sentence.Of("The photo set's outcome is unknown. Check the conversation before sending it again.")
-                : Sentence.Of("The photo set was not sent. Check the files and connection, then try again."));
+                "" => Sentence.Of("The photo set's outcome is unknown. Check the conversation before sending it again."),
+                _ => MessengerFailure.Explain(code),
+            }, Sentence.Of("The photo set was not sent. Check the files and connection, then try again."));
         }
         finally
         {
@@ -1329,26 +1321,26 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
-            MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerFailure.IsUnknown(failure.Message), failure.Message switch
+            MessengerLog.Write($"sendMedia refused: {MessengerFailure.Code(failure)} submitted={submitted}");
+            throw FileFailed(failure, submitted, code => code switch
             {
-                "media_encrypted_unsupported" => Sentence.Of(EncryptedNotYet),
                 "e2ee_off" => Sentence.Of("This conversation is end-to-end encrypted. Sign in to Messenger again on your Message Link Server's page to send files to it."),
                 "e2ee_offline" => Sentence.Of("The encrypted connection is not up, so the file was not sent. It will work once Messenger reconnects."),
                 "send_rejected" => Sentence.Of("Facebook refused the file. Its size or kind may not be allowed."),
-                _ => MessengerFailure.Explain(failure.Message),
-            });
-        }
-        catch (Exception)
-        {
-            throw new SendException(submitted, submitted
-                ? Sentence.Of("The file's outcome is unknown. Check the conversation before sending it again.")
-                : Sentence.Of("That file could not be prepared. It was not sent."));
+                "" => Sentence.Of("The file's outcome is unknown. Check the conversation before sending it again."),
+                _ => MessengerFailure.Explain(code),
+            }, Sentence.Of("That file could not be prepared. It was not sent."));
         }
         finally { transfers.Release(); }
     }
+
+    // A file send that failed. Until every byte is staged nothing has been sent, whatever failed; after that it is
+    // what the transport says of the send itself.
+    private static SendException FileFailed(Exception failure, bool submitted, Func<string, Sentence> explain, Sentence notSent) =>
+        submitted ? MessengerFailure.Failed(failure, explain)
+            : new(false, HelperFailure.Outcome(failure) == HelperOutcome.Refused ? explain(HelperFailure.Code(failure)) : notSent);
 
     public async ValueTask DisposeAsync()
     {

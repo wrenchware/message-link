@@ -1,6 +1,7 @@
 ﻿using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -177,6 +178,8 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             return new(chatId,backend.Models.PendingPrefix+txn);
         }
         catch(SendException) {throw;}
+        // The helper refuses a send only before it reaches the phone (send.go), as it does a text.
+        catch(Exception failure) when(submitted && HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,backend.NotSent(HelperFailure.Code(failure)));}
         catch(Exception) {throw new SendException(submitted,submitted?Sentence.Of("Attachment outcome is unknown. Check the conversation before sending again."):Sentence.Of("Couldn't prepare this file. It was not sent."));}
         finally {transfers.Release(); RecordUpload(file.MimeType,file.Length,staged,System.Diagnostics.Stopwatch.GetElapsedTime(began),outcome);}
     }

@@ -4,6 +4,7 @@ using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.App.Services.GoogleMessages;
@@ -333,6 +334,7 @@ internal sealed partial class GoogleMessagesBackend : ISearchBackend, ISearchSco
             LiftPlaceholder(chat.Id);
         }
         catch (SendException) { throw; }
+        catch (Exception failure) when (HelperFailure.Outcome(failure) != HelperOutcome.Unknown) { throw new SendException(false, GoogleReadFailure.Map(HelperFailure.Code(failure)).Sentence); }
         catch { throw new SendException(true, $"The chat may have been created. Check your conversations before trying again."); }
         SetChat(chat);
         ArchiveChats([chat]);

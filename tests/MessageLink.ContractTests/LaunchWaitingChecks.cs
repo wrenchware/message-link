@@ -49,14 +49,14 @@ internal static class LaunchWaitingChecks
         var backlog = Enumerable.Range(0, 64).Select(_ => requests.CallAsync("ui.mediaRead", null, deadline.Token)).ToArray();
         var skipped = await requests.CallAsync("ui.linkPreviews", null, deadline.Token, skipIfBusy: true);
         Check(HelperRequests.IsSkipped(skipped));
-        var unwrapped = HelperConnection.Unwrap(skipped);
+        var unwrapped = HelperConnection.Unwrap("ui.linkPreviews", skipped);
         // Exactly what GoogleMessagesBackend.HistoryIndex and .PriorityCatchUp look for.
         Check(unwrapped.ValueKind == JsonValueKind.Object && unwrapped.TryGetProperty("skipped", out var flag) && flag.ValueKind == JsonValueKind.True);
         // A reply carries its id; one whose result happens to say "skipped" (a backup's counts) is still a result.
         var counted = JsonSerializer.SerializeToElement(new { id = 7, result = new { skipped = true, added = 2 } });
-        Check(!HelperRequests.IsSkipped(counted) && HelperConnection.Unwrap(counted).GetProperty("added").GetInt32() == 2);
-        Check(HelperConnection.Unwrap(JsonSerializer.SerializeToElement(new { id = 8, result = "ok" })).GetString() == "ok");
-        try { HelperConnection.Unwrap(JsonSerializer.SerializeToElement(new { id = 9, error = "media_unavailable" })); Check(false); }
+        Check(!HelperRequests.IsSkipped(counted) && HelperConnection.Unwrap("backup.import", counted).GetProperty("added").GetInt32() == 2);
+        Check(HelperConnection.Unwrap("ui.mediaRead", JsonSerializer.SerializeToElement(new { id = 8, result = "ok" })).GetString() == "ok");
+        try { HelperConnection.Unwrap("ui.mediaRead", JsonSerializer.SerializeToElement(new { id = 9, error = "media_unavailable" })); Check(false); }
         catch (InvalidOperationException failure) { Check(failure.Message == "media_unavailable"); }
         requests.Close();
         foreach (var call in backlog) { try { await call; } catch (IOException) { } }

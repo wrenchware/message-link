@@ -15,6 +15,7 @@ internal static class SuiteCatalogue
         new(nameof(StandaloneChecks), StandaloneChecks.RunAsync, 2.3, PicksOwnChecks: true),
         Of(MessagingChecks.RunAsync, 4.0),
         Of(HelperConcurrencyChecks.RunAsync, 0.3),
+        Of(HelperOutcomeChecks.RunAsync, 0.1),
         Of(LaunchWaitingChecks.RunAsync, 0.4),
         Of(SendingChecks.RunAsync, 0.5),
         Of(SyncChecks.RunAsync, 5.7),

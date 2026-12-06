@@ -973,10 +973,20 @@ internal static class StandaloneChecks
         });
         await Test("Messenger helper failures keep their fixed codes and definite refusals stay retry-safe", () =>
         {
+            static MessageLink.Core.Services.SendException Said(string code) => MessageLink.App.Services.Messenger.MessengerFailure.Failed(
+                MessageLink.App.Services.Helpers.HelperConnection.Answered("ui.sendText", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)),
+                MessageLink.App.Services.Messenger.MessengerFailure.Explain);
             foreach (var code in new[] { "e2ee_offline", "upload_failed", "reply_unavailable", "reaction_unavailable", "read_only" })
-                Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code) == code && !MessageLink.App.Services.Messenger.MessengerFailure.IsUnknown(code));
+                Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code) == code && !Said(code).OutcomeUnknown);
             Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize("private upstream text") == "Helper request failed.");
-            Check(MessageLink.App.Services.Messenger.MessengerFailure.IsUnknown("send_failed"));
+            // A code the table does not list as a refusal leaves the send unknown.
+            Check(Said("send_failed").OutcomeUnknown && Said("private upstream text").OutcomeUnknown);
+            // A send that never reached the helper (it was being restarted) was not sent, in the words the restart's
+            // own refusal used.
+            var unwritten = MessageLink.App.Services.Messenger.MessengerFailure.Failed(
+                new MessageLink.App.Services.Helpers.HelperTransportException("synthetic", MessageLink.App.Services.Helpers.HelperOutcome.Unwritten),
+                MessageLink.App.Services.Messenger.MessengerFailure.Explain);
+            Check(!unwritten.OutcomeUnknown && unwritten.Message == "Not sent. Messenger is reconnecting; send it again in a moment.");
             return Task.CompletedTask;
         });
         await Test("Every fixed helper code the app matches crosses the pipe intact, and nothing else does", () =>

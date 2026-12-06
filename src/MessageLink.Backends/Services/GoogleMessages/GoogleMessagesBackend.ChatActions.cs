@@ -1,6 +1,7 @@
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -63,8 +64,8 @@ internal sealed partial class GoogleMessagesBackend : IChatSettingsBackend, ICha
             if (result.TryGetProperty("reason", out var reason)) GoogleMessagesLog.Write($"chat update action={action} outcome={outcome} reason={reason.GetString()}");
             return outcome;
         }
-        // Helper error codes are returned before any change is submitted.
-        catch (InvalidOperationException ex) { throw new SendException(false, GoogleReadFailure.Map(ex.Message).Sentence); }
+        // The helper's codes come from its checks and lookup before any change is submitted (conversation_actions.go).
+        catch (Exception ex) when (HelperFailure.Outcome(ex) != HelperOutcome.Unknown) { throw new SendException(false, GoogleReadFailure.Map(HelperFailure.Code(ex)).Sentence); }
         catch (BackendException ex) { throw new SendException(false, ex.Sentence); }
         catch (Exception) { return "unknown"; }
     }

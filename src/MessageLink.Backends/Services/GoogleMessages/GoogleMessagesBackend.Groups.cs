@@ -2,6 +2,7 @@ using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -34,6 +35,7 @@ internal sealed partial class GoogleMessagesBackend : IGroupBackend
             chat = created;
         }
         catch (SendException) { throw; }
+        catch (Exception failure) when (HelperFailure.Outcome(failure) != HelperOutcome.Unknown) { throw new SendException(false, GoogleReadFailure.Map(HelperFailure.Code(failure)).Sentence); }
         catch { throw new SendException(true, $"The group may have been created. Check your conversations before trying again."); }
         SetChat(chat);
         ArchiveChats([chat]);

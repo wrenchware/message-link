@@ -1,13 +1,20 @@
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.Messenger;
 
 internal static class MessengerFailure
 {
-    public static bool IsUnknown(string code) => code is not ("send_rejected" or "upload_failed" or "react_rejected" or "not_connected" or "login_required"
-        or "invalid_input" or "reply_unavailable" or "reaction_unavailable" or "e2ee_off" or "e2ee_offline"
-        // The helper refused an edit before asking Facebook: the conversation does not take one.
-        or "read_only");
+    public const string Reconnecting = "Not sent. Messenger is reconnecting; send it again in a moment.";
+
+    // A call someone else would see that failed, in this service's words. Whether it may have happened is the
+    // transport's to say (HelperFailure); explain words the helper's code, and is given "" for a failure that carries
+    // none. One that never reached the helper was not sent: the helper was being restarted or had stopped.
+    public static SendException Failed(Exception failure, Func<string, Sentence> explain, bool send = true) =>
+        HelperFailure.Outcome(failure) == HelperOutcome.Unwritten
+            ? new(false, send ? Sentence.Of(Reconnecting)
+                : Sentence.Of("Messenger is reconnecting, so nothing changed. Try again in a moment."))
+            : new(HelperFailure.MayHaveHappened(failure), explain(HelperFailure.Code(failure)));
 
     public static Sentence Explain(string code) => code switch
     {
@@ -22,12 +29,7 @@ internal static class MessengerFailure
         _ => Sentence.Of("Messenger did not confirm the message."),
     };
 
-    // Deleting a conversation. delete_failed is the request itself erroring, so whether Facebook deleted it is not
-    // known; the refusals, a conversation that is not loaded and a helper not connected are all definite. Anything
-    // else, sanitized text included, is treated as unknown so nothing ever repeats a deletion that may have happened.
-    public static bool IsDeleteUnknown(string code) => code is not ("delete_rejected" or "chat_unavailable" or "not_connected"
-        or "login_required" or "invalid_input");
-
+    // Deleting a conversation. delete_failed and delete_unconfirmed leave whether Facebook deleted it unknown.
     public static Sentence ExplainDelete(string code) => code switch
     {
         "delete_rejected" => Sentence.Of("Facebook refused to delete this conversation."),
@@ -39,11 +41,7 @@ internal static class MessengerFailure
 
     // Archiving or bringing back a conversation. The helper moves its copy when Messenger states the new folder or
     // acknowledges the request, so update_unconfirmed means the wait was given up: like an errored request, it may yet
-    // have happened, and is never repeated by itself. A refusal, an unloaded conversation and a helper not
-    // connected are definite; nothing was moved.
-    public static bool IsUpdateUnknown(string code) => code is not ("update_rejected" or "chat_unavailable" or "not_connected"
-        or "login_required" or "invalid_input");
-
+    // have happened, and is never repeated by itself.
     public static Sentence ExplainUpdate(string code) => code switch
     {
         "update_rejected" or "chat_unavailable" => Sentence.Of("Messenger would not change that conversation."),

@@ -46,15 +46,14 @@ internal sealed partial class MessengerBackend : IGroupBackend
         catch (OperationCanceledException) { throw; }
         catch (Exception failure)
         {
-            throw new SendException(failure.Message is not ("invalid_input" or "start_rejected" or "login_required" or "not_connected"),
-                failure.Message switch
-                {
-                    "start_rejected" => Sentence.Of("Messenger would not create that group."),
-                    "start_uncertain" => Sentence.Of("Messenger did not say whether the group was created. Check Messenger before creating it again."),
-                    "invalid_input" => Sentence.Of("Messenger would not accept those members."),
-                    "not_connected" or "login_required" => Sentence.Of("Connect Messenger in Settings first."),
-                    _ => Sentence.Of("The result is unknown. Check Messenger before creating the group again."),
-                });
+            throw MessengerFailure.Failed(failure, code => code switch
+            {
+                "start_rejected" => Sentence.Of("Messenger would not create that group."),
+                "start_uncertain" => Sentence.Of("Messenger did not say whether the group was created. Check Messenger before creating it again."),
+                "invalid_input" => Sentence.Of("Messenger would not accept those members."),
+                "not_connected" or "login_required" => Sentence.Of("Connect Messenger in Settings first."),
+                _ => Sentence.Of("The result is unknown. Check Messenger before creating the group again."),
+            }, send: false);
         }
         var created = result.Deserialize<MessengerCreatedGroup>(Json);
         if (created is null || string.IsNullOrEmpty(created.ThreadId))
@@ -122,7 +121,7 @@ internal sealed partial class MessengerBackend : IGroupManagement
         catch (Exception failure)
         {
             MessengerLog.Write($"group change method={method} outcome={MessengerFailure.Code(failure)}");
-            throw new SendException(MessengerGroupChanges.Uncertain(failure.Message), MessengerGroupChanges.Explain(failure.Message));
+            throw MessengerFailure.Failed(failure, MessengerGroupChanges.Explain, send: false);
         }
         MessengerLog.Write($"group change method={method} outcome=ok");
         var change = result.Deserialize<MessengerGroupChange>(Json);

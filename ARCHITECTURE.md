@@ -134,6 +134,10 @@ first part. The guard is not enforced: take care.
 
 **Invariant:** helpers start only through `HelperConnection`, with the transport rules above. Not enforced: take care.
 
+**Invariant:** the transport alone decides what a failed helper call did (`HelperOutcome`): never begun, refused, or
+unknown. `HelperRequests` knows whether the frame was written, and `HelperErrorCodes` lists which codes are definite
+refusals, read from each helper's Go source. A backend only words the outcome. Enforced by `HelperOutcomeChecks`.
+
 **Invariant:** directory searches are paced in the backend for every caller, not only the window. Enforced by
 `PacedDirectorySearch` and its checks in `NewChatDirectoryChecks` and `InstagramGuardChecks`.
 

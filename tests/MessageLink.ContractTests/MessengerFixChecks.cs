@@ -7,11 +7,11 @@ internal static class MessengerFixChecks
     {
         // A conversation delete whose request errored may have happened, so it must never read as a known outcome;
         // a refusal, an unloaded conversation or a helper not connected is definite.
-        Check(MessengerFailure.IsDeleteUnknown("delete_failed"));
-        Check(MessengerFailure.IsDeleteUnknown("delete_unconfirmed"));
-        Check(MessengerFailure.IsDeleteUnknown(HelperErrorCodes.Sanitize("upstream prose")));
+        Check(Said("ui.deleteChat", "delete_failed", MessengerFailure.ExplainDelete).OutcomeUnknown);
+        Check(Said("ui.deleteChat", "delete_unconfirmed", MessengerFailure.ExplainDelete).OutcomeUnknown);
+        Check(Said("ui.deleteChat", "upstream prose", MessengerFailure.ExplainDelete).OutcomeUnknown);
         foreach (var code in new[] { "delete_rejected", "chat_unavailable", "not_connected", "login_required", "invalid_input" })
-            Check(HelperErrorCodes.Sanitize(code) == code && !MessengerFailure.IsDeleteUnknown(code));
+            Check(HelperErrorCodes.Sanitize(code) == code && !Said("ui.deleteChat", code, MessengerFailure.ExplainDelete).OutcomeUnknown);
         // The words the person reads for a refusal and for an unknown outcome.
         Check(MessengerFailure.ExplainDelete("delete_rejected") == "Facebook refused to delete this conversation.");
         Check(MessengerFailure.ExplainDelete("delete_failed") == "The delete outcome is unknown. Check Messenger before trying again.");
@@ -22,10 +22,11 @@ internal static class MessengerFixChecks
         // update_unconfirmed, intact, and reads as uncertain like an errored request: it may yet happen, so it is never
         // repeated by itself. A refusal, an unloaded conversation and a helper not connected are definite.
         Check(HelperErrorCodes.Sanitize("update_unconfirmed") == "update_unconfirmed");
-        Check(MessengerFailure.IsUpdateUnknown("update_unconfirmed") && MessengerFailure.IsUpdateUnknown("update_failed"));
-        Check(MessengerFailure.IsUpdateUnknown(HelperErrorCodes.Sanitize("upstream prose")) && MessengerFailure.IsUpdateUnknown(nameof(IOException)));
+        Check(Said("ui.updateChat", "update_unconfirmed", MessengerFailure.ExplainUpdate).OutcomeUnknown && Said("ui.updateChat", "update_failed", MessengerFailure.ExplainUpdate).OutcomeUnknown);
+        Check(Said("ui.updateChat", "upstream prose", MessengerFailure.ExplainUpdate).OutcomeUnknown
+            && MessengerFailure.Failed(new IOException("synthetic"), MessengerFailure.ExplainUpdate, send: false).OutcomeUnknown);
         foreach (var code in new[] { "update_rejected", "chat_unavailable", "not_connected", "login_required", "invalid_input" })
-            Check(HelperErrorCodes.Sanitize(code) == code && !MessengerFailure.IsUpdateUnknown(code));
+            Check(HelperErrorCodes.Sanitize(code) == code && !Said("ui.updateChat", code, MessengerFailure.ExplainUpdate).OutcomeUnknown);
         Check(MessengerFailure.ExplainUpdate("update_unconfirmed")
             == "Messenger didn't confirm the move, so the conversation stays where it was here. Check Messenger before trying again.");
         Check(MessengerFailure.ExplainUpdate("update_rejected") == "Messenger would not change that conversation.");
@@ -36,8 +37,6 @@ internal static class MessengerFixChecks
         // The backend answers with the helper's verdict and moves nothing itself; the helper moves its own copy on
         // Messenger's bare acknowledgement, as Messenger states neither move to the device that asked, through the
         // same rows as Messenger's own move, and never sends remove type 2.
-        var settings = Source(@"src\MessageLink.Backends\Services\Messenger\MessengerBackend.Settings.cs");
-        Check(settings.Contains("new SendException(MessengerFailure.IsUpdateUnknown(failure.Message), MessengerFailure.ExplainUpdate(failure.Message))", StringComparison.Ordinal));
         var update = Source(@"helpers\Messenger\helper\updatechat.go");
         Check(update.Contains("return nil, \"update_unconfirmed\"", StringComparison.Ordinal) && !update.Contains("RemoveType: 2", StringComparison.Ordinal)
             && update.Contains("LSMoveThreadToInboxAndUpdateParent{{ThreadKey: key}}", StringComparison.Ordinal) && update.Contains("outcome=acknowledged", StringComparison.Ordinal)
@@ -93,6 +92,8 @@ internal static class MessengerFixChecks
         await StopRacingReplacementAsync();
         await TypingWaitsForReadyAsync();
         await RestartFailureClosesSealedAsync();
+        await SendOutcomesAsync();
+        await RestartRefusesSendsAsync();
     }
 
     // Typing is not available as soon as a helper is put in place, before its login: like Instagram's, it waits for
@@ -187,6 +188,104 @@ internal static class MessengerFixChecks
         Console.WriteLine("PASS Messenger's restart closes its sealed helper when the connect fails before closing it, and the restart is over");
     }
 
+    // A send: a code the helper does not list as a refusal leaves it unknown, and one that never reached the helper
+    // (closed off by a restart, or stopped) was not sent, in the words a restart's refusal always used.
+    private static async Task SendOutcomesAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-sends-" + Guid.NewGuid().ToString("N"));
+        var connection = HelperConnection.Over(new FakeHelperProcess((method, parameters, _) => method == "ui.sendText"
+            ? throw new InvalidOperationException(parameters.GetProperty("text").GetString())
+            : Task.FromResult<object?>(Array.Empty<object>())), "messenger-helper");
+        var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+        try
+        {
+            messenger.Adopt(connection);
+            messenger.Helper.MarkReady(connection);
+            static async Task<MessageLink.Core.Services.SendException?> Sending(Task task)
+            {
+                try { await task.WaitAsync(TimeSpan.FromSeconds(5)); return null; }
+                catch (MessageLink.Core.Services.SendException said) { return said; }
+            }
+            Check(await Sending(messenger.SendTextAsync("messenger:77", "send_rejected")) is { OutcomeUnknown: false });
+            Check(await Sending(messenger.SendTextAsync("messenger:77", "send_failed")) is { OutcomeUnknown: true });
+            Check(await Sending(messenger.SendTextAsync("messenger:77", "unlisted_code")) is { OutcomeUnknown: true });
+            // Sealed, as a restart seals it: the helper is still running, and the backend still holds it.
+            Check(connection.SealIfIdle());
+            Check(await Sending(messenger.SendTextAsync("messenger:77", "anything")) is { OutcomeUnknown: false } unwritten
+                && unwritten.Message == "Not sent. Messenger is reconnecting; send it again in a moment.");
+        }
+        finally
+        {
+            messenger.Dispose();
+            await connection.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A Messenger send the transport cannot call refused is unknown, and one that never reached the helper was not sent");
+    }
+
+    // While a restart runs, a send is refused as not sent and reaches neither helper: the old one is closed off, where a
+    // file's staging would stop as a cancellation, and the replacement is current before it has signed in.
+    private static async Task RestartRefusesSendsAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-restart-sends-" + Guid.NewGuid().ToString("N"));
+        var old = new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(Array.Empty<object>()));
+        var replacement = new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(new { next = 3 }));
+        var oldConnection = HelperConnection.Over(old, "messenger-helper");
+        var newConnection = HelperConnection.Over(replacement, "messenger-helper");
+        var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+        TaskCompletionSource closedOff = new(TaskCreationOptions.RunContinuationsAsynchronously), adopt = new(TaskCreationOptions.RunContinuationsAsynchronously),
+            adopted = new(TaskCreationOptions.RunContinuationsAsynchronously), finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task<string?>? restart = null;
+        try
+        {
+            messenger.Adopt(oldConnection);
+            messenger.Helper.MarkReady(oldConnection);
+            restart = messenger.Helper.ReplaceAsync(false, null, async _ =>
+            {
+                closedOff.SetResult();
+                await adopt.Task;
+                messenger.Adopt(newConnection);
+                adopted.SetResult();
+                await finish.Task;
+                return null;
+            });
+            await closedOff.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await RefusedAsync(messenger);
+            adopt.SetResult();
+            await adopted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await RefusedAsync(messenger);
+            Check(!old.Asked.Any(method => method.StartsWith("ui.", StringComparison.Ordinal))
+                && !replacement.Asked.Any(method => method.StartsWith("ui.", StringComparison.Ordinal)));
+        }
+        finally
+        {
+            adopt.TrySetResult();
+            finish.TrySetResult();
+            if (restart is not null) await restart.WaitAsync(TimeSpan.FromSeconds(5));
+            messenger.Dispose();
+            await oldConnection.DisposeAsync();
+            await newConnection.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A Messenger send during a restart is not sent and reaches neither the old helper nor its replacement");
+
+        static async Task RefusedAsync(MessengerBackend messenger)
+        {
+            var file = new MessageLink.Core.Services.AttachmentFile("a.txt", "text/plain", 3, _ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])));
+            foreach (var sending in new Func<Task>[] { () => messenger.SendTextAsync("messenger:77", "synthetic"), () => messenger.SendAsync("messenger:77", file) })
+            {
+                var said = await FailureOf(sending());
+                Check(said is MessageLink.Core.Services.SendException { OutcomeUnknown: false } refused && refused.Message == MessengerFailure.Reconnecting);
+            }
+        }
+    }
+
+    private static async Task<Exception?> FailureOf(Task task)
+    {
+        try { await task.WaitAsync(TimeSpan.FromSeconds(5)); return null; }
+        catch (Exception failure) { return failure; }
+    }
+
     // A recovery waits a few seconds before reconnecting. A Connect that succeeds in that time would be closed again by
     // the recovery's own connect, and a send in flight on it would lose its answer: the recovery goes no further than
     // the gate when any helper was put in place after the one it recovers. ValidateAccount is the first step past that
@@ -225,6 +324,10 @@ internal static class MessengerFixChecks
     // A Messenger helper with no process behind it that never answers what it is asked.
     private static HelperConnection Silent() =>
         HelperConnection.Over(new FakeHelperProcess((_, _, token) => new TaskCompletionSource<object?>().Task.WaitAsync(token)), "messenger-helper");
+
+    // What Messenger says when its helper answers the method with the code, as the transport hands that answer over.
+    private static MessageLink.Core.Services.SendException Said(string method, string code, Func<string, MessageLink.Core.Services.Sentence> explain) =>
+        MessengerFailure.Failed(HelperConnection.Answered(method, HelperErrorCodes.Sanitize(code)), explain, send: false);
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

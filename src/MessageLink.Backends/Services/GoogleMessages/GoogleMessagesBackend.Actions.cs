@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleMessages;
 
@@ -74,6 +75,8 @@ internal sealed partial class GoogleMessagesBackend
             if(outcome!="accepted") throw new SendException(outcome!="rejected",outcome=="rejected"?Sentence.Of("Google Messages rejected this reaction."):Sentence.Of("Reaction outcome is unknown. Check the message before trying again."));
         }
         catch(SendException) {throw;}
+        // The helper's codes come from its checks and lookups before the reaction is sent (actions.go).
+        catch(Exception failure) when(HelperFailure.Outcome(failure)!=HelperOutcome.Unknown) {throw new SendException(false,GoogleReadFailure.Map(HelperFailure.Code(failure)).Sentence);}
         catch(Exception) {throw new SendException(true,$"Reaction outcome is unknown. Check the message before trying again.");}
         // The event pump already retains echoes arriving before this response. Do not
         // hold the action busy for a second phone history request after acceptance.
@@ -97,16 +100,16 @@ internal sealed partial class GoogleMessagesBackend
         }
         catch(SendException) {throw;}
         catch(OperationCanceledException) {throw;}
-        catch(InvalidOperationException failure)
+        catch(Exception failure)
         {
-            throw new SendException(failure.Message is not ("delete_rejected" or "message_unavailable" or "delete_everyone_unsupported"), failure.Message switch
+            var unknown=HelperFailure.MayHaveHappened(failure);
+            throw new SendException(unknown, unknown ? Sentence.Of("The delete outcome is unknown. Check the conversation before trying again.") : HelperFailure.Code(failure) switch
             {
                 "delete_rejected" => Sentence.Of("Google Messages refused to delete that message."),
                 "message_unavailable" => Sentence.Of("That message is no longer loaded."),
                 "delete_everyone_unsupported" => Sentence.Of("Google Messages can only delete a message from your own conversation."),
-                _ => Sentence.Of("The delete outcome is unknown. Check the conversation before trying again."),
+                var code => GoogleReadFailure.Map(code).Sentence,
             });
         }
-        catch(Exception) {throw new SendException(true,$"The delete outcome is unknown. Check the conversation before trying again.");}
     }
 }

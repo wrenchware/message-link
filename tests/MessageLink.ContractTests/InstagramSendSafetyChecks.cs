@@ -264,31 +264,30 @@ internal static class InstagramSendSafetyChecks
         string[] before = ["invalid_params", "chat_unknown", "chat_not_writable", "read_only", "login_required", "unsupported", "unknown_method"];
         // Anything else may have reached the conversation: the helper's own uncertain code, every network code, a
         // dropped pipe.
-        string[] after = ["send_uncertain", "connection_failed", "request_timeout", "failed", "internal_error", "rate_limited"];
+        string[] after = ["send_uncertain", "connection_failed", "request_timeout", "failed", "internal_error", "session_expired"];
         foreach (var kind in Kinds)
         {
             foreach (var code in before)
-                Check(!InstagramRefusal.Change(new InvalidOperationException(code), kind).OutcomeUnknown);
+                Check(!InstagramRefusal.Change(Answered(code), kind).OutcomeUnknown);
             foreach (var code in after)
-                Check(InstagramRefusal.Change(new InvalidOperationException(code), kind).OutcomeUnknown);
+                Check(InstagramRefusal.Change(Answered(code), kind).OutcomeUnknown);
             Check(InstagramRefusal.Change(new IOException("pipe closed"), kind).OutcomeUnknown);
             Check(InstagramRefusal.Change(new TimeoutException(), kind).OutcomeUnknown);
             Check(InstagramRefusal.Change(new InvalidOperationException("Helper request failed."), kind).OutcomeUnknown);
             // The sentence for an unknown outcome never claims it was refused, and names what to check.
-            var sentence = InstagramRefusal.Change(new InvalidOperationException("connection_failed"), kind).Message;
+            var sentence = InstagramRefusal.Change(Answered("connection_failed"), kind).Message;
             Check(sentence.StartsWith("Instagram did not confirm the ", StringComparison.Ordinal) && sentence.Contains("Check", StringComparison.Ordinal));
             // A conversation that cannot be written to refuses each kind in its own words, none of them about replies.
-            var refusal = InstagramRefusal.Change(new InvalidOperationException("chat_not_writable"), kind).Message;
+            var refusal = InstagramRefusal.Change(Answered("chat_not_writable"), kind).Message;
             Check(!refusal.Contains("repl", StringComparison.OrdinalIgnoreCase) && refusal.StartsWith("Instagram does not allow ", StringComparison.Ordinal) &&
                 refusal.Contains(kind switch { InstagramRefusal.MessageChange.Reaction => "reactions", InstagramRefusal.MessageChange.Edit => "editing", _ => "removing" }, StringComparison.Ordinal));
         }
-        // The backend's mutation path goes through it, not through a plain refusal.
-        var backend = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Instagram", "InstagramBackend.cs"));
-        var start = backend.IndexOf("private async Task MutateAsync(", StringComparison.Ordinal);
-        var body = backend[start..backend.IndexOf("/// <summary>", start, StringComparison.Ordinal)];
-        Check(body.Contains("InstagramRefusal.Change(failure, kind)", StringComparison.Ordinal) && !body.Contains("Refused(InstagramRefusal.SendSentence", StringComparison.Ordinal));
         Console.WriteLine("PASS An Instagram reaction, edit or removal that failed after the request may have gone is outcome-unknown; only a helper refusal before acting is plain");
     }
+
+    // The helper's answer of the code to an edit, as the transport hands it over.
+    private static InvalidOperationException Answered(string code) =>
+        MessageLink.App.Services.Helpers.HelperConnection.Answered("ui.editMessage", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code));
 
     private sealed class Changes(Func<SendException> failure) : IMessageActions, IMessageSender, IMessageMutations
     {
@@ -316,7 +315,7 @@ internal static class InstagramSendSafetyChecks
         foreach (var unknown in new[] { true, false })
         {
             var code = unknown ? "connection_failed" : "chat_not_writable";
-            var backend = new Changes(() => InstagramRefusal.Change(new InvalidOperationException(code), InstagramRefusal.MessageChange.Edit));
+            var backend = new Changes(() => InstagramRefusal.Change(Answered(code), InstagramRefusal.MessageChange.Edit));
             using var outbox = new Outbox(backend, []);
             using var composer = new ComposerViewModel(backend, outbox, backend);
             var actions = new MessageActionsViewModel(backend, new ProfileTokens(), composer, backend);

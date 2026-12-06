@@ -4,6 +4,7 @@ using System.Threading.Channels;
 using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.App.Services.Helpers;
 
 namespace MessageLink.App.Services.GoogleVoice;
 
@@ -294,12 +295,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         JsonElement result;
         try { result = await account.CallAsync("ui.sendText", new { chatId = native, text }, cancellationToken); }
         catch (OperationCanceledException) { GoogleVoiceLog.Write("send cancelled"); throw; }
-        catch (InvalidOperationException failure)
+        catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"send refused reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(SendOutcomeUnknown(failure.Message), ExplainSend(failure.Message));
+            GoogleVoiceLog.Write($"send refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw SendFailed(failure);
         }
-        catch (Exception) { GoogleVoiceLog.Write("send failed in transport"); throw new SendException(true, ExplainSend("")); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id))
         {
@@ -353,27 +353,27 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
         }
         catch (SendException) { throw; }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure)
+        // Until every byte is staged nothing has been sent, whatever failed.
+        catch (Exception failure)
         {
             GoogleVoiceLog.Write($"send photo refused reason={GoogleVoiceLog.Reason(failure)} submitted={submitted}");
-            throw new SendException(submitted && SendOutcomeUnknown(failure.Message), ExplainSend(failure.Message));
-        }
-        catch (Exception)
-        {
-            throw new SendException(submitted, submitted ? ExplainSend("") : Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."));
+            throw submitted ? SendFailed(failure) : new SendException(false, failure is HelperErrorException refused
+                ? ExplainSend(refused.Code) : Sentence.Of("That photo couldn't be handed to Google Voice. It wasn't sent."));
         }
         finally { uploads.Release(); }
     }
 
-    // Only these answers mean the text certainly did not leave; anything else may have reached Google.
-    internal static bool SendOutcomeUnknown(string code) => code is not ("send_rejected" or "auth_required" or "invalid_input" or "login_required");
+    // Whether the text left is the transport's to say: anything but a refusal or a call that never began may have
+    // reached Google.
+    private static SendException SendFailed(Exception failure) =>
+        GoogleVoiceModels.Failed(failure, ExplainSend, ExplainSend(""), Sentence.Of("Google Voice isn't connected. The message wasn't sent."));
 
     internal static Sentence ExplainSend(string code) => code switch
     {
         "send_rejected" => Sentence.Of("Google Voice didn't accept this message."),
         "auth_required" => Sentence.Of("Google Voice needs you to sign in again in Settings. The message wasn't sent."),
         "invalid_input" => Sentence.Of("This message can't be sent with Google Voice."),
-        "login_required" => Sentence.Of("Google Voice isn't connected. The message wasn't sent."),
+        "login_required" or "not_connected" => Sentence.Of("Google Voice isn't connected. The message wasn't sent."),
         _ => Sentence.Of("Google Voice didn't confirm the message. Check the conversation before sending it again."),
     };
 
@@ -385,16 +385,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         try { await account.CallAsync("ui.updateChat", new { chatId = native, archived }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure) when (failure.Message is "update_failed" or "auth_required" or "invalid_input" or "login_required")
-        {
-            GoogleVoiceLog.Write($"archive refused reason={failure.Message}");
-            throw new SendException(false, failure.Message == "auth_required"
-                ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : Sentence.Of("Google Voice would not change that conversation."));
-        }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"archive unknown reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(true, $"The archive result is unknown. Refresh chats before trying again.");
+            GoogleVoiceLog.Write($"archive refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw GoogleVoiceModels.UpdateFailed(failure, Sentence.Of("Google Voice would not change that conversation."),
+                Sentence.Of("The archive result is unknown. Refresh chats before trying again."));
         }
         GoogleVoiceLog.Write($"archive account={GoogleVoiceLog.Tag(key)} archived={archived}");
         var chat = await GetChatAsync(chatId, cancellationToken);
@@ -410,16 +405,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             ?? throw new SendException(false, $"Google Voice isn't connected. Check Google Voice in Settings.");
         try { await account.CallAsync("ui.updateChat", new { chatId = native, spam = false }, cancellationToken); }
         catch (OperationCanceledException) { throw; }
-        catch (InvalidOperationException failure) when (failure.Message is "update_failed" or "auth_required" or "invalid_input" or "login_required")
-        {
-            GoogleVoiceLog.Write($"not spam refused reason={failure.Message}");
-            throw new SendException(false, failure.Message == "auth_required"
-                ? Sentence.Of("Google Voice needs you to sign in again in Settings.") : Sentence.Of("Google Voice would not remove that conversation from spam."));
-        }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"not spam unknown reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(true, $"The Not spam result is unknown. Refresh chats before trying again.");
+            GoogleVoiceLog.Write($"not spam refused reason={GoogleVoiceLog.Reason(failure)} outcome={HelperFailure.Outcome(failure)}");
+            throw GoogleVoiceModels.UpdateFailed(failure, Sentence.Of("Google Voice would not remove that conversation from spam."),
+                Sentence.Of("The Not spam result is unknown. Refresh chats before trying again."));
         }
         GoogleVoiceLog.Write($"not spam account={GoogleVoiceLog.Tag(key)} accepted");
         var chat = await GetChatAsync(chatId, cancellationToken);
@@ -443,17 +433,11 @@ internal sealed partial class GoogleVoiceBackend : IRealtimeFeed
             GoogleVoiceLog.Write("delete cancelled");
             throw new SendException(true, GoogleVoiceModels.ExplainDelete(""));
         }
-        catch (InvalidOperationException failure)
-        {
-            var reason = GoogleVoiceLog.Reason(failure);
-            var unknown = GoogleVoiceModels.DeleteOutcomeUnknown(failure.Message);
-            GoogleVoiceLog.Write($"delete {(unknown ? "unknown" : "refused")} reason={reason}");
-            throw new SendException(unknown, GoogleVoiceModels.ExplainDelete(unknown ? "" : failure.Message));
-        }
         catch (Exception failure)
         {
-            GoogleVoiceLog.Write($"delete unknown reason={GoogleVoiceLog.Reason(failure)}");
-            throw new SendException(true, GoogleVoiceModels.ExplainDelete(""));
+            var said = GoogleVoiceModels.DeleteFailed(failure);
+            GoogleVoiceLog.Write($"delete {(said.OutcomeUnknown ? "unknown" : "refused")} reason={GoogleVoiceLog.Reason(failure)}");
+            throw said;
         }
         GoogleVoiceLog.Write($"delete accepted account={GoogleVoiceLog.Tag(key)}");
         GoogleVoiceChanges.Deleted(key, chatId, reads, messages, realtime.Writer, DateTimeOffset.UtcNow);

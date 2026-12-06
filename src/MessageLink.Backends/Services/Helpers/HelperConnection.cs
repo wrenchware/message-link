@@ -379,24 +379,24 @@ internal sealed class HelperConnection : IAsyncDisposable
     {
         // Priority and whether it counts as a mutation come from HelperMethods.
         var reply = await requests.CallAsync(method, parameters, cancellationToken, skipIfBusy: skipIfBusy);
-        return Unwrap(reply);
+        return Unwrap(method, reply);
     }
     // A reply's result, or the error it carries as one of this app's own fixed codes. A call skipped because the pipe
     // was busy is handed back as it is, {"skipped":true}, which is what its callers test for. Reading "result" from it
     // would throw KeyNotFoundException instead, so the history crawl and the priority catch-up would fail where they
     // mean to wait a moment and ask again.
-    internal static JsonElement Unwrap(JsonElement reply)
+    internal static JsonElement Unwrap(string method, JsonElement reply)
     {
         if (HelperRequests.IsSkipped(reply)) return reply;
-        if (reply.TryGetProperty("error", out var error))
-        {
-            // Only expose this app's own fixed error codes, never arbitrary upstream response text.
-            throw new InvalidOperationException(HelperErrorCodes.Sanitize(error.GetString()));
-        }
+        // Only expose this app's own fixed error codes, never arbitrary upstream response text.
+        if (reply.TryGetProperty("error", out var error)) throw Answered(method, HelperErrorCodes.Sanitize(error.GetString()));
         // The reply is already HelperRequests' own copy, independent of the pump's pooled document, and a part of it
         // lives as long as it does. Copying it again would cost a second large-heap buffer for every media chunk.
         return reply.GetProperty("result");
     }
+    /// <summary>A helper's answer of <paramref name="code"/> to <paramref name="method"/>, with what it did.</summary>
+    internal static HelperErrorException Answered(string method, string code) =>
+        new(code, HelperErrorCodes.Outcome(code, method));
     public ValueTask DisposeAsync()
     {
         lock (disposeSync) return new(disposal ??= DisposeCoreAsync());

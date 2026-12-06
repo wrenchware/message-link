@@ -141,7 +141,7 @@ data class Message(
     val service: Service,
     val route: Route?,
     val body: Body,
-    /** When it was sent or came, as the server said: the instant, which orders conversations (InboxOrder) the same in every zone and across a clock change. */
+    /** When it was sent or came, as the server said: the instant, which orders a conversation's messages the same in every zone and across a clock change. */
     val at: Instant,
     val reactions: List<String> = emptyList(),
     val replyTo: String? = null,
@@ -298,7 +298,8 @@ data class Chat(
     val typingStatus: String? = null,
     /**
      * When the conversation list last saw activity in it, as the server's list gives it (a merge's, as the PC's MergedConversations words its row): the
-     * time its row shows (RowSummary). Null when the list gives none, and in a conversation the list does not hold yet.
+     * time its row shows (RowSummary) and where the row sits (InboxOrder), as on the PC. Null when the list gives none, and in a conversation the list
+     * does not hold yet.
      */
     val lastActivity: Instant? = null,
     /** A Hermes thread's repeating prompts, as the server keeps them, earliest in the day first; empty anywhere else. */
@@ -311,16 +312,10 @@ data class Chat(
     val hermes get() = members.singleOrNull()?.service == Service.Hermes
     val encrypted get() = members.all { it.encrypted }
     /**
-     * When the newest message came, which places it in the list (InboxOrder); null with nothing in it yet (a conversation New chat just opened, a Hermes
-     * thread nothing was said in). A message kept for later and a send of this phone's that did not go never count: the PC's list goes by the server's
-     * time, which neither moves (inbox-order-cases.json).
-     */
-    val activity: Instant? get() = newest?.at
-    /**
      * The newest message by its instant, whatever order [messages] holds them in: this phone's sends follow the server's messages, so a Not sent row stays
      * after a reply that came later. Of two at the same instant, the later in [messages], which the thread orders by the service's own order after the time.
-     * One kept for later and a send that did not go never count. It places the row ([activity]) and gives its line and time (RowSummary). Worked out once
-     * for each Chat, as the list reads it at every comparison.
+     * One kept for later and a send that did not go never count. It gives the row's line (RowSummary); the list's [lastActivity] gives its time and
+     * place. Worked out once for each Chat.
      */
     val newest: Message? by lazy(LazyThreadSafetyMode.PUBLICATION) {
         messages.fold(null as Message?) { best, it -> if (it.scheduledFor == null && it.notSent == null && (best == null || !it.at.isBefore(best.at))) it else best }

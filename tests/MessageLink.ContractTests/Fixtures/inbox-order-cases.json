@@ -1,5 +1,5 @@
 {
-  "about": "Where each conversation sits in the conversation list. Pinned conversations come first, in the order the person gave them; then the conversation New chat opened; then the newest activity first, a conversation with none last; equal times by id, compared as plain characters. Held by the PC's InboxOrder (InboxOrderChecks) and the phone's (InboxOrderTest), so the two never list the same conversations differently. A row's pinRank is its place among the pinned, absent when none was saved. A row's unsent is when this device made a send that did not go: it never places the conversation, as the PC's list goes by the server's time, which such a send does not move.",
+  "about": "Where each conversation sits in the conversation list. Pinned conversations come first, in the order the person gave them; then the conversation New chat opened; then the newest activity first, a conversation with none last; equal times by id, compared as plain characters. Held by the PC's InboxOrder (InboxOrderChecks) and the phone's (InboxOrderTest), so the two never list the same conversations differently. A row's pinRank is its place among the pinned, absent when none was saved. A row's time is the server conversation list's last-activity time (a merged row's as the PC's MergedConversations gives it): it alone places the row, and it is the time the row shows. A row's message is the time of the newest message this device holds, which can be older than the list's (the list names activity before the message is read) or newer (a message the list has not counted yet). A row's unsent is when this device made a send that did not go. Neither ever places the conversation.",
   "cases": [
     {
       "name": "newest first",
@@ -142,11 +142,28 @@
       "expect": ["first", "second", "plain"]
     },
     {
+      "name": "the list's time places a row ahead of the message it names being read",
+      "rows": [
+        { "id": "read", "time": "2026-12-01T11:00:00Z", "message": "2026-12-01T11:00:00Z" },
+        { "id": "reading", "time": "2026-12-01T12:00:00Z", "message": "2026-12-01T09:00:00Z" }
+      ],
+      "expect": ["reading", "read"]
+    },
+    {
+      "name": "a message the list has not counted yet never places its conversation",
+      "rows": [
+        { "id": "counted", "time": "2026-12-01T11:00:00Z", "message": "2026-12-01T11:00:00Z" },
+        { "id": "uncounted", "time": "2026-12-01T10:00:00Z", "message": "2026-12-01T12:00:00Z" },
+        { "id": "none", "time": null, "message": "2026-12-01T13:00:00Z" }
+      ],
+      "expect": ["counted", "uncounted", "none"]
+    },
+    {
       "name": "a send that did not go never places its conversation, newer than its other messages or alone",
       "rows": [
-        { "id": "replied", "time": "2026-12-01T10:30:00Z", "unsent": "2026-12-01T10:00:00Z" },
-        { "id": "between", "time": "2026-12-01T10:15:00Z" },
-        { "id": "after", "time": "2026-12-01T09:00:00Z", "unsent": "2026-12-01T11:00:00Z" },
+        { "id": "replied", "time": "2026-12-01T10:30:00Z", "message": "2026-12-01T10:30:00Z", "unsent": "2026-12-01T10:00:00Z" },
+        { "id": "between", "time": "2026-12-01T10:15:00Z", "message": "2026-12-01T10:15:00Z" },
+        { "id": "after", "time": "2026-12-01T09:00:00Z", "message": "2026-12-01T09:00:00Z", "unsent": "2026-12-01T11:00:00Z" },
         { "id": "only", "time": null, "unsent": "2026-12-01T12:00:00Z" }
       ],
       "expect": ["replied", "between", "after", "only"]

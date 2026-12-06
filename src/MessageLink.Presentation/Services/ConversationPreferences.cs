@@ -87,6 +87,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
                     ChatSetting.MarkedUnread => group with { MarkedUnread = on },
                     _ => group,
                 });
+                if (setting == ChatSetting.MarkedUnread && !on) await ClearMembersMarkedAsync(chat.Id);
                 if (Open) chats.RebuildMerged();
                 return ConsoleActionResult.Done;
             }
@@ -168,4 +169,18 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
     private static readonly ConsoleActionResult GivenUp = new(ConsoleActionOutcome.Refused);
 
     private async Task<bool> MovedAsync(ProfileEpoch at) => !Open || !await at.StillAsync();
+
+    // A merge shows as marked unread while any conversation in it was marked unread before the merge
+    // (Fixtures/conversation-preferences-cases.json), so its Mark as read takes those marks off too, as reading it does.
+    private async Task ClearMembersMarkedAsync(string mergedId)
+    {
+        if (await ProfileEpochs.ReadAsync(tokens) is not { Profile: { } profile } at) return;
+        foreach (var member in merges.Members(mergedId))
+        {
+            if (!(await preferences.GetAsync(profile, member.Id)).MarkedUnread) continue;
+            await preferences.SetAsync(profile, member.Id, ChatSetting.MarkedUnread, false);
+            if (await MovedAsync(at)) return;
+            chats.ApplyLocalSetting(member.Id, ChatSetting.MarkedUnread, false);
+        }
+    }
 }

@@ -11,6 +11,8 @@ public sealed record ReappliedChat(ChatSummary Chat, long Version, bool Names);
 // applies to them. The default reads the id's service prefix, the same test as the Instagram backend's own.
 // remembersSources: keep the source's own copy of each conversation read, so ReapplyAsync can apply this PC's settings
 // again when another device changed them (a client of a Message Link server only).
+// How a row shows pin, mute, archive, marked unread and snooze is held to Fixtures/conversation-preferences-cases.json,
+// which the phone's ConversationPreferences is held to as well.
 public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPreferences preferences, IAccessTokenStore tokens,
     ILocalContactNames? names = null, IChatSnoozes? snoozes = null, bool mergedOnly = false, Func<string, bool>? isInstagram = null,
     TimeProvider? clock = null, bool remembersSources = false) : IChatReader, ILinkPreviewLoader
@@ -239,7 +241,7 @@ public sealed class LocalPreferenceChatReader(IChatReader source, ILocalChatPref
     private async Task<DateTimeOffset?> SnoozedUntilAsync(string profile, string chatId, CancellationToken token)
     {
         if (snoozes is null) return null;
-        try { return await snoozes.GetAsync(profile, chatId, token).ConfigureAwait(false) is { } until && until > DateTimeOffset.UtcNow ? until : null; }
+        try { return await snoozes.GetAsync(profile, chatId, token).ConfigureAwait(false) is { } until && until > (clock ?? TimeProvider.System).GetUtcNow() ? until : null; }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch (Exception) { return null; } // An unreadable snooze must not keep the conversation list from loading.
     }

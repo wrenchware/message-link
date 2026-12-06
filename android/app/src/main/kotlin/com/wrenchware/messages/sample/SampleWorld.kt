@@ -7,6 +7,7 @@ import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.MessageAttachment
 import com.wrenchware.messages.protocol.MessageDelivery
 import com.wrenchware.messages.protocol.MessageReaction
+import com.wrenchware.messages.protocol.ServiceMute
 import java.time.Duration
 import java.time.Instant
 
@@ -44,10 +45,11 @@ internal class SampleWorld(val now: Instant) {
         val capabilities = if (chat.voice) ChatCapabilities(readReceipts = false)
             else ChatCapabilities(reply = 1, edit = if (chat.network == MESSENGER_NETWORK) 1 else null, delete = 1, reaction = 1, readReceipts = chat.transport != "SMS",
                 typingNotifications = chat.transport != "SMS", maxTextLength = if (chat.transport == "SMS") 1600 else 20000)
+        // A mute is reported as Messenger reports one (ServiceMute): the list reads no service's mute flag.
         return ChatSummary(chat.id, chat.accountId, chat.title, chat.network, if (chat.group) "group" else "single", last?.timestamp, chat.unread, chat.muted,
             chat.pinned, chat.archived, preview = last, capabilities = capabilities, participants = chat.people, participantCount = chat.people.size + 1,
             expectedTransport = chat.transport, isEncrypted = if (chat.network == MESSENGER_NETWORK) chat.encrypted else null, isMarkedUnread = chat.markedUnread,
-            isSpam = chat.spam)
+            isSpam = chat.spam, serviceMute = if (chat.muted) ServiceMute() else null)
     }
 
     /** A message from [chat]'s far side or this account, at [at], under a new id. */

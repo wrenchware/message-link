@@ -59,15 +59,17 @@ class CarConversationsTest {
     private val profile = SharedKeys.profileOf("car-space")!!
 
     @Test fun markedUnreadCountsAsThePhonesListDoesUntilReadInTheCar() {
-        // The service's own mark, and the PC's MarkedUnread row.
-        val service = chat("gmessages:a", 2).copy(isMarkedUnread = true)
+        // Two conversations marked unread on a device (MarkedUnread rows); a flag the service reports is no mark (ConversationPreferences).
+        val first = chat("gmessages:a", 2)
         val device = chat("gmessages:b", 1)
-        val kept = Remembered(listOf(service, device), shared = mapOf(PreferenceRows.key(profile, device.id, "MarkedUnread") to PreferenceRows.on()), profile = profile)
-        assertEquals(listOf(true, true), CarConversations.pick(OfflineInbox(kept)).map { it.unread })
+        val flagged = chat("gmessages:c", 0).copy(isMarkedUnread = true)
+        val marks = listOf(first, device).associate { PreferenceRows.key(profile, it.id, "MarkedUnread") to PreferenceRows.on() }
+        val kept = Remembered(listOf(first, device, flagged), shared = marks, profile = profile)
+        assertEquals(listOf(true, true, false), CarConversations.pick(OfflineInbox(kept)).map { it.unread })
         // Read in the car: read there until something newer arrives, though the mark itself stays for the phone and PC.
-        val readInCar = mapOf(service.id to at(2))
-        assertEquals(listOf(false, true), CarConversations.pick(OfflineInbox(kept), readHere = readInCar).map { it.unread })
-        val newer = kept.copy(chats = listOf(chat("gmessages:a", 3).copy(isMarkedUnread = true), device))
+        val readInCar = mapOf(first.id to at(2))
+        assertEquals(listOf(false, true, false), CarConversations.pick(OfflineInbox(kept), readHere = readInCar).map { it.unread })
+        val newer = kept.copy(chats = listOf(chat("gmessages:a", 3), device, flagged))
         assertTrue(CarConversations.pick(OfflineInbox(newer), readHere = readInCar).first().unread)
     }
 
@@ -101,6 +103,9 @@ class CarConversationsTest {
         assertTrue(shown.unread)
         assertFalse(CarConversations.pick(OfflineInbox(kept), readHere = mapOf(newest.id to at(3))).single().unread)
         assertFalse(CarConversations.pick(OfflineInbox(kept.copy(shared = mapOf(key to merge)))).single().unread)
+        // A member marked unread before the merge marks the whole merge, so the member the car shows for it.
+        val memberMarked = kept.copy(shared = mapOf(key to merge, PreferenceRows.key(profile, older.id, "MarkedUnread") to PreferenceRows.on()))
+        assertTrue(CarConversations.pick(OfflineInbox(memberMarked)).single().unread)
     }
 
     @Test fun aConversationInTwoMergesStaysOutWhereEitherLeavesItOut() {

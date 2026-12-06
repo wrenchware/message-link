@@ -363,6 +363,7 @@ internal static class SuiteCatalogue
         Of(ShownUnreadChecks.RunAsync, 0.1),
         Of(InboxOrderChecks.RunAsync, 0.1),
         Of(InboxViewChecks.RunAsync, 0.1),
+        Of(ConversationPreferenceCaseChecks.RunAsync, 0.1),
         Of(RowSummaryChecks.RunAsync, 0.1),
         Of(SharedFileChecks.RunAsync, 0.1),
         Of(HelperRestartChecks.RunAsync, 0.9),

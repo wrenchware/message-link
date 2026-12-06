@@ -66,8 +66,14 @@ class HermesTest {
         val stray = SharedKeys.keyOf(profile, SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + wordOf(Service.Hermes))
         assertFalse(SharedView(mapOf(stray to kotlinx.serialization.json.JsonPrimitive(true)), profile, null).readsPrivately(wordOf(Service.Hermes)))
         assertFalse(wordOf(Service.Hermes) in SharedKeys.PrivateReadingWords)
-        assertTrue(Service.Hermes.archivesHere)
-        assertFalse(Service.Messenger.archivesHere)
+    }
+
+    // No device archives a Hermes conversation: the phone offers no Archive, and an archive row another build left on one is ignored.
+    @Test fun isNeverArchived() {
+        assertFalse(Service.Hermes.archivesHere)
+        assertFalse(ConversationPreferences.canArchive("hermes:a"))
+        assertTrue(ConversationPreferences.canArchive("instagram:a") && ConversationPreferences.archivesHere("instagram:a"))
+        assertFalse(ConversationPreferences.archivesHere("messenger:a"))
     }
 
     // A note of the server's is a line; a prompt a repeat sent is a small "Scheduled:" label, not a bubble; Hermes's reply is a bubble.

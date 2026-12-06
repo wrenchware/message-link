@@ -248,14 +248,14 @@ private fun MainPage(store: InboxStore, chat: Chat, dismiss: () -> Unit, leave: 
         }
         if (chat.customPhoto) Action(Symbols.AccountCircle, "Remove custom photo", "actions.unphoto") { store.setPhoto(chat, null); dismiss() }
     }
-    // Neither Instagram nor Hermes archives from Message Link, so a conversation of one alone is archived on the person's devices only, as the PC says it.
-    val archivesHere = !chat.merged && chat.members.singleOrNull()?.service?.archivesHere == true
-    Action(
+    // Instagram doesn't archive from Message Link, so its conversation alone is archived on the person's devices only. Hermes is never archived.
+    val service = if (chat.merged) null else chat.members.singleOrNull()?.service
+    if (chat.canArchive) Action(
         if (chat.archived) Symbols.Unarchive else Symbols.Archive,
-        if (chat.archived) "Unarchive" else if (archivesHere) "Archive on your devices" else "Archive", "actions.archive",
+        if (chat.archived) "Unarchive" else if (service?.archivesHere == true) "Archive on your devices" else "Archive", "actions.archive",
     ) { store.setArchived(chat.id, !chat.archived); dismiss() }
-    // Out of the service's spam, as the PC's Not spam; Instagram's spam is not changed from here.
-    if (chat.spam && !archivesHere) Action(Symbols.Report, "Not spam", "actions.notspam") {
+    // Out of the service's spam, as the PC's Not spam; neither Instagram's spam nor Hermes's is changed from here.
+    if (chat.spam && service != Service.Instagram && service != Service.Hermes) Action(Symbols.Report, "Not spam", "actions.notspam") {
         store.setSpamSoon(chat.id, false)
         dismiss()
     }

@@ -32,7 +32,7 @@ object CarConversations {
             val ids = merge.members.map { it.id }.toSet()
             if (merge.archived) ids else listed.filter { it.id in ids }.sortedWith(newest).drop(1).map { it.id }
         }.toSet()
-        val markedMerges = inbox.mergeRows.filter { it.markedUnread }.flatMap { merge -> merge.members.map { it.id } }.toSet()
+        val markedMerges = inbox.mergeRows.filter { inbox.markedUnread(it) }.flatMap { merge -> merge.members.map { it.id } }.toSet()
         return listed.filter { it.id !in left }.sortedWith(newest).take(limit).map { chat ->
             CarConversation(chat, messagesOf(chat, keptOf(chat.id)), unreadOf(chat, inbox, readHere, chat.id in markedMerges))
         }
@@ -42,7 +42,7 @@ object CarConversations {
     private fun messagesOf(chat: ChatSummary, kept: KeptConversation?): List<ChatMessage> =
         ThreadCopy.keptLines(kept, chat.preview) { !it.isHidden && it.type != "system" }.takeLast(MESSAGES)
 
-    // Unread as the phone's list counts it (ListState), with the merge's own mark as unread for the member that stands for it. The car cannot take a
+    // Unread as the phone's list counts it (ListState), with the merge's mark as unread (ConversationPreferences.ofMerge) for the member that stands for it. The car cannot take a
     // mark as unread off (only the app writes shared rows), so its own Mark as read sets one aside in the car alone, until something newer arrives.
     private fun unreadOf(chat: ChatSummary, inbox: OfflineInbox, readHere: Map<String, Instant>, mergeMarked: Boolean): Boolean {
         if (inbox.unreadCount(chat, readHere) > 0) return true

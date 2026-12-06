@@ -40,7 +40,9 @@ the brief has a check or a live step that will show it.
 One independent review (a different agent or model from the builder), briefed with the goal, the diff range, the
 risks you see and the bar below, never your conclusions. Every review brief also asks: does this change add another
 copy of steps or a rule that already exists elsewhere, an invariant nothing enforces, or a check that reads source
-text?
+text? The brief also links the issue and asks the reviewer to hold the diff against it: each acceptance criterion met
+and shown by a check or a live step, nothing the issue puts out of scope, nothing it didn't ask for. A missed criterion
+counts at the bar. Work beyond the issue is taken out, or kept and named in the report when the change needs it.
 
 **The bar.** A finding counts when it loses or doubles a message, acts on the wrong conversation or account, breaks a
 safety bound (a rate limit, a live account, privacy), crashes, loses saved data, or shows a person a glitch. A race that needs two rare events

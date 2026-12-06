@@ -241,16 +241,16 @@ interface InboxMemory {
         /** About two screens of rows, for the moment the app opens; the rest follow from the whole copy. */
         const val HEAD_ROWS = 120
 
-        /** The newest [HEAD_ROWS] of [remembered], with its shared rows and position. */
+        /** The newest [HEAD_ROWS] of [remembered] by the list's time, the rows the list shows first (InboxOrder), with its shared rows and position. */
         // A head cut from the whole copy: nothing is pushed onto it yet.
         fun headOf(remembered: Remembered) = remembered.copy(
-            chats = remembered.chats.sortedByDescending { it.preview?.timestamp ?: Instant.EPOCH }.take(HEAD_ROWS),
+            chats = remembered.chats.sortedByDescending { it.lastActivity ?: Instant.EPOCH }.take(HEAD_ROWS),
             pushed = emptyList(),
         )
 
         /** [head] with [row] in place of its own (or added), newest first, marked newer than the whole copy. Never trimmed: that would drop the row. */
         fun pushedOnto(head: Remembered, row: ChatSummary) = head.copy(
-            chats = (head.chats.filter { it.id != row.id } + row).sortedByDescending { it.preview?.timestamp ?: Instant.EPOCH },
+            chats = (head.chats.filter { it.id != row.id } + row).sortedByDescending { it.lastActivity ?: Instant.EPOCH },
             pushed = (head.pushed + row.id).distinct(),
         )
 

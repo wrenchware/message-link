@@ -59,6 +59,20 @@ class KeptHeadTest {
         assertEquals("r1", read.listRevision)
     }
 
+    /**
+     * The head holds the rows the list shows first, which go by the list's time (InboxOrder): a conversation whose list time is newest stays in it,
+     * though its preview is older than every other row's.
+     */
+    @Test
+    fun theHeadKeepsTheNewestByTheListsTime() {
+        val rows = (1..InboxMemory.HEAD_ROWS).map { row("r$it", Instant.parse("2026-10-01T00:00:00Z").plusSeconds(it * 60L).toString()) }
+        val newest = row("newest", "2026-11-01T00:00:00Z").let { it.copy(preview = it.preview!!.copy(timestamp = Instant.parse("2026-09-01T00:00:00Z"))) }
+        val head = InboxMemory.headOf(Remembered(rows + newest))
+        assertEquals(InboxMemory.HEAD_ROWS, head.chats.size)
+        assertEquals("newest", head.chats.first().id)
+        assertEquals("newest", InboxMemory.pushedOnto(head, rows.last()).chats.first().id)
+    }
+
     /** A conversation the whole copy never held is added, and a catch-up's place in the feed, kept in the head alone, is the one read back. */
     @Test
     fun theHeadAddsNewRowsAndItsPlaceInTheFeed() {

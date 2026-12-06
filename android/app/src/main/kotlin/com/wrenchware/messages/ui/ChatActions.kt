@@ -59,6 +59,7 @@ import com.wrenchware.messages.model.Chat
 import com.wrenchware.messages.model.LabelColour
 import com.wrenchware.messages.model.Service
 import com.wrenchware.messages.ui.common.SheetRowColours
+import com.wrenchware.messages.ui.common.unmuteWords
 import com.wrenchware.messages.ui.common.rememberWholeSheetState
 import com.wrenchware.messages.ui.theme.Grid
 import com.wrenchware.messages.ui.theme.LabelColours
@@ -205,7 +206,7 @@ private fun MainPage(store: InboxStore, chat: Chat, dismiss: () -> Unit, leave: 
         HorizontalDivider(Modifier.padding(vertical = 4.dp))
     }
     Action(Symbols.PushPin, if (chat.pinned) "Unpin" else "Pin", "actions.pin") { store.setPinned(chat.id, !chat.pinned); dismiss() }
-    if (chat.muted) Action(Symbols.Notifications, "Unmute", "actions.unmute") { store.setMuted(chat.id, false); dismiss() }
+    if (chat.muted) Action(Symbols.Notifications, unmuteWords(chat.mutedUntil), "actions.unmute") { store.setMuted(chat.id, false); dismiss() }
     else Action(Symbols.NotificationsOff, "Mute", "actions.mute") { go(Page.Mute) }
     Action(Symbols.Label, "Labels", "actions.labels") { go(Page.Labels) }
     // Facebook's own page for a Messenger conversation, with what this app cannot do there (a Marketplace chat's Mark as sold and Rate buyer); the PC's

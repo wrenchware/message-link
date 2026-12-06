@@ -211,7 +211,7 @@ Right-click a conversation, or use the **⋯** button in its header. You'll see,
 3. **Pin** or **Unpin**.
 4. **Mark as unread** (on a chat with nothing unread) or **Mark as read** (on one you marked unread).
 5. **Send read receipt**, after [private reading](#private-reading) kept a chat read in Message Link only.
-6. **Mute**: For 1 hour, For 8 hours, For 1 week, or Until I unmute. When muted it reads **Unmute (muted until …)**.
+6. **Mute**: For 1 hour, For 8 hours, For 1 week, or Until I unmute. When muted it reads **Unmute (muted until …)**, or **Unmute** for a mute until you unmute. The phone's menu reads the same.
 7. **Remind me later**: In 30 minutes, In 1 hour, In 3 hours, or At 6:00 PM (At 8:00 AM tomorrow when 6 PM is near). With a reminder set it reads **Cancel reminder**.
 8. **Labels**: tick your labels, **New label…** or **Manage labels…**
 9. **Archive** or **Unarchive**. Instagram's reads **Archive in Message Link**.

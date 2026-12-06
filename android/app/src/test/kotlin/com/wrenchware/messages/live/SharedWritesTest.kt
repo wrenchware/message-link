@@ -114,8 +114,10 @@ class SharedWritesTest {
         phone.setPinned(dad, true)
         phone.until("pinned here") { it.of(dad).pinned }
         other.until("pinned there") { it.of(dad).pinned && it.of(dad).pinRank == 0 }
-        phone.setMuted(dad, true, Instant.now().plusSeconds(3600))
-        other.until("muted there") { it.of(dad).muted }
+        // A timed mute carries its end, which the menu names.
+        val hour = Instant.now().plusSeconds(3600).truncatedTo(java.time.temporal.ChronoUnit.MILLIS)
+        phone.setMuted(dad, true, hour)
+        other.until("muted there until its end") { it.of(dad).muted && it.of(dad).mutedUntil == hour }
         phone.setMuted(dad, false)
         other.until("unmuted there") { !it.of(dad).muted }
         phone.snooze(dad, Instant.now().plusSeconds(1800))
@@ -134,6 +136,11 @@ class SharedWritesTest {
         other.until("the merge archived there") { it.of(maya).archived }
         phone.setArchived(maya, false)
         other.until("the merge back there") { !it.of(maya).archived }
+        // A merge's timed mute is its own field, its end with it.
+        phone.setMuted(maya, true, hour)
+        other.until("the merge muted there until its end") { it.of(maya).muted && it.of(maya).mutedUntil == hour }
+        phone.setMuted(maya, false)
+        other.until("the merge unmuted there") { !it.of(maya).muted && it.of(maya).mutedUntil == null }
         phone.close(); other.close()
     }
 

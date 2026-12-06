@@ -132,5 +132,14 @@
         "fields": { "SnoozedUntil": "2026-12-01T11:00:00Z" },
         "members": [ { "id": "google-direct:m1" }, { "id": "messenger:m2" } ] },
       "expect": { "pinned": false, "muted": false, "mutedUntil": null, "archived": false, "markedUnread": false, "snoozedUntil": null } }
+  ],
+  "unmuteAbout": "The menu's Unmute for a muted conversation, saying when a timed mute ends: the PC's ConversationPreferences.Offers and the phone's unmuteWords. Times are local to the machine running the check, with no zone, so the day an end falls on is the same everywhere. {clock} stands for the end's time as the platform writes a short time, which each check fills in.",
+  "unmuteNow": "2026-12-01T12:00:00",
+  "unmute": [
+    { "name": "a mute until turned off", "mutedUntil": null, "expect": "Unmute" },
+    { "name": "a mute that ends today", "mutedUntil": "2026-12-01T15:00:00", "expect": "Unmute (muted until {clock})" },
+    { "name": "a mute that ends on another day", "mutedUntil": "2026-12-02T15:00:00", "expect": "Unmute (muted until Wed {clock})" },
+    { "name": "a mute that ends just after midnight", "mutedUntil": "2026-12-02T00:30:00", "expect": "Unmute (muted until Wed {clock})" },
+    { "name": "a mute that ends on the same weekday a week on", "mutedUntil": "2026-12-08T12:00:00", "expect": "Unmute (muted until Tue {clock})" }
   ]
 }

@@ -131,6 +131,7 @@ fun DetailsSheet(
                             CallMenu(calls, choosing, { choosing = false }, place)
                         }
                         ways.firstOrNull { it.video }?.let { way -> Round(Symbols.Videocam, "Video") { place(way) } }
+                        // A round button has one word under its icon, so the More menu's Unmute beside it names a timed mute's end.
                         if (chat.muted) Round(Symbols.NotificationsOff, "Unmute") { store.setMuted(chat.id, false, null) }
                         else Round(Symbols.Notifications, "Mute") { store.setMuted(chat.id, true, null) }
                         Round(Symbols.MoreHoriz, "More", onMore)

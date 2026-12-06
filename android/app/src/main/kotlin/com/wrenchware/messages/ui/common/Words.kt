@@ -87,6 +87,16 @@ private val shortWeekday = DateTimeFormatter.ofPattern("EEE")
 fun clockTime(time: LocalDateTime): String = time.format(clock)
 
 /**
+ * The menu's Unmute, saying when a timed mute ([until]) ends by itself as the PC's ConversationPreferences.Offers does: "Unmute (muted until 3:00 PM)",
+ * with the weekday first when it ends on another day, and "Unmute" for a mute until turned off. Held to the unmute cases of
+ * conversation-preferences-cases.json, which the PC's words are held to too.
+ */
+fun unmuteWords(until: java.time.Instant?, now: LocalDateTime = LocalDateTime.now()): String {
+    val end = until?.let { LocalDateTime.ofInstant(it, java.time.ZoneId.systemDefault()) } ?: return "Unmute"
+    return "Unmute (muted until " + (if (end.toLocalDate() == now.toLocalDate()) "" else end.format(shortWeekday) + " ") + clockTime(end) + ")"
+}
+
+/**
  * The banner over the message box for the server's records of sends made elsewhere (the PC's ComposerViewModel.InterruptedSendTitleOf and TextOf, its
  * server cases): a refusal went nowhere, so it never reads as a doubt; one the server fired from Send later says "scheduled".
  */

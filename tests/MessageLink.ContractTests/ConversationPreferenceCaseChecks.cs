@@ -75,6 +75,28 @@ internal static class ConversationPreferenceCaseChecks
             Check(got == want, $"\"{name}\" showed {got}, not {want}");
         }
         Console.WriteLine($"PASS Conversation preferences: {cases.Length} cases, how a row shows pin, mute, archive, marked unread and Remind me later (the phone holds the same table)");
+
+        // The menu's Unmute and the end it names, in local times on this machine, as the phone's unmuteWords words them.
+        var unmuteNow = Local(file.RootElement.GetProperty("unmuteNow").GetString()!);
+        var unmutes = file.RootElement.GetProperty("unmute").EnumerateArray().ToArray();
+        Check(unmutes.Length >= 3, "the unmute cases are there");
+        foreach (var item in unmutes)
+        {
+            var name = item.GetProperty("name").GetString()!;
+            var until = item.GetProperty("mutedUntil").GetString() is { } at ? Local(at) : (DateTimeOffset?)null;
+            var chat = Chat(JsonDocument.Parse("""{ "id": "google-direct:a", "muted": true }""").RootElement) with { MutedUntil = until };
+            var got = ConversationPreferences.Offers(chat, null, markUnreadHere: false, unmuteNow).Mute.Label;
+            var want = item.GetProperty("expect").GetString()!.Replace("{clock}", until is { } end ? $"{end:t}" : "", StringComparison.Ordinal);
+            Check(got == want, $"\"{name}\" read \"{got}\", not \"{want}\"");
+        }
+        Console.WriteLine($"PASS Conversation preferences: {unmutes.Length} cases, how Unmute names a timed mute's end (the phone holds the same table)");
+    }
+
+    // A local time in the table, with no zone, as a moment on this machine.
+    private static DateTimeOffset Local(string at)
+    {
+        var local = DateTime.Parse(at, System.Globalization.CultureInfo.InvariantCulture);
+        return new(local, TimeZoneInfo.Local.GetUtcOffset(local));
     }
 
     // A conversation as its service reports it, in the table's words.

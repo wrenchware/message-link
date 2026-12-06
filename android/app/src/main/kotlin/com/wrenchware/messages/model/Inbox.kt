@@ -236,6 +236,8 @@ data class Chat(
     val labels: List<Label> = emptyList(),
     val pinned: Boolean = false,
     val muted: Boolean = false,
+    /** When a timed mute ends, while it holds; null for a mute until turned off. */
+    val mutedUntil: java.time.Instant? = null,
     val snoozed: Boolean = false,
     /** When Remind me later ends, while it holds: what this phone's reminder is set for. */
     val snoozedUntil: java.time.Instant? = null,

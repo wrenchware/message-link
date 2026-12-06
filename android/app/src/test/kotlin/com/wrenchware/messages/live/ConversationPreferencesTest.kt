@@ -5,6 +5,8 @@ import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.RowJson
 import com.wrenchware.messages.protocol.ServiceMute
 import com.wrenchware.messages.protocol.SharedKeys
+import com.wrenchware.messages.ui.common.clockTime
+import com.wrenchware.messages.ui.common.unmuteWords
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -21,6 +23,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.time.Instant
+import java.time.LocalDateTime
+import java.time.ZoneId
 
 /**
  * How a row shows pin, mute, archive, marked unread and Remind me later, held to the table of cases (tests/MessageLink.ContractTests/Fixtures/
@@ -63,6 +67,20 @@ class ConversationPreferencesTest {
             fun moment(name: String) = expect[name]?.jsonPrimitive?.contentOrNull?.let(Instant::parse)
             val want = ConversationPreferences.Shown(flag("pinned"), flag("muted"), moment("mutedUntil"), flag("archived"), flag("markedUnread"), moment("snoozedUntil"))
             assertEquals(name, want, shown)
+        }
+    }
+
+    // The menu's Unmute names a timed mute's end in the PC's words: today's time, or the weekday and time; none for a mute until turned off.
+    @Test
+    fun theUnmuteCasesGiveThePcsWords() {
+        val file = Json.parseToJsonElement(File("../../tests/MessageLink.ContractTests/Fixtures/conversation-preferences-cases.json").readText()).jsonObject
+        val now = LocalDateTime.parse(file.getValue("unmuteNow").jsonPrimitive.content)
+        val cases = file.getValue("unmute").jsonArray.map { it.jsonObject }
+        assertTrue("the unmute cases are there", cases.size >= 3)
+        for (case in cases) {
+            val until = case.getValue("mutedUntil").jsonPrimitive.contentOrNull?.let(LocalDateTime::parse)
+            val want = case.getValue("expect").jsonPrimitive.content.replace("{clock}", until?.let(::clockTime) ?: "")
+            assertEquals(case.getValue("name").jsonPrimitive.content, want, unmuteWords(until?.atZone(ZoneId.systemDefault())?.toInstant(), now))
         }
     }
 

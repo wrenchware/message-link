@@ -445,13 +445,13 @@ class LiveInboxTest {
         val chats = inbox.until("the kept rows") { list -> list.size == rows.size }
         val quiet = chats.filter { it.quietCall }.map { it.id }.toSet()
         assertEquals(setOf("gvoice:sample:answered", "gvoice:sample:made", "gvoice:sample:unanswered"), quiet)
-        val listed = chats.filter { InboxSearch.inView(it, InboxView.All, searching = false) }.map { it.id }.toSet()
+        val listed = chats.filter { InboxViews.lists(it, InboxView.All) }.map { it.id }.toSet()
         assertEquals(setOf("gvoice:sample:missed", "gvoice:sample:voicemail", "gvoice:sample:t.texts"), listed)
-        assertEquals(3, chats.count { InboxSearch.inView(it, InboxView.Unread, searching = false) })
-        assertTrue(chats.filter { it.id in quiet }.all { InboxSearch.inView(it, InboxView.All, searching = true) })
+        assertEquals(3, chats.count { InboxViews.lists(it, InboxView.Unread) })
+        assertTrue(chats.filter { it.id in quiet }.all { InboxViews.lists(it, InboxView.All, searching = true) })
         val answered = chats.single { it.id == "gvoice:sample:answered" }
-        assertFalse(InboxSearch.inView(answered.copy(archived = true), InboxView.Archive, searching = false))
-        assertTrue(InboxSearch.inView(answered.copy(archived = true), InboxView.Archive, searching = true))
+        assertFalse(InboxViews.lists(answered.copy(archived = true), InboxView.Archive))
+        assertTrue(InboxViews.lists(answered.copy(archived = true), InboxView.Archive, searching = true))
         inbox.close()
     }
 

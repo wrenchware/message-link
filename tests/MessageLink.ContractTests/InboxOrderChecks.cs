@@ -41,25 +41,6 @@ internal static class InboxOrderChecks
         model.ReleasePromotion(b.Id);
         Check(Shown() == "google-direct:a, google-direct:b, google-direct:c, google-direct:old", $"after another was opened the list showed {Shown()}");
         Console.WriteLine("PASS Inbox order: the window's list orders by the rule, the conversation New chat opened first until another is opened");
-
-        // Archived or marked spam, here or from another device, the conversation New chat opened leaves Inbox as any other does.
-        model.PromoteChat(old);
-        model.ApplyLocalSetting(old.Id, ChatSetting.Archived, true);
-        Check(Shown() == "google-direct:a, google-direct:b, google-direct:c", $"after archiving it here the list showed {Shown()}");
-        model.ApplyLocalSetting(old.Id, ChatSetting.Archived, false);
-        Check(Shown() == "google-direct:a, google-direct:b, google-direct:c, google-direct:old", $"after unarchiving it the list showed {Shown()}");
-        model.PromoteChat(old);
-        model.ApplyLocalSetting(old.Id, ChatSetting.Spam, true);
-        Check(Shown() == "google-direct:a, google-direct:b, google-direct:c", $"after marking it spam the list showed {Shown()}");
-        var reader = new Reader(c, old, a, b);
-        using var elsewhere = new ChatListViewModel(reader);
-        await elsewhere.RefreshCommand.ExecuteAsync(null);
-        elsewhere.PromoteChat(old);
-        reader.Replace(old with { IsArchived = true });
-        await elsewhere.RefreshCommand.ExecuteAsync(null);
-        string ShownElsewhere() => string.Join(", ", elsewhere.Chats.Select(item => item.Chat.Id));
-        Check(ShownElsewhere() == "google-direct:a, google-direct:b, google-direct:c", $"after another device archived it the list showed {ShownElsewhere()}");
-        Console.WriteLine("PASS Inbox order: archiving the conversation New chat opened, or marking it spam, here or elsewhere, takes it out of Inbox");
     }
 
     // A row's unsent, a send made here that did not go, has no part in the PC's row: the list reads the server's summary, whose time such a send
@@ -78,7 +59,6 @@ internal static class InboxOrderChecks
 
     private sealed class Reader(params ChatSummary[] chats) : IChatReader
     {
-        public void Replace(ChatSummary chat) => chats = [.. chats.Select(c => c.Id == chat.Id ? chat : c)];
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatSummary>(chats, false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(chats.Single(chat => chat.Id == chatId));

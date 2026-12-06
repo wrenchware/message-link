@@ -64,5 +64,6 @@ public sealed partial class ChatListViewModel
     }
 
     private IReadOnlyList<Label> LabelsOf(ChatSummary chat) => labels?.For(chat.Id) ?? [];
+    // A label is matched on the row itself, a merged one included: it is the row the user labelled, not its members.
     private bool MatchesLabel(ChatSummary chat) => !HasLabelFilter || labelFilters.Any(id => labels?.Has(chat.Id, id) == true);
 }

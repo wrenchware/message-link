@@ -469,16 +469,16 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         // The loaded rows are the services' own, so they say which conversations read here the service has caught up with.
         readHere?.Settle(loaded);
         var presented = SettleMutes((merges?.Project(loaded.Select(Present), Present) ?? loaded.Select(Present).ToArray()).ToArray());
-        LetGoOfArchivedPromotion(presented);
+        SettlePromotion(presented);
         // Keep members visible if the parent has not yet been paged in, so no history becomes unreachable.
         var parentIds = presented.Where(c => c.MemberChatIds.Count > 0).Select(c => c.Id).ToHashSet();
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
         multipleSources = CountSources();
+        var held = Scope switch { InboxScope.Unread => heldUnreadChatId, InboxScope.Drafts => heldDraftChatId, _ => null };
         foreach (var chat in InboxOrder.Of(presented.Where(c => MergedConversations.IsMerged(c.Id) ||
                 !MergedConversations.IsMerged(c.MergedIntoChatId) && (filtered ? c.MemberChatIds.Count == 0 : c.MergedIntoChatId is null || !parentIds.Contains(c.MergedIntoChatId)))
             .Where(MatchesFilters).Where(Listed)
-            .Where(c => Scope == InboxScope.Inbox && c.Id == promotedChatId || Scope switch { InboxScope.Spam => c.IsSpam, InboxScope.Archived => c.IsArchived && !c.IsSpam, InboxScope.Unread => !c.IsArchived && !c.IsSpam && (c.UnreadCount > 0 || c.Id == heldUnreadChatId),
-                InboxScope.Drafts => !c.IsSpam && (HasDraft(c) || c.Id == heldDraftChatId), _ => !c.IsArchived && !c.IsSpam }), PinnedRank, promotedChatId))
+            .Where(c => InboxViews.Lists(c, Scope, HasDraft(c), MatchesLabel(c), promotion?.Id, held)), PinnedRank, promotion?.Id))
         {
             if (existing.TryGetValue(chat.Id, out var item)) UpdateItem(item, chat);
             else item = new(chat);
@@ -522,10 +522,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         if (Chats.Count == 0) summary = HasMore ? "No matches in loaded chats. Load more conversations." : "No conversations in this view.";
         Advisory(summary);
     }
+    // The service and kind filters; the labels are the view's (InboxViews).
     private bool MatchesFilters(ChatSummary chat)
     {
-        // A label is matched on the row itself, a merged one included: it is the row the user labelled, not its members.
-        if (!MatchesLabel(chat)) return false;
         bool Match(ChatSummary source) => (!HasAccountFilter || selectedFilters.Any(filter =>
             (filter.AccountId is not { } account || source.AccountId == account) &&
             (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
@@ -653,7 +652,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         foreach (var id in heldRemovals.Keys.Where(matches).ToArray()) heldRemovals.Remove(id);
         foreach (var id in chatLoadingCounts.Keys.Where(matches).ToArray()) chatLoadingCounts.Remove(id);
         chatLoadingShown.RemoveWhere(id => matches(id));
-        if (promotedChatId is { } promoted && matches(promoted)) promotedChatId = null;
+        if (promotion is { } promoted && matches(promoted.Id)) promotion = null;
         if (heldUnreadChatId is { } held && matches(held)) heldUnreadChatId = null;
         if (heldDraftChatId is { } heldDraft && matches(heldDraft)) heldDraftChatId = null;
         foreach (var id in typingTexts.Keys.Where(matches).ToArray()) typingTexts.Remove(id);
@@ -887,7 +886,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     public void Clear()
     {
         generation++;
-        newChatDraft = null; promotedChatId = null; heldUnreadChatId = null; heldDraftChatId = null;
+        newChatDraft = null; promotion = null; heldUnreadChatId = null; heldDraftChatId = null;
         typingTexts.Clear();
         previewAttempts.Clear();
         previewFallbacks.Clear();

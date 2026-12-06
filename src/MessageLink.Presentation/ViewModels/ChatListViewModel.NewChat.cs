@@ -1,11 +1,12 @@
 using MessageLink.Core.Messaging;
+using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
 
 public sealed partial class ChatListViewModel
 {
     private ChatItemViewModel? newChatDraft;
-    private string? promotedChatId;
+    private InboxViews.Promotion? promotion;
     public void IncludeCreatedChat(ChatSummary chat)
     {
         if (MessageLink.Presentation.Services.MergedConversations.IsMerged(chat.Id)) { Rebuild(); return; }
@@ -20,24 +21,20 @@ public sealed partial class ChatListViewModel
     // until a different chat is opened. It then returns to its place by activity.
     public void PromoteChat(ChatSummary chat)
     {
-        promotedChatId = merges?.DisplayId(chat.Id) ?? chat.Id;
-        promotedWas = null;
+        promotion = new(merges?.DisplayId(chat.Id) ?? chat.Id);
         IncludeCreatedChat(chat);
     }
-    // Whether the promoted row was archived or spam when a rebuild last listed it. A conversation New chat opened while
-    // archived stays in Inbox. Archiving it or marking it spam afterward, here or on another device, lets go of it, so it
-    // leaves Inbox as any other conversation does. The presented row is read because a merge's archive is its group's.
-    private (bool Archived, bool Spam)? promotedWas;
-    private void LetGoOfArchivedPromotion(IEnumerable<ChatSummary> presented)
+    // Each rebuild reads the promoted row again (InboxViews.Promotion). The presented row is read because a merge's
+    // archive is its group's.
+    private void SettlePromotion(IEnumerable<ChatSummary> presented)
     {
-        if (promotedChatId is null || presented.FirstOrDefault(c => c.Id == promotedChatId) is not { } row) return;
-        if (promotedWas is { } was && (row.IsArchived && !was.Archived || row.IsSpam && !was.Spam)) promotedChatId = null;
-        else promotedWas = (row.IsArchived, row.IsSpam);
+        if (promotion is null || presented.FirstOrDefault(c => c.Id == promotion.Id) is not { } row) return;
+        promotion = promotion.After(row.IsArchived, row.IsSpam);
     }
     public void ReleasePromotion(string? activeChatId)
     {
-        if (promotedChatId is null || activeChatId is null || activeChatId == promotedChatId) return;
-        promotedChatId = null;
+        if (promotion is null || activeChatId is null || activeChatId == promotion.Id) return;
+        promotion = null;
         Rebuild();
     }
     private string? heldUnreadChatId;
@@ -58,7 +55,7 @@ public sealed partial class ChatListViewModel
     // keep it through a full reload so it doesn't vanish and reappear.
     private void ReplaceLoaded(IEnumerable<ChatSummary> chats)
     {
-        var promoted = loaded.FirstOrDefault(c => c.Id == promotedChatId);
+        var promoted = loaded.FirstOrDefault(c => c.Id == promotion?.Id);
         var known = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         foreach (var chat in loaded) known.TryAdd(chat.Id, chat);
         loaded.Clear();

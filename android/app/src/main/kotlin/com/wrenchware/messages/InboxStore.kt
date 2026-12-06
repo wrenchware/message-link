@@ -164,26 +164,36 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         private set
 
     /** Every conversation, replaced whole on each change (one snapshot write, never cleared and refilled). */
-    var chats by mutableStateOf<List<Chat>>(emptyList())
-        private set
+    var chats: List<Chat>
+        get() = chatsState
+        private set(value) { chatsState = value; settlePromotion() }
+    private var chatsState by mutableStateOf<List<Chat>>(emptyList())
     private var viewState by mutableStateOf<InboxView>(InboxView.All)
     var view: InboxView
         get() = viewState
         set(value) { if (value != viewState) stayingInView = null; viewState = value }
     /**
-     * The conversation opened from the Unread view, kept in it while the person stays in the view, as Gmail keeps an opened
-     * mail in a filtered list: otherwise, read on opening, it would fade out of the list as the conversation slides in and be
-     * gone on coming back. Another opened, or another view, lets it go.
+     * The conversation opened from the Unread or Drafts view, kept in it while the person stays in the view, as Gmail keeps an opened
+     * mail in a filtered list: otherwise, read on opening or its draft sent, it would fade out of the list as the conversation slides in
+     * and be gone on coming back. Another opened, or another view, lets it go.
      */
     private var stayingInView by mutableStateOf<String?>(null)
-    /** The list id of the conversation New chat opened: first in the list below the pinned ones until another is opened (the PC's promoted conversation). */
-    private var promoted by mutableStateOf<String?>(null)
+    /** The conversation New chat opened: first in the list below the pinned ones, and in Inbox even while archived, until another is opened. */
+    private var promotion by mutableStateOf<com.wrenchware.messages.live.InboxViews.Promotion?>(null)
 
     /**
      * A conversation New chat opened, by any of its ids: first in the list until another is opened. Its row is named now, as the PC names it, so a member
      * later taken out of a merge does not take the place from the merge.
      */
-    fun promote(id: String) { promoted = listIdOf(id) ?: id }
+    fun promote(id: String) { promotion = com.wrenchware.messages.live.InboxViews.Promotion(listIdOf(id) ?: id); settlePromotion() }
+
+    // The conversation New chat opened, read again as the list has it now, a move into the archive still being asked included: archived or marked spam
+    // since the list last read it, here or on another device, it is let go and leaves Inbox as any other conversation does.
+    private fun settlePromotion() {
+        val now = promotion ?: return
+        val row = chatsState.firstOrNull { it.id == now.id } ?: return
+        promotion = now.after(archiving[row.id] ?: row.archived, row.spam)
+    }
     /** The PC's Services filter: null shows every service. */
     var service by mutableStateOf<Service?>(null)
     var query by mutableStateOf("")
@@ -910,7 +920,8 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
     /** Counts for the views panel, worked out when the list changes rather than each time the panel is drawn. */
     // Muted and archived conversations count, spam does not (ShownUnread).
     val unreadCount by derivedStateOf { chats.count { com.wrenchware.messages.live.ShownUnread.counted(it.unread, it.spam, it.quietCall) } }
-    val draftCount by derivedStateOf { chats.count { it.draft != null } }
+    // The conversations Drafts lists, a spam one with a draft left out as there.
+    val draftCount by derivedStateOf { chats.count { com.wrenchware.messages.live.InboxViews.lists(it, InboxView.Drafts) } }
     val newVoicemails by derivedStateOf { voicemails().count { (chat, message) -> isNewVoicemail(chat, message) } }
 
     /** Moves into or out of the archive asked for and not answered yet, by list id: shown as made (archive). Before [filter], which reads it. */
@@ -924,7 +935,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         override fun hashCode() = (System.identityHashCode(chats) * 31 + view.hashCode()) * 31 + query.hashCode()
     }
 
-    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap(), promoted) }
+    private val filter = derivedStateOf(androidx.compose.runtime.structuralEqualityPolicy()) { Filter(chats, view, service, query.trim(), stayingInView, archiving.toMap(), promotion?.id) }
     private var named by mutableStateOf<Pair<Filter, List<Chat>>?>(null)
     // How long a search over more than 300 rows shows no conversations while they are matched again: from the filter changing,
     // a new list included, to the blank ending however it ends. A diary line every 20, and whatever is gathered when the search is cleared or the app
@@ -1058,16 +1069,19 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
         // A move into or out of the archive still being asked shows as made (archive).
         val chats = if (filter.archiving.isEmpty()) filter.chats else filter.chats.map { chat -> filter.archiving[chat.id]?.let { chat.copy(archived = it) } ?: chat }
         val shown = chats.filter { chat ->
-            val inView = com.wrenchware.messages.live.InboxSearch.inView(chat, view, searching = q.isNotEmpty()) || chat.id == filter.stays
-            inView && (service == null || service in chat.services) && (q.isEmpty() || matcher.names(chat))
+            com.wrenchware.messages.live.InboxViews.lists(chat, view, filter.promoted, filter.stays, searching = q.isNotEmpty()) &&
+                (service == null || service in chat.services) && (q.isEmpty() || matcher.names(chat))
         }
         return com.wrenchware.messages.live.InboxOrder.of(shown, filter.promoted)
     }
 
     /** The conversation is on screen: the server's history for it is read, and it is marked read. */
     fun opened(id: String) {
-        stayingInView = if (view == InboxView.Unread) id else null
-        if (promoted != null && promoted != (listIdOf(id) ?: id)) promoted = null
+        val listId = listIdOf(id) ?: id
+        // Only a row the view is showing is held, as on the PC: one opened from a notification must not add a read conversation, or one with no
+        // draft, to the view.
+        stayingInView = listId.takeIf { (view == InboxView.Unread || view == InboxView.Drafts) && (it == stayingInView || visible().any { chat -> chat.id == it }) }
+        if (promotion.let { it != null && it.id != listId }) promotion = null
         live?.open(id)
         // Its notifications go: the conversation is on the screen now.
         com.wrenchware.messages.push.Notifications.read(getApplication(), id,
@@ -1112,6 +1126,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
     suspend fun archive(id: String, archived: Boolean): Boolean {
         val inbox = live ?: return false
         archiving[id] = archived
+        settlePromotion()
         try {
             return inbox.archive(id, archived)
         } finally {

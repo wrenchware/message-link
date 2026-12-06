@@ -299,7 +299,8 @@ owner, chosen in this order:
    result.
 2. A JSON case table in the contract harness's `Fixtures`, read by a Windows check and an Android test, when each
    client must work the rule out itself: `account-health.json`, `thread-copy-cases.json`, `send-answers.json`,
-   `shown-unread-cases.json`, `inbox-order-cases.json`, `merge-suggestion-cases.json`, `settlement-cases.json`.
+   `shown-unread-cases.json`, `inbox-order-cases.json`, `inbox-view-cases.json`, `merge-suggestion-cases.json`,
+   `settlement-cases.json`.
 3. One client, when only that client shows it.
 
 A comment saying a rule works "as the PC does" is not an owner.

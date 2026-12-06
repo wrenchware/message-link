@@ -33,7 +33,7 @@ class InboxSearchTest {
 
     @Test fun archivedIsSearchableFromAllButSpamRequiresItsOwnView() = runBlocking {
         val archived = chat(messages = listOf(message("m", Body.Text("reservation")))).copy(archived = true)
-        assertFalse(InboxSearch.inView(archived, InboxView.All, false))
+        assertFalse(InboxViews.lists(archived, InboxView.All))
         assertEquals(1, InboxSearch.messages(listOf(archived), "res", InboxView.All, null, emptyList()).size)
         assertTrue(InboxSearch.messages(listOf(archived.copy(spam = true)), "res", InboxView.All, null, emptyList()).isEmpty())
         assertEquals(1, InboxSearch.messages(listOf(archived.copy(spam = true)), "res", InboxView.Spam, null, emptyList()).size)

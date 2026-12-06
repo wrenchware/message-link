@@ -1,0 +1,207 @@
+{
+  "about": "Which view lists a conversation: Inbox, Unread, Archive, Spam, Drafts, and a label over Inbox. Held by the PC's InboxViews (InboxViewChecks) and the phone's (InboxViewsTest), so the two never list a conversation in different views. The phone's own views (Voicemail, Reminders, Scheduled, Saved) and its rule for quiet calls are not here, as only the phone shows them. A row's unread is its unread count, draft whether a draft is saved for it, labels the names of its labels. A case's promoted is the conversation New chat opened, and promotedWas how that conversation stood when the list last read it: archived or marked spam since then, it leaves Inbox. A case's held is the conversation opened from Unread or Drafts, kept there while it stays open. A case's label filters the view to conversations with that label; searching says a search is running. expect lists the rows the view shows, in row order.",
+  "cases": [
+    {
+      "name": "Inbox leaves out archived and spam conversations",
+      "view": "Inbox",
+      "rows": [
+        { "id": "plain" },
+        { "id": "archived", "archived": true },
+        { "id": "spam", "spam": true },
+        { "id": "archived-spam", "archived": true, "spam": true }
+      ],
+      "expect": ["plain"]
+    },
+    {
+      "name": "a conversation New chat reopened from Archive stays in Inbox",
+      "view": "Inbox",
+      "promoted": "old",
+      "rows": [
+        { "id": "plain" },
+        { "id": "old", "archived": true }
+      ],
+      "expect": ["plain", "old"]
+    },
+    {
+      "name": "the conversation New chat opened while archived stays in Inbox while it stays archived",
+      "view": "Inbox",
+      "promoted": "old",
+      "promotedWas": { "archived": true, "spam": false },
+      "rows": [
+        { "id": "old", "archived": true }
+      ],
+      "expect": ["old"]
+    },
+    {
+      "name": "the conversation New chat opened, archived afterward here or on another device, leaves Inbox",
+      "view": "Inbox",
+      "promoted": "old",
+      "promotedWas": { "archived": false, "spam": false },
+      "rows": [
+        { "id": "plain" },
+        { "id": "old", "archived": true }
+      ],
+      "expect": ["plain"]
+    },
+    {
+      "name": "the conversation New chat opened, marked spam afterward, leaves Inbox",
+      "view": "Inbox",
+      "promoted": "old",
+      "promotedWas": { "archived": false, "spam": false },
+      "rows": [
+        { "id": "plain" },
+        { "id": "old", "spam": true }
+      ],
+      "expect": ["plain"]
+    },
+    {
+      "name": "the conversation New chat opened is listed only in Inbox",
+      "view": "Unread",
+      "promoted": "old",
+      "rows": [
+        { "id": "unread", "unread": 2 },
+        { "id": "old" }
+      ],
+      "expect": ["unread"]
+    },
+    {
+      "name": "searching Inbox finds archived conversations, not spam",
+      "view": "Inbox",
+      "searching": true,
+      "rows": [
+        { "id": "plain" },
+        { "id": "archived", "archived": true },
+        { "id": "spam", "spam": true }
+      ],
+      "expect": ["plain", "archived"]
+    },
+    {
+      "name": "Unread lists unread conversations outside the archive and spam",
+      "view": "Unread",
+      "rows": [
+        { "id": "read" },
+        { "id": "unread", "unread": 1 },
+        { "id": "archived-unread", "archived": true, "unread": 3 },
+        { "id": "spam-unread", "spam": true, "unread": 1 }
+      ],
+      "expect": ["unread"]
+    },
+    {
+      "name": "the conversation opened from Unread stays listed once read",
+      "view": "Unread",
+      "held": "opened",
+      "rows": [
+        { "id": "opened" },
+        { "id": "read" }
+      ],
+      "expect": ["opened"]
+    },
+    {
+      "name": "the conversation opened from Unread leaves it when archived or marked spam",
+      "view": "Unread",
+      "held": "opened",
+      "rows": [
+        { "id": "opened", "archived": true }
+      ],
+      "expect": []
+    },
+    {
+      "name": "searching Unread finds no archived conversations",
+      "view": "Unread",
+      "searching": true,
+      "rows": [
+        { "id": "unread", "unread": 1 },
+        { "id": "archived-unread", "archived": true, "unread": 1 }
+      ],
+      "expect": ["unread"]
+    },
+    {
+      "name": "Archive lists archived conversations that are not spam",
+      "view": "Archive",
+      "rows": [
+        { "id": "plain" },
+        { "id": "archived", "archived": true },
+        { "id": "archived-spam", "archived": true, "spam": true }
+      ],
+      "expect": ["archived"]
+    },
+    {
+      "name": "Spam lists spam conversations, archived ones too",
+      "view": "Spam",
+      "rows": [
+        { "id": "plain" },
+        { "id": "spam", "spam": true },
+        { "id": "archived-spam", "archived": true, "spam": true }
+      ],
+      "expect": ["spam", "archived-spam"]
+    },
+    {
+      "name": "Drafts lists conversations with a draft, archived ones too, but no spam",
+      "view": "Drafts",
+      "rows": [
+        { "id": "plain" },
+        { "id": "draft", "draft": true },
+        { "id": "archived-draft", "archived": true, "draft": true },
+        { "id": "spam-draft", "spam": true, "draft": true }
+      ],
+      "expect": ["draft", "archived-draft"]
+    },
+    {
+      "name": "the conversation opened from Drafts stays listed once its draft is sent",
+      "view": "Drafts",
+      "held": "opened",
+      "rows": [
+        { "id": "opened" },
+        { "id": "plain" }
+      ],
+      "expect": ["opened"]
+    },
+    {
+      "name": "the conversation opened from Drafts leaves it when marked spam",
+      "view": "Drafts",
+      "held": "opened",
+      "rows": [
+        { "id": "opened", "spam": true, "draft": true }
+      ],
+      "expect": []
+    },
+    {
+      "name": "a label lists the Inbox conversations that carry it",
+      "view": "Inbox",
+      "label": "Work",
+      "rows": [
+        { "id": "work", "labels": ["Work"] },
+        { "id": "home", "labels": ["Home"] },
+        { "id": "none" },
+        { "id": "archived-work", "archived": true, "labels": ["Work"] },
+        { "id": "spam-work", "spam": true, "labels": ["Work", "Home"] },
+        { "id": "both", "labels": ["Home", "Work"] }
+      ],
+      "expect": ["work", "both"]
+    },
+    {
+      "name": "a label leaves out the conversation New chat opened when it does not carry it",
+      "view": "Inbox",
+      "label": "Work",
+      "promoted": "old",
+      "rows": [
+        { "id": "old", "archived": true },
+        { "id": "old-work", "archived": true, "labels": ["Work"] }
+      ],
+      "expect": []
+    },
+    {
+      "name": "searching a label finds its archived conversations, not spam",
+      "view": "Inbox",
+      "label": "Work",
+      "searching": true,
+      "rows": [
+        { "id": "work", "labels": ["Work"] },
+        { "id": "archived-work", "archived": true, "labels": ["Work"] },
+        { "id": "spam-work", "spam": true, "labels": ["Work"] },
+        { "id": "archived-home", "archived": true, "labels": ["Home"] }
+      ],
+      "expect": ["work", "archived-work"]
+    }
+  ]
+}

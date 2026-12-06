@@ -10,23 +10,9 @@ data class MessageMatch(val chat: Chat, val message: Message, val source: Search
 }
 
 object InboxSearch {
-    fun inView(chat: Chat, view: InboxView, searching: Boolean) = when (view) {
-        // A Voice call answered, made or not picked up has no row of its own; searching finds it, the phone having no Calls view.
-        InboxView.All -> !chat.spam && (searching || !chat.archived && !chat.quietCall)
-        InboxView.Unread -> !chat.archived && !chat.spam && !chat.quietCall && chat.unread > 0
-        InboxView.Voicemail -> chat.messages.any { (it.body as? Body.Call)?.kind == CallKind.Voicemail }
-        InboxView.Reminders -> chat.snoozed
-        InboxView.Scheduled -> chat.messages.any { it.scheduledFor != null }
-        InboxView.Drafts -> chat.draft != null
-        InboxView.Saved -> false
-        InboxView.Spam -> chat.spam
-        InboxView.Archive -> chat.archived && !chat.spam && (searching || !chat.quietCall)
-        is InboxView.OfLabel -> !chat.archived && !chat.spam && !chat.quietCall && chat.labels.any { it.name == view.label.name }
-    }
-
     suspend fun messages(chats: List<Chat>, query: String, view: InboxView, service: Service?, remote: List<SearchHit>): List<MessageMatch> {
         val matcher = SearchText.Matcher(query)
-        val local = chats.filter { inView(it, view, searching = true) }.flatMap { chat ->
+        val local = chats.filter { InboxViews.lists(it, view, searching = true) }.flatMap { chat ->
             currentCoroutineContext().ensureActive()
             chat.messages.filter {
                 currentCoroutineContext().ensureActive()
@@ -45,7 +31,7 @@ object InboxSearch {
                 hit.chat.id, hit.chat.title, peopleOf(hit.chat), listOf(member), messages = emptyList(), archived = hit.chat.isArchived, spam = hit.chat.isSpam, group = hit.chat.isGroup,
                 picture = groupPictureOf(hit.chat),
             ) } ?: return@mapNotNull null
-            if (!inView(chat, view, searching = true)) return@mapNotNull null
+            if (!InboxViews.lists(chat, view, searching = true)) return@mapNotNull null
             val shown = messageOf(message, hit.chat)?.takeIf { (!it.note || it.body is Body.Call) && (service == null || it.service == service) } ?: return@mapNotNull null
             MessageMatch(chat, shown, hit)
         }

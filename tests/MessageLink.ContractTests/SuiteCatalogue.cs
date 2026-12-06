@@ -183,6 +183,7 @@ internal static class SuiteCatalogue
         Of(WholeHistoryChecks.HermesOlderDuringWholeReadAsync, 0.1),
         Of(WholeHistoryChecks.OlderWhileForgottenAsync, 0.7),
         Of(WholeHistoryChecks.RefusedForgetAsync, 0.5),
+        Of(WholeHistoryChecks.RefusedCatchUpAsync, 0.5),
         Of(WholeHistoryChecks.RowReadBeforeDeletionAsync, 2.8),
         Of(WholeHistoryChecks.RowWaitingInPassAsync, 1.5),
         Of(RefusedChatChecks.RunAsync, 0.2),

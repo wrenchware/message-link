@@ -15,7 +15,8 @@ namespace MessageLink.Server;
 /// rather than lookups keeps a burst of restarts or reconnects from counting five times; asking for both keeps a
 /// two-week outage, or five refusals in an hour, from forgetting anything. A lookup the service answers, or the
 /// conversation in a list the service read, clears the record. A page of messages does not: a service may answer one
-/// for a conversation it doesn't have with an empty page.
+/// for a conversation it doesn't have with an empty page. A page read refused the same way counts as a refused lookup:
+/// Google Messages looks the conversation up before each page, and a reconnect's catch-up reads only pages.
 /// </summary>
 /// <remarks>
 /// A refusal is not taken as a deletion at once: Messenger's helper also refuses a stand-in a pairing renumbered, so
@@ -209,7 +210,14 @@ internal sealed class RefusalLedger(HistoryDatabase db, HistoryTimings timings, 
             return row;
         }
 
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-            service.GetMessagesAsync(chatId, olderThan, cancellationToken);
+        public async Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
+        {
+            try { return await service.GetMessagesAsync(chatId, olderThan, cancellationToken).ConfigureAwait(false); }
+            catch (NoSuchChatException)
+            {
+                ledger.Refused(chatId);
+                throw;
+            }
+        }
     }
 }

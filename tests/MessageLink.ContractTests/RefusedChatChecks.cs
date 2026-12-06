@@ -285,8 +285,8 @@ internal static class RefusedChatChecks
         Console.WriteLine("PASS Google Messages' empty answer to a lookup is a typed refusal, still Unavailable; a failed lookup, a replaced or down helper and no connection are not");
     }
 
-    // The ledger over the Google Messages backend: refusals on five days spanning fourteen forget the conversation, and a
-    // lookup the phone answered in between clears them, so counting starts again from the next refusal.
+    // The ledger over the Google Messages backend: refused page reads on five days spanning fourteen forget the
+    // conversation, and a lookup the phone answered in between clears them, so counting starts again from the next refusal.
     private static async Task GoogleLedgerAsync()
     {
         await using (var rig = await Rig.OpenAsync())
@@ -296,7 +296,8 @@ internal static class RefusedChatChecks
             google.Refuse("ui.chat", "unknown_chat");
             rig.Service = google.Google;
             var chat = google.Google.Models.Qualify(GoogleId);
-            foreach (var day in new[] { 0, 1, 2, 3, 14 }) await rig.AskAsync(day, chat);
+            // Through page reads, as a reconnect's catch-up reads it: Google looks the conversation up before each page.
+            foreach (var day in new[] { 0, 1, 2, 3, 14 }) await rig.AskAsync(day, chat, page: true);
             Check(rig.Forgotten.SequenceEqual([chat]), "Google's refusals on five days spanning fourteen did not forget the conversation");
         }
         await using (var rig = await Rig.OpenAsync())
@@ -397,11 +398,11 @@ internal static class RefusedChatChecks
         /// <summary>A real service looked up in place of the one that answers as told.</summary>
         public IChatReader? Service { set => lookup.Service = value; }
 
-        /// <summary>Looks a conversation up in <see cref="Service"/> on that day, whatever it answers.</summary>
-        public async Task AskAsync(int day, string chatId)
+        /// <summary>Looks a conversation up in <see cref="Service"/> on that day, or reads its newest page, whatever it answers.</summary>
+        public async Task AskAsync(int day, string chatId, bool page = false)
         {
             Today(day);
-            try { await over.GetChatAsync(chatId).WaitAsync(Waits.Patience); }
+            try { await (page ? (Task)over.GetMessagesAsync(chatId) : over.GetChatAsync(chatId)).WaitAsync(Waits.Patience); }
             catch (BackendException) { }
             await Ledger.Counted;
         }
@@ -438,7 +439,8 @@ internal static class RefusedChatChecks
             : Failure is { } failure ? Task.FromException<ChatSummary>(failure) : Task.FromResult(Row(chatId));
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatSummary>([Row("svc:other"), Row(Chat)], false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
+            Service is { } service ? service.GetMessagesAsync(chatId, olderThan, cancellationToken) : throw new NotSupportedException();
 
         private static ChatSummary Row(string chatId) => new(chatId, "a", chatId, "Network", "single", DateTimeOffset.UnixEpoch, 0, false, false, false, false, null, null, [],
             null, null, ChatCapabilities.Unknown, [], 0);

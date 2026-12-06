@@ -912,6 +912,57 @@ internal static partial class WholeHistoryChecks
     }
 
     /// <summary>
+    /// A conversation whose page reads the service refuses (Google Messages looks the conversation up before each page)
+    /// is forgotten through a reconnect's catch-up alone, which reads only pages.
+    /// </summary>
+    public static async Task RefusedCatchUpAsync()
+    {
+        const string Refused = "svc:r";
+        var folder = Path.Combine(Path.GetTempPath(), "messages-history-refused-catchup-" + Guid.NewGuid().ToString("N"));
+        var service = new Service();
+        service.Thread(Refused, 4);
+        var clock = new DayClock();
+        var lines = new List<string>();
+        var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector());
+        // Retries an hour on, so each day's refusal is that day's catch-up and nothing left from the day before.
+        var history = new ConversationHistory(db, service, service, null, null, service, service, line => { lock (lines) lines.Add(line); }, new Facts(_ => true))
+        {
+            WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero, RetryAfter = TimeSpan.FromHours(1), Clock = clock,
+        };
+        int Failed() { lock (lines) return lines.Count(line => line.StartsWith($"history work failed chat={ConversationHistory.Tag(Refused)} work=CatchUp ", StringComparison.Ordinal)); }
+        try
+        {
+            history.Start();
+            await history.Opened;
+            using var events = new EventLog(history.Over(service));
+            history.Attach(events);
+            events.Start();
+            await history.SyncAsync(new(Refused));
+            service.Refused.Add(Refused);
+            foreach (var day in new[] { 0, 1, 2, 3, 14 })
+            {
+                clock.Day = day;
+                var before = Failed();
+                service.Emit(new RealtimeEvent(RealtimeKind.Connected, Scope: "svc:"));
+                // The walker's line comes after the ledger saw the refusal.
+                await Until(() => Failed() > before, $"the catch-up's refused read on day {day}");
+                await Within(history.RefusalsCounted);
+                if (day < 14) Check(await db.CountAsync(Refused) > 0, $"forgotten before the rule held, day {day}");
+            }
+            await Until(async () => await db.CountAsync(Refused) == 0, "the refused conversation's copy is deleted");
+            Check(lines.Count(line => line == $"history forget refused chat={ConversationHistory.Tag(Refused)} days=5 first=2026-12-02") == 1,
+                "one fixed line: " + string.Join(" | ", lines.Where(line => line.Contains("refused", StringComparison.Ordinal))));
+        }
+        finally
+        {
+            history.Dispose();
+            SqliteConnection.ClearAllPools();
+            try { Directory.Delete(folder, true); } catch (IOException) { }
+        }
+        Console.WriteLine("PASS A conversation whose page reads its service refuses is forgotten through a reconnect's catch-up alone");
+    }
+
+    /// <summary>
     /// A deleted conversation's row read before the deletion and landing after it stays out of the server's store and
     /// is never announced, and the forget itself is announced: a row a client's read takes from the service while the
     /// deletion goes through, and one the row pass is reading for an event when the deletion comes.
@@ -1989,6 +2040,8 @@ internal static partial class WholeHistoryChecks
             if (RejectReads) throw new IOException("Synthetic provider is offline.");
             lock (threads)
             {
+                // Refused too, as Google Messages' page reads are: it looks the conversation up before each page.
+                if (Refused.Contains(chatId)) throw new NoSuchChatException($"No such conversation.");
                 Interlocked.Increment(ref PageReads);
                 reads[chatId] = reads.GetValueOrDefault(chatId) + 1;
                 var list = threads[chatId];

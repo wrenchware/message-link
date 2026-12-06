@@ -144,7 +144,8 @@ internal sealed class DevicePush(Func<PushSetup?> setupNow, PushRegistry registr
 /// A conversation archived at its service, or a merge, is judged as the inbox will show it once the arrival returns it
 /// there (the server's incoming unarchive). Not for an outgoing, hidden,
 /// deleted, edited or system message, a Hermes repeat's prompt ("scheduled"), spam, a merged row, or one older than a
-/// few minutes. A row that cannot be read leaves the push to go.</para>
+/// few minutes. A row that cannot be read leaves the push to go. Each message is judged once, at its first announcement
+/// as new; announced again (a preview card attached), it pushes nothing, as the PC claims each notification once.</para>
 /// <para><b>Off the log's reading.</b> Pushes wait in one bounded queue for Firebase, each send up to its timeout, so
 /// the log is read at its own pace; one that does not fit is dropped and counted. A resync after the feed opened (this
 /// reader fell behind) is logged.</para>
@@ -187,6 +188,11 @@ internal sealed class PushNotifier : IAsyncDisposable
     // Outgoing echoes can be announced again as their send settles. A receipt must not become a new phone wake for
     // every status transition.
     private readonly HashSet<(string Chat, string Message)> synced = [];
+    // Incoming messages already judged, each until it can no longer be fresh. A service announces a message again once
+    // it has more of it (a link's preview card), and a phone shows each push as a line of its own, so only the first
+    // announcement is judged. Only the log's reader touches it.
+    private readonly Dictionary<(string Chat, string Message), DateTimeOffset> judgedOnce = [];
+    private readonly Queue<((string Chat, string Message) Key, DateTimeOffset Until)> judgedOrder = new();
     private int sent, failed, dropped, resyncs;
     private long through, queued, finished;
 
@@ -289,9 +295,15 @@ internal sealed class PushNotifier : IAsyncDisposable
         foreach (var device in told.Keys)
             if (!registered.Any(r => r.DeviceId == device)) told.TryRemove(device, out _);
         var devices = registered.Where(r => !inFront(r.DeviceId)).ToArray();
-        if (devices.Length == 0) return;
+        ForgetStale(DateTimeOffset.UtcNow);
+        if (devices.Length == 0)
+        {
+            // Every phone in front shows the arrival itself: announced again once one has left, it is not news.
+            if (notifyIncoming) foreach (var id in ids) Judged(chatId, id);
+            return;
+        }
         ChatSummary? chat = null;
-        foreach (var id in ids)
+        foreach (var id in ids.Distinct(StringComparer.Ordinal))
         {
             ChatMessage message;
             // One message the service cannot give back costs its own push, not the others' in the same change.
@@ -320,8 +332,11 @@ internal sealed class PushNotifier : IAsyncDisposable
                 }
                 continue;
             }
-            if (!notifyIncoming) continue;
+            if (!notifyIncoming || judgedOnce.ContainsKey((chatId, id))) continue;
             chat ??= await JudgedAsync(chatId, token).ConfigureAwait(false);
+            // Remembered once judged, whatever the outcome (a muted conversation's too); one whose resolve or judging
+            // failed is not, so its next announcement can still push it.
+            Judged(chatId, id);
             if (chat is null) continue;
             var push = new PushMessage(1, "message", chatId, message.Id, Cut(chat.Title, NameLimit), chat.Type == "group", Cut(message.SenderName, NameLimit),
                 Cut(Words(message), TextLimit), message.Timestamp,
@@ -338,6 +353,20 @@ internal sealed class PushNotifier : IAsyncDisposable
                 waiting[chatId] = 0;
             }
         }
+    }
+
+    // Kept past Fresh by the minute a message's time may run ahead of this clock, so a message is stale before it is
+    // forgotten. Pruned by age rather than at a count, which could let a recent one through again.
+    private void Judged(string chatId, string messageId)
+    {
+        var until = DateTimeOffset.UtcNow + Fresh + TimeSpan.FromMinutes(1);
+        if (judgedOnce.TryAdd((chatId, messageId), until)) judgedOrder.Enqueue(((chatId, messageId), until));
+    }
+
+    // Each is added with the same lifetime, so the oldest are at the front.
+    private void ForgetStale(DateTimeOffset now)
+    {
+        while (judgedOrder.TryPeek(out var oldest) && oldest.Until < now) judgedOnce.Remove(judgedOrder.Dequeue().Key);
     }
 
     // The conversation as the PC's NotificationObserver judges an arrival in it (see the remarks above), or null when

@@ -28,6 +28,7 @@ internal static class PushChecks
         await QuietAsync();
         await OutgoingSyncAsync();
         await ResolveFailureAsync();
+        await AnnouncedAgainAsync();
         await HermesAsync();
         await BurstWakeAsync();
         await HeartbeatAsync();
@@ -365,7 +366,7 @@ internal static class PushChecks
             var lines = new List<string>();
             var dad = SampleWorld.Google("dad");
             var (first, second, third) = (Arrive(world, dad, "One"), Arrive(world, dad, "Two"), Arrive(world, dad, "Three"));
-            var sender = new Unresolvable(provider, first.Id);
+            var sender = new Unresolvable(provider) { Failing = first.Id };
             await using var notifier = new PushNotifier(events, provider, sender, registry, transport, _ => false, line => { lock (lines) lines.Add(line); },
                 new Rows(NotificationIdentity.ProfileOf(LocalKey)!), () => LocalKey);
             await Until(() => events.SubscriberCount == 1, "the notifier's feed");
@@ -387,12 +388,77 @@ internal static class PushChecks
         finally { Directory.Delete(folder, true); }
     }
 
-    private sealed class Unresolvable(IMessageSender inner, string failing) : IMessageSender
+    private sealed class Unresolvable(IMessageSender inner) : IMessageSender
     {
+        public string? Failing { get; set; }
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => inner.GetSendPermissionAsync(chatId, cancellationToken);
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
-            messageId == failing ? throw new InvalidOperationException("gone") : inner.ResolveMessageAsync(chatId, messageId, cancellationToken);
+            messageId == Failing ? throw new InvalidOperationException("gone") : inner.ResolveMessageAsync(chatId, messageId, cancellationToken);
+    }
+
+    // A service announces a message again once it has more of it (Messenger's helper, after it builds a link's preview
+    // card): the phone, which adds each push as a line, hears of it once. Judged once whatever the outcome: a muted
+    // conversation's or one every phone had in front stays quiet when announced again after that changed. One whose
+    // resolve failed is judged at its next announcement.
+    private static async Task AnnouncedAgainAsync()
+    {
+        var folder = Directory.CreateTempSubdirectory("messages-push-again").FullName;
+        try
+        {
+            var world = new SampleWorld();
+            var provider = new SampleProvider(world);
+            using var events = new EventLog(provider);
+            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+            var auth = RandomNumberGenerator.GetBytes(16);
+            await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
+            var transport = new KeptTransport();
+            var front = false;
+            var rows = new Rows(NotificationIdentity.ProfileOf(LocalKey)!);
+            var sender = new Unresolvable(provider);
+            await using var notifier = new PushNotifier(events, provider, sender, registry, transport, _ => front, _ => { }, rows, () => LocalKey);
+            await Until(() => events.SubscriberCount == 1, "the notifier's feed");
+            PushMessage Opened(int index) =>
+                JsonSerializer.Deserialize<PushMessage>(PushCryptoChecks.Open(transport.Sent[index].Push, phone, WebPushEncryption.Point(phone), auth), ProtocolJson.Options)!;
+            async Task Announce(string chatId, ChatMessage message, string what)
+            {
+                var seq = events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, chatId, [message.Id], IsNewMessage: true));
+                await Until(() => notifier.Through >= seq && notifier.Settled, what);
+            }
+            var sam = SampleWorld.Messenger("sam");
+
+            var link = Arrive(world, sam, "https://example.com/menu");
+            await Announce(sam, link, "the link's arrival");
+            await Announce(sam, link, "the link announced with its card");
+            Check(transport.Sent.Count == 1 && Opened(0).MessageId == link.Id, $"a message announced again pushed again, got {transport.Sent.Count}");
+            var next = Arrive(world, sam, "See you there");
+            await Announce(sam, next, "the next message");
+            Check(transport.Sent.Count == 2 && Opened(1).MessageId == next.Id, "the next message in the same conversation pushes");
+
+            var maya = SampleWorld.Google("maya");
+            rows.Muted(maya);
+            var muted = Arrive(world, maya, "While muted");
+            await Announce(maya, muted, "the muted arrival");
+            rows.Clear();
+            await Announce(maya, muted, "the muted arrival announced again after unmuting");
+            front = true;
+            var shown = Arrive(world, maya, "While the app is open");
+            await Announce(maya, shown, "the arrival in front");
+            front = false;
+            await Announce(maya, shown, "the arrival in front announced again in the background");
+            Check(transport.Sent.Count == 2, $"a message judged quiet once pushed when announced again, got {transport.Sent.Count}");
+
+            var lost = Arrive(world, sam, "Not there yet");
+            sender.Failing = lost.Id;
+            await Announce(sam, lost, "the arrival that can't be resolved");
+            Check(transport.Sent.Count == 2, "a message that can't be resolved pushed");
+            sender.Failing = null;
+            await Announce(sam, lost, "the arrival resolved at its next announcement");
+            Check(transport.Sent.Count == 3 && Opened(2).MessageId == lost.Id, "a message whose resolve failed did not push at its next announcement");
+            Console.WriteLine("PASS A message announced again after it arrived (a preview card attached) pushes once; one judged quiet (muted, or every phone in front) stays quiet, and one whose resolve failed pushes at its next announcement");
+        }
+        finally { Directory.Delete(folder, true); }
     }
 
     // Hermes (protocol 31), its real backend over a fake Hermes: a reply notifies once, whole, like any message; its

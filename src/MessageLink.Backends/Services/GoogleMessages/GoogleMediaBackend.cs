@@ -144,8 +144,6 @@ internal sealed partial class GoogleMediaBackend(GoogleMessagesBackend backend, 
             },cancellationToken);
         }
         catch(SendException) {throw;}
-        // Cancelled before the send began, as every service's file send is: nothing was sent.
-        catch(OperationCanceledException) when(!submitted) {throw;}
         // Until the send began nothing was sent, whatever failed (HelperStageException).
         catch(Exception) when(!submitted) {throw new SendException(false,Sentence.Of("Couldn't prepare this file. It was not sent."));}
         // The helper refuses a send only before it reaches the phone (send.go), as it does a text.

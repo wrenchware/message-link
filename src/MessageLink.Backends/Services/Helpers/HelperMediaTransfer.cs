@@ -110,31 +110,38 @@ internal sealed class HelperMediaTransfer(HelperMediaRules rules)
 
     /// <summary>
     /// Stages <paramref name="files"/> in order, then sends them, holding this service's turn throughout. A failure
-    /// before <paramref name="send"/> begins is a <see cref="HelperStageException"/>, or the helper's definite refusal;
-    /// after, it is whatever the send threw. <paramref name="afterward"/> runs last inside the turn, and must not throw.
+    /// before <paramref name="send"/> begins, a cancellation or a helper closing while staging included, is a
+    /// <see cref="HelperStageException"/>, or the helper's definite refusal; after, it is whatever the send threw.
+    /// <paramref name="afterward"/> runs last inside the turn, and must not throw.
     /// </summary>
     public async Task<T> SendAsync<T>(HelperCall call, IReadOnlyList<HelperMediaFile> files, Func<CancellationToken, Task<T>> send,
         CancellationToken cancellationToken, Stage? stage = null, Func<Task>? afterward = null)
     {
-        await turn.WaitAsync(cancellationToken);
+        var held = false;
         try
         {
+            // Passed on as a cancellation, a failure here would read as a send that may have gone (OperationJournal).
             try
             {
+                await turn.WaitAsync(cancellationToken);
+                held = true;
                 for (var index = 0; index < files.Count; index++)
                     await StageAsync(call, stage ?? OneFile, index, files[index], cancellationToken);
+                cancellationToken.ThrowIfCancellationRequested();
             }
-            catch (Exception failure) when (failure is not OperationCanceledException && HelperFailure.Outcome(failure) != HelperOutcome.Refused)
+            catch (Exception failure) when (HelperFailure.Outcome(failure) != HelperOutcome.Refused)
             {
                 throw new HelperStageException(failure);
             }
-            cancellationToken.ThrowIfCancellationRequested();
             return await send(cancellationToken);
         }
         finally
         {
-            try { if (afterward is not null) await afterward(); }
-            finally { turn.Release(); }
+            if (held)
+            {
+                try { if (afterward is not null) await afterward(); }
+                finally { turn.Release(); }
+            }
         }
     }
 

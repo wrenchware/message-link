@@ -173,12 +173,6 @@ internal static class HelperMediaTransferChecks
         await using var helper = staging.Connect();
         var transfer = new HelperMediaTransfer(new HelperMediaRules(4, 16, 16, EmptyMedia.File));
 
-        async Task<Exception?> Failure(Task task)
-        {
-            try { await task.WaitAsync(TimeSpan.FromSeconds(5)); return null; }
-            catch (TimeoutException) { throw new Exception("Media transfer regression: an upload never finished"); }
-            catch (Exception failure) { return failure; }
-        }
         bool NotSent(Exception? failure, string cause) =>
             failure is HelperStageException { InnerException: IOException inner } && inner.Message == cause
             && HelperFailure.Outcome(failure) == HelperOutcome.Unwritten && !HelperFailure.MayHaveHappened(failure);
@@ -201,6 +195,28 @@ internal static class HelperMediaTransferChecks
         staging.Pause = method => method == "ui.sendMedia" ? throw new InvalidOperationException("internal_error") : Task.CompletedTask;
         Check(await Failure(Upload(transfer, helper, "a", Bytes(1, 10))) is HelperErrorException { Outcome: HelperOutcome.Unknown } sendFailed
             && HelperFailure.MayHaveHappened(sendFailed), "a send that failed after it began");
+
+        // Cancelled, or the helper closing, while a chunk is on its way: still nothing sent, and never a cancellation
+        // that would read as a send that may have gone.
+        var gate = new TaskCompletionSource();
+        staging.Pause = method => method == "ui.mediaStage" ? gate.Task : Task.CompletedTask;
+        using (var cancel = new CancellationTokenSource())
+        {
+            var cancelled = Upload(transfer, helper, "a", Bytes(1, 10), cancel.Token);
+            await Task.Delay(20);
+            cancel.Cancel();
+            Check(await Failure(cancelled) is HelperStageException { InnerException: OperationCanceledException } stopped && !HelperFailure.MayHaveHappened(stopped),
+                "an upload cancelled while staging");
+        }
+        var closing = new StagingHelper { Pause = method => method == "ui.mediaStage" ? gate.Task : Task.CompletedTask };
+        var closed = closing.Connect();
+        var interrupted = Upload(transfer, closed, "a", Bytes(1, 10));
+        await Task.Delay(20);
+        await closed.DisposeAsync();
+        Check(await Failure(interrupted) is HelperStageException gone && !HelperFailure.MayHaveHappened(gone), "an upload whose helper closed while staging");
+        gate.SetResult();
+        staging.Pause = null;
+        Check(staging.Sent.Count == 0 && closing.Sent.Count == 0, "an interrupted upload was sent");
         Console.WriteLine("PASS A media upload that fails before its send is never sent and says so; one that fails after is the transport's to classify");
     }
 
@@ -231,18 +247,25 @@ internal static class HelperMediaTransferChecks
         await queued!;
         Check(cleanedInside, "what runs afterward runs inside the turn");
 
-        // An upload cancelled while it waits never starts.
+        // An upload cancelled while it waits never starts, and says it was not sent rather than that it may have been.
         var gate = new TaskCompletionSource();
         staging.Pause = method => method == "ui.mediaStage" ? gate.Task : Task.CompletedTask;
         var holder = Upload(transfer, helper, "d", Bytes(4, 10));
         using var cancel = new CancellationTokenSource();
         var waiting = Upload(transfer, helper, "e", Bytes(5, 10), cancel.Token);
         cancel.Cancel();
-        try { await waiting; throw new Exception("expected a cancellation"); } catch (OperationCanceledException) { }
+        Check(await Failure(waiting) is HelperStageException { InnerException: OperationCanceledException } cancelled && !HelperFailure.MayHaveHappened(cancelled), "a waiting upload cancelled");
         gate.SetResult();
         await holder;
         Check(staging.Sent.Select(item => item.Chat).SequenceEqual(["b", "c", "x", "d"]), "a cancelled waiting upload was sent");
         Console.WriteLine("PASS A failed, refused or cancelled media upload gives the turn back and a waiting one that is cancelled never starts");
+    }
+
+    private static async Task<Exception?> Failure(Task task)
+    {
+        try { await task.WaitAsync(TimeSpan.FromSeconds(5)); return null; }
+        catch (TimeoutException) { throw new Exception("Media transfer regression: an upload never finished"); }
+        catch (Exception failure) { return failure; }
     }
 
     private static HelperCall Call(HelperConnection helper) => (method, parameters, token) => helper.CallAsync(method, parameters, token);

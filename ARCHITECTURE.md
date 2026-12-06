@@ -144,11 +144,11 @@ in place since, and when a recovery ends. Each service supplies its resume, why 
 words; its budget and pacing are a `HelperRecoveryPolicy` value, all four side by side. Those values protect the
 accounts and are never tuned. Enforced by `HelperRecoveryChecks`.
 
-**Invariant:** media crosses to and from a helper only through `HelperMediaTransfer`: the chunk checks (a download
-whose size changes partway is refused), one upload at a time per service through the send, and a failure before the
-send reported as never begun. Each service supplies its chunk size, limits and meaning of an empty file
-(`HelperMediaRules`). Enforced by `HelperMediaTransferChecks`; that no backend stages around it is not enforced: take
-care.
+**Invariant:** chunked media crosses to and from a helper only through `HelperMediaTransfer`: the chunk checks (a
+download whose size changes partway is refused), one upload at a time per service through the send, and a failure
+before the send, a cancellation included, reported as never begun. Each service supplies its chunk size, limits and
+meaning of an empty file (`HelperMediaRules`). Enforced by `HelperMediaTransferChecks`; that no backend stages around
+it is not enforced: take care.
 
 **Invariant:** directory searches are paced in the backend for every caller, not only the window. Enforced by
 `PacedDirectorySearch` and its checks in `NewChatDirectoryChecks` and `InstagramGuardChecks`.

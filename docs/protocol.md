@@ -337,6 +337,11 @@ notice, such as a send, a reaction or a sign-in. Its params carry `clientOpId`.
   `ops.status` with the same `clientOpId` on its next connection. `running` means ask again later; `done` carries the
   stored result; `failed` carries the stored error; `unknown` means the server has no record (never seen, or older than
   24 hours). A send that was interrupted after it started is `failed` with `outcome_unknown`: report it as possibly sent.
+- Read a `failed` error as a mutation's own answer, with one difference. Marked `done`, whatever its code, the mutation
+  happened. With `outcome_unknown` as its code or its flag, with `internal`, or with a code the client doesn't know, it
+  may have happened. Any other code means it did not. That includes `cancelled`, which the server records when it
+  stopped before it asked the service. A `failed` with no error may have happened. `tests/MessageLink.ContractTests/Fixtures/settlement-cases.json` lists every
+  case, and both clients are held to it.
 - A client SHOULD stop asking about an operation still `running` after 3 minutes and report it as unknown.
 
 Methods marked **read** in the tables are not journaled. Many of them still change something (`state.put`,

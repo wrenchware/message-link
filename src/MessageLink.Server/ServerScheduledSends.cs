@@ -820,11 +820,11 @@ internal sealed class ServerScheduledSends : IScheduledCommands, IDisposable
         // save that preceded it (`saved`: the row's save as sending, or a piece's progress), which a restart, an old
         // journal or one pruned for room may not, nor a row saved later than now (a clock set back); refused, when the
         // service answered plainly that nothing was done.
-        private Witness Witnessed(string operationId, DateTimeOffset? saved) => journal.LookupDurable(operationId) switch
+        private Witness Witnessed(string operationId, DateTimeOffset? saved) => OperationSettlement.Read(journal.LookupDurable(operationId)) switch
         {
-            { State: OpState.Failed, Error: { } error } when NeverMade(error) => Witness.NeverAsked,
-            { State: OpState.Failed, Error: { } error } when Answer(new ProtocolException(error)).Kind == SendAnswerKind.Refused => Witness.Refused,
-            { State: OpState.Unknown } when saved is { } at && at > journal.RemembersFrom && at <= clock.GetUtcNow() => Witness.NeverAsked,
+            { Word: JournalWord.Failed, Error: { } error } when NeverMade(error) => Witness.NeverAsked,
+            { Word: JournalWord.Failed } => Witness.Refused,
+            { Word: JournalWord.NotHeardOf } when saved is { } at && at > journal.RemembersFrom && at <= clock.GetUtcNow() => Witness.NeverAsked,
             _ => Witness.Maybe,
         };
 

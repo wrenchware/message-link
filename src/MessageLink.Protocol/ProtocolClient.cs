@@ -40,12 +40,15 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// first.</summary>
     public const int RememberedOperations = 256;
 
-    private sealed class Waiter(string? operationId)
+    private sealed class Waiter(string? operationId, bool reconciled)
     {
         public TaskCompletionSource<ResponseFrame> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         /// <summary>The mutation this call carries, once its request may have reached the server; a read has
         /// none.</summary>
         public string? OperationId { get; } = operationId;
+        /// <summary>The reconcile pass asks about it if its answer is lost; false when its caller does
+        /// (<see cref="MutateSettledByCallerAsync"/>).</summary>
+        public bool Reconciled { get; } = reconciled;
         public volatile bool Sent;
     }
 
@@ -544,8 +547,9 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
                     // the next connection.
                     try { status = await OperationStatusAsync(id, stop.Token).ConfigureAwait(false); }
                     catch (Exception) { return; }
-                    if (status.State == OpState.Running) running.Add(id);
-                    else Answer(Outcome(id, status));
+                    var said = OperationSettlement.Read(status);
+                    if (said.Word == JournalWord.Running) running.Add(id);
+                    else Answer(Outcome(id, said));
                 }
                 // Still running after the time allowed: it may yet end, but not in time to wait for. It stays unknown
                 // and is never sent again.
@@ -567,31 +571,15 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         finally { log?.Invoke($"ops reconcile asked={asked} done={done} failed={failed} unknown={unknown}"); }
     }
 
-    // What an answer from the journal means for the caller. Anything that does not say plainly that the mutation was
-    // done, or was not done, is unknown: the same rule the call itself follows (TranslateMutation).
-    private static OperationOutcome Outcome(string clientOpId, OpStatus status)
+    // What the journal's word means for a send's caller (OperationSettlement reads it): done, with the receipt when the
+    // kept answer is a send's; failed, with the server's words where they are written to be shown; otherwise unknown.
+    private static OperationOutcome Outcome(string clientOpId, Settlement said) => said.Verdict switch
     {
-        switch (status.State)
-        {
-            case OpState.Done:
-                SendReceipt? receipt = null;
-                try { receipt = status.Result?.Deserialize<SendReceipt>(ProtocolJson.Options); }
-                catch (Exception ex) when (ex is JsonException or NotSupportedException) { }
-                // A result that is not a send's receipt (a chat, an empty object) is done all the same.
-                if (receipt is not { ChatId.Length: > 0, PendingMessageId.Length: > 0 }) receipt = null;
-                return new OperationOutcome(clientOpId, OperationVerdict.Done, receipt);
-            case OpState.Failed when status.Error is { } error:
-                if (!ProtocolErrors.IsKnown(error.Code) || error.Code is ProtocolErrorCodes.Internal or ProtocolErrorCodes.OutcomeUnknown || error.OutcomeUnknown)
-                    return new OperationOutcome(clientOpId, OperationVerdict.Unknown);
-                var exception = ProtocolErrors.ToException(error);
-                // It went and only what followed failed: done, as the send's own answer reads (SendAnswer), never a refusal
-                // that Retry could send again.
-                if (SendAnswer.Of(exception).Kind == SendAnswerKind.Accepted) return new OperationOutcome(clientOpId, OperationVerdict.Done);
-                return new OperationOutcome(clientOpId, OperationVerdict.Failed, null, exception is SendException or BackendException ? exception.Message : null);
-            default:
-                return new OperationOutcome(clientOpId, OperationVerdict.Unknown);
-        }
-    }
+        // A result that is not a send's receipt (a chat, an empty object) is done all the same.
+        OperationVerdict.Done => new(clientOpId, OperationVerdict.Done, said.ResultAs<SendReceipt>() is { ChatId.Length: > 0, PendingMessageId.Length: > 0 } receipt ? receipt : null),
+        OperationVerdict.Failed => new(clientOpId, OperationVerdict.Failed, null, said.Reason),
+        _ => new(clientOpId, OperationVerdict.Unknown),
+    };
 
     // ---- Calls ----
 
@@ -666,22 +654,35 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
     /// with a connector asks the server about it after reconnecting and says what it learned through
     /// <see cref="Reconciled"/>.
     /// </remarks>
-    public async Task<TResult> MutateAsync<TParams, TResult>(string method, TParams parameters, CancellationToken cancellationToken = default,
+    public Task<TResult> MutateAsync<TParams, TResult>(string method, TParams parameters, CancellationToken cancellationToken = default,
         IProgress<string>? progress = null)
+        where TParams : MutationParams =>
+        MutateAsync<TParams, TResult>(method, parameters, cancellationToken, progress, remember: true);
+
+    /// <summary>
+    /// <see cref="MutateAsync{TParams, TResult}(string, TParams, CancellationToken, IProgress{string}?)"/> for a caller
+    /// that asks the journal itself about an answer it lost (Send later's link, through <see cref="OperationSettlement"/>):
+    /// the reconcile pass does not ask about it as well, so each operation is asked about by one path.
+    /// </summary>
+    internal Task<TResult> MutateSettledByCallerAsync<TParams, TResult>(string method, TParams parameters, CancellationToken cancellationToken)
+        where TParams : MutationParams =>
+        MutateAsync<TParams, TResult>(method, parameters, cancellationToken, null, remember: false);
+
+    private async Task<TResult> MutateAsync<TParams, TResult>(string method, TParams parameters, CancellationToken cancellationToken, IProgress<string>? progress, bool remember)
         where TParams : MutationParams
     {
         var attempt = new Attempt();
         ResponseFrame response;
         // Registered before the request leaves, so the first report cannot find nobody to hear it.
         if (progress is not null) sinks[parameters.ClientOpId] = progress;
-        try { response = await RoundTripAsync(method, ProtocolJson.ToElement(parameters), cancellationToken, attempt, operationId: parameters.ClientOpId).ConfigureAwait(false); }
+        try { response = await RoundTripAsync(method, ProtocolJson.ToElement(parameters), cancellationToken, attempt, operationId: parameters.ClientOpId, reconciled: remember).ConfigureAwait(false); }
         // The connection ended after the request was handed to it (or while it was being written). Anything that ends
         // the round trip once the request may have reached the host leaves the outcome unknown, however the transport
         // reports it (a closed loopback, an IOException from a pipe or socket): never a plain failure, which the Outbox
         // would read as "not sent".
         catch (Exception ex) when (attempt.Sent && ex is not SendException)
         {
-            Remember(parameters.ClientOpId);
+            if (remember) Remember(parameters.ClientOpId);
             throw new SendException(true, Sentence.Of(InterruptedSentence)) { OperationId = parameters.ClientOpId };
         }
         finally
@@ -729,12 +730,12 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         Translate(ProtocolErrors.OfMutation(error), cancellationToken);
 
     private async Task<ResponseFrame> RoundTripAsync(string method, JsonElement parameters, CancellationToken cancellationToken, Attempt? attempt = null,
-        Link? on = null, string? operationId = null)
+        Link? on = null, string? operationId = null, bool reconciled = true)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var connection = on ?? await LinkAsync(cancellationToken).ConfigureAwait(false);
         var id = "r" + Interlocked.Increment(ref lastId);
-        var waiter = new Waiter(operationId);
+        var waiter = new Waiter(operationId, reconciled);
         connection.Pending[id] = waiter;
         var started = Stopwatch.GetTimestamp();
         try
@@ -824,7 +825,7 @@ public sealed class ProtocolClient : IDisposable, IOperationOutcomes
         // The mutations whose request was handed over are remembered before anyone hears the connection ended, so a
         // reconnect that is quick cannot ask before they are known.
         foreach (var waiter in on.Pending.Values)
-            if (waiter is { Sent: true, OperationId: { } operationId }) Remember(operationId);
+            if (waiter is { Sent: true, OperationId: { } operationId, Reconciled: true }) Remember(operationId);
         on.Greeting.TrySetException(lost);
         foreach (var waiter in on.Pending.Values) waiter.Done.TrySetException(lost);
         // What the feed had already received is still read, then the reader is told the connection is gone.

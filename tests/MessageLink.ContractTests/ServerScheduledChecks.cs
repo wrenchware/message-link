@@ -60,6 +60,7 @@ internal static partial class ServerScheduledChecks
         await DiscardSurvivesARestartAsync();
         await EditAsync();
         await OfflineRefusedAsync();
+        await LostAnswerSettledAsASendIsAsync();
         await NoServerHeardAsync();
         await HostWithoutSchedulerAsync();
         await CreateIsJournaledAsync();
@@ -1185,6 +1186,81 @@ internal static partial class ServerScheduledChecks
         Check(rows.Length == 1 && rows[0].Id == item.Id && rows[0].State == ScheduledSendState.Waiting && host.Journal.Count == journaled, "a refused command reached the host after all");
         Check(host.Provider.Sends == 0 && device.Sender.Sends == 0);
         Console.WriteLine("PASS Scheduled sends: with no connection every command is refused at once with the connection's own words, none is queued, and nothing refused happens when the server returns");
+    }
+
+    // ---- A lost answer, settled by the journal ----
+
+    // The commands of a device whose next command never reaches the schedule and whose answer is lost: the server's
+    // journal holds, under its operation id, what Next says became of it.
+    private sealed class LostAnswers(IScheduledCommands inner, Host host) : IScheduledCommands
+    {
+        public Func<CancellationToken, Task<byte[]>>? Next;
+        private async Task<ScheduledAnswer> Lose(string operationId, Func<Task<ScheduledAnswer>> call)
+        {
+            if (Interlocked.Exchange(ref Next, null) is not { } next) return await call();
+            _ = host.Journal.ExecuteAsync(operationId, "synthetic lost answer", next, CancellationToken.None).ContinueWith(run => run.Exception, TaskScheduler.Default);
+            throw new SendException(true, Sentence.Of(ProtocolClient.InterruptedSentence)) { OperationId = operationId };
+        }
+        public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) =>
+            Lose(request.ClientOpId, () => inner.CreateAsync(request, cancellationToken));
+        public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
+            Lose(request.ClientOpId, () => inner.EditAsync(request, cancellationToken));
+        public Task<ScheduledAnswer> CancelAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
+            Lose(request.ClientOpId, () => inner.CancelAsync(request, cancellationToken));
+        public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
+            Lose(request.ClientOpId, () => inner.SendNowAsync(request, cancellationToken));
+        public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) => inner.DismissAsync(request, cancellationToken);
+    }
+
+    private const string ServiceWords = "The service is limiting changes right now.";
+
+    // A Send later command whose answer was lost follows a send's rule: the journal's done is done, its failure is said in
+    // the server's words (or the link's own where they are not written to be shown), a running one is waited on, and only
+    // what the journal can't say is unknown.
+    private static async Task LostAnswerSettledAsASendIsAsync()
+    {
+        using var host = new Host();
+        await host.Scheduled!.StartAsync();
+        LostAnswers? lost = null;
+        using var device = new Device(host, commands: proxy => lost = new LostAnswers(proxy, host));
+        await device.ReadyAsync();
+        TimeSpan[] quick = [TimeSpan.Zero, TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(150)];
+        device.Link.CommandWaits = quick;
+        device.Link.CreateWaits = quick;
+        var item = await device.Sends.ScheduleAsync(Chat, Words, Start.AddHours(1));
+        await Until(() => device.Sends.Find(item.Id) is not null, "the row");
+
+        // Refused by the service: its words, and nothing changed.
+        lost!.Next = _ => throw new BackendException(BackendFailure.RateLimited, Sentence.Of(ServiceWords));
+        var refused = await Assert.ThrowsAsync<InvalidOperationException>(() => device.Sends.CancelAsync(item.Id));
+        Check(refused.Message == ServiceWords, "a cancel the journal says was refused read as " + refused.Message);
+        // Refused in words not written to be shown: the link's own.
+        lost.Next = _ => throw new ProtocolException(new ProtocolError(ProtocolErrorCodes.InvalidRequest, $"synthetic words not to show"));
+        refused = await Assert.ThrowsAsync<InvalidOperationException>(() => device.Sends.SendNowAsync(item.Id));
+        Check(refused.Message == ScheduledServerLink.RefusedSentence, "a send now the journal says was refused read as " + refused.Message);
+        Check((await host.RowsAsync()).Single() is { State: ScheduledSendState.Waiting } && device.Sends.Find(item.Id) is not null, "a refused command changed the message");
+        // A refused create: the box keeps the words, and no stand-in is drawn.
+        lost.Next = _ => throw new BackendException(BackendFailure.RateLimited, Sentence.Of(ServiceWords));
+        refused = await Assert.ThrowsAsync<InvalidOperationException>(() => device.Sends.ScheduleAsync(Chat, "synthetic refused words", Start.AddHours(2)));
+        Check(refused.Message == ServiceWords && device.Sends.All.Count == 1 && (await host.RowsAsync()).Length == 1, "a refused create left a stand-in or a row: " + refused.Message);
+
+        // Still running when first asked: waited on, and the answer is the one the journal kept.
+        var rev = (await host.RowAsync(item.Id)).Rev;
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lost.Next = async _ => { await gate.Task; return JsonSerializer.SerializeToUtf8Bytes(new ScheduledAnswer(ScheduledStatuses.Conflict), ProtocolJson.Options); };
+        var waited = device.Link.CancelAsync(item.Id, rev);
+        // Fixed: let go before the second ask, after the first one has found it running.
+        await Task.Delay(50);
+        gate.SetResult();
+        Check((await Within(waited)).Status == ScheduledCommandStatus.Conflict, "a command still running was not waited on");
+        // Still running at the last ask: unknown, in the link's words.
+        var stuck = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lost.Next = async _ => { await stuck.Task; return JsonSerializer.SerializeToUtf8Bytes(new ScheduledAnswer(ScheduledStatuses.Done, item.Id), ProtocolJson.Options); };
+        var unknown = await Assert.ThrowsAsync<ScheduledAnswerLostException>(() => device.Link.CancelAsync(item.Id, rev));
+        Check(unknown.Message == ScheduledServerLink.UnknownSentence, unknown.Message);
+        stuck.SetResult();
+        Check(host.Provider.Sends == 0 && device.Sender.Sends == 0 && (await host.RowsAsync()).Length == 1, "a lost command made or sent something");
+        Console.WriteLine("PASS Scheduled sends: a command whose answer was lost is settled as a send is, failed in the server's words, a running one waited on, unknown only when the journal can't say");
     }
 
     // ---- No server heard yet ----

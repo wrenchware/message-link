@@ -29,6 +29,13 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
     public const string OfflineSentence = "Message Link isn't connected to its server, so nothing can be scheduled or changed right now. Try again once it is.";
     public const string UnsupportedSentence = "This server can't send scheduled messages.";
     public const string UnknownSentence = "The connection to the server was lost before it answered. The message may or may not have been changed; check the conversation.";
+    /// <summary>A refusal that came without words written to be shown.</summary>
+    public const string RefusedSentence = "The server could not do that.";
+
+    /// <summary>When a command whose answer was lost asks the server's journal: at once, then 2 and 5 seconds apart; a
+    /// create at once, then 2, 5 and 15 seconds apart, as Android's Send later asks.</summary>
+    internal IReadOnlyList<TimeSpan> CommandWaits { get; set; } = [TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5)];
+    internal IReadOnlyList<TimeSpan> CreateWaits { get; set; } = [TimeSpan.Zero, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(15)];
 
     private readonly ReplicatedStateStore replica;
     private readonly ProtocolClient client;
@@ -230,7 +237,22 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         try { return (await call().ConfigureAwait(false), false); }
         catch (SendException unknown) when (unknown.OutcomeUnknown)
         {
-            if (await SettledAsync(clientOpId, cancellationToken).ConfigureAwait(false) is { } settled) return (settled, true);
+            // The same rule as a lost send's (OperationSettlement): done, failed in the server's words, or unknown only when
+            // the journal can't say; a command still running is waited on.
+            var said = await OperationSettlement.SettleAsync(clientOpId, client.OperationStatusAsync, createdId is null ? CommandWaits : CreateWaits, cancellationToken)
+                .ConfigureAwait(false);
+            switch (said?.Verdict)
+            {
+                case OperationVerdict.Done when said.ResultAs<ScheduledAnswer>() is { } answer:
+                    return (answer, true);
+                // Done with no answer kept: a create is drawn only from its row, so it waits for the replica as an unknown one
+                // does; any other command took.
+                case OperationVerdict.Done when createdId is null:
+                    return (new ScheduledAnswer(ScheduledStatuses.Done), true);
+                case OperationVerdict.Failed:
+                    log?.Invoke("scheduled command outcome=refused journaled=1");
+                    throw new InvalidOperationException(said.Reason is { Length: > 0 and <= 300 } reason ? reason : RefusedSentence);
+            }
             log?.Invoke("scheduled command outcome=unknown");
             throw createdId is null ? new ScheduledAnswerLostException(UnknownSentence) : new ScheduledOutcomeUnknownException(UnknownSentence, clientOpId, createdId);
         }
@@ -248,20 +270,6 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
         }
     }
 
-    // What the server's journal holds for the operation: a finished command's own answer, or nothing certain. Asked
-    // once, and not at all without a connection.
-    private async Task<ScheduledAnswer?> SettledAsync(string clientOpId, CancellationToken cancellationToken)
-    {
-        try
-        {
-            var status = await client.OperationStatusAsync(clientOpId, cancellationToken).ConfigureAwait(false);
-            if (status is { State: OpState.Done, Result: { } result })
-                return JsonSerializer.Deserialize<ScheduledAnswer>(result.GetRawText(), ProtocolJson.Options);
-        }
-        catch (Exception failure) when (failure is not OperationCanceledException) { /* not reachable now: unknown, and the replica will say */ }
-        return null;
-    }
-
     private static ScheduledCommandResult Result(ScheduledAnswer answer, Func<string, ScheduledSend?> item)
     {
         switch (answer.Status)
@@ -275,7 +283,7 @@ internal sealed class ScheduledServerLink : IScheduledServer, IDisposable
             // The server's sentence is authored to be shown (the engine's own); a word this build does not know says
             // nothing certain.
             case ScheduledStatuses.Refused:
-                throw new InvalidOperationException(answer.Message?.Text is { Length: > 0 and <= 300 } message ? message : "The server could not do that.");
+                throw new InvalidOperationException(answer.Message?.Text is { Length: > 0 and <= 300 } message ? message : RefusedSentence);
             default: throw new ScheduledAnswerLostException(UnknownSentence);
         }
     }

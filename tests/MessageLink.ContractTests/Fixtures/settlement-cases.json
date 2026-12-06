@@ -1,0 +1,227 @@
+{
+  "about": "How the server's journal (ops.status) settles an operation whose answer was lost: the window's OperationSettlement and the phone's Journal.kt give these verdicts, written by the harness's SettlementCasesChecks and read by the phone's SettlementCasesTest. state: the journal's (unknown: it has no entry). verdict: done (it happened), failed (it certainly did not; never made again by itself), unknown (it may have; never made again) or waits (asked again on the caller's schedule, unknown after the last).",
+  "cases": [
+    {
+      "name": "done, with the answer it kept",
+      "state": "done",
+      "verdict": "done",
+      "error": null,
+      "result": true
+    },
+    {
+      "name": "done, with no answer kept",
+      "state": "done",
+      "verdict": "done",
+      "error": null,
+      "result": false
+    },
+    {
+      "name": "still running",
+      "state": "running",
+      "verdict": "waits",
+      "error": null,
+      "result": false
+    },
+    {
+      "name": "never heard of, or forgotten",
+      "state": "unknown",
+      "verdict": "unknown",
+      "error": null,
+      "result": false
+    },
+    {
+      "name": "failed with no error",
+      "state": "failed",
+      "verdict": "unknown",
+      "error": null,
+      "result": false
+    },
+    {
+      "name": "the service refused it",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "send_failed",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the service is limiting changes",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "rate_limited",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the service couldn't be reached",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "unavailable",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the server stopped before it asked the service",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "cancelled",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the request was not valid",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "invalid_request",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the account refused it",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "account_failed",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the service can't do it",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "not_supported",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "a first message is needed",
+      "state": "failed",
+      "verdict": "failed",
+      "error": {
+        "code": "first_message_required",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "the server says it may have happened",
+      "state": "failed",
+      "verdict": "unknown",
+      "error": {
+        "code": "outcome_unknown",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "a refusal that says it may have happened",
+      "state": "failed",
+      "verdict": "unknown",
+      "error": {
+        "code": "send_failed",
+        "done": false,
+        "outcomeUnknown": true
+      },
+      "result": false
+    },
+    {
+      "name": "the server's own failure",
+      "state": "failed",
+      "verdict": "unknown",
+      "error": {
+        "code": "internal",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "a code this build doesn't know",
+      "state": "failed",
+      "verdict": "unknown",
+      "error": {
+        "code": "some_new_code",
+        "done": false,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "sent, and only what followed failed",
+      "state": "failed",
+      "verdict": "done",
+      "error": {
+        "code": "send_failed",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "done, though the server's own failure followed",
+      "state": "failed",
+      "verdict": "done",
+      "error": {
+        "code": "internal",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "done, though a service failure followed",
+      "state": "failed",
+      "verdict": "done",
+      "error": {
+        "code": "rate_limited",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "done, whatever the code",
+      "state": "failed",
+      "verdict": "done",
+      "error": {
+        "code": "some_new_code",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "result": false
+    },
+    {
+      "name": "done, though it says it may have happened",
+      "state": "failed",
+      "verdict": "done",
+      "error": {
+        "code": "outcome_unknown",
+        "done": true,
+        "outcomeUnknown": false
+      },
+      "result": false
+    }
+  ]
+}

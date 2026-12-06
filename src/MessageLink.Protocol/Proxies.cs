@@ -514,10 +514,10 @@ public sealed class StateImportProxy(ProtocolClient client) : IStateImport
 
 /// <summary>
 /// The server's scheduled sends, over the wire (<c>scheduled.*</c>). Each is a journaled mutation under the caller's
-/// own operation id, never retried (<see cref="ProtocolClient.MutateAsync{TParams, TResult}"/>): one whose connection
-/// ended before its answer is an unknown-outcome <see cref="SendException"/> carrying that id, which the caller settles
-/// with <see cref="ProtocolClient.OperationStatusAsync"/> and then its replica, and never by asking again. With no
-/// connection a command fails at once as a send does (unavailable), so none queues.
+/// own operation id, never retried: one whose connection ended before its answer is an unknown-outcome
+/// <see cref="SendException"/> carrying that id, which the caller settles with <see cref="OperationSettlement"/> and then
+/// its replica, and never by asking again; the four commands are left out of the client's reconcile pass, so they are
+/// asked about once. With no connection a command fails at once as a send does (unavailable), so none queues.
 /// </summary>
 public sealed class ScheduledProxy(ProtocolClient client) : IScheduledCommands
 {
@@ -526,13 +526,13 @@ public sealed class ScheduledProxy(ProtocolClient client) : IScheduledCommands
     public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) =>
         request.Files is { Count: > 0 } && client.Version is { } version && version < ProtocolVersion.ScheduledFiles
             ? Task.FromResult(new ScheduledAnswer(ScheduledStatuses.Refused, Message: $"Update the server to schedule photos and files."))
-            : client.MutateAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
+            : client.MutateSettledByCallerAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate, request, cancellationToken);
     public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
-        client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, request, cancellationToken);
+        client.MutateSettledByCallerAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledEdit, request, cancellationToken);
     public Task<ScheduledAnswer> CancelAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
-        client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledCancel, request, cancellationToken);
+        client.MutateSettledByCallerAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledCancel, request, cancellationToken);
     public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) =>
-        client.MutateAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledSendNow, request, cancellationToken);
+        client.MutateSettledByCallerAsync<ScheduledCommandParams, ScheduledAnswer>(ProtocolMethods.ScheduledSendNow, request, cancellationToken);
     public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) =>
         client.MutateAsync<RefusedDismissParams, Done>(ProtocolMethods.RefusedDismiss, request, cancellationToken);
 }

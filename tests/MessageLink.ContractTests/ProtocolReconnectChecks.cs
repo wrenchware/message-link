@@ -19,6 +19,7 @@ internal static class ProtocolReconnectChecks
         await MidSendAsync();
         await RestartedHostAsync();
         await RunningAsync();
+        await ScheduledLeftToTheirLinkAsync();
         await RememberedBoundAsync();
         await ClassificationAsync();
         await EventsResumeAsync();
@@ -72,6 +73,8 @@ internal static class ProtocolReconnectChecks
         public List<string> Lines { get; } = [];
         public List<string> Requests { get; } = [];
         public volatile bool Down;
+        /// <summary>The schedule each new connection serves; none, as a server that keeps none.</summary>
+        public IScheduledCommands? Scheduled { get; set; }
         private int connections;
         private IFrameChannel? current;
 
@@ -91,7 +94,7 @@ internal static class ProtocolReconnectChecks
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
             var (client, server) = ProtocolRig.CreatePair();
-            var services = All(Fake) with { Events = Log, Sender = new PlainReceipts(Fake) };
+            var services = All(Fake) with { Events = Log, Sender = new PlainReceipts(Fake), Scheduled = Scheduled };
             _ = new ProtocolDispatcher(server, services, "9.9.9", log: line => { lock (Lines) Lines.Add(line); }, journal: Journal).Start();
             Interlocked.Increment(ref connections);
             current = new Recording(client, Requests);
@@ -303,6 +306,45 @@ internal static class ProtocolReconnectChecks
             gate.SetResult();
         }
         Console.WriteLine("PASS An operation the host still runs when asked is asked about again, answered done when it ends, and left unknown after the last look");
+    }
+
+    // A schedule whose cancel stops at the gate, then answers done.
+    private sealed class HeldSchedule(TaskCompletionSource entered, TaskCompletionSource gate) : IScheduledCommands
+    {
+        public Task<ScheduledAnswer> CreateAsync(ScheduledCreateParams request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<ScheduledAnswer> EditAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public async Task<ScheduledAnswer> CancelAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default)
+        {
+            entered.TrySetResult();
+            await gate.Task;
+            return new ScheduledAnswer(ScheduledStatuses.Done, request.Id);
+        }
+        public Task<ScheduledAnswer> SendNowAsync(ScheduledCommandParams request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task<Done> DismissAsync(RefusedDismissParams request, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    }
+
+    // A Send later command whose answer was lost is asked about by its link alone (ScheduledServerLink): the reconcile pass
+    // that asks about a lost send does not ask about it too.
+    private static async Task ScheduledLeftToTheirLinkAsync()
+    {
+        using var host = new Host();
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        host.Scheduled = new HeldSchedule(entered, gate);
+        using var client = host.NewClient();
+        var outcomes = new Collected(client);
+        await Within(client.ConnectAsync());
+        var cancel = Catch(() => new ScheduledProxy(client).CancelAsync(new ScheduledCommandParams(ProtocolClient.NewOperationId(), "s1", 1)));
+        await Within(entered.Task);
+        host.Sever();
+        Check(await cancel is SendException { OutcomeUnknown: true }, "a cancel whose connection went is not an unknown one");
+        // A send an earlier run left unknown, asked about on the same connection.
+        var send = ProtocolClient.NewOperationId();
+        client.Reconcile([send]);
+        gate.SetResult();
+        await Until(() => outcomes.Count == 1 && host.Logged("^ops reconcile asked=1 done=0 failed=0 unknown=1$"), "the earlier send being asked about");
+        Check(outcomes.Of(send).Verdict == OperationVerdict.Unknown && host.Count(ProtocolMethods.OpsStatus) == 1, "the reconcile pass asked about the scheduled cancel too");
+        Console.WriteLine("PASS A Send later command whose answer was lost is left to its link: the reconcile pass asks only about the sends");
     }
 
     private static async Task RememberedBoundAsync()

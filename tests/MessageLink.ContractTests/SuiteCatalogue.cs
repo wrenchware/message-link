@@ -305,6 +305,7 @@ internal static class SuiteCatalogue
         Of(AttachmentSendChecks.RunAsync, 0.1),
         Of(SendPlanChecks.Run, 0.1),
         Of(SendCasesChecks.RunAsync, 0.7),
+        Of(SettlementCasesChecks.RunAsync, 0.1),
         Of(ConversationWindowRestoreChecks.RunAsync, 0.1),
         Of(LocalDataHygieneChecks.RunAsync, 0.2),
         Of(MessengerHistorySearchChecks.RunAsync, 5.1),

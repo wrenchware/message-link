@@ -195,7 +195,7 @@ class ComposerSession(
 
     /** A reply to [message], through the conversation it came in on; the words of why not when that conversation takes no message now. */
     fun answer(message: Message): String? {
-        val preview = com.wrenchware.messages.ui.common.previewOf(message.copy(outgoing = false, sender = null), group = false)
+        val preview = com.wrenchware.messages.ui.common.messageWords(message)
         val chosen = DraftReply(message.id, preview, message.chatId)
         val member = latest()?.let { memberOf(chosen, it) }
         member?.blocked?.let { return it }

@@ -95,6 +95,9 @@ fun memberOf(chat: ChatSummary): Member? {
 /** A stable colour for a person without a picture, from their id: the PC's palette has eight. */
 fun tintOf(id: String): Int = Math.floorMod(id.hashCode(), 8)
 
+/** Everyone's name in a conversation, the account's own among them (Chat.memberNames). */
+fun memberNamesOf(chat: ChatSummary): List<String> = chat.participants.map { it.displayName }
+
 /** The people of a conversation, without the account's own. */
 fun peopleOf(chat: ChatSummary): List<Person> {
     val others = chat.participants.filter { it.isSelf != true && it.id != chat.accountId }

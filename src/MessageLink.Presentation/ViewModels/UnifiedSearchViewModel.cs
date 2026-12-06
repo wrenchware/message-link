@@ -49,7 +49,7 @@ public sealed class UnifiedSearchViewModel(ISearchBackend searches, IContactBack
             {
                 var page = await searches.SearchAsync(new(text, SearchKind.Conversations), cancellationToken: token);
                 var rows = page.Items.Where(hit => hit.Message is null).Take(ConversationLimit).Select(hit => new UnifiedSearchRow(hit.Chat.Title,
-                    new ChatItemViewModel(hit.Chat).Preview, hit) { Time = ChatItemViewModel.RelativeTime(hit.Chat.LastActivity, now), Query = text }).ToList();
+                    RowSummary.Of(hit.Chat).Words, hit) { Time = ChatItemViewModel.RelativeTime(hit.Chat.LastActivity, now), Query = text }).ToList();
                 if (rows.Count > 0) rows.Insert(0, Header("Conversations"));
                 return rows;
             }

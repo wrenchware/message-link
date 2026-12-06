@@ -149,7 +149,7 @@ import com.wrenchware.messages.ui.common.decodePicture
 import com.wrenchware.messages.ui.common.ChipPictures
 import com.wrenchware.messages.ui.common.CHIP_PICTURE_SIDE
 import com.wrenchware.messages.ui.common.sizeWords
-import com.wrenchware.messages.ui.common.previewOf
+import com.wrenchware.messages.ui.common.messageWords
 import com.wrenchware.messages.ui.theme.BubbleColours
 import com.wrenchware.messages.ui.theme.Grid
 import com.wrenchware.messages.ui.theme.LocalDark
@@ -723,7 +723,7 @@ private fun ReplyBar(reply: DraftReply, loaded: Message?, group: Boolean, onCanc
                 color = MaterialTheme.colorScheme.primary,
             )
             Text(
-                message?.let { previewOf(it.copy(outgoing = false, sender = null), group) } ?: DraftRows.shownPreview(reply.preview),
+                message?.let { messageWords(it) } ?: DraftRows.shownPreview(reply.preview),
                 style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

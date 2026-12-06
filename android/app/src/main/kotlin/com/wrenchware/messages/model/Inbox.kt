@@ -248,6 +248,8 @@ data class Chat(
     val draftReply: DraftReply? = null,
     val typing: Person? = null,
     val messages: List<Message>,
+    /** Everyone's name in a group, this account's among them, as the service gives them: a sender who shares a first name with any is named in full (RowSummary). */
+    val memberNames: List<String> = emptyList(),
     val spam: Boolean = false,
     /** Where it sits among the pinned conversations, as the person ordered them; lower first. */
     val pinRank: Int = Int.MAX_VALUE,
@@ -308,11 +310,15 @@ data class Chat(
      * time, which neither moves (inbox-order-cases.json).
      */
     val activity: Instant? get() = newest?.at
-    /** The time of the row's last message, the one its preview shows, on this phone's clock; now with nothing in it yet. */
-    val lastTime: LocalDateTime get() = messages.lastOrNull { it.scheduledFor == null }?.time ?: LocalDateTime.now()
-    // The newest by its instant, whatever order [messages] holds them in: this phone's sends follow the server's messages, so a Not sent row stays after
-    // a reply that came later. Worked out once for each Chat, as the list reads it at every comparison.
-    private val newest: Message? by lazy(LazyThreadSafetyMode.PUBLICATION) { messages.asSequence().filter { it.scheduledFor == null && it.notSent == null }.maxByOrNull { it.at } }
+    /**
+     * The newest message by its instant, whatever order [messages] holds them in: this phone's sends follow the server's messages, so a Not sent row stays
+     * after a reply that came later. Of two at the same instant, the later in [messages], which the thread orders by the service's own order after the time.
+     * One kept for later and a send that did not go never count. It places the row ([activity]) and gives its line and time (RowSummary). Worked out once
+     * for each Chat, as the list reads it at every comparison.
+     */
+    val newest: Message? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        messages.fold(null as Message?) { best, it -> if (it.scheduledFor == null && it.notSent == null && (best == null || !it.at.isBefore(best.at))) it else best }
+    }
     val services get() = members.map { it.service }.distinct()
     /** The member a message goes through when nothing else says: a merge's [route], else its first (one conversation's only) member. A merge's may be only
      * a guess while [routeWait]: it orders call buttons and the like, but a send goes by [sendRoute]. */

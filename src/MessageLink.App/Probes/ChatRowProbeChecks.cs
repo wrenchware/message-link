@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using MessageLink.App.Views;
+using MessageLink.Presentation.Services;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -79,32 +80,35 @@ internal static class ChatRowProbeChecks
     {
         var surface = new StackPanel { Width = 340, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top };
         var row = new object();
-        var line = new ChatRowPreviewLine { DataContext = row, Preview = Message };
+        var line = new ChatRowPreviewLine { DataContext = row, Line = Said(Message) };
         surface.Children.Add(line);
         root.Children.Clear(); root.Children.Add(surface);
         await Task.Delay(150); root.UpdateLayout();
         var leaving = (TextBlock)line.FindName("LeavingLine");
         var animated = Views.Motion.Enabled;
-        line.Preview = "Running late";
+        line.Line = Said("Running late");
         Check(!animated || leaving.Visibility == Visibility.Visible && leaving.Text == Message, "A new message did not leave the old words fading over it.");
         await Task.Delay(400);
         Check(leaving.Visibility == Visibility.Collapsed, "The old words stayed after the fade.");
-        line.TypingText = "typing…";
+        line.Covered = line.Line;
+        line.Line = new(RowSummary.Kind.Typing, "typing…", null);
         Check(!animated || leaving.Visibility == Visibility.Visible && leaving.Text == "Running late", "Typing did not fade in over the message.");
-        line.TypingText = "";
+        line.Line = line.Covered;
         await Task.Delay(400);
-        line.DraftPreview = "Draft words";
+        line.Line = new(RowSummary.Kind.Draft, "Draft words", null);
         await Task.Delay(400);
-        line.DraftPreview = "Draft words, longer";
+        line.Line = new(RowSummary.Kind.Draft, "Draft words, longer", null);
         Check(leaving.Visibility == Visibility.Collapsed, "A draft's keystroke faded the line.");
-        line.DraftPreview = null;
+        line.Line = Said("Running late");
         await Task.Delay(400);
         line.DataContext = new object();
-        line.Preview = "Another conversation";
+        line.Line = Said("Another conversation");
         Check(leaving.Visibility == Visibility.Collapsed, "A recycled row faded in another conversation's words.");
         root.Children.Clear();
         report.AppendLine($"PASS a row's line cross-fades only when the same row's line changes (animations {(animated ? "on" : "off")})");
     }
+
+    private static RowSummary.Line Said(string words) => new(RowSummary.Kind.Message, words, null);
 
     // The row template's frame around the second line (MainWindow.xaml): padding, avatar column, name line, spacing.
     private static (Grid Root, StackPanel Lines) Frame(StackPanel surface)
@@ -128,7 +132,8 @@ internal static class ChatRowProbeChecks
     private static Row Add(StackPanel surface, string preview, string? draft, string typing, bool unread)
     {
         var (grid, lines) = Frame(surface);
-        var line = new ChatRowPreviewLine { Preview = preview, DraftPreview = draft, TypingText = typing, IsUnread = unread };
+        RowSummary.Line covered = draft is null ? Said(preview) : new(RowSummary.Kind.Draft, draft, null);
+        var line = new ChatRowPreviewLine { Line = typing.Length > 0 ? new(RowSummary.Kind.Typing, typing, null) : covered, Covered = covered, IsUnread = unread };
         lines.Children.Add(line);
         var visible = (TextBlock)line.FindName(typing.Length > 0 ? "TypingLine" : "PreviewText");
         return new(grid, lines, line, visible);

@@ -1199,8 +1199,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private void UpdateItem(ChatItemViewModel item, ChatSummary chat)
     {
         if (TypingFor(chat) is null) { item.Update(chat); return; }
-        var (time, preview) = (item.Chat.LastActivity, item.Preview);
+        // The line its last message gives, typing and any draft aside.
+        var was = RowSummary.Of(item.Chat);
         item.Update(chat);
-        if (item.Chat.LastActivity != time || item.Preview != preview) RowActivity?.Invoke(this, chat.Id);
+        if (RowSummary.Of(item.Chat) != was) RowActivity?.Invoke(this, chat.Id);
     }
 }

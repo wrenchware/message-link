@@ -21,7 +21,7 @@
          12 px line, so the row never changes height. No column spacing: the label's own margin is the gap, and it
          collapses with the label, so a row with no draft keeps the preview in the same place. Typing covers the
          line rather than replacing it (the preview only turns transparent), so nothing is measured again either way. -->
-    <Grid x:Name="Line">
+    <Grid x:Name="Frame">
         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
         <TextBlock x:Name="DraftLabel" Text="Draft:" FontSize="12" Margin="0,0,4,0" MaxLines="1" Visibility="Collapsed"
                    Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" AutomationProperties.AccessibilityView="Raw"/>

@@ -36,7 +36,6 @@ import com.wrenchware.messages.model.Member
 import com.wrenchware.messages.model.Person
 import com.wrenchware.messages.model.SavedItem
 import com.wrenchware.messages.ui.common.ChatAvatar
-import com.wrenchware.messages.ui.common.previewOf
 import com.wrenchware.messages.ui.common.relativeTime
 import com.wrenchware.messages.ui.theme.Grid
 
@@ -96,7 +95,7 @@ private fun SavedRow(store: InboxStore, item: SavedItem, onOpen: () -> Unit, onU
                 Text(relativeTime(item.message.time, com.wrenchware.messages.ui.common.LocalMinute.current), style = MaterialTheme.typography.labelMedium, color = colours.onSurfaceVariant, maxLines = 1)
             }
             Text(
-                previewOf(item.message, group = chat.group),
+                com.wrenchware.messages.live.RowSummary.words(item.message, chat.group, members = emptyList()),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colours.onSurfaceVariant,
                 maxLines = 3,

@@ -33,7 +33,7 @@ import com.wrenchware.messages.push.ActionLines
 import com.wrenchware.messages.push.NotificationActions
 import com.wrenchware.messages.push.Notifications
 import com.wrenchware.messages.push.keptFaceOf
-import com.wrenchware.messages.ui.common.previewOf
+import com.wrenchware.messages.ui.common.messageWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -117,7 +117,7 @@ private class ConversationsScreen(context: CarContext) : Screen(context) {
             val name = shaped?.sender?.name ?: chat.title
             CarMessage.Builder()
                 .setSender(if (message.isOutgoing) self else Person.Builder().setName(name).setKey(chat.id + "\n" + name).build())
-                .setBody(CarText.create(shaped?.let { previewOf(it.copy(outgoing = false), group = false) } ?: message.text.orEmpty()))
+                .setBody(CarText.create(shaped?.let { messageWords(it) } ?: message.text.orEmpty()))
                 .setReceivedTimeEpochMillis(message.timestamp.toEpochMilli())
                 .setRead(message.isOutgoing || !conversation.unread)
                 .build()

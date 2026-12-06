@@ -1,3 +1,4 @@
+using MessageLink.Presentation.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 
@@ -7,24 +8,23 @@ namespace MessageLink.App.Views;
 // pass (Show), so the draft label, the preview and the typing line never disagree for a frame.
 public sealed partial class ChatRowPreviewLine : UserControl
 {
-    public static readonly DependencyProperty PreviewProperty = Register(nameof(Preview), typeof(string), "");
-    public static readonly DependencyProperty DraftPreviewProperty = Register(nameof(DraftPreview), typeof(string), null);
-    public static readonly DependencyProperty TypingTextProperty = Register(nameof(TypingText), typeof(string), "");
+    public static readonly DependencyProperty LineProperty = Register(nameof(Line), typeof(object), null);
+    public static readonly DependencyProperty CoveredProperty = Register(nameof(Covered), typeof(object), null);
     public static readonly DependencyProperty IsUnreadProperty = Register(nameof(IsUnread), typeof(bool), false);
 
-    /// <summary>The last message.</summary>
-    public string Preview { get => (string)GetValue(PreviewProperty); set => SetValue(PreviewProperty, value); }
-    /// <summary>The unsent text, shown after "Draft:" in place of the preview; null when there is none to show.</summary>
-    public string? DraftPreview { get => (string?)GetValue(DraftPreviewProperty); set => SetValue(DraftPreviewProperty, value); }
-    /// <summary>Who is typing, shown in place of the whole line; empty when nobody is.</summary>
-    public string TypingText { get => (string)GetValue(TypingTextProperty); set => SetValue(TypingTextProperty, value); }
+    private static readonly RowSummary.Line Nothing = new(RowSummary.Kind.Message, "", null);
+
+    /// <summary>What the line shows (RowSummary): the last message, "Draft:" and the unsent text, or who is typing over the whole line.</summary>
+    public RowSummary.Line? Line { get => (RowSummary.Line?)GetValue(LineProperty); set => SetValue(LineProperty, value); }
+    /// <summary>While someone types, the line their typing covers. It keeps its place undrawn, so nothing is measured again.</summary>
+    public RowSummary.Line? Covered { get => (RowSummary.Line?)GetValue(CoveredProperty); set => SetValue(CoveredProperty, value); }
     /// <summary>Brighter while the conversation has something unread.</summary>
     public bool IsUnread { get => (bool)GetValue(IsUnreadProperty); set => SetValue(IsUnreadProperty, value); }
 
     public ChatRowPreviewLine()
     {
         InitializeComponent();
-        Motion.ClipToBounds(Line);
+        Motion.ClipToBounds(Frame);
         Show();
     }
 
@@ -40,15 +40,17 @@ public sealed partial class ChatRowPreviewLine : UserControl
 
     private void Show()
     {
-        var draft = DraftPreview is { Length: > 0 } text ? text : null;
-        var typing = TypingText is { Length: > 0 } words ? words : null;
-        var key = typing is not null ? "typing" : draft is not null ? "draft" : "message\n" + Preview;
+        var line = Line ?? Nothing;
+        var typing = line.Kind == RowSummary.Kind.Typing ? line.Words : null;
+        var beneath = typing is null ? line : Covered ?? Nothing;
+        var draft = beneath.Kind == RowSummary.Kind.Draft ? beneath.Words : null;
+        var key = line.Kind switch { RowSummary.Kind.Typing => "typing", RowSummary.Kind.Draft => "draft", _ => "message\n" + line.Words };
         var changing = IsLoaded && shownKey is not null && key != shownKey && ReferenceEquals(DataContext, shownFor);
         if (changing) Leave();
         shownFor = DataContext;
         shownKey = key;
         DraftLabel.Visibility = draft is null ? Visibility.Collapsed : Visibility.Visible;
-        PreviewText.Text = draft ?? Preview ?? "";
+        PreviewText.Text = beneath.Words;
         // Unread is bright, like the name and time, and SemiBold where they are Bold.
         PreviewText.Style = (Style)Resources[IsUnread ? "PreviewUnread" : "PreviewRead"];
         // Typing covers the line: the preview keeps its place and its measure, and only stops being drawn.

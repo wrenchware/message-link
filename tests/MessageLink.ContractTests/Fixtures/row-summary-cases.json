@@ -1,0 +1,173 @@
+{
+  "about": "What a conversation row's second line says, and which message its time comes from. Held by the PC's RowSummary (RowSummaryChecks) and the phone's (RowSummaryTest), so the two never word a row differently. Someone typing comes before a draft, and a draft before the newest message. The newest message is the newest by time, whatever order the list holds them in; a send that did not go and a message kept to send later never count, as the PC's history never holds them (they are the server's outbox). A case's group says whether the conversation is a group, members the names of its members (self is this account's own among them), typing that the other person is typing (a group's typing words are each client's own and not here), draft the unsent words. A message's sender is who wrote it, hermes that it is a Hermes reply (Markdown), notSent a send that did not go, scheduled one kept to send later. expect gives the line's kind (typing, draft or message), its words, and time, the id of the message whose time the row shows, or null when it has none.",
+  "cases": [
+    {
+      "name": "a message from the other person",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "message", "words": "See you soon", "time": "a" }
+    },
+    {
+      "name": "a message sent from here",
+      "messages": [
+        { "id": "a", "text": "On my way", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "message", "words": "You: On my way", "time": "a" }
+    },
+    {
+      "name": "the newest by time, whatever order the list holds them in",
+      "messages": [
+        { "id": "later", "text": "Later one", "at": "2026-12-01T10:05:00Z" },
+        { "id": "earlier", "text": "Earlier one", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "message", "words": "Later one", "time": "later" }
+    },
+    {
+      "name": "someone typing comes before a draft and the message",
+      "typing": true,
+      "draft": "Pick up bread",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "typing", "words": "typing…", "time": "a" }
+    },
+    {
+      "name": "a draft comes before the message",
+      "draft": "Pick up bread",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "draft", "words": "Pick up bread", "time": "a" }
+    },
+    {
+      "name": "a reaction sent from here is reworded",
+      "messages": [
+        { "id": "a", "text": "😂 to \" Unfortunate looking \"", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "message", "words": "You reacted 😂 to “Unfortunate looking”", "time": "a" }
+    },
+    {
+      "name": "a reaction from the other person is reworded",
+      "messages": [
+        { "id": "a", "text": "👍 to “we'll need a resolution”", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "message", "words": "Reacted 👍 to “we'll need a resolution”", "time": "a" }
+    },
+    {
+      "name": "words that only look like a reaction are not reworded",
+      "messages": [
+        { "id": "a", "text": "Meet Bob to \"see\"", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "message", "words": "You: Meet Bob to \"see\"", "time": "a" }
+    },
+    {
+      "name": "a group member's reaction names them",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "messages": [
+        { "id": "a", "text": "👍 to “ok”", "at": "2026-12-01T10:00:00Z", "sender": "Sam Rivera" }
+      ],
+      "expect": { "kind": "message", "words": "Sam reacted 👍 to “ok”", "time": "a" }
+    },
+    {
+      "name": "a group message names its sender by first name",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "sender": "Sam Rivera" }
+      ],
+      "expect": { "kind": "message", "words": "Sam: Thanks!", "time": "a" }
+    },
+    {
+      "name": "two members sharing a first name are named in full",
+      "group": true,
+      "members": ["Alex Moore", "Alex Chen", "Sam Rivera"],
+      "messages": [
+        { "id": "a", "text": "Running late", "at": "2026-12-01T10:00:00Z", "sender": "Alex Moore" }
+      ],
+      "expect": { "kind": "message", "words": "Alex Moore: Running late", "time": "a" }
+    },
+    {
+      "name": "a sender named by a number is named in full",
+      "group": true,
+      "members": ["Sam Rivera"],
+      "messages": [
+        { "id": "a", "text": "Hi all", "at": "2026-12-01T10:00:00Z", "sender": "(202) 555-0147" }
+      ],
+      "expect": { "kind": "message", "words": "(202) 555-0147: Hi all", "time": "a" }
+    },
+    {
+      "name": "a group message from someone unnamed names nobody",
+      "group": true,
+      "members": ["Sam Rivera"],
+      "messages": [
+        { "id": "a", "text": "Hi all", "at": "2026-12-01T10:00:00Z", "sender": " " }
+      ],
+      "expect": { "kind": "message", "words": "Hi all", "time": "a" }
+    },
+    {
+      "name": "a group message sent from here",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "message", "words": "You: Thanks!", "time": "a" }
+    },
+    {
+      "name": "a Hermes reply is read without its Markdown",
+      "messages": [
+        { "id": "a", "text": "**Done.** The build passed.", "at": "2026-12-01T10:00:00Z", "hermes": true }
+      ],
+      "expect": { "kind": "message", "words": "Done. The build passed.", "time": "a" }
+    },
+    {
+      "name": "of two at the same instant, the later in the list",
+      "messages": [
+        { "id": "first", "text": "First", "at": "2026-12-01T10:00:00Z" },
+        { "id": "second", "text": "Second", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "message", "words": "Second", "time": "second" }
+    },
+    {
+      "name": "a member sharing a first name with this account's own is named in full",
+      "group": true,
+      "members": ["Alex Moore", "Alex Chen", "Sam Rivera"],
+      "self": "Alex Moore",
+      "messages": [
+        { "id": "a", "text": "Running late", "at": "2026-12-01T10:00:00Z", "sender": "Alex Chen" }
+      ],
+      "expect": { "kind": "message", "words": "Alex Chen: Running late", "time": "a" }
+    },
+    {
+      "name": "a send that did not go never replaces a newer reply",
+      "messages": [
+        { "id": "reply", "text": "Sure", "at": "2026-12-01T10:05:00Z" },
+        { "id": "failed", "text": "Are you free?", "at": "2026-12-01T10:00:00Z", "outgoing": true, "notSent": true }
+      ],
+      "expect": { "kind": "message", "words": "Sure", "time": "reply" }
+    },
+    {
+      "name": "a send that did not go never counts as the newest",
+      "messages": [
+        { "id": "reply", "text": "Sure", "at": "2026-12-01T10:00:00Z" },
+        { "id": "failed", "text": "Are you free?", "at": "2026-12-01T10:05:00Z", "outgoing": true, "notSent": true }
+      ],
+      "expect": { "kind": "message", "words": "Sure", "time": "reply" }
+    },
+    {
+      "name": "a message kept to send later never counts as the newest",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" },
+        { "id": "later", "text": "Happy birthday!", "at": "2026-12-01T10:05:00Z", "outgoing": true, "scheduled": true }
+      ],
+      "expect": { "kind": "message", "words": "See you soon", "time": "a" }
+    },
+    {
+      "name": "a conversation with nothing in it yet",
+      "messages": [],
+      "expect": { "kind": "message", "words": "", "time": null }
+    }
+  ]
+}

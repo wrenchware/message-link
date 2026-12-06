@@ -28,10 +28,10 @@ internal static class ChatPreviewChecks
         unchanged.Update(reader.Chat with { UnreadCount = 0 });
         Check(notifications.Contains(nameof(ChatItemViewModel.HasUnread)) && !notifications.Contains(string.Empty));
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.Chats.Single().Preview == "visible message" && reader.HistoryReads == 1);
+        Check(model.Chats.Single().Line.Words == "visible message" && reader.HistoryReads == 1);
         Check(!model.IsListLoading && model.StatusIsAdvisory);
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.Chats.Single().Preview == "visible message" && reader.HistoryReads == 1);
+        Check(model.Chats.Single().Line.Words == "visible message" && reader.HistoryReads == 1);
         var time = reader.Chat.LastActivity;
         var pendingRead = model.ApplyPendingRead("c", time);
         Check(pendingRead != 0 && !model.Chats.Single().HasUnread);
@@ -47,7 +47,7 @@ internal static class ChatPreviewChecks
         reader.Chat = reader.Chat with { LastActivity = time.Value.AddSeconds(2), UnreadCount = 1,
             Preview = Reader.Message("mine", false) with { IsOutgoing = true, Timestamp = time.Value.AddSeconds(2) } };
         await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        Check(!model.Chats.Single().HasUnread && model.UnreadChatCount == 0 && model.Chats.Single().Preview == "You: visible message");
+        Check(!model.Chats.Single().HasUnread && model.UnreadChatCount == 0 && model.Chats.Single().Line.Words == "You: visible message");
         reader.Chat = reader.Chat with { LastActivity = time.Value.AddSeconds(3), UnreadCount = 1,
             Preview = Reader.Message("incoming", false) with { Timestamp = time.Value.AddSeconds(3) } };
         await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
@@ -79,7 +79,7 @@ internal static class ChatPreviewChecks
         pendingRow.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ChatItemViewModel.IsLoading) && !pendingRow.IsLoading) finished.TrySetResult(); };
         pendingReader.HistoryPending.SetResult(new Page<ChatMessage>([Reader.Message("visible", false)], false, null, null));
         await Within(finished.Task);
-        Check(!pendingRow.IsLoading && pendingRow.Preview == "visible message");
+        Check(!pendingRow.IsLoading && pendingRow.Line.Words == "visible message");
 
         // A row whose work finishes quickly never swirls: a changed row is read from what the follower holds, and announcing that makes a
         // conversation look permanently busy.
@@ -98,11 +98,11 @@ internal static class ChatPreviewChecks
         var settledReader = new Reader();
         using var settledModel = new ChatListViewModel(settledReader, follower: new NamedRows()) { ProgressDelay = TimeSpan.Zero };
         await settledModel.RefreshCommand.ExecuteAsync(null);
-        Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Preview == "visible message");
+        Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Line.Words == "visible message");
         for (var repeat = 0; repeat < 3; repeat++)
             await settledModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
         // One page read, and the row still says what that page said even though the summary that replaced it did not.
-        Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Preview == "visible message");
+        Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Line.Words == "visible message");
         // A message that genuinely arrives moves the conversation's activity, and that is what asks again.
         settledReader.Chat = settledReader.Chat with { LastActivity = settledReader.Chat.LastActivity!.Value.AddMinutes(1) };
         await settledModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
@@ -206,13 +206,13 @@ internal static class ChatPreviewChecks
     {
         var reader = new Reader(); using var model = new ChatListViewModel(reader, follower: new NamedRows());
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.Chats.Single().Preview == "visible message" && reader.HistoryReads == 1);
+        Check(model.Chats.Single().Line.Words == "visible message" && reader.HistoryReads == 1);
         var row = model.Chats.Single();
         var blanked = false;
-        row.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ChatItemViewModel.Preview) or "" or null && row.Preview.Length == 0) blanked = true; };
+        row.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ChatItemViewModel.Line) or "" or null && row.Line.Words.Length == 0) blanked = true; };
         await model.RefreshCommand.ExecuteAsync(null);
         await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        Check(!blanked && row.Preview == "visible message" && reader.HistoryReads == 1);
+        Check(!blanked && row.Line.Words == "visible message" && reader.HistoryReads == 1);
         // New activity is a new answer: the line is read again for it.
         reader.Chat = reader.Chat with { LastActivity = reader.Chat.LastActivity!.Value.AddSeconds(5) };
         await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);

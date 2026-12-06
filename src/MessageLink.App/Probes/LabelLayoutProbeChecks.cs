@@ -102,7 +102,7 @@ internal static class LabelLayoutProbeChecks
     private static Line Add(StackPanel surface, string text, bool pinned, Label[] labels, Brush? fill)
     {
         var row = new ChatPreviewRow();
-        var preview = new ChatRowPreviewLine { Preview = text };
+        var preview = new ChatRowPreviewLine { Line = new(MessageLink.Presentation.Services.RowSummary.Kind.Message, text, null) };
         row.Children.Add(preview);
         var chips = LabelPills.Layout(pinned, labels);
         var pills = new LabelPill[LabelPills.MaxPills];

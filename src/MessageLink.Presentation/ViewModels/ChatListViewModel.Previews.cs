@@ -81,8 +81,7 @@ public sealed partial class ChatListViewModel
                 if (version != generation) return;
                 var page = await reader.GetMessagesAsync(target.Id, cancellationToken: token);
                 if (version != generation || token.IsCancellationRequested) return;
-                var latest = page.Items.Where(m => !m.IsHidden && !m.IsDeleted &&
-                    (!string.IsNullOrWhiteSpace(m.Text) || m.Attachments.Count > 0)).OrderByDescending(m => m.Timestamp).FirstOrDefault();
+                var latest = RowSummary.Newest(page.Items);
                 var index = loaded.FindIndex(c => c.Id == target.Id);
                 if (index < 0 || loaded[index].LastActivity != target.LastActivity || loaded[index].Preview is { IsHidden: false }) return;
                 // A filled preview cannot move the row — the guard above required its activity to be unchanged — so the

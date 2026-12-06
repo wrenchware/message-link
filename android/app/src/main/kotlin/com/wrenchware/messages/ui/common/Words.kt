@@ -153,8 +153,8 @@ fun dayName(day: LocalDate, today: LocalDate = LocalDate.now()): String = when {
     else -> day.format(monthDayYear)
 }
 
-fun previewOf(message: Message, group: Boolean): String {
-    val text = when (val body = message.body) {
+/** A message's own words, on one line where it is read at a glance: a row (RowSummary adds who wrote it), a quote, a car's screen. */
+fun messageWords(message: Message): String = when (val body = message.body) {
         // A reply Hermes wrote is Markdown: read without its marks, as the PC's list reads it (MessageText.Readable).
         is Body.Text -> if (message.service == Service.Hermes && !message.outgoing && !message.line && !message.deleted)
             com.wrenchware.messages.ui.conversation.HermesMarkdown.plainText(body.text).replace('\n', ' ').ifBlank { body.text } else body.text
@@ -169,24 +169,21 @@ fun previewOf(message: Message, group: Boolean): String {
         is Body.Code -> body.text
         is Body.File -> body.text ?: if (body.deleted) FILE_DELETED else "File: ${body.name}"
     }
-    return when {
-        message.outgoing -> "You: $text"
-        group && message.sender != null -> "${message.sender.name.substringBefore(' ')}: $text"
-        else -> text
-    }
-}
 
-fun Chat.previewLine(): String = messages.lastOrNull { it.scheduledFor == null }?.let { previewOf(it, group) } ?: ""
-
-/** What a row says in the Voicemail and Scheduled views: the latest voicemail, or what is waiting to go and when. */
-fun Chat.previewIn(view: InboxView): String = when (view) {
-    InboxView.Voicemail -> messages.lastOrNull { (it.body as? Body.Call)?.kind == CallKind.Voicemail }?.let { previewOf(it, group) } ?: previewLine()
+/**
+ * What a row's message line says in the Voicemail and Scheduled views: the latest voicemail, or what is waiting to go and when. Null in any other view,
+ * or with nothing of the kind, where the row says its newest message (RowSummary).
+ */
+fun Chat.viewWords(view: InboxView): String? = when (view) {
+    InboxView.Voicemail -> messages.lastOrNull { (it.body as? Body.Call)?.kind == CallKind.Voicemail }
+        ?.let { com.wrenchware.messages.live.RowSummary.words(it, group, memberNames) }
     InboxView.Scheduled -> messages.firstOrNull { it.scheduledFor != null }?.let { kept ->
         // One with no words says its first file ("Photo", "File: notes.txt").
         val shown = kept.scheduledFiles.firstOrNull()?.takeIf { (kept.body as? Body.Text)?.text.isNullOrBlank() } ?: kept
-        "${scheduledWords(kept)}: ${previewOf(shown.copy(outgoing = false), group)}"
-    } ?: previewLine()
-    else -> previewLine()
+        // Read as a reply would be, so a Hermes prompt kept for later shows without its Markdown.
+        "${scheduledWords(kept)}: ${messageWords(shown.copy(outgoing = false))}"
+    }
+    else -> null
 }
 
 fun statusWord(status: Status): String = when (status) {

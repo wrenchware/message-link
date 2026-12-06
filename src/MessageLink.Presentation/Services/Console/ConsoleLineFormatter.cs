@@ -66,7 +66,7 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
     };
 
     /// <summary>
-    /// A message's words as the chat list's preview has them (MessageRow.PreviewText and ChatPreviewText), but
+    /// A message's words as the chat list's preview has them (MessageRow.PreviewText and RowSummary), but
     /// with a text's own newlines kept and nothing cut off: the console wraps rather than shortens.
     /// </summary>
     public static string Words(ChatMessage message)
@@ -78,7 +78,7 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
         var text = MessageText.PlainText(readable).Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Trim();
         if (text.Length == 0) return MessageRow.PreviewText(message);
         // A caption keeps its words; a file deleted under it still says so.
-        var words = ChatPreviewText.Format(false, text);
+        var words = RowSummary.Format(false, text);
         return message.Attachments.Any(AttachmentAvailability.IsDeleted) ? words + " (File deleted)" : words;
     }
 

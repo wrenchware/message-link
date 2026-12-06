@@ -41,10 +41,10 @@ class FacesTest {
             senderId = senderId, senderName = senderName, timestamp = java.time.Instant.EPOCH, text = "David: Whatever", isOutgoing = false)
         val snippet = messageOf(said(""), group)!!
         assertEquals(null, snippet.sender)
-        assertEquals("David: Whatever", com.wrenchware.messages.ui.common.previewOf(snippet, group = true))
-        assertEquals("David", com.wrenchware.messages.ui.common.previewOf(messageOf(said("d"), group)!!, group = true).substringBefore(':'))
+        assertEquals("David: Whatever", RowSummary.words(snippet, group = true, members = emptyList()))
+        assertEquals("David", RowSummary.words(messageOf(said("d"), group)!!, group = true, members = emptyList()).substringBefore(':'))
         // A snippet the server names (Google's previewSender) says who wrote it, as the message itself will once read.
-        assertEquals("David", com.wrenchware.messages.ui.common.previewOf(messageOf(said("", "David"), group)!!, group = true).substringBefore(':'))
+        assertEquals("David", RowSummary.words(messageOf(said("", "David"), group)!!, group = true, members = emptyList()).substringBefore(':'))
         assertEquals("Jeff Sample", messageOf(said(""), group.copy(type = "single", title = "Jeff Sample"))!!.sender?.name)
     }
 

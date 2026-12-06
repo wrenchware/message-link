@@ -226,7 +226,7 @@
                                         <!-- The last message, "Draft:" and the unsent text, or who is typing: one 12 px line in every case (ChatRowPreviewLine). -->
                                         <!-- Pinned and labels follow the preview as tinted pills. See ChatPreviewRow. -->
                                         <views:ChatPreviewRow>
-                                            <views:ChatRowPreviewLine Preview="{x:Bind Preview, Mode=OneWay}" DraftPreview="{x:Bind DraftPreview, Mode=OneWay}" TypingText="{x:Bind TypingText, Mode=OneWay}" IsUnread="{x:Bind HasUnread, Mode=OneWay}"/>
+                                            <views:ChatRowPreviewLine Line="{x:Bind Line, Mode=OneWay}" Covered="{x:Bind Covered, Mode=OneWay}" IsUnread="{x:Bind HasUnread, Mode=OneWay}"/>
                                             <views:LabelPill Tint="True" Chip="{x:Bind FirstPill, Mode=OneWay}" Margin="8,0,0,0" Visibility="Collapsed"/>
                                             <views:LabelPill Tint="True" Chip="{x:Bind SecondPill, Mode=OneWay}" Margin="4,0,0,0" Visibility="Collapsed"/>
                                         </views:ChatPreviewRow>

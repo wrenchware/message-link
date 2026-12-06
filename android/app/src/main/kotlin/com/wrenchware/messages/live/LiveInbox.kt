@@ -2854,7 +2854,7 @@ class LiveInbox(
             val row = same(old, new)
             if (old == null) {
                 // Looked at only when its newest message's conversation is held: the first publishing is every row new.
-                val chatId = row.messages.lastOrNull { it.scheduledFor == null }?.chatId
+                val chatId = row.newest?.chatId
                 if (chatId != null && threadCopy.holds(chatId) && rowSource(row) == HELD) heldRows += row.id else if (heldRows.isNotEmpty()) heldRows -= row.id
             } else {
                 matched++
@@ -2893,12 +2893,12 @@ class LiveInbox(
     }
 
     /**
-     * Where a row's newest message (scheduled ones aside) comes from: the service's summary standing in for it (snippet), a send on its way, a call record,
+     * Where a row's newest message (Chat.newest) comes from: the service's summary standing in for it (snippet), a send on its way, a call record,
      * a conversation held, or the summary's own copy under the message's id (summary). [held]: already known, for the row as published before, whose
      * conversation may have gone since; looked up now otherwise.
      */
     private fun rowSource(chat: Chat, held: Boolean? = null): String {
-        val newest = chat.messages.lastOrNull { it.scheduledFor == null } ?: return "none"
+        val newest = chat.newest ?: return "none"
         val real = newest.sourceId ?: newest.id
         val chatId = newest.chatId
         return when {
@@ -3041,6 +3041,7 @@ class LiveInbox(
             id = chat.id,
             title = chat.title,
             people = if (photo != null && !asGroup) withPhoto(people, photoId, photo) else people,
+            memberNames = memberNamesOf(chat),
             members = listOf(member),
             group = chat.isGroup,
             picture = if (photo != null && asGroup) AvatarRows.faceOf(photoId, photo, picture) else picture,

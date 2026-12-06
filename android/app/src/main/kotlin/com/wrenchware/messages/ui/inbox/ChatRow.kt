@@ -62,7 +62,7 @@ import com.wrenchware.messages.model.Chat
 import com.wrenchware.messages.model.Label
 import com.wrenchware.messages.ui.common.ChatAvatar
 import com.wrenchware.messages.model.InboxView
-import com.wrenchware.messages.ui.common.previewIn
+import com.wrenchware.messages.live.RowSummary
 import com.wrenchware.messages.ui.common.relativeTime
 import com.wrenchware.messages.ui.theme.Grid
 import com.wrenchware.messages.ui.theme.LabelColours
@@ -162,6 +162,8 @@ internal fun timeSlot(): androidx.compose.ui.unit.Dp {
 @Composable
 private fun RowContent(chat: Chat, view: InboxView, ring: androidx.compose.ui.graphics.Color, slot: androidx.compose.ui.unit.Dp) {
     val unread = chat.unread > 0
+    // What the second line says and the time beside it.
+    val line = remember(chat, view) { RowSummary.of(chat, view) }
     val type = MaterialTheme.typography
     val colours = MaterialTheme.colorScheme
     val motion = MaterialTheme.motionScheme
@@ -192,7 +194,8 @@ private fun RowContent(chat: Chat, view: InboxView, ring: androidx.compose.ui.gr
                 // A new time ("2 hr" to "Now") crossfades with the preview below it. It sits at the end of a place as wide as the widest of
                 // the usual times, so the labels and marks before it line up down the list; only a year-old date is wider.
                 AnimatedContent(
-                    targetState = relativeTime(chat.lastTime, com.wrenchware.messages.ui.common.LocalMinute.current),
+                    // A conversation with nothing in it yet (New chat's) says Now.
+                    targetState = relativeTime(line.time ?: java.time.LocalDateTime.now(), com.wrenchware.messages.ui.common.LocalMinute.current),
                     transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
                     contentAlignment = Alignment.CenterEnd,
                     label = "time",
@@ -211,30 +214,29 @@ private fun RowContent(chat: Chat, view: InboxView, ring: androidx.compose.ui.gr
             Spacer(Modifier.height(2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 val accent = colours.primary
-                val preview = when {
-                    // What the one typing is doing instead, where the service says (Hermes: the tool it is using).
-                    chat.typing != null -> PreviewLine("typing", buildAnnotatedString { withStyle(SpanStyle(color = accent)) { append("typing…") } })
-                    chat.draft != null -> PreviewLine("draft", buildAnnotatedString {
+                val preview = when (line.kind) {
+                    RowSummary.Kind.Typing -> PreviewLine("typing", buildAnnotatedString { withStyle(SpanStyle(color = accent)) { append(line.words) } })
+                    RowSummary.Kind.Draft -> PreviewLine("draft", buildAnnotatedString {
                         withStyle(SpanStyle(color = accent, fontWeight = FontWeight.Medium)) { append("Draft: ") }
-                        append(chat.draft)
+                        append(line.words)
                     })
                     // Keyed by its words, not the message's id: a row not opened shows the service's snippet under an id
                     // of its own, and opening the conversation, or the phone letting it go again, swaps in the same words
                     // under another id, which would rise in afresh each time. Not by the view either: a row that stays
                     // through a change of view would rise in afresh with the words it already shows; a view that words it
                     // otherwise (Scheduled) changes the words anyway.
-                    else -> chat.previewIn(view).let { words -> PreviewLine("message $words", buildAnnotatedString { append(words) }) }
+                    RowSummary.Kind.Message -> PreviewLine("message ${line.words}", buildAnnotatedString { append(line.words) })
                 }
                 // Each change of what the line says, or of its newest message or time, goes in the phone's diary as kinds
-                // and lengths only, never the words. The newest sent or received message is taken once, for its id and its
-                // own time: the row's time (lastTime) is "now" for a conversation with none (New chat's, or one holding only
-                // messages kept for later), so each minute's redraw would write a line saying it had moved a minute and
-                // reset since_ms. The view is held beside the words (Shown), though a change of it alone writes nothing.
-                val newest = chat.messages.lastOrNull { it.scheduledFor == null }
-                val shown = when {
-                    chat.typing != null -> RowLines.Shown("typing", null, "", newest?.id, newest?.time)
-                    chat.draft != null -> RowLines.Shown("draft", null, "", newest?.id, newest?.time)
-                    else -> RowLines.Shown("message", view, preview.words.text, newest?.id, newest?.time)
+                // and lengths only, never the words. The message the line's time comes from, by its id and its own time:
+                // the row says "Now" for a conversation with none (New chat's, or one holding only messages kept for later),
+                // so each minute's redraw would write a line saying it had moved a minute and reset since_ms. The view is
+                // held beside the words (Shown), though a change of it alone writes nothing.
+                val newest = line.newest
+                val shown = when (line.kind) {
+                    RowSummary.Kind.Typing -> RowLines.Shown("typing", null, "", newest?.id, newest?.time)
+                    RowSummary.Kind.Draft -> RowLines.Shown("draft", null, "", newest?.id, newest?.time)
+                    RowSummary.Kind.Message -> RowLines.Shown("message", view, line.words, newest?.id, newest?.time)
                 }
                 val shownBefore = remember { arrayOfNulls<RowLines.Shown>(1) }
                 val composedAt = remember { android.os.SystemClock.uptimeMillis() }

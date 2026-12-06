@@ -97,7 +97,7 @@ import com.wrenchware.messages.ui.common.LocalRecordings
 import com.wrenchware.messages.ui.common.MovingPicture
 import com.wrenchware.messages.ui.common.RemotePicture
 import com.wrenchware.messages.ui.common.moves
-import com.wrenchware.messages.ui.common.previewOf
+import com.wrenchware.messages.ui.common.messageWords
 import com.wrenchware.messages.ui.common.sizeWords
 import kotlinx.coroutines.launch
 import com.wrenchware.messages.ui.theme.BubbleColours
@@ -322,7 +322,7 @@ private fun Quote(quoted: Message?, ink: Color, group: Boolean, onQuote: () -> U
             style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = ink.copy(alpha = 0.8f),
         )
         Text(
-            previewOf(quoted.copy(outgoing = false, sender = null), group),
+            messageWords(quoted),
             style = MaterialTheme.typography.bodyMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
             color = ink.copy(alpha = 0.8f),
         )

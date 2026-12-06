@@ -73,10 +73,10 @@ internal static class ListRowChecks
         var b = list.Chats.Single(item => item.Chat.Id == "gm:b");
         var changes = 0;
         b.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(ChatItemViewModel.DraftPreview)) changes++; };
-        Check(firstSeen == "Pick up bread" && b.DraftPreview == "Pick up bread" && b.HasDraftPreview && b.PreviewLine == "Pick up bread");
+        Check(firstSeen == "Pick up bread" && b.DraftPreview == "Pick up bread" && b.Line is { Kind: RowSummary.Kind.Draft, Words: "Pick up bread" });
         Check(b.AccessibleName.Contains(", draft: Pick up bread.", StringComparison.Ordinal));
         var a = list.Chats.Single(item => item.Chat.Id == "gm:a");
-        Check(a.DraftPreview is null && !a.HasDraftPreview && a.PreviewLine == a.Preview && !a.AccessibleName.Contains("draft", StringComparison.Ordinal));
+        Check(a.DraftPreview is null && a.Line.Kind == RowSummary.Kind.Message && !a.AccessibleName.Contains("draft", StringComparison.Ordinal));
         Check(list.Chats.Count(row => row.DraftPreview is not null) == 1);
         f.Page.SetResult();
         await load;
@@ -124,7 +124,7 @@ internal static class ListRowChecks
         Check(main.Text == "Saved for B" && b.DraftPreview is null && !drafts.IsOpen("gm:a"));
         await main.SendCommand.ExecuteAsync(null);
         Check(f.Sender.Sends == 1 && main.Text == "" && drafts.For("gm:b") is null);
-        Check(!bSeen.Contains(nameof(ChatItemViewModel.DraftPreview)) && !bSeen.Contains(nameof(ChatItemViewModel.PreviewLine)) && b.DraftPreview is null);
+        Check(!bSeen.Contains(nameof(ChatItemViewModel.DraftPreview)) && !bSeen.Contains(nameof(ChatItemViewModel.Line)) && b.DraftPreview is null);
 
         // The other composer opening A hides A's line; closing it (as a window does) shows it again.
         await window.SelectAsync("gm:a");
@@ -340,7 +340,7 @@ internal static class ListRowChecks
         var merged = typing.Apply(Update("ms:d", At.AddSeconds(5), "Dana"), At);
         Check(merged == f.Merged);
         list.SetTyping(merged!, typing.Text(merged!));
-        Check(Row(list, f.Merged).TypingText == "typing…" && Row(list, f.Merged).IsTyping && list.TypingRows == 1);
+        Check(Row(list, f.Merged).TypingText == "typing…" && Row(list, f.Merged).Line is { Kind: RowSummary.Kind.Typing, Words: "typing…" } && list.TypingRows == 1);
         // Typing does not change what a screen reader hears for the row.
         Check(!Row(list, f.Merged).AccessibleName.Contains("typing", StringComparison.Ordinal));
         // A service filter lists the merged row itself, never its members as rows of their own, so the words stay
@@ -351,18 +351,18 @@ internal static class ListRowChecks
         list.SelectedFilter = filter;
 
         var a = Row(list, "gm:a");
-        var old = a.Preview;
-        var seen = new List<(string Preview, string Typing)>();
-        a.PropertyChanged += (_, _) => seen.Add((a.PreviewLine, a.TypingText));
+        var old = a.Line.Words;
+        var seen = new List<RowSummary.Line>();
+        a.PropertyChanged += (_, _) => seen.Add(a.Line);
         list.SetTyping("gm:a", typing.Text(typing.Apply(Update("gm:a", At.AddSeconds(5), "Sam"), At)!));
         typing.Apply(Update("gm:a", null), At.AddSeconds(1));
         Check(typing.Text("gm:a") == "typing…" && a.TypingText == "typing…");
         // The reply arrives 0.4 s later, as a realtime change the list reads back.
         f.Reader.Chats = f.Reader.Chats.Select(chat => chat.Id == "gm:a" ? chat with { LastActivity = At.AddMinutes(1), Preview = Message("gm:a", "The new reply") } : chat).ToArray();
         await list.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.MessageChanged, "gm:a", IsNewMessage: true)], false, CancellationToken.None);
-        Check(a.Preview.Contains("The new reply", StringComparison.Ordinal) && a.TypingText == "" && typing.Text("gm:a") is null && list.TypingRows == 1);
+        Check(a.Line.Words.Contains("The new reply", StringComparison.Ordinal) && a.TypingText == "" && typing.Text("gm:a") is null && list.TypingRows == 1);
         // Never the old preview with the words gone.
-        Check(seen.Count > 0 && !seen.Any(state => state.Typing == "" && state.Preview == old));
+        Check(seen.Count > 0 && !seen.Any(line => line.Kind == RowSummary.Kind.Message && line.Words == old));
         // A row rebuilt while someone types keeps the words.
         list.RebuildMerged();
         Check(Row(list, f.Merged).TypingText == "typing…");

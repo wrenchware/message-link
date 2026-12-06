@@ -1112,17 +1112,10 @@ internal static class StandaloneChecks
             var now = DateTimeOffset.UtcNow;
             var chat = new MessageLink.App.Services.GoogleMessages.GoogleChat("a", "Alice", [], "", now, false, false);
             var outgoingChat=MessageLink.App.Services.GoogleMessages.GoogleModels.Map(chat with { Preview="hello", PreviewOutgoing=true, Unread=true });
-            Check(new MessageLink.Presentation.ViewModels.ChatItemViewModel(outgoingChat).Preview=="You: hello" && outgoingChat.UnreadCount == 0);
-            Check(MessageLink.Presentation.Services.ChatPreviewText.Format(true, "😂 to \" Unfortunate looking \"") == "You reacted 😂 to “Unfortunate looking”");
-            Check(MessageLink.Presentation.Services.ChatPreviewText.Format(false, "👍 to “we'll need a resolution”") == "Reacted 👍 to “we'll need a resolution”");
-            Check(MessageLink.Presentation.Services.ChatPreviewText.Format(true, "Meet Bob to \"see\"") == "You: Meet Bob to \"see\"" && MessageLink.Presentation.Services.ChatPreviewText.Format(false, "Thanks!") == "Thanks!");
-            Check(MessageLink.Presentation.Services.ChatPreviewText.Format(false, "Thanks!", "Sam") == "Sam: Thanks!" && MessageLink.Presentation.Services.ChatPreviewText.Format(false, "👍 to “ok”", "Sam") == "Sam reacted 👍 to “ok”");
-            Check(MessageLink.Presentation.Services.ChatPreviewText.Sender("Sam Rivera", ["Alex Moore", "Sam Rivera"]) == "Sam"
-                && MessageLink.Presentation.Services.ChatPreviewText.Sender("Alex Moore", ["Alex Moore", "Alex Chen"]) == "Alex Moore"
-                && MessageLink.Presentation.Services.ChatPreviewText.Sender("(202) 555-0147", []) == "(202) 555-0147" && MessageLink.Presentation.Services.ChatPreviewText.Sender(" ", []) is null);
+            Check(new MessageLink.Presentation.ViewModels.ChatItemViewModel(outgoingChat).Line.Words=="You: hello" && outgoingChat.UnreadCount == 0);
             var groupPreview = MessageLink.App.Services.GoogleMessages.GoogleModels.Map(chat with { Group = true, Preview = "woods", PreviewSender = "Sam Rivera", Participants = [] });
-            Check(new MessageLink.Presentation.ViewModels.ChatItemViewModel(groupPreview).Preview == "Sam: woods"
-                && new MessageLink.Presentation.ViewModels.ChatItemViewModel(groupPreview with { Type = "single" }).Preview == "woods");
+            Check(new MessageLink.Presentation.ViewModels.ChatItemViewModel(groupPreview).Line.Words == "Sam: woods"
+                && new MessageLink.Presentation.ViewModels.ChatItemViewModel(groupPreview with { Type = "single" }).Line.Words == "woods");
             Check(MessageLink.Presentation.Services.AvatarText.Initials("Todd West") == "T" && MessageLink.Presentation.Services.AvatarText.Initials("mom") == "M" && MessageLink.Presentation.Services.AvatarText.Initials("(202) 555-0147") == "");
             Check(MessageLink.Presentation.Services.AvatarText.Color("#1A73E8", "x") == (0x1A, 0x73, 0xE8) && MessageLink.Presentation.Services.AvatarText.Color("#FF188038", "x") == (0x18, 0x80, 0x38));
             Check(MessageLink.Presentation.Services.AvatarText.Color("blue", "chat-1") == MessageLink.Presentation.Services.AvatarText.Color(null, "chat-1"));

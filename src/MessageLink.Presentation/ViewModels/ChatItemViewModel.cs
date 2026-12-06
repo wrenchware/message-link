@@ -56,21 +56,19 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
         var previous = Chat;
         bool wasGroup = IsGroup, wasUnreadFlag = HasUnread;
         string? wasOverrideId = AvatarOverrideId;
-        string wasTitle = Title, wasPreview = Preview, wasTime = Time, wasUnread = Unread,
+        string wasTitle = Title, wasTime = Time, wasUnread = Unread,
             wasNetwork = Network, wasState = State, wasPin = PinAction, wasMute = MuteAction, wasMuteText = MuteText, wasAccessible = AccessibleName;
         var wasSnoozed = IsSnoozed;
         var wasCallKind = CallKind;
+        var (wasLine, wasCovered) = (Line, Covered);
         Chat = value;
         shownTime = null;
+        summary = null;
         if (!previous.Participants.SequenceEqual(value.Participants) || previous.AvatarUrl != value.AvatarUrl || previous.AvatarColor != value.AvatarColor || previous.IsPinned != value.IsPinned || previous.IsMuted != value.IsMuted || previous.SnoozedUntil != value.SnoozedUntil) OnPropertyChanged(nameof(Chat));
         if (wasGroup != IsGroup) OnPropertyChanged(nameof(IsGroup));
         if (wasOverrideId != AvatarOverrideId) OnPropertyChanged(nameof(AvatarOverrideId));
         if (wasTitle != Title) OnPropertyChanged(nameof(Title));
-        if (wasPreview != Preview)
-        {
-            OnPropertyChanged(nameof(Preview));
-            if (draftPreview is null) OnPropertyChanged(nameof(PreviewLine));
-        }
+        RaiseSummary(wasLine, wasCovered);
         if (wasCallKind != CallKind)
         {
             OnPropertyChanged(nameof(CallKind));
@@ -117,46 +115,51 @@ public sealed class ChatItemViewModel(ChatSummary chat) : ObservableObject
     public bool ShowNetworkWords => IsDraft || Chat.MemberChatIds.Count > 0 && !MessageLink.Presentation.Services.MergedConversations.IsMerged(Chat.Id);
     // The linked-conversations mark is a service mark like the others, so turning service icons off hides it too.
     public bool ShowNetworkBadge => showNetwork && !ShowNetworkWords;
-    public string Preview => Chat.Preview is { IsHidden: false } message
-        ? MessageLink.Presentation.Services.ChatPreviewText.Format(message.IsOutgoing, MessageRow.PreviewText(message), PreviewSender(message)) : "";
-    // In a group, who wrote the last message: the service's name for them, else the member with that id.
-    private string? PreviewSender(ChatMessage message) => IsGroup && !message.IsOutgoing
-        ? MessageLink.Presentation.Services.ChatPreviewText.Sender(
-            message.SenderName ?? Chat.Participants.FirstOrDefault(p => p.Id == message.SenderId && message.SenderId.Length > 0)?.DisplayName,
-            Chat.Participants.Select(p => p.DisplayName))
-        : null;
+    // What the second line shows (RowSummary), and the line typing covers. The covered line keeps its place undrawn, so the row keeps its
+    // measure while someone types. Both are worked out again when the conversation, its draft or its typing changes.
+    private (RowSummary.Line Line, RowSummary.Line Covered)? summary;
+    public RowSummary.Line Line => (summary ??= Summarize()).Line;
+    public RowSummary.Line Covered => (summary ??= Summarize()).Covered;
+    private (RowSummary.Line, RowSummary.Line) Summarize()
+    {
+        var line = RowSummary.Of(Chat, typingText, draftPreview);
+        return (line, line.Kind == RowSummary.Kind.Typing ? RowSummary.Of(Chat, null, draftPreview) : line);
+    }
+    private void RaiseSummary(RowSummary.Line wasLine, RowSummary.Line wasCovered)
+    {
+        if (wasLine != Line) OnPropertyChanged(nameof(Line));
+        if (wasCovered != Covered) OnPropertyChanged(nameof(Covered));
+    }
     // Unsent text in this conversation's composer, as one line, while no composer has it open; the row's second line then
-    // reads "Draft: …" in place of the last message. Set by the list, from ComposerDrafts, and never kept on Chat, so the
+    // reads "Draft: …" in place of the last message (RowSummary). Set by the list, from ComposerDrafts, and never kept on Chat, so the
     // saved list cache never holds it.
     private string? draftPreview;
     public string? DraftPreview => draftPreview;
-    public bool HasDraftPreview => draftPreview is not null;
-    public string PreviewLine => draftPreview ?? Preview;
     internal void SetDraft(string? value)
     {
         if (value is { Length: 0 }) value = null;
         if (draftPreview == value) return;
         var wasAccessible = AccessibleName;
-        var had = HasDraftPreview;
+        var (wasLine, wasCovered) = (Line, Covered);
         draftPreview = value;
+        summary = null;
         OnPropertyChanged(nameof(DraftPreview));
-        if (had != HasDraftPreview) OnPropertyChanged(nameof(HasDraftPreview));
-        OnPropertyChanged(nameof(PreviewLine));
+        RaiseSummary(wasLine, wasCovered);
         if (wasAccessible != AccessibleName) OnPropertyChanged(nameof(AccessibleName));
     }
     // "typing…" (or who is) in place of the second line, while someone is typing in a conversation that is not the one
     // open. Empty when nobody is. See ListTyping.
     private string typingText = "";
     public string TypingText => typingText;
-    public bool IsTyping => typingText.Length > 0;
     internal void SetTyping(string? value)
     {
         value ??= "";
         if (typingText == value) return;
-        var was = IsTyping;
+        var (wasLine, wasCovered) = (Line, Covered);
         typingText = value;
+        summary = null;
         OnPropertyChanged(nameof(TypingText));
-        if (was != IsTyping) OnPropertyChanged(nameof(IsTyping));
+        RaiseSummary(wasLine, wasCovered);
     }
     public string? CallKind => Chat.Preview?.CallKind;
     public bool IsMissedCall => CallKind == "missed";

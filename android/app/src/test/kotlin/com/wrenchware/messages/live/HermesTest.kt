@@ -115,14 +115,14 @@ class HermesTest {
         assertTrue(file.deleted)
         assertEquals("report.pdf", file.name)
         assertNull(file.media)
-        assertEquals("File deleted", com.wrenchware.messages.ui.common.previewOf(messageOf(gone, chat)!!, group = false))
+        assertEquals("File deleted", com.wrenchware.messages.ui.common.messageWords(messageOf(gone, chat)!!))
         // Its words stay what the preview shows; the files Hermes still has are files as before.
-        assertEquals("Here it is.", com.wrenchware.messages.ui.common.previewOf(messageOf(gone.copy(text = "Here it is."), chat)!!, group = false))
+        assertEquals("Here it is.", com.wrenchware.messages.ui.common.messageWords(messageOf(gone.copy(text = "Here it is."), chat)!!))
         val kept = MessageAttachment(name = "report.pdf", type = "file", mimeType = "application/pdf", size = 2048, id = "hermes-media:0123456789abcdef0123456789abcdef")
         val still = messageOf(said(null, attachments = listOf(kept)), chat)!!.body as Body.File
         assertFalse(still.deleted)
         assertEquals("hermes-media:0123456789abcdef0123456789abcdef", still.media?.key)
-        assertEquals("File: report.pdf", com.wrenchware.messages.ui.common.previewOf(messageOf(said(null, attachments = listOf(kept)), chat)!!, group = false))
+        assertEquals("File: report.pdf", com.wrenchware.messages.ui.common.messageWords(messageOf(said(null, attachments = listOf(kept)), chat)!!))
     }
 
     // Hermes's tool progress, as the typing frame carries it ("status", left out when null).

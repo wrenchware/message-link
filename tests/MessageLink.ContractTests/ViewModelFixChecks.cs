@@ -49,7 +49,7 @@ internal static class ViewModelFixChecks
         Check(waiting.Chat.Id == "c");
         reader.Pending["c"].SetResult(new([Message("c", "visible")], false, null, null));
         // The row itself rather than the collection: in this harness the fill finishes on another thread.
-        await Until(() => waiting.Preview == "visible c");
+        await Until(() => waiting.Line.Words == "visible c");
         await Task.Delay(100);
         Console.WriteLine("PASS A preview read that is still waiting holds up no new conversation, pin or revealed conversation in the list");
     }
@@ -73,7 +73,7 @@ internal static class ViewModelFixChecks
             model.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             await model.RefreshCommand.ExecuteAsync(null);
             // "c" filled at once, inside the flush window of the rebuild before it; "b" is still reading.
-            Check(model.Chats.Single(r => r.Chat.Id == "c").Preview == "visible c" && !reader.Pending["b"].Task.IsCompleted);
+            Check(model.Chats.Single(r => r.Chat.Id == "c").Line.Words == "visible c" && !reader.Pending["b"].Task.IsCompleted);
             Check(context.Pump() == 0);
             // Past the 300 ms flush and the report threshold (a second in the app), with room to spare.
             await Task.Delay(700);
@@ -81,7 +81,7 @@ internal static class ViewModelFixChecks
             lock (lines) Check(lines.Count(line => line.StartsWith("list redraw flushed during a waiting batch kind=previews waited_ms=", StringComparison.Ordinal)) == 1);
             var waiting = model.Chats.Single(r => r.Chat.Id == "b");
             reader.Pending["b"].SetResult(new([Message("b", "visible")], false, null, null));
-            await Until(() => waiting.Preview == "visible b");
+            await Until(() => waiting.Line.Words == "visible b");
             // Fixed: a trailing redraw that finds nothing wanted says nothing and gives no signal that it ran.
             await Task.Delay(400);
             context.Pump();

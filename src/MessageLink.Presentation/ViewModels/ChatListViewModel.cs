@@ -815,21 +815,23 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         Begin(eventBatches);
         try
         {
-            if (changes.Whole)
-            {
-                var rows = await HeldRowsAsync(token);
-                if (version != generation) return;
-                ReplaceLoaded(rows.Take(2000));
-                cursors.Clear(); cursor = null; restartPaging = false; HasMore = false;
-                dirty = true;
-            }
             foreach (var id in changes.Removed)
             {
                 // The server has caught up with a deletion made here: what it says next is its real answer.
                 ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id);
                 if (loaded.RemoveAll(c => c.Id == id) > 0) dirty = true;
             }
-            if (!changes.Whole && changes.Changed.Count > 0)
+            var refill = !changes.Whole && (catchUp || changes.Removed.Count > 0) &&
+                changes.HeldCount is { } heldCount && loaded.Count < 2000 && loaded.Count < heldCount;
+            if (changes.Whole || refill)
+            {
+                var rows = await HeldRowsAsync(token);
+                if (version != generation) return;
+                ReplaceLoaded(WithoutHeldRemovals(rows).Take(2000));
+                cursors.Clear(); cursor = null; restartPaging = false; HasMore = false;
+                dirty = true;
+            }
+            if (!changes.Whole && !refill && changes.Changed.Count > 0)
             {
                 using var held = follower.Held();
                 foreach (var id in changes.Changed)
@@ -862,7 +864,7 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         else if (catchUp) UpdateSummaryStatus();
         var applyKb = Since();
         if (changes.Warning is { Length: > 0 }) Status = changes.Warning;
-        if (changes.Any) _ = FillMissingPreviewsAsync(token);
+        if (changes.Any || catchUp) _ = FillMissingPreviewsAsync(token);
         if (fetchKb + applyKb >= SlowApplyKb)
             Allocated?.Invoke(this, $"list alloc fetch_kb={fetchKb} apply_kb={applyKb} save_kb=0 loaded={loaded.Count} events={events.Count} resync={catchUp}");
     }

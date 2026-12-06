@@ -61,6 +61,7 @@ public sealed partial class ChatListViewModel
     {
         var version = generation;
         var targets = loaded.Where(c => c.Preview is null || c.Preview.IsHidden).ToArray();
+        if (targets.Length == 0) return;
         var filled = false;
         async Task FillAsync(ChatSummary target)
         {

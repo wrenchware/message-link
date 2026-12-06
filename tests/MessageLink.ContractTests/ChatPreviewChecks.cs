@@ -10,6 +10,7 @@ internal static class ChatPreviewChecks
         await CheckKnownPreviewKeptAsync();
         await CheckQuietRefreshAsync();
         await CheckBatchFillAsync();
+        await CheckUnchangedCatchUpFillsMissingPreviewAndRefillsCapAsync();
         var reader = new Reader(); using var model = new ChatListViewModel(reader, follower: new NamedRows());
         var order=new System.Collections.ObjectModel.ObservableCollection<string>(["a","b","c","d"]);
         var moves=0; order.CollectionChanged+=(_,e)=> { Check(e.Action==System.Collections.Specialized.NotifyCollectionChangedAction.Move); moves++; };
@@ -259,6 +260,76 @@ internal static class ChatPreviewChecks
         await model.RefreshCommand.ExecuteAsync(null);
         Check(!changes.Contains(System.Collections.Specialized.NotifyCollectionChangedAction.Reset) && model.Chats.SequenceEqual(rows));
         Console.WriteLine("PASS An empty chat list fills with one change, and a shown list keeps its rows");
+    }
+
+    // An unchanged catch-up (follower returns no row changes) still fills missing previews (and retries a failed fill
+    // on Refresh), and refills a 2,000-row inbox after a deletion when the follower holds more than 2,000 rows.
+    private static async Task CheckUnchangedCatchUpFillsMissingPreviewAndRefillsCapAsync()
+    {
+        var reader = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
+        reader.HistoryPending.SetException(new InvalidOperationException("transient read failure"));
+        var quiet = new QuietCatchUpFollower(1);
+        using var model = new ChatListViewModel(reader, follower: quiet);
+        // First load populates from follower, catch-up sees no changes, initial fill fails.
+        await model.RefreshCommand.ExecuteAsync(null);
+        await Until(() => reader.HistoryReads == 1, "initial fill attempted");
+        Check(model.Chats.Single().Preview == "");
+        // Next Refresh: follower again reports no changes, yet FillMissingPreviewsAsync retries and succeeds.
+        reader.HistoryPending = null;
+        await model.RefreshChosenAsync();
+        await Until(() => model.Chats.Single().Preview == "visible message", "missing preview filled on unchanged refresh");
+        Check(reader.HistoryReads == 2);
+
+        // Over 2,000 rows held by the follower: deleting one drops loaded to 1,999, and an unchanged Refresh refills to 2,000.
+        var capReader = new LargeFollowerReader(2005);
+        var capFollower = new QuietCatchUpFollower(2005);
+        using var capModel = new ChatListViewModel(capReader, follower: capFollower);
+        await capModel.RefreshCommand.ExecuteAsync(null);
+        Check(capModel.AllLoadedChats.Count == 2000);
+        var dropped = capModel.AllLoadedChats[0].Id;
+        capReader.Remove(dropped);
+        capFollower.HeldCount = 2004;
+        capModel.RemoveChat(dropped);
+        Check(capModel.AllLoadedChats.Count == 1999);
+        await capModel.RefreshChosenAsync();
+        Check(capModel.AllLoadedChats.Count == 2000 && capModel.AllLoadedChats.All(c => c.Id != dropped));
+        Console.WriteLine("PASS An unchanged catch-up still fills missing previews and refills a 2,000-row inbox after a deletion");
+    }
+
+    private sealed class QuietCatchUpFollower(int heldCount) : MessageLink.Presentation.Services.IListFollower
+    {
+        public int HeldCount = heldCount;
+        private bool initial = true;
+        public Task<MessageLink.Presentation.Services.ListChanges> FollowAsync(IReadOnlyList<RealtimeEvent> events, bool catchUp, CancellationToken cancellationToken)
+        {
+            if (initial) { initial = false; return Task.FromResult(new MessageLink.Presentation.Services.ListChanges([], [], Whole: true, HeldCount: HeldCount)); }
+            return Task.FromResult(new MessageLink.Presentation.Services.ListChanges([], [], Whole: false, HeldCount: HeldCount));
+        }
+        public Task ReadNewestAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+        public IDisposable Held() => new Noop();
+        public void Forget(Func<string, bool> matches) { }
+#pragma warning disable CS0067
+        public event EventHandler? Waiting;
+#pragma warning restore CS0067
+        private sealed class Noop : IDisposable { public void Dispose() { } }
+    }
+
+    private sealed class LargeFollowerReader : IChatReader
+    {
+        private readonly List<ChatSummary> rows;
+        public LargeFollowerReader(int count)
+        {
+            var now = DateTimeOffset.UtcNow;
+            rows = [.. Enumerable.Range(0, count).Select(i => new ChatSummary($"c{i:D4}", "a", $"Chat {i}", "Network", "single", now.AddMinutes(-i), 0,
+                false, false, false, false, null, Reader.Message($"m{i}", false), [], null, null, ChatCapabilities.Unknown, [], 0))];
+        }
+        public void Remove(string id) => rows.RemoveAll(c => c.Id == id);
+        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Page<ChatSummary>([.. rows], false, null, null));
+        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
+            Task.FromResult(rows.First(c => c.Id == chatId));
+        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new Page<ChatMessage>([], false, null, null));
     }
 
     private sealed class BatchReader : IChatReader

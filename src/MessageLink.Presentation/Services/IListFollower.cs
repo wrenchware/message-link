@@ -33,7 +33,7 @@ public interface IListFollower
 /// Which rows a follow changed and which left; <paramref name="Whole"/> says the list was replaced and is read again whole. <paramref name="Warning"/> is
 /// what the server's newest page said of a service it could not read.
 /// </summary>
-public sealed record ListChanges(IReadOnlyCollection<string> Changed, IReadOnlyCollection<string> Removed, bool Whole, string? Warning = null)
+public sealed record ListChanges(IReadOnlyCollection<string> Changed, IReadOnlyCollection<string> Removed, bool Whole, string? Warning = null, int? HeldCount = null)
 {
     public static ListChanges None { get; } = new([], [], false);
     public bool Any => Whole || Changed.Count > 0 || Removed.Count > 0;

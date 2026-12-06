@@ -114,6 +114,7 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
             // would name it again.
             var changes = unpresented ??= new Changes(held, Outdated);
             await RecallAsync().ConfigureAwait(false);
+            var positionBefore = position;
             Drain(changes);
             if (catchUp || owed)
             {
@@ -133,7 +134,7 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
             // A catch-up's newest page has just read Instagram's rows with the rest: its events are read back only between catch-ups.
             else await ReadBackAsync(events, changes, cancellationToken).ConfigureAwait(false);
             unpresented = null;
-            if (changes.Any) SaveSoon();
+            if (changes.Any || !string.Equals(position, positionBefore, StringComparison.Ordinal)) SaveSoon();
             return changes.Result() with { Warning = warning };
         }
         finally { turn.Release(); }
@@ -188,7 +189,9 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
             Whole = true;
         }
 
-        public ListChanges Result() => Whole || changed.Count + removed.Count > MostNamed ? new([], [], true) : new([.. changed], [.. removed], false);
+        public ListChanges Result() => Whole || changed.Count + removed.Count > MostNamed
+            ? new([], [], true, HeldCount: held.Count)
+            : new([.. changed], [.. removed], false, HeldCount: held.Count);
     }
 
     internal static bool SameSummary(ChatSummary a, ChatSummary b)

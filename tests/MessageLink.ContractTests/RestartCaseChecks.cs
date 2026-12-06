@@ -233,11 +233,12 @@ internal static class RestartCaseChecks
         await rig.BuildAsync();
         await rig.ReachAsync(State.Connected);
         Check(await Within(rig.Target.RestartAsync(force: false)) is null);
-        rig.Messenger.RecoveryStep = TimeSpan.Zero;
-        var recovery = rig.Messenger.Recovery;
+        var clock = new ManualClock();
+        rig.Messenger.Helper.Recovery.Clock = clock;
         rig.Kill(1);
-        await Until(() => rig.Messenger.Recovery != recovery, "the stop's recovery");
-        await Within(rig.Messenger.Recovery);
+        await Until(() => clock.Pending == 1, "the stop's recovery");
+        clock.Advance(TimeSpan.FromSeconds(3));
+        await Until(() => !rig.Messenger.Helper.Recovery.IsRunning, "the recovery's end");
         Check(rig.Started == 3 && rig.Messenger.IsConnected);
         await Within(rig.Messenger.ShutdownAsync());
         var restore = await Within(MessengerRestore.RunAsync(rig.Messenger, () => false));
@@ -565,14 +566,14 @@ internal static class RestartCaseChecks
         protected override async Task ConnectAsync() => await Within(Messenger.ConnectAsync(new(), adoptLegacy: true));
         protected override Task ShutDownAsync() => Within(Messenger.ShutdownAsync());
         protected override Task SignOutAsync() => Within(Messenger.SignOutAsync());
-        // Its first attempt waits one recovery step, here long enough that the check looks before it starts anything;
-        // once shut down it starts nothing.
+        // Its first attempt waits on a clock that never moves, so the check looks before it starts anything; once shut
+        // down it starts nothing.
         protected override async Task StopHelperAsync()
         {
-            Messenger.RecoveryStep = TimeSpan.FromMinutes(10);
-            var before = Messenger.Recovery;
+            var clock = new ManualClock();
+            Messenger.Helper.Recovery.Clock = clock;
             Kill(Started - 1);
-            await Until(() => Messenger.Recovery != before, "the stop's recovery");
+            await Until(() => clock.Pending == 1, "the stop's recovery");
         }
         protected override async Task CloseAsync()
         {
@@ -585,7 +586,8 @@ internal static class RestartCaseChecks
     {
         private const string Account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
         private readonly TestKit.XorProtector protector = new();
-        private readonly TaskCompletionSource recoveryHeld = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        // Recovery's pauses, which only the check moves: a stopped helper's recovery waits until the rig is closed.
+        private readonly ManualClock clock = new();
         private MessageLink.Storage.InstagramSessionStore store = null!;
         private FakeHelper helpers = null!;
         private InstagramBackend instagram = null!;
@@ -608,6 +610,7 @@ internal static class RestartCaseChecks
             }));
             instagram = new InstagramBackend(protector, new Present(), store);
             instagram.Helper.Launcher = helpers;
+            instagram.Helper.Recovery.Clock = clock;
             return Task.CompletedTask;
         }
 
@@ -617,17 +620,14 @@ internal static class RestartCaseChecks
         protected override Task SignOutAsync() => Within(instagram.SignOutAsync());
         protected override async Task StopHelperAsync()
         {
-            var pausing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            instagram.RecoveryPause = _ => { pausing.TrySetResult(); return recoveryHeld.Task; };
             Kill(Started - 1);
-            await Within(pausing.Task, "the stop's recovery");
+            await Until(() => clock.Pending == 1, "the stop's recovery");
         }
         protected override async Task CloseAsync()
         {
             await instagram.CloseAsync();
-            recoveryHeld.TrySetResult();
-            await instagram.Recovering.WaitAsync(Waits.Patience);
             await instagram.DisposeAsync();
+            await Until(() => !instagram.Helper.Recovery.IsRunning, "the recovery's end");
         }
     }
 

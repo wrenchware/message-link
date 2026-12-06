@@ -75,19 +75,18 @@ internal static class HelperSlotChecks
         Console.WriteLine("PASS A helper starts with its scope, is put in place and greeted; one whose hello names another protocol is refused in its service's words before anything else is asked");
     }
 
-    // A helper's events reach the backend only while it is the current one; its end always does, with the helper that
-    // ended, for the backend to ask whether it was its current one.
+    // A helper's events reach the backend only while it is the current one, and so does its end: the recovery takes the
+    // stop of the current helper alone, so a replaced helper's end leaves the slot as it is.
     private static async Task EventsWhileCurrentAsync()
     {
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var slot = Messenger(helpers);
         var heard = new List<string>();
-        var ended = new List<HelperConnection>();
-        var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         HelperConnection? second = null;
         HelperEvents Events() => new(Received: (from, kind, _) => { lock (heard) heard.Add(kind + (slot.IsCurrent(from) ? "" : "-stale")); },
-            Typing: (from, _) => { lock (heard) heard.Add(ReferenceEquals(from, second) ? "typed" : "typed-by-another"); },
-            Stopped: helper => { lock (ended) ended.Add(helper); stopped.TrySetResult(); });
+            Typing: (from, _) => { lock (heard) heard.Add(ReferenceEquals(from, second) ? "typed" : "typed-by-another"); });
+        var recorded = new HelperRecoveryChecks.Recorded();
+        slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, recorded);
         var first = await slot.StartAsync("messenger:", null, Events(), None);
         second = await slot.StartAsync("messenger:", null, Events(), None);
         Check(slot.IsCurrent(second) && !slot.IsCurrent(first));
@@ -101,14 +100,14 @@ internal static class HelperSlotChecks
         // A typing frame is heard twice from the current helper, as typing (with that helper) and as an event; never
         // from the other.
         lock (heard) Check(heard.SequenceEqual(["changed", "typed", "typing"]), string.Join(",", heard));
-        // The replaced helper's end is heard too; it is not the current one, so Release(expected) leaves the slot
-        // alone.
+        // The replaced helper's end is not taken; the current one's is, and lets it go.
         await first.DisposeAsync();
-        await Within(stopped.Task);
-        lock (ended) Check(ended.Single() == first && !slot.Release(first) && slot.IsCurrent(second));
-        Check(slot.Release(second) && slot.Current is null);
+        slot.BeginClosing();
         await second.DisposeAsync();
-        Console.WriteLine("PASS A helper's events reach its backend only while it is the current one, and its end always does, with the helper that ended");
+        // Said last, once the stop is taken and decided.
+        var declined = await Until(() => recorded.Of<HelperRecoveryNote.NotBegun>(), notes => notes.Length > 0);
+        Check(declined.Single().Word == HelperSlot.Closing && recorded.Of<HelperRecoveryNote.Stopped>().Single().Helper == second && slot.Current is null);
+        Console.WriteLine("PASS A helper's events and its end reach its backend only while it is the current one");
     }
 
     // One state at a time: down until the backend marks the current helper ready, down again when it is let go or goes
@@ -444,18 +443,22 @@ internal static class HelperSlotChecks
             }
 
             using (var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new ProviderAccountSlot(null, Path.Combine(root, "messenger")))
-                { MayConnect = () => false, RecoveryStep = TimeSpan.Zero, Helper = { Launcher = helpers } })
+                { MayConnect = () => false, Helper = { Launcher = helpers } })
             {
+                var clock = new ManualClock();
+                messenger.Helper.Recovery.Clock = clock;
                 var live = HelperConnection.LiveCount;
                 var started = await messenger.Helper.LaunchAsync("messenger:", null, None);
                 opened.Add(started);
                 messenger.Adopt(started);
                 Check(HelperConnection.LiveCount == live + 1);
-                var generation = messenger.HelperGeneration;
+                var adoptions = messenger.Helper.Adoptions;
                 helpers.Started[^1].Kill();
-                await Until(() => messenger.Helper.Current is null);
-                await Within(messenger.Recovery);
-                Check(messenger.Helper.Current is null && messenger.HelperGeneration == generation);
+                await Until(() => messenger.Helper.Current is null && clock.Pending == 1);
+                // Its recovery goes no further than the account check, and puts nothing in place.
+                clock.Advance(TimeSpan.FromSeconds(3));
+                await Until(() => !messenger.Helper.Recovery.IsRunning);
+                Check(messenger.Helper.Current is null && messenger.Helper.Adoptions == adoptions);
                 await LiveAgainAsync(live, "Messenger");
             }
 
@@ -464,19 +467,22 @@ internal static class HelperSlotChecks
             var live2 = HelperConnection.LiveCount;
             var thrown = await throwing.LaunchAsync("messenger:", null, None);
             opened.Add(thrown);
-            throwing.Adopt(thrown, new(Stopped: stopped => { throwing.Release(stopped); throw new InvalidOperationException("listener"); }));
+            throwing.Recovery.Serve(HelperRecoveryPolicy.Messenger,
+                new HelperRecoveryChecks.Recorded { OnNote = note => { if (note is HelperRecoveryNote.Stopped) throw new InvalidOperationException("listener"); } });
+            throwing.Adopt(thrown, default);
             helpers.Started[^1].Kill();
             await LiveAgainAsync(live2, "A throwing listener");
 
             // Held, as Google Messages and Voice hold a helper that stopped: open until it is let go, closed by whoever
             // lets it go.
             var slot = Messenger(helpers);
-            var heard = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var recorded = new HelperRecoveryChecks.Recorded();
+            slot.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, recorded);
             var before = HelperConnection.LiveCount;
-            var held = await slot.StartAsync("messenger:", null, new(Stopped: _ => { slot.MarkDown(); heard.TrySetResult(); }), None);
+            var held = await slot.StartAsync("messenger:", null, default, None);
             opened.Add(held);
             helpers.Started[^1].Kill();
-            await Within(heard.Task);
+            await Until(() => recorded.Of<HelperRecoveryNote.NotBegun>().Length == 1);
             // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(50);
             Check(slot.IsCurrent(held) && HelperConnection.LiveCount == before + 1, "a held helper was closed");

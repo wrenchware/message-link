@@ -6,9 +6,6 @@ namespace MessageLink.App.Services.Messenger;
 // connected again, as launch does — once, when somebody asks. It never opens a sign-in window.
 internal sealed partial class MessengerBackend
 {
-    // Set while a recovery after a helper stop is waiting or connecting, so a restart does not start a second one.
-    private volatile bool recovering;
-
     // From just before the old helper is closed off until the new one is ready or the restart has failed
     // (HelperState.Restarting), a send is refused as not sent. The replacement is current before it has signed in, so
     // a send that reached it would be refused in words about connecting Messenger, and a file staged on the closed-off
@@ -26,11 +23,12 @@ internal sealed partial class MessengerBackend
     {
         var slot = new HelperSlot("messenger", "messenger-helper", 4, () => new InvalidOperationException("unsupported_protocol"));
         slot.Serve(RestartRefusal, RestartAsync);
+        slot.Recovery.Serve(HelperRecoveryPolicy.Messenger, new Recoverable(this));
         return slot;
     });
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
-    internal string? RestartRefusal() => Helper.RefuseRestart(SessionSaved, recovering: recovering || Helper.IsRestarting);
+    internal string? RestartRefusal() => Helper.RefuseRestart(SessionSaved, recovering: Helper.Recovery.IsRunning || Helper.IsRestarting);
 
     /// <summary>
     /// Stops the helper and connects again from the saved session. Null once reconnected, HelperRestarts.Busy when a
@@ -50,7 +48,7 @@ internal sealed partial class MessengerBackend
         try
         {
             if (Helper.IsClosing) return HelperSlot.Closing;
-            if (recovering || expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
+            if (Helper.Recovery.IsRunning || expected is not null && !ReferenceEquals(helper, expected)) return "superseded";
             // Read before the running helper is put down, so a session that can't be used leaves it running.
             if (await ReadSavedSessionAsync() is not MessengerSavedSession.Usable saved) return "saved_session_unreadable";
             cookies = saved.Cookies;
@@ -96,7 +94,7 @@ internal sealed partial class MessengerBackend
         _ = Task.Run(async () =>
         {
             var outcome = await historyRecovery.RunAsync(started,
-                () => !Helper.IsClosing && !recovering && ReferenceEquals(helper, started),
+                () => !Helper.IsClosing && !Helper.Recovery.IsRunning && ReferenceEquals(helper, started),
                 () => started.OwnMutationsInFlight,
                 () => RestartSavedAsync(force: false, expected: started));
             if (outcome is not ("already_recovering" or "already_attempted" or "superseded"))

@@ -39,6 +39,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     private InstagramChat[] chats = [];
     private DateTimeOffset chatsReadAt;
     private bool restored;
+    // A helper has connected in this run: the list the app last held is then this run's, not the saved one.
+    private bool connectedOnce;
     // Whether something will reconnect Instagram without the user: the launch restore while it runs, or a recovery
     // scheduled after a helper stopped. True from the start when a session is saved, so a conversation opened at launch
     // says "reconnecting" from the first moment rather than "not connected" and then "reconnecting".
@@ -67,6 +69,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         Helper = new("instagram", "instagram-helper", 2,
             () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence), "--app");
         Helper.Serve(RestartRefusal, RestartAsync);
+        Helper.Recovery.Serve(HelperRecoveryPolicy.Instagram, new Recoverable(this));
         Typing = new(Helper, () => IsConnected, TypistName, TypingHeardEnds.WithItsHelper, sends: new(TypingIdle, SendTypingAsync));
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
         // but a new sign-in.
@@ -184,14 +187,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // sign-in that took the lock first. The start would close that helper, cutting off a send begun on it, whose outcome
     // is then unknown, and sign the account in a second time. Asked here, under the lock the resume holds, because
     // whoever came first may have put its helper in place after the caller last looked.
+    // A recovery's attempt also stands aside for a helper put in place since the stop it recovers, even one gone again.
     private async Task<int?> ResumeUnlessInPlaceAsync(Func<object, bool, CancellationToken, Task<int>> start, bool automatic,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, HelperRecoveryAttempt? recovery = null)
     {
         await Helper.EnterAsync(cancellationToken);
         var shown = -1;
         try
         {
-            if (automatic && helper is not null) return null;
+            if (automatic && (helper is not null || recovery is { Superseded: true })) return null;
             shown = await ResumeLockedAsync(start, automatic, cancellationToken);
         }
         finally { LeaveAfterResume(shown); }
@@ -256,8 +260,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             throw new InvalidOperationException(held);
         }
         if (automatic) return;
-        var (reached, uptime) = Uptime();
-        if (Budget(recovery => recovery.TakeForUser(reached, uptime, null, out _)) is { } spent)
+        if (Helper.Recovery.TakeForRestart(out _) is { } spent)
         {
             InstagramLog.Write($"instagram resume refused code={spent} automatic=False");
             throw new BackendException(BackendFailure.RateLimited,
@@ -308,7 +311,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             // stopped. What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for the same
             // account. The launch connects before anything has asked for the list (the app draws its own saved list),
             // so the saved one is read here: assumed instead, a launch catches up on nothing (`outcome=no_baseline`).
-            if (!restored && readySince is null) await RestoreChatsAsync();
+            if (!restored && !connectedOnce) await RestoreChatsAsync();
             var previous = chats;
             var previousAccount = identity?.AccountKey;
             // A close asked for while this waited for the gate wins. Only a start somebody asked for clears it, since
@@ -363,7 +366,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             SavedSessionProblem = null;
             startRefused = null;
             ReleaseHold();
-            readySince = new(started, UptimeClock.GetUtcNow());
+            connectedOnce = true;
             // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to
             // say.
             lock (reconnectGate) reconnectComing = false;
@@ -827,108 +830,75 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         catch (Exception) { return false; }
     }
 
-    // Which helper reached ready, and when: only a helper that connected is recovered, and how long it stayed up
-    // decides whether its recovery budget comes back.
-    private sealed record ReadyHelper(HelperConnection Helper, DateTimeOffset At);
-    private ReadyHelper? readySince;
-    private readonly InstagramRecovery recovery = new();
-    // A helper that stopped by itself while a restart held the start lock for it and resumed nothing (RestartAsync):
-    // the recovery of that stop does not stand aside for the restart.
-    private HelperConnection? handedBack;
-
-    /// <summary>The pause before each recovery attempt; the checks replace it.</summary>
-    internal Func<int, Task> RecoveryPause { get; set; } = attempt => Task.Delay(InstagramRecovery.Delay(attempt));
-
-    /// <summary>Attempts taken from the recovery budget now, for the checks.</summary>
-    internal int RecoveryAttemptsUsed { get { lock (recovery) return recovery.Used; } }
-
-    /// <summary>The recovery a stop started last, for the checks to wait on.</summary>
-    internal Task Recovering { get; private set; } = Task.CompletedTask;
-
-    // Puts a started helper in place with its events and its stop. The checks put their stand-in helpers in place here
-    // too, so a pipe that fails under them stops them as it stops a real one.
+    // Puts a started helper in place with its events. The checks put their stand-in helpers in place here too, so a
+    // pipe that fails under them stops them as it stops a real one.
     internal void Adopt(HelperConnection started) =>
-        Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping, Stopped: Stopped));
+        Helper.Adopt(started, new(Received: (_, kind, data) => { if (kind == "counts") ObserveRealtime(data); }, Typing: ReceiveTyping));
 
-    // A helper that stops by itself takes every call after it down with it. Without recovery Instagram stays down,
-    // silently, until the next launch or a Reconnect by hand.
-    private void Stopped(HelperConnection stopped)
+    // A helper that stops by itself takes every call after it down with it. Without recovery (HelperSlot.Recovery)
+    // Instagram stays down, silently, until the next launch or a Reconnect by hand. Recovery starts again from the
+    // saved session, the same path the launch restore takes.
+    private sealed class Recoverable(InstagramBackend backend) : IHelperRecoverable
     {
-        if (!Helper.Release(stopped)) return;
-        realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
-        var since = readySince;
-        var reached = since is not null && ReferenceEquals(since.Helper, stopped);
-        var uptime = reached ? UptimeClock.GetUtcNow() - since!.At : TimeSpan.Zero;
-        string? state;
-        lock (realtimeGate) state = realtimeState;
         // A session Instagram refused, by the poll or on the realtime connection, is the user's to sign in again.
-        var refusedWith = refused ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
-        string? declined;
-        lock (recovery) declined = recovery.Refuse(reached, uptime, Helper.IsClosing, refusedWith);
-        // How it ended in fixed words only: the helper's standard error is runtime output that can quote anything.
-        InstagramLog.Write(InstagramLog.HelperStopped(uptime, reached, stopped.LastError, declined));
-        if (declined is null) Recovering = RecoverAsync(stopped, ExpectReconnect());
-        // One that never connected belongs to whoever was starting it, and that caller says what happens next.
-        else if (declined != "never_ready") EndReconnect(null);
-    }
-
-    // Starts again from the saved session, a few times at most and further apart each time, the same path the launch
-    // restore takes. It stands aside for any other start: one already under way, or a helper already back, ends it. A
-    // restart that held the start lock for the helper that stopped, and resumed nothing, hands it back its turn.
-    private async Task RecoverAsync(HelperConnection stopped, ReconnectExpected expected)
-    {
-        string? last = null;
-        while (true)
+        public string? NeedsUser()
         {
-            int attempt;
-            lock (recovery) attempt = recovery.Take();
-            if (attempt == 0) break;
-            await RecoveryPause(attempt);
-            if (Helper.IsClosing) return;
-            if (helper is not null || Helper.Entered)
-            {
-                // That start decides it. Once it is over, a start that failed leaves nothing else reconnecting.
-                await Helper.EnterAsync();
-                Helper.Leave();
-                if (helper is not null || Helper.IsClosing || Interlocked.CompareExchange(ref handedBack, null, stopped) != stopped)
-                {
-                    StoodAside(attempt, expected);
-                    return;
-                }
-            }
+            string? state;
+            lock (backend.realtimeGate) state = backend.realtimeState;
+            return backend.refused ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
+        }
+
+        public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
+        {
             try
             {
-                // A start that took the lock after the look above (a Reconnect) is stood aside for too, under the lock
-                // this resumes with.
-                if (await ResumeUnlessInPlaceAsync(StartLockedAsync, automatic: true, CancellationToken.None) is not { } shown)
-                {
-                    StoodAside(attempt, expected);
-                    return;
-                }
-                if (shown < 0) { last = InstagramConnectionFailure.SavedSession(SavedSessionProblem); break; }
-                InstagramLog.Write($"instagram helper recovered attempt={attempt} conversations={shown}");
-                return;
+                // A start that took the lock first (a Reconnect) is stood aside for, under the lock this resumes with.
+                if (await backend.ResumeUnlessInPlaceAsync(backend.StartLockedAsync, automatic: true, CancellationToken.None, attempt) is not { } shown)
+                    return HelperResumed.StoodAside;
+                return shown < 0
+                    ? new HelperResumed.Failed(InstagramConnectionFailure.SavedSession(backend.SavedSessionProblem), Final: true)
+                    : new HelperResumed.Connected(shown.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
             catch (Exception failure)
             {
-                last = InstagramConnectionFailure.Code(failure);
-                if (InstagramConnectionFailure.Definitive(failure)) break;
+                return new HelperResumed.Failed(InstagramConnectionFailure.Code(failure), InstagramConnectionFailure.Definitive(failure));
             }
         }
-        int used;
-        lock (recovery) used = recovery.Used;
-        InstagramLog.Write($"instagram helper recovery gave_up attempts={used} code={last ?? "budget_spent"}");
-        ReconnectEnded(expected);
-    }
 
-    // The start recovery stood aside for decides it. The attempt recovery took stays taken although nothing signed in:
-    // only a restart the user asked for that stopped nothing hands its attempt back (InstagramRecovery.Refund), and a
-    // budget that errs this way allows fewer sign-ins, never more. A helper that then stays connected two minutes gives
-    // it back whole.
-    private void StoodAside(int attempt, ReconnectExpected expected)
-    {
-        InstagramLog.Write($"instagram helper recovery stood_aside attempt={attempt}");
-        ReconnectEnded(expected);
+        public void Heard(HelperRecoveryNote note)
+        {
+            switch (note)
+            {
+                case HelperRecoveryNote.Stopped stopped:
+                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected, ReceivedAt: DateTimeOffset.UtcNow));
+                    // How it ended in fixed words only: the helper's standard error is runtime output that can quote
+                    // anything.
+                    InstagramLog.Write(InstagramLog.HelperStopped(stopped.Uptime, stopped.Reached, stopped.Helper.LastError, stopped.Declined));
+                    break;
+                case HelperRecoveryNote.Began began:
+                    began.Run.State = backend.ExpectReconnect();
+                    break;
+                // One that never connected belongs to whoever was starting it, and that caller says what happens next.
+                case HelperRecoveryNote.NotBegun declined when declined.Word != HelperRecovery.NeverReady:
+                    backend.EndReconnect(null);
+                    break;
+                case HelperRecoveryNote.Recovered recovered:
+                    InstagramLog.Write($"instagram helper recovered attempt={recovered.Attempt} conversations={recovered.Detail}");
+                    break;
+                // The start recovery stood aside for decides it. The attempt recovery took stays taken although nothing
+                // signed in: only a restart the user asked for that stopped nothing hands its attempt back
+                // (HelperRecovery.Refund), and a budget that errs this way allows fewer sign-ins, never more. A helper
+                // that then stays connected two minutes gives it back whole.
+                case HelperRecoveryNote.StoodAside aside:
+                    InstagramLog.Write($"instagram helper recovery stood_aside attempt={aside.Attempt}");
+                    backend.ReconnectEnded((ReconnectExpected)aside.Run.State!);
+                    break;
+                case HelperRecoveryNote.GaveUp gaveUp:
+                    InstagramLog.Write($"instagram helper recovery gave_up attempts={gaveUp.Attempts} code={gaveUp.Code}");
+                    backend.ReconnectEnded((ReconnectExpected)gaveUp.Run.State!);
+                    break;
+            }
+        }
     }
 
     // Pictures come through the helper, which holds the session Instagram's urls are fetched with. The app never

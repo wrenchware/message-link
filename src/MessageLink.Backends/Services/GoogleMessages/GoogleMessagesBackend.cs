@@ -167,7 +167,7 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                     return;
                 }
                 Receive(from, kind, data);
-            }, Stopped: stopped => { if (!Helper.MarkDown(stopped)) return; GoogleMessagesLog.Write("helper stopped"); Typing.Forget(stopped); Publish(new(RealtimeKind.Disconnected)); }), current.Token);
+            }), current.Token);
             GoogleMessagesLog.Write($"helper hello protocol={Helper.Protocol}");
             var bytes = await protector.UnprotectAsync(await File.ReadAllBytesAsync(Files.SessionFile,current.Token));
             try { using var auth = JsonDocument.Parse(bytes); if (ValidateAccount is { } validate) await validate(AccountIdentity(auth.RootElement), current.Token); NoteSessionKind(auth.RootElement); await owner.CallAsync("connect",auth.RootElement,current.Token); }

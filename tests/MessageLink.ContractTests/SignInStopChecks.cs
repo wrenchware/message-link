@@ -97,14 +97,23 @@ internal static class SignInStopChecks
                 _ => Task.FromResult<object?>(new { }),
             });
             using var messenger = new MessengerBackend(protector, new ProviderAccountSlot(null, root))
-            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero, SessionReadRetry = TimeSpan.FromMilliseconds(10), Helper = { Launcher = helpers } };
+            { MayConnect = () => true, SessionReadRetry = TimeSpan.FromMilliseconds(10), Helper = { Launcher = helpers } };
+            var clock = new ManualClock();
+            messenger.Helper.Recovery.Clock = clock;
+            // A recovery as a helper's stop begins one, run to its end.
+            async Task RecoverAsync()
+            {
+                Check(messenger.Helper.Recovery.Begin("check"), "a recovery declined");
+                clock.Advance(TimeSpan.FromSeconds(9));
+                await Until(() => !messenger.Helper.Recovery.IsRunning, "the recovery's end");
+            }
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var heard = new ConcurrentQueue<RealtimeEvent>();
             using var stop = new CancellationTokenSource();
             var feed = messenger.RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, stop.Token);
             int Stops() => heard.Count(change => change.Kind == RealtimeKind.AuthenticationRequired);
-            await messenger.RecoverAsync(messenger.HelperGeneration);
+            await RecoverAsync();
             // No network is no stop: the account is getting back, as its health says.
             Check(messenger.Health == AccountHealth.Reconnecting, "a failed login read as a stop: " + messenger.Health);
             // Until a launch's restore runs out of tries with no network all along: nothing tries again, and it says it gave up.
@@ -117,7 +126,7 @@ internal static class SignInStopChecks
             // And a conversation's send says so too, rather than waiting for a connection nothing will make.
             Check(await messenger.GetSendPermissionAsync("messenger:pat") is { Allowed: false, Pending: false }, "a send waited on an account that gave up");
             refusal = "session_expired";
-            await messenger.RecoverAsync(messenger.HelperGeneration);
+            await RecoverAsync();
             await Until(() => Stops() == 1, "the refused session's sign-in stop");
             // The account itself keeps why it stopped, beside its helper, for the server's state to say after any restart.
             Check(messenger.Health == AccountHealth.WaitsOnSignIn(AccountHealthReasons.SignedOut), "the stop's health: " + messenger.Health);
@@ -152,7 +161,7 @@ internal static class SignInStopChecks
                 Check(held is { Skipped: false, Refusal.Message: MessengerFailure.SessionUnusable } && logins == 7, $"held logins={logins}");
                 await Until(() => Stops() == 6, "the held session's sign-in stop");
                 // A recovery after a helper stop says why it stopped, and stops for the same sign-in.
-                await messenger.RecoverAsync(messenger.HelperGeneration);
+                await RecoverAsync();
                 await Until(() => Stops() == 7, "the held session's recovery stop");
             }
             // The session gone from this disk (a sign-out meanwhile): no login runs, and nothing says Facebook refused

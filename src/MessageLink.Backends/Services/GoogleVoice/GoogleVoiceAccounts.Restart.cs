@@ -6,7 +6,7 @@ namespace MessageLink.App.Services.GoogleVoice;
 // run at once — the saved session started again. When Google refuses that session it stops at Sign in again, as the
 // other services' restarts do: renewing it from the kept browser profile is Voice's own recovery, never a restart's. It
 // owns the account's recovery throughout, as that restart does, so no other replacement starts beside it; and if it
-// fails otherwise, that paced restart takes over, exactly as it would after a crash.
+// fails otherwise, the recovery a stopped helper gets takes over, exactly as it would after a crash.
 internal sealed partial class GoogleVoiceAccounts
 {
     private GoogleVoiceAccount? Listed(string key) => Accounts.FirstOrDefault(account => account.Key == key);
@@ -36,7 +36,7 @@ internal sealed partial class GoogleVoiceAccounts
     private static string? Refusal(GoogleVoiceAccount account) => account.IsDisposed ? "not_started"
         : account.NeedsSignIn ? "needs_sign_in"
         // A browser recovery, or the paced restart after a stop: already bringing it back.
-        : account.Recovery.IsOwned ? HelperSlot.Reconnecting
+        : account.Helper.Recovery.IsOwned ? HelperSlot.Reconnecting
         : null;
 
     /// <summary>
@@ -50,7 +50,7 @@ internal sealed partial class GoogleVoiceAccounts
         // below.
         if (Listed(key) is not { } account) return "not_started";
         if (Refusal(account) is { } refusal) return refusal;
-        if (!account.Recovery.TryBegin()) return HelperSlot.Reconnecting;
+        if (!account.Helper.Recovery.TryOwn()) return HelperSlot.Reconnecting;
         var tag = GoogleVoiceLog.Tag(key);
         var handedOn = false;
         string? code;
@@ -83,17 +83,16 @@ internal sealed partial class GoogleVoiceAccounts
                 {
                     var reason = GoogleVoiceLog.Reason(failure);
                     GoogleVoiceLog.Write($"restart account={tag} failed reason={reason} by=user");
-                    // The helper is gone and this one did not come back: the paced restart a stopped helper gets takes
-                    // over.
-                    account.Recovery.End();
+                    // The helper is gone and this one did not come back: the recovery a stopped helper gets takes over.
+                    account.Helper.Recovery.Disown();
                     handedOn = true;
-                    _ = Restart(account, "user_restart_failed");
+                    account.Helper.Recovery.Begin("user_restart_failed");
                     return reason;
                 }
             });
         }
         catch (OperationCanceledException) { code = "cancelled"; }
-        finally { if (!handedOn) account.Recovery.End(); }
+        finally { if (!handedOn) account.Helper.Recovery.Disown(); }
         // Signed out meanwhile, whichever step noticed it (the start cancelled with the account, its session already
         // deleted, the account no longer listed): an account that is gone has nothing to restart.
         return code is not null && account.IsDisposed ? "not_started" : code;

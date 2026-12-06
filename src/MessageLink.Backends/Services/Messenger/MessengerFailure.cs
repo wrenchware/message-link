@@ -108,12 +108,6 @@ internal static class MessengerFailure
     public static string StoppedLine(TimeSpan uptime, string? lastError) =>
         $"helper stopped after {(long)Math.Max(0, uptime.TotalSeconds)}s {MessageLink.App.Services.Instagram.InstagramHelperExit.Describe(lastError)}";
 
-    // Whether a helper that stopped gives recovery its attempts back: only one that finished connecting (readyAtTicks,
-    // UTC ticks, 0 when it never did) and then stayed up longer than two minutes.
-    public static readonly TimeSpan RecoveryEarnedAfter = TimeSpan.FromMinutes(2);
-    public static bool EarnsRecoveryBack(long readyAtTicks, DateTimeOffset now) =>
-        readyAtTicks > 0 && now.UtcTicks - readyAtTicks > RecoveryEarnedAfter.Ticks;
-
     // What a failed connect may put in a log: a helper's fixed code, or only the exception's type. An
     // InvalidOperationException is not always the helper's (a malformed reply raises one with prose), so only a
     // snake_case token is taken for a code.

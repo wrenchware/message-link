@@ -14,17 +14,9 @@ internal sealed partial class InstagramBackend
     /// <summary>This backend's helper: the one current now, its state, and Connection health's Restart of it.</summary>
     internal HelperSlot Helper { get; }
 
-    /// <summary>What a connected helper's uptime is measured by, which decides when the recovery budget comes back;
-    /// the checks age it.</summary>
-    internal TimeProvider UptimeClock { get; set; } = TimeProvider.System;
-
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may. Takes nothing from the
     /// budget.</summary>
-    internal string? RestartRefusal()
-    {
-        var (reached, uptime) = Uptime();
-        return Refusal() ?? Budget(recovery => recovery.RefuseUser(reached, uptime, RefusedWith()));
-    }
+    internal string? RestartRefusal() => Refusal() ?? RefusedWord(RefusedWith()) ?? Helper.Recovery.RestartRefusal();
 
     /// <summary>
     /// Stops the helper and resumes the saved session. Null once reconnected, HelperRestarts.Busy when a send began
@@ -36,7 +28,6 @@ internal sealed partial class InstagramBackend
 
     private async Task<string?> RestartLockedAsync(bool force, string? through, HelperSlot.StartLease lease)
     {
-        var resumed = false;
         ReconnectExpected? expected = null;
         var shown = -1;
         HelperConnection? current = null;
@@ -46,10 +37,9 @@ internal sealed partial class InstagramBackend
             // Asked now, taken only as the helper is sealed (take, below): while the session is saved and read the
             // budget holds nothing of this restart's, so a stop of the helper meanwhile is recovered exactly as it would
             // be with no restart at all.
-            var (reached, uptime) = Uptime();
-            if (Budget(recovery => recovery.RefuseUser(reached, uptime, RefusedWith())) is { } spent) return spent;
+            if ((RefusedWord(RefusedWith()) ?? Helper.Recovery.RestartRefusal()) is { } spent) return spent;
             var used = 0;
-            InstagramAttempt attempt = default;
+            HelperRecoveryTaken attempt = default;
             if (current is not null)
             {
                 // Where the next connection resumes from, as the helper holds it now: the save quitting makes, for the
@@ -71,7 +61,6 @@ internal sealed partial class InstagramBackend
             // Settings says reconnecting.
             return await Helper.ReplaceAsync(force, through, async _ =>
             {
-                resumed = true;
                 expected = ExpectReconnect();
                 InstagramLog.Write($"instagram helper restart by=user attempt={used} forced={force}");
                 try
@@ -89,7 +78,7 @@ internal sealed partial class InstagramBackend
                     InstagramLog.Write($"instagram helper restart failed code={code}");
                     return code;
                 }
-            }, CloseSealedAsync, refused: () => { lock (recovery) recovery.Refund(attempt); },
+            }, CloseSealedAsync, refused: () => Helper.Recovery.Refund(attempt),
                 // The session was saved from, and probed for, this helper: one that stopped meanwhile is not sealed, and
                 // this restart stops nothing and takes nothing.
                 preparedFor: new(current),
@@ -97,21 +86,13 @@ internal sealed partial class InstagramBackend
                 {
                     // Under the slot's lock with the helper still current: its stop comes after this, and finds it
                     // being restarted.
-                    var (reachedNow, uptimeNow) = Uptime();
-                    lock (recovery)
-                    {
-                        if (recovery.TakeForUser(reachedNow, uptimeNow, RefusedWith(), out attempt) is { } refused) return refused;
-                        used = recovery.Used;
-                        return null;
-                    }
+                    if ((RefusedWord(RefusedWith()) ?? Helper.Recovery.TakeForRestart(out attempt)) is { } refused) return refused;
+                    used = Helper.Recovery.Used;
+                    return null;
                 });
         }
         finally
         {
-            // The helper prepared for stopped by itself while this held the start lock, and nothing was resumed: its
-            // recovery, which stands aside for a start holding the lock, resumes once this lets it go, on its own
-            // attempt and schedule (RecoverAsync).
-            if (!resumed && current is not null && !Helper.IsCurrent(current)) handedBack = current;
             LeaveAfterResume(shown, lease.Leave);
             if (expected is { } ours && !IsConnected) ReconnectEnded(ours);
         }
@@ -151,15 +132,12 @@ internal sealed partial class InstagramBackend
         return refused ?? startRefused ?? HeldCode ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
     }
 
-    private (bool Reached, TimeSpan Uptime) Uptime()
+    // Why a restart, or a Reconnect, is refused once Instagram refused the session: whatever the budget, never after an
+    // account check, and a suspension as itself, since signing in again doesn't lift it.
+    private static string? RefusedWord(string? refusedWith) => refusedWith is null ? null : InstagramConnectionFailure.Settled(refusedWith) switch
     {
-        var since = readySince;
-        var reached = IsConnected && since is not null && ReferenceEquals(since.Helper, helper);
-        return (reached, reached ? UptimeClock.GetUtcNow() - since!.At : TimeSpan.Zero);
-    }
-
-    private string? Budget(Func<InstagramRecovery, string?> decide)
-    {
-        lock (recovery) return decide(recovery);
-    }
+        InstagramSettled.AccountCheck => "account_check",
+        InstagramSettled.Suspended => "account_suspended",
+        _ => "needs_sign_in",
+    };
 }

@@ -138,6 +138,12 @@ first part. The guard is not enforced: take care.
 unknown. `HelperRequests` knows whether the frame was written, and `HelperErrorCodes` lists which codes are definite
 refusals, read from each helper's Go source. A backend only words the outcome. Enforced by `HelperOutcomeChecks`.
 
+**Invariant:** what happens when a helper stops by itself belongs to its `HelperSlot` (`HelperRecovery`): taking only
+the current helper's stop, the budget and its return, the pause before each attempt, standing aside for a helper put
+in place since, and when a recovery ends. Each service supplies its resume, why only the user can help, and its log
+words; its budget and pacing are a `HelperRecoveryPolicy` value, all four side by side. Those values protect the
+accounts and are never tuned. Enforced by `HelperRecoveryChecks`.
+
 **Invariant:** directory searches are paced in the backend for every caller, not only the window. Enforced by
 `PacedDirectorySearch` and its checks in `NewChatDirectoryChecks` and `InstagramGuardChecks`.
 

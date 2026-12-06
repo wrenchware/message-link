@@ -19,8 +19,22 @@ internal sealed partial class GoogleMessagesBackend
     {
         var slot = new HelperSlot("google_messages", "gmessages-helper", 7, () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence));
         slot.Serve(RestartRefusal, RestartAsync);
+        slot.Recovery.Serve(HelperRecoveryPolicy.GoogleMessages, new Recoverable(this));
         return slot;
     });
+
+    // A helper that stops by itself is held, said as a lost connection, and replaced by the next read's connect, paced as
+    // every failed connect is (HelperRecoveryPolicy.GoogleMessages).
+    private sealed class Recoverable(GoogleMessagesBackend backend) : IHelperRecoverable
+    {
+        public void Heard(HelperRecoveryNote note)
+        {
+            if (note is not HelperRecoveryNote.Stopped stopped) return;
+            GoogleMessagesLog.Write("helper stopped");
+            backend.Typing.Forget(stopped.Helper);
+            backend.Publish(new(RealtimeKind.Disconnected));
+        }
+    }
 
     /// <summary>Why a restart may not run now, as a fixed word, or null when it may.</summary>
     internal string? RestartRefusal() =>

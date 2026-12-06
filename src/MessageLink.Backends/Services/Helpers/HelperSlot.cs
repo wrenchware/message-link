@@ -38,8 +38,9 @@ internal enum HelperClosing
 /// (<see cref="HelperClosing"/>), how a helper comes to be running (started with its scope, its events adopted,
 /// greeted), and a restart's seal-then-replace. It owns the rules the services' restarts share: the order a restart is
 /// refused in (<see cref="RefuseRestart"/>), the start lock a restart holds (<see cref="RestartHoldingAsync"/>), and the
-/// order an account's health is asked in (<see cref="Health"/>). The backend supplies what only it knows: its own
-/// refusal steps, its restart, which reads its saved session and connects from it, and its account's facts.
+/// order an account's health is asked in (<see cref="Health"/>), and what happens when a helper stops by itself
+/// (<see cref="Recovery"/>). The backend supplies what only it knows: its own refusal steps, its restart, which reads
+/// its saved session and connects from it, its recovery's resume, and its account's facts.
 /// </summary>
 /// <remarks>
 /// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
@@ -61,6 +62,10 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     // Counts every change to the current helper or its state, under the lock: a restart that has to put things back
     // does so only when nothing moved meanwhile.
     private long moves;
+    // Counts every helper put in place: a recovery stands aside once another was put in place after the one it
+    // recovers.
+    private long adoptions;
+    private HelperRecovery? recovery;
     // A slot no backend serves (a Voice account's: its restart is the key's) restarts nothing.
     private Func<string?> refusal = () => "not_started";
     private Func<bool, string?, Task<string?>> restart = (_, _) => Task.FromResult<string?>("not_started");
@@ -71,6 +76,10 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     /// <summary>The fixed word the restart log names this helper by: google_messages, messenger, instagram or
     /// gvoice.</summary>
     public string Name => name;
+    /// <summary>What happens when a helper stops by itself: the budget, the pacing and the recovery.</summary>
+    public HelperRecovery Recovery => LazyInitializer.EnsureInitialized(ref recovery, () => new(this));
+    // Read without the lock: a recovery asks whether it has moved since a number it was given under it.
+    internal long Adoptions => Interlocked.Read(ref adoptions);
     /// <summary>The protocol this build speaks with the helper, as its hello says it.</summary>
     public int Protocol => protocol;
     /// <summary>Whether the helper is installed where it is started from.</summary>
@@ -183,12 +192,11 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     }
 
     /// <summary>
-    /// Puts a started helper in place as the current one. Its events reach the backend only while it is current, and
-    /// its end always does: whether that end is the current helper's is the backend's to ask
-    /// (<see cref="Release(HelperConnection)"/>, or <see cref="IsCurrent"/> for a service that holds a stopped helper
-    /// until it is replaced). A helper that has ended and that the slot no longer holds once its backend has heard the
-    /// end is closed, as one its backend closes is, so it leaves the live helpers (HelperConnection.LiveCount); one the
-    /// backend holds is closed by whatever replaces it.
+    /// Puts a started helper in place as the current one. Its events reach the backend only while it is current. Its end
+    /// goes to <see cref="Recovery"/>, which takes it only while it is the current helper's. A helper that has ended and
+    /// that the slot no longer holds once its end was heard is closed, as one its backend closes is, so it leaves the
+    /// live helpers (HelperConnection.LiveCount); one held (HelperRecoveryPolicy.HoldsStopped) is closed by whatever
+    /// replaces it.
     /// </summary>
     public void Adopt(HelperConnection started, HelperEvents events)
     {
@@ -197,11 +205,15 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         // Messages and Messenger from Received with their other events. Either way it comes with the helper that sent
         // it.
         if (events.Typing is { } typing) started.Typing += data => { if (IsCurrent(started)) typing(started, data); };
+        // Numbered as it is put in place: read when the stop arrived, a replacement put in place meanwhile would lend the
+        // recovery its own number, and the recovery would close it.
+        long adoption;
+        lock (sync) adoption = ++adoptions;
         started.Disconnected += () =>
         {
             // Closed even when the backend fails while hearing the end: a helper it let go before failing is still let
             // go.
-            try { events.Stopped?.Invoke(started); }
+            try { Recovery.HelperStopped(started, adoption); }
             finally
             {
                 // A helper its owner already closed, or is closing, is closed once: a close is shared. Run off this
@@ -246,6 +258,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
             if (!ReferenceEquals(current, started)) return false;
             state = HelperState.Ready;
             moves++;
+            Recovery.NoteReady(started);
             return true;
         }
     }
@@ -332,8 +345,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         {
             if (closing == HelperClosing.Closed) return false;
             closing = HelperClosing.Closed;
-            return true;
         }
+        Recovery.Close();
+        return true;
     }
 
     /// <summary>
@@ -398,10 +412,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public Task<string?> RestartAsync(bool force, string? through = null) => restart(force, through);
 }
 
-/// <summary>What a backend hears from its current helper: its events, with the helper they came from (only while it is
-/// current), and its end (always, with the helper that ended).</summary>
-internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<HelperConnection, JsonElement>? Typing = null,
-    Action<HelperConnection>? Stopped = null);
+/// <summary>What a backend hears from its current helper: its events, with the helper they came from, only while it is
+/// current. Its end goes to the slot's recovery.</summary>
+internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<HelperConnection, JsonElement>? Typing = null);
 
 /// <summary>The helper a restart's caller prepared for (its session saved from it, its successor's session read), or
 /// none when there was no helper.</summary>

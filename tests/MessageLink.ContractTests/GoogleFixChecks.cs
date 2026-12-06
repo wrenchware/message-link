@@ -23,7 +23,6 @@ internal static class GoogleFixChecks
         AvatarFailureMarker();
         await ArchiveFlushAsync();
         RecoveryGate();
-        VoiceRestart();
         await VoiceChatReadsAsync();
         VoiceChangesInvalidateFirst();
         await IndexRestartAsync();
@@ -233,22 +232,6 @@ internal static class GoogleFixChecks
         unused.Withdraw();
         Check(unused.Decide(At.AddSeconds(1), true, false, false, false).Verdict == GoogleRecoveryVerdict.Run);
         Console.WriteLine("PASS Google sign-in refresh: deferred for a dialog, a refresh or the spacing, and after a failed one tried once more, then stopped");
-    }
-
-    // Paced like a Google Messages reconnect; never for an account signed out, replaced, shut down or connected again;
-    // and one recovery at a time, so an auth recovery blocks a restart and the other way round.
-    private static void VoiceRestart()
-    {
-        Check(Enumerable.Range(1, 6).Select(GoogleVoiceRestart.Pause).SequenceEqual(new[] { 15, 30, 60, 120, 300, 300 }.Select(s => TimeSpan.FromSeconds(s))));
-        Check(GoogleVoiceRestart.Refusal(listed: true, disposed: false, connected: false) is null);
-        Check(GoogleVoiceRestart.Refusal(listed: false, disposed: false, connected: false) == "gone" && GoogleVoiceRestart.Refusal(true, true, false) == "gone" &&
-            GoogleVoiceRestart.Refusal(false, true, true) == "gone");
-        Check(GoogleVoiceRestart.Refusal(listed: true, disposed: false, connected: true) == "connected");
-        var ownership = new RecoveryOwnership();
-        Check(ownership.TryBegin() && !ownership.TryBegin());
-        ownership.End();
-        Check(ownership.TryBegin());
-        Console.WriteLine("PASS Google Voice restart: 15 s to 5 min, never for an account that is gone or connected, one recovery at a time");
     }
 
     // Callers that miss at once share one read; a read that began before a change is neither shared with a caller

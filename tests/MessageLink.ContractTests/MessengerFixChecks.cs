@@ -69,27 +69,13 @@ internal static class MessengerFixChecks
         Check(MessengerFailure.Code(new IOException("session_expired")) == nameof(IOException));
         Console.WriteLine("PASS Messenger logs a failed recovery by its fixed code or its type, never by free text");
 
-        // Recovery's three attempts come back only after a helper that finished connecting stayed up two minutes.
-        // Measured from the last connect (year 1 on a process's first), a helper dying during every connect would reset
-        // the budget each time, and recovery would sign in to Facebook afresh every few seconds without end.
+        // How a stop is written down: never a negative uptime, and a long one in whole seconds.
         var now = new DateTimeOffset(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
-        Check(!MessengerFailure.EarnsRecoveryBack(0, now));
-        Check(!MessengerFailure.EarnsRecoveryBack(now.AddSeconds(-30).UtcTicks, now));
-        Check(!MessengerFailure.EarnsRecoveryBack(now.AddMinutes(-2).UtcTicks, now));
-        Check(MessengerFailure.EarnsRecoveryBack(now.AddMinutes(-3).UtcTicks, now));
         Check(MessengerFailure.StoppedLine(now - DateTimeOffset.MinValue, null).StartsWith("helper stopped after 6", StringComparison.Ordinal));
         Check(MessengerFailure.StoppedLine(TimeSpan.FromSeconds(-5), null).StartsWith("helper stopped after 0s", StringComparison.Ordinal));
-        var backend = Source(@"src\MessageLink.Backends\Services\Messenger\MessengerBackend.cs");
-        Check(!backend.Contains("connectedAt", StringComparison.Ordinal)
-            && backend.Contains("MessengerFailure.EarnsRecoveryBack(Interlocked.Read(ref readyAtTicks), now)", StringComparison.Ordinal)
-            && backend.IndexOf("Interlocked.Exchange(ref readyAtTicks, 0);", StringComparison.Ordinal) is var cleared and >= 0
-            && cleared < backend.IndexOf("Helper.Adopt(started, new(Received:", StringComparison.Ordinal)
-            && backend.Contains("if (!Helper.IsClosing && Helper.MarkReady(started)) Interlocked.Exchange(ref readyAtTicks, DateTimeOffset.UtcNow.UtcTicks);", StringComparison.Ordinal)
-            && backend.Contains("StoppedLine(now - stopped.StartedAt", StringComparison.Ordinal));
-        Console.WriteLine("PASS Messenger's recovery gets its attempts back only from a helper that was ready for two minutes, never from one that died connecting");
+        Console.WriteLine("PASS Messenger writes a stopped helper's uptime in whole seconds, never below zero");
 
         await RecoveryAfterReconnectAsync();
-        await StopRacingReplacementAsync();
         await TypingWaitsForReadyAsync();
         await RestartFailureClosesSealedAsync();
         await SendOutcomesAsync();
@@ -119,43 +105,6 @@ internal static class MessengerFixChecks
         Console.WriteLine("PASS Messenger's typing is available only once its helper is connected, not when it is put in place");
     }
 
-    // A helper's stop and a replacement put in place at the same moment. Taken as the current helper's once the
-    // replacement arrives, the stop would clear the replacement and recover under its generation, and the recovery
-    // would go on to close the healthy helper. The helpers are stand-ins that never answer; StopTaken puts the
-    // replacement in place inside the real stop.
-    private static async Task StopRacingReplacementAsync()
-    {
-        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-stop-" + Guid.NewGuid().ToString("N"));
-        HelperConnection? stopped = null, replacement = null;
-        try
-        {
-            var protector = new TestKit.XorProtector();
-            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero };
-            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
-            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
-            var reached = 0;
-            messenger.ValidateAccount = (_, _) => { Interlocked.Increment(ref reached); throw new InvalidOperationException("stop_here"); };
-            stopped = Silent();
-            messenger.Adopt(stopped);
-            replacement = Silent();
-            messenger.StopTaken = () => { messenger.StopTaken = null; messenger.Adopt(replacement); };
-            // Ending its input ends the stand-in, and its pump announces the stop before the close returns.
-            await stopped.DisposeAsync();
-            await Within(messenger.Recovery);
-            Check(messenger.StopTaken is null);
-            Check(messenger.Helper.IsCurrent(replacement));
-            Check(Volatile.Read(ref reached) == 0);
-        }
-        finally
-        {
-            if (replacement is not null) await replacement.DisposeAsync();
-            if (stopped is not null) await stopped.DisposeAsync();
-            try { Directory.Delete(root, true); } catch (IOException) { }
-        }
-        Console.WriteLine("PASS Messenger's late stop leaves a helper put in place meanwhile alone and recovers no further than the gate");
-    }
-
     // A restart whose connect fails before it closed the old helper (here an account check that refuses) closes the
     // sealed helper rather than leaving it in place refusing every call, and the restart is over. The helpers are
     // stand-ins; none is started.
@@ -168,7 +117,7 @@ internal static class MessengerFixChecks
             var protector = new TestKit.XorProtector();
             var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
             using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero, Helper = { Launcher = helpers } };
+            { MayConnect = () => true, Helper = { Launcher = helpers } };
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             messenger.ValidateAccount = (_, _) => throw new InvalidOperationException("stop_here");
@@ -288,27 +237,44 @@ internal static class MessengerFixChecks
 
     // A recovery waits a few seconds before reconnecting. A Connect that succeeds in that time would be closed again by
     // the recovery's own connect, and a send in flight on it would lose its answer: the recovery goes no further than
-    // the gate when any helper was put in place after the one it recovers. ValidateAccount is the first step past that
-    // gate.
+    // the gate when any helper was put in place after the one it recovers. When that helper stops too, its own recovery
+    // goes through. ValidateAccount is the first step past that gate. The helpers are stand-ins that never answer.
     private static async Task RecoveryAfterReconnectAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-recovery-" + Guid.NewGuid().ToString("N"));
+        HelperConnection? stopped = null, replacement = null;
         try
         {
             var protector = new TestKit.XorProtector();
             using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
-            { MayConnect = () => true, RecoveryStep = TimeSpan.Zero };
+            { MayConnect = () => true };
+            var clock = new ManualClock();
+            messenger.Helper.Recovery.Clock = clock;
             Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
             await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
             var reached = 0;
             messenger.ValidateAccount = (_, _) => { Interlocked.Increment(ref reached); throw new InvalidOperationException("stop_here"); };
-            var current = messenger.HelperGeneration;
-            await messenger.RecoverAsync(current - 1);
-            Check(Volatile.Read(ref reached) == 0);
-            await messenger.RecoverAsync(current);
+            stopped = Silent();
+            messenger.Adopt(stopped);
+            await stopped.DisposeAsync();
+            await Until(() => clock.Pending == 1, "the stop's recovery");
+            replacement = Silent();
+            messenger.Adopt(replacement);
+            clock.Advance(TimeSpan.FromSeconds(3));
+            await Until(() => !messenger.Helper.Recovery.IsRunning);
+            Check(Volatile.Read(ref reached) == 0 && messenger.Helper.IsCurrent(replacement));
+            await replacement.DisposeAsync();
+            await Until(() => clock.Pending == 1, "the replacement's recovery");
+            clock.Advance(TimeSpan.FromSeconds(6));
+            await Until(() => !messenger.Helper.Recovery.IsRunning);
             Check(Volatile.Read(ref reached) == 1);
         }
-        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        finally
+        {
+            if (replacement is not null) await replacement.DisposeAsync();
+            if (stopped is not null) await stopped.DisposeAsync();
+            try { Directory.Delete(root, true); } catch (IOException) { }
+        }
         Console.WriteLine("PASS Messenger's recovery never replaces a helper connected after the one that stopped");
     }
 

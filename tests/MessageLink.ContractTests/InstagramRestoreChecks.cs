@@ -18,7 +18,6 @@ internal static class InstagramRestoreChecks
     {
         ConnectionFailures();
         Refusals();
-        Recovery();
         HelperExits();
         await SavedSessionProblems();
         AccountPort();
@@ -142,24 +141,6 @@ internal static class InstagramRestoreChecks
         // No refusal quotes what it was given.
         Check(!InstagramRefusal.Send(new InvalidOperationException("private upstream text")).Message.Contains("private", StringComparison.Ordinal));
         Console.WriteLine("PASS Instagram refusals: chat_not_started asks for the first message; definite refusals are not reported as unknown");
-    }
-
-    private static void Recovery()
-    {
-        var recovery = new InstagramRecovery();
-        // A helper that never connected belongs to whoever was starting it, never to recovery.
-        Check(recovery.Refuse(false, TimeSpan.FromHours(1), false, null) == "never_ready");
-        Check(recovery.Refuse(true, TimeSpan.FromHours(1), true, null) == "closing");
-        Check(recovery.Refuse(true, TimeSpan.FromHours(1), false, "checkpoint_required") == "refused");
-        // Three attempts, spaced further apart each time, and none after that while helpers keep dying young.
-        Check(recovery.Refuse(true, TimeSpan.FromSeconds(30), false, null) is null);
-        Check(recovery.Take() == 1 && recovery.Take() == 2 && recovery.Take() == 3 && recovery.Take() == 0);
-        Check(recovery.Refuse(true, TimeSpan.FromSeconds(30), false, null) == "budget_spent" && recovery.Used == 3);
-        Check(InstagramRecovery.Delay(1) == TimeSpan.FromSeconds(3) && InstagramRecovery.Delay(3) == TimeSpan.FromSeconds(9));
-        // A helper that stayed up two minutes earns the budget back; refusing on other grounds never does.
-        Check(recovery.Refuse(true, TimeSpan.FromMinutes(3), true, null) == "closing" && recovery.Used == 3);
-        Check(recovery.Refuse(true, TimeSpan.FromMinutes(3), false, null) is null && recovery.Used == 0 && recovery.Take() == 1);
-        Console.WriteLine("PASS Instagram recovery: only a helper that connected, never while closing or refused, three attempts per two minutes up");
     }
 
     private static void HelperExits()

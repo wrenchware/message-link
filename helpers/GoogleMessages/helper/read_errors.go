@@ -41,7 +41,8 @@ func readErrorCode(err error) string {
 	return "history_failed"
 }
 
-// The words a read of one conversation fails with (conversationReadFailure, historyReadFailure). Each is a fixed word
+// The words a read of one conversation fails with (conversationReadFailure, historyReadFailure), apart from the phone's
+// empty answer to a lookup, which is unknown_chat and the one the app acts on. Each is a fixed word
 // that never carries upstream text. None is one the app acts on (authentication_required, rate_limited, access_denied,
 // unexpected_response, unknown_chat): the app treats every one as it treats history_failed and only logs the word, so
 // naming a reason changes no retry and nothing a person sees. HelperErrorCodes on the app side admits the same words.

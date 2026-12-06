@@ -191,6 +191,16 @@ internal static class MessengerGroupChecks
             Check(!Change(code).OutcomeUnknown && Change(code).Message != MessengerGroupChanges.Unknown);
         foreach (var code in new[] { "change_uncertain", "upstream prose" })
             Check(Change(code).OutcomeUnknown && Change(code).Message == MessengerGroupChanges.Unknown);
+        // The helper's own answers to a change (groupstate.go): Messenger's refusal, and its check that the group offers
+        // the change, say nothing changed; an error or no answer may still mean it was made.
+        foreach (var method in new[] { "ui.renameGroup", "ui.addGroupMembers", "ui.removeGroupMember" })
+        {
+            foreach (var code in new[] { "change_rejected", "not_allowed" })
+                Check(Change(code, method) is { OutcomeUnknown: false } refused && refused.Message == MessengerGroupChanges.Explain(code).Text &&
+                    refused.Message != MessengerGroupChanges.Unknown);
+            Check(MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize("change_uncertain") == "change_uncertain" &&
+                Change("change_uncertain", method) is { OutcomeUnknown: true, Message: MessengerGroupChanges.Unknown });
+        }
         foreach (var failure in new Exception[] { new IOException("synthetic"), new TimeoutException() })
             Check(MessengerFailure.Failed(failure, MessengerGroupChanges.Explain, send: false) is { OutcomeUnknown: true, Message: MessengerGroupChanges.Unknown });
         // One that never reached the helper changed nothing.
@@ -265,8 +275,8 @@ internal static class MessengerGroupChecks
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));
 
     // What Messenger says when its helper answers a group change with the code, as the transport hands that answer over.
-    private static SendException Change(string code) =>
-        MessengerFailure.Failed(HelperConnection.Answered("ui.renameGroup", MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)), MessengerGroupChanges.Explain, send: false);
+    private static SendException Change(string code, string method = "ui.renameGroup") =>
+        MessengerFailure.Failed(HelperConnection.Answered(method,MessageLink.App.Services.Helpers.HelperErrorCodes.Sanitize(code)), MessengerGroupChanges.Explain, send: false);
 
     private static void Check(bool value) { if (!value) throw new Exception("Messenger group assertion failed"); }
 

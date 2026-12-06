@@ -127,6 +127,11 @@ internal static class HelperErrorCodes
         // Messenger (directory.go, updatechat.go).
         ["start_uncertain"] = No,
         ["update_unconfirmed"] = No,
+        // Messenger's group changes (groupstate.go): Messenger's refusal of the task, and the helper's check that the
+        // group offers the change, made before anything is sent. An error or no answer may still mean it was made.
+        ["change_rejected"] = Yes,
+        ["not_allowed"] = Yes,
+        ["change_uncertain"] = No,
         // Instagram (readonly.go, chats.go, send.go, sendmedia.go, startchat.go, main.go). Its network and session codes
         // come from one mapping of whatever the send returned (readonly.go failureCode), so they are unknown; a first
         // message's invalid_response comes only from the lookup before it.

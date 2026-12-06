@@ -54,8 +54,11 @@ class OfflineInbox(private val head: Remembered) {
     /** Marked unread on a device (ConversationPreferences). */
     fun markedUnread(chat: ChatSummary): Boolean = ConversationPreferences.markedUnread(chat, view)
 
-    /** Whether [merge] shows as marked unread: its own mark, or a kept member's from before the merge (ConversationPreferences.ofMerge). */
-    fun markedUnread(merge: MergeRow): Boolean = ConversationPreferences.ofMerge(merge, membersOf(merge).filter { it.id in byId }, view, Instant.now()).markedUnread
+    /**
+     * Whether [merge] shows as marked unread: its own mark, or a member's from before the merge (ConversationPreferences.ofMerge). Every member counts,
+     * not only those in the head: the head keeps only the newest rows, and a member older than them is still on the list the phone draws.
+     */
+    fun markedUnread(merge: MergeRow): Boolean = ConversationPreferences.ofMerge(merge, membersOf(merge), view, Instant.now()).markedUnread
 
     /** Archived as the list shows a conversation (ConversationPreferences). */
     fun archived(chat: ChatSummary): Boolean = ConversationPreferences.archived(chat, view)

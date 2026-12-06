@@ -1587,9 +1587,9 @@ class LiveInboxTest {
         inbox.until("Dad opened") { list -> list.single { it.id == dad.id }.loaded }
         inbox.composing(dad.id, dad.members.first(), "On my")
         inbox.send(dad.id, "On my way", dad.members.first(), null)
-        val typing = inbox.until("Dad typing") { list -> list.single { it.id == dad.id }.typing != null }.single { it.id == dad.id }.typing!!
+        val typing = inbox.until("Dad typing") { list -> list.single { it.id == dad.id }.typing.isNotEmpty() }.single { it.id == dad.id }.typing.single()
         assertEquals("Dad", typing.name)
-        inbox.until("Dad's answer, typing gone") { list -> list.single { it.id == dad.id }.let { it.typing == null && !it.messages.last().outgoing } }
+        inbox.until("Dad's answer, typing gone") { list -> list.single { it.id == dad.id }.let { it.typing.isEmpty() && !it.messages.last().outgoing } }
         inbox.close()
     }
 

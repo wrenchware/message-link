@@ -77,6 +77,23 @@ object MergeEdits {
         members.filter { !isCall(it) && !it.isSpam && unread(it) <= 0 && listed(it.id) }.mapNotNull { it.lastActivity }.maxOrNull()
 
     /**
+     * A merged row's time (Chat.lastActivity), as the PC's MergedConversations.Summary gives it: the newest member's with something to show, else the
+     * newest member's. Messenger dates a thread with no messages by its activity and gives it no snippet, so a newer empty member would date a Voice
+     * member's last text. [unread]: a member's count as this device shows it, read here or not (the PC presents its members so before this rule).
+     */
+    fun lastActivity(members: List<ChatSummary>, unread: (ChatSummary) -> Int): Instant? =
+        members.filter { shows(it, unread(it)) }.ifEmpty { members }.mapNotNull { it.lastActivity }.maxOrNull()
+
+    // The PC's MergedConversations.Shows: a preview the row can draw (Meta AI's reply with no words draws as its notice), or unread a service gave no
+    // snippet for.
+    private fun shows(member: ChatSummary, unread: Int): Boolean {
+        if (unread > 0) return true
+        val message = member.preview ?: return false
+        return message.isDeleted || message.isHidden || !message.text.isNullOrBlank() || message.attachments.isNotEmpty() || message.callKind != null ||
+            message.approval != null || DraftRows.metaAiReply(message)
+    }
+
+    /**
      * The PC's MergedConversations.Counts: a call record (a missed call, a voicemail) no newer than what the person has
      * read or answered through is not counted in its merge. The merged history shows only its newest page, so a call from
      * weeks back is never on screen to be read; counted, it would hold the row bold under newer messages that were.
@@ -405,6 +422,11 @@ object DraftRows {
     private const val META_AI = "fb:156025504001094"
     private const val META_AI_REPLY = "Meta AI reply — open in Messenger"
 
+    /** A reply of Meta AI's with no words, which the PC draws as its notice (MetaAiMessages.Text). */
+    fun metaAiReply(message: ChatMessage): Boolean =
+        message.chatId.startsWith("messenger:") && message.senderId == META_AI && !message.isOutgoing && message.text.isNullOrBlank() &&
+            message.attachments.isEmpty()
+
     /**
      * One line of the message a draft answers, as the PC words it for its reply (MessageItemViewModel.PreviewText), kept in the row for when the message
      * is not loaded. The PC also reads the words as markup first (MessageText.PlainText); the phone draws them as they come, and keeps them so here.
@@ -424,10 +446,8 @@ object DraftRows {
                 else -> "File"
             }
         }
-        val metaAi = message.chatId.startsWith("messenger:") && message.senderId == META_AI && !message.isOutgoing && message.text.isNullOrBlank() &&
-            message.attachments.isEmpty()
         val readable = when {
-            metaAi -> META_AI_REPLY
+            metaAiReply(message) -> META_AI_REPLY
             // A reply Hermes wrote is Markdown, read without its marks as the PC reads it (MessageText.IsMarkdown, Readable).
             isHermes(message.chatId) && !message.isOutgoing && !message.isHidden && !message.text.isNullOrBlank() ->
                 com.wrenchware.messages.ui.conversation.HermesMarkdown.plainText(message.text)

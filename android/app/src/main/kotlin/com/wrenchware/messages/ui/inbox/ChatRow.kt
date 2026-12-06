@@ -194,8 +194,8 @@ private fun RowContent(chat: Chat, view: InboxView, ring: androidx.compose.ui.gr
                 // A new time ("2 hr" to "Now") crossfades with the preview below it. It sits at the end of a place as wide as the widest of
                 // the usual times, so the labels and marks before it line up down the list; only a year-old date is wider.
                 AnimatedContent(
-                    // A conversation with nothing in it yet (New chat's) says Now.
-                    targetState = relativeTime(line.time ?: java.time.LocalDateTime.now(), com.wrenchware.messages.ui.common.LocalMinute.current),
+                    // None when the conversation list gives the row no time (New chat's conversation, as on the PC).
+                    targetState = line.time?.let { relativeTime(java.time.LocalDateTime.ofInstant(it, java.time.ZoneId.systemDefault()), com.wrenchware.messages.ui.common.LocalMinute.current) }.orEmpty(),
                     transitionSpec = { fadeIn(motion.defaultEffectsSpec()) togetherWith fadeOut(motion.fastEffectsSpec()) },
                     contentAlignment = Alignment.CenterEnd,
                     label = "time",
@@ -228,15 +228,13 @@ private fun RowContent(chat: Chat, view: InboxView, ring: androidx.compose.ui.gr
                     RowSummary.Kind.Message -> PreviewLine("message ${line.words}", buildAnnotatedString { append(line.words) })
                 }
                 // Each change of what the line says, or of its newest message or time, goes in the phone's diary as kinds
-                // and lengths only, never the words. The message the line's time comes from, by its id and its own time:
-                // the row says "Now" for a conversation with none (New chat's, or one holding only messages kept for later),
-                // so each minute's redraw would write a line saying it had moved a minute and reset since_ms. The view is
-                // held beside the words (Shown), though a change of it alone writes nothing.
+                // and lengths only, never the words: the newest message by its id, and the row's time as the list gives it.
+                // The view is held beside the words (Shown), though a change of it alone writes nothing.
                 val newest = line.newest
                 val shown = when (line.kind) {
-                    RowSummary.Kind.Typing -> RowLines.Shown("typing", null, "", newest?.id, newest?.time)
-                    RowSummary.Kind.Draft -> RowLines.Shown("draft", null, "", newest?.id, newest?.time)
-                    RowSummary.Kind.Message -> RowLines.Shown("message", view, line.words, newest?.id, newest?.time)
+                    RowSummary.Kind.Typing -> RowLines.Shown("typing", null, "", newest?.id, line.time)
+                    RowSummary.Kind.Draft -> RowLines.Shown("draft", null, "", newest?.id, line.time)
+                    RowSummary.Kind.Message -> RowLines.Shown("message", view, line.words, newest?.id, line.time)
                 }
                 val shownBefore = remember { arrayOfNulls<RowLines.Shown>(1) }
                 val composedAt = remember { android.os.SystemClock.uptimeMillis() }
@@ -325,8 +323,8 @@ private data class PreviewLine(val key: String, val words: androidx.compose.ui.t
 internal object RowLines {
     /**
      * What a row shows: what its line is ([line]: "typing", "draft" or "message"), the view a message's line is drawn for and its [words] (null and
-     * empty for typing and a draft, whose key holds neither, so a draft's keystrokes say nothing), its newest sent or received message and that
-     * message's own time, null when it has none. The first three are equal exactly when the line's animation key ("typing", "draft" or "$view $words")
+     * empty for typing and a draft, whose key holds neither, so a draft's keystrokes say nothing), its newest sent or received message, and the row's
+     * time as the conversation list gives it (RowSummary), null when it gives none. The first three are equal exactly when the line's animation key ("typing", "draft" or "$view $words")
      * is.
      *
      * The view and the words are held apart because a label's view reads "OfLabel(label=Label(name=…, colour=…))": the
@@ -334,7 +332,7 @@ internal object RowLines {
      * view nor the words is ever written: the line says only whether the view changed and how long the words are, so no
      * label's name reaches the diary.
      */
-    data class Shown(val line: String, val view: InboxView?, val words: String, val messageId: String?, val time: java.time.LocalDateTime?)
+    data class Shown(val line: String, val view: InboxView?, val words: String, val messageId: String?, val time: java.time.Instant?)
 
     /**
      * One fixed-format line, or null when nothing changed; [onScreenMs] is how long the row had been drawn (it is drawn anew on coming back to the list),
@@ -352,7 +350,7 @@ internal object RowLines {
             else -> relation(a, b)
         }
         val shared = a.commonPrefixWith(b).length
-        // A row with no sent or received message has no time of its own: "none" when one side has none, as on gaining its first.
+        // A row the list gives no time: "none" when one side has none, as on gaining its first.
         val from = before.time
         val to = after.time
         val time = when {

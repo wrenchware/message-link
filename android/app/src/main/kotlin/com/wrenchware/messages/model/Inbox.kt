@@ -246,7 +246,8 @@ data class Chat(
     val draft: String? = null,
     /** The message the draft answers; it may hold no words yet, and then the list shows no draft (as on the PC). */
     val draftReply: DraftReply? = null,
-    val typing: Person? = null,
+    /** Who is typing, the first of them the one the open thread's typing bubble shows; empty when nobody is. */
+    val typing: List<Person> = emptyList(),
     val messages: List<Message>,
     /** Everyone's name in a group, this account's among them, as the service gives them: a sender who shares a first name with any is named in full (RowSummary). */
     val memberNames: List<String> = emptyList(),
@@ -295,6 +296,11 @@ data class Chat(
      * the dots and "typing…" as for any service. A new step counts as new typing, which opens the typing bubble again below what came.
      */
     val typingStatus: String? = null,
+    /**
+     * When the conversation list last saw activity in it, as the server's list gives it (a merge's, as the PC's MergedConversations words its row): the
+     * time its row shows (RowSummary). Null when the list gives none, and in a conversation the list does not hold yet.
+     */
+    val lastActivity: Instant? = null,
     /** A Hermes thread's repeating prompts, as the server keeps them, earliest in the day first; empty anywhere else. */
     val repeats: List<com.wrenchware.messages.live.RepeatRow> = emptyList(),
     /** Sends the server holds as not sent or unsure that this phone's rows don't already show: the banner above the message box. */

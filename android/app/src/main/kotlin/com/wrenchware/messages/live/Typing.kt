@@ -68,9 +68,9 @@ internal class Typing(private val port: TypingPort) {
         if (left.isEmpty()) typingIn.remove(chatId) else typingIn[chatId] = left
     }
 
-    /** The first person typing in any of [chats] while their moment lasts. */
-    fun shown(chats: List<ChatSummary>, now: Instant): Typer? =
-        chats.firstNotNullOfOrNull { chat -> typingIn[chat.id]?.firstOrNull { it.expiresAt.isAfter(now) }?.let { Typer(chat, it) } }
+    /** Everyone typing in any of [chats] while their moment lasts, each person once, in the order of [chats]. */
+    fun shown(chats: List<ChatSummary>, now: Instant): List<Typer> =
+        chats.flatMap { chat -> typingIn[chat.id].orEmpty().filter { it.expiresAt.isAfter(now) }.map { Typer(chat, it) } }.distinctBy { it.who.userId }
 
     /**
      * The composer of what the list shows as [id] changed to [text], sending to [chatId]. Typing goes when the words are not empty, at most every five

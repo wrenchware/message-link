@@ -2966,6 +2966,7 @@ class LiveInbox(
         // Call records older than what the texts are read through are not counted, nor answered calls (ShownUnread.quietCall), as on the PC.
         val through = MergeEdits.readThrough(members, { it in summaries }) { unreadCountOf(it, view) }
         val draft = drafts.shown(merge.id, view, members.map { it.id })
+        val typers = typingNotes.shown(members, now)
         val photoId = AvatarRows.conversationId(merge.id)
         val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
         Chat(
@@ -3013,8 +3014,9 @@ class LiveInbox(
             sourceChatIds = members.map { it.id },
             searchNames = members.flatMap { listOf(it.title) + MergeSuggestions.others(it).flatMap { p -> listOfNotNull(p.displayName, p.username) } }.distinct(),
             searchPhones = members.flatMap { MergeSuggestions.others(it).mapNotNull { p -> p.phone } }.distinct(),
-            typing = typingNotes.shown(members, now)?.let(::personOf),
-            typingStatus = typingNotes.shown(members, now)?.let { typingLine(it.who) },
+            typing = typers.map(::personOf),
+            typingStatus = typers.firstOrNull()?.let { typingLine(it.who) },
+            lastActivity = MergeEdits.lastActivity(members) { unreadCountOf(it, view) },
         )
     }
 
@@ -3032,6 +3034,7 @@ class LiveInbox(
         if (messages.isEmpty() && chat.id !in started && !isHermes(chat.id)) return null
         // A photo chosen on any device (AvatarRows): a group drawn from its members' faces wears it as its own picture, anything else as its face.
         val draft = drafts.shown(chat.id, view, listOf(chat.id))
+        val typers = typingNotes.shown(listOf(chat), now)
         val photoId = AvatarRows.idOf(chat)
         val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
         val people = peopleOf(chat)
@@ -3074,8 +3077,9 @@ class LiveInbox(
             fresh = copy.fresh,
             loadFailed = copy.failed,
             olderAvailable = copy.olderAvailable,
-            typing = typingNotes.shown(listOf(chat), now)?.let(::personOf),
-            typingStatus = typingNotes.shown(listOf(chat), now)?.let { typingLine(it.who) },
+            typing = typers.map(::personOf),
+            typingStatus = typers.firstOrNull()?.let { typingLine(it.who) },
+            lastActivity = chat.lastActivity,
             repeats = if (isHermes(chat.id)) view.repeats.map { it.second }.filter { it.chatId == chat.id }.sortedBy { it.minute } else emptyList(),
             quietCall = ShownUnread.quietCall(chat),
         )

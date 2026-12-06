@@ -24,10 +24,10 @@ internal static class RowSummaryChecks
             // The PC's history never holds a send that did not go or one kept to send later: those are the server's outbox.
             var history = item.GetProperty("messages").EnumerateArray().Where(e => !Flag(e, "notSent") && !Flag(e, "scheduled")).Select(Message).ToArray();
             var newest = RowSummary.Newest(history);
-            var chat = new ChatSummary("google-direct:case", "google-direct", "Synthetic", "Google Messages", group ? "group" : "single", newest?.Timestamp, 0,
+            var chat = new ChatSummary("google-direct:case", "google-direct", "Synthetic", "Google Messages", group ? "group" : "single", Time(item, "lastActivity"), 0,
                 false, false, false, false, null, newest, [], null, null, ChatCapabilities.Unknown,
                 [.. members.Select((member, i) => new ChatParticipant("p" + i, member, IsSelf: member == self))], members.Length);
-            var typing = Flag(item, "typing") ? ListTyping.Words(["Sam Rivera"], group) : null;
+            var typing = item.TryGetProperty("typing", out var t) ? ListTyping.Words([.. t.EnumerateArray().Select(e => e.GetString()!)], group) : null;
             var draft = item.TryGetProperty("draft", out var d) ? d.GetString() : null;
             var line = RowSummary.Of(chat, typing, draft);
             var expect = item.GetProperty("expect");
@@ -37,10 +37,9 @@ internal static class RowSummaryChecks
                 var other => throw new Exception($"\"{name}\" names no kind {other}"),
             };
             Check(line.Kind == kind && line.Words == expect.GetProperty("words").GetString(), $"\"{name}\" said {line.Kind} \"{line.Words}\"");
-            var time = expect.GetProperty("time").GetString();
-            Check(line.Time == history.FirstOrDefault(message => message.Id == time)?.Timestamp && (time is null) == (line.Time is null), $"\"{name}\" showed {line.Time:O}");
+            Check(line.Time == Time(expect, "time"), $"\"{name}\" showed {line.Time:O}");
         }
-        Console.WriteLine($"PASS Row summary: {cases.Length} cases, a row's line (typing, a draft, the newest message, reactions and senders worded) and its time (the phone holds the same table)");
+        Console.WriteLine($"PASS Row summary: {cases.Length} cases, a row's line (who is typing, a draft, the newest message, reactions and senders worded) and its time, the list's (the phone holds the same table)");
 
         // The window's row asks the rule: a draft, then someone typing over it, and the line typing covers kept beneath.
         var at = new DateTimeOffset(2026, 12, 1, 10, 0, 0, TimeSpan.Zero);
@@ -62,6 +61,9 @@ internal static class RowSummaryChecks
     }
 
     private static bool Flag(JsonElement item, string name) => item.TryGetProperty(name, out var value) && value.GetBoolean();
+
+    private static DateTimeOffset? Time(JsonElement item, string name) =>
+        item.TryGetProperty(name, out var value) && value.GetString() is { } at ? DateTimeOffset.Parse(at, System.Globalization.CultureInfo.InvariantCulture) : null;
 
     private static ChatMessage Message(JsonElement item)
     {

@@ -523,8 +523,8 @@ fun ConversationScreen(store: InboxStore, chatId: String, showBack: Boolean, onB
     // dots fade. Taking the bubble away first would drop the thread by its height and the message would lift it again.
     // Nothing comes: it closes.
     val newestIncoming = remember(chat.messages) { chat.messages.lastOrNull { it.scheduledFor == null && !it.note }?.takeIf { !it.outgoing }?.id }
-    val typing = remember(chatId) { TypingRow(chat.typing, newestIncoming) }
-    val typer = chat.typing
+    val typing = remember(chatId) { TypingRow(chat.typing.firstOrNull(), newestIncoming) }
+    val typer = chat.typing.firstOrNull()
     val typerKey = typer?.let { it to chat.typingStatus }
     // The bubble's height the message that replaces it starts from, this composition; 0 when none does.
     var handover = 0

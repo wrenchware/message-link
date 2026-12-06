@@ -101,23 +101,30 @@ class TypingTest {
 
     private fun typer(id: String, until: Instant) = TypingParticipant(id, id, until)
 
+    @Test fun aPersonTypingInTwoMembersOfAMergeIsNamedOnce() {
+        val now = Instant.parse("2026-11-30T12:00:00Z")
+        typing.heard(TypingUpdate("a", listOf(typer("ann", now.plusSeconds(10)))), now)
+        typing.heard(TypingUpdate("b", listOf(typer("ann", now.plusSeconds(10)), typer("bo", now.plusSeconds(10)))), now)
+        assertEquals(listOf("ann", "bo"), typing.shown(listOf(ChatSummary(id = "a"), ChatSummary(id = "b")), now).map { it.who.userId })
+    }
+
     @Test fun aStopLingersAMomentAndTheirMessageEndsItSooner() {
         val now = Instant.parse("2026-11-30T12:00:00Z")
         val chat = ChatSummary(id = "c")
         assertEquals(now.plusSeconds(10), typing.heard(TypingUpdate("c", listOf(typer("ann", now.plusSeconds(10)), typer("bo", now.plusSeconds(20)))), now))
-        assertEquals("ann", typing.shown(listOf(ChatSummary(id = "x"), chat), now)?.who?.userId)
+        assertEquals(listOf("ann", "bo"), typing.shown(listOf(ChatSummary(id = "x"), chat), now).map { it.who.userId })
         // They stopped: shown a moment more, the time their message's row takes.
         val until = typing.heard(TypingUpdate("c"), now)
         assertEquals(now.plusMillis(Typing.LINGER_MS), until)
-        assertEquals("ann", typing.shown(listOf(chat), now.plusMillis(Typing.LINGER_MS - 1))?.who?.userId)
-        assertNull(typing.shown(listOf(chat), until!!))
+        assertEquals(listOf("ann", "bo"), typing.shown(listOf(chat), now.plusMillis(Typing.LINGER_MS - 1)).map { it.who.userId })
+        assertEquals(emptyList<Typing.Typer>(), typing.shown(listOf(chat), until!!))
         // Typing again, then Ann's message lands: Bo still is.
         typing.heard(TypingUpdate("c", listOf(typer("ann", now.plusSeconds(10)), typer("bo", now.plusSeconds(20)))), now)
         typing.landed("c", listOf(ChatMessage(id = "m", chatId = "c", senderId = "ann")))
-        assertEquals("bo", typing.shown(listOf(chat), now)?.who?.userId)
+        assertEquals(listOf("bo"), typing.shown(listOf(chat), now).map { it.who.userId })
         // One without a sender takes everyone typing there.
         typing.landed("c", listOf(ChatMessage(id = "n", chatId = "c")))
-        assertNull(typing.shown(listOf(chat), now))
+        assertEquals(emptyList<Typing.Typer>(), typing.shown(listOf(chat), now))
         assertNull(typing.heard(TypingUpdate("c"), now))
     }
 }

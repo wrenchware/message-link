@@ -61,6 +61,26 @@ class SharedEditsTest {
         assertEquals(emptySet<String>(), MergeEdits.mergedVoiceHistories(emptyList(), listOf(grandmaCalls)))
     }
 
+    /**
+     * The PC's merged row takes its time from the newest member with something to show: Messenger dates a thread with no messages by its activity and
+     * gives it no snippet, so a newer empty member does not move the time of a Voice member's last text.
+     */
+    @Test
+    fun aMergesTimeIsItsNewestMemberWithSomethingToShow() {
+        val text = grandmaTexts.copy(lastActivity = now.minusSeconds(60), preview = ChatMessage(id = "t", chatId = grandmaTexts.id, text = "See you"))
+        val empty = grandmaGoogle.copy(lastActivity = now)
+        val counts = { member: ChatSummary -> member.unreadCount }
+        assertEquals(now.minusSeconds(60), MergeEdits.lastActivity(listOf(empty, text), counts))
+        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(unreadCount = 1), text), counts))
+        // Unread the service still counts but this device read privately shows nothing, as the PC presents it.
+        assertEquals(now.minusSeconds(60), MergeEdits.lastActivity(listOf(empty.copy(unreadCount = 1), text)) { 0 })
+        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(preview = ChatMessage(id = "p", chatId = empty.id, isDeleted = true)), text), counts))
+        val metaAi = ChatMessage(id = "m", chatId = "messenger:me:t", senderId = "fb:156025504001094")
+        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(preview = metaAi), text), counts))
+        assertEquals(now, MergeEdits.lastActivity(listOf(empty, text.copy(preview = null)), counts))
+        assertEquals(null, MergeEdits.lastActivity(listOf(empty.copy(lastActivity = null), text.copy(preview = null, lastActivity = null)), counts))
+    }
+
     /** The PC's ReadThrough and Counts: an old call record does not hold a merged person bold, and opening the merge does not mark each one read. */
     @Test
     fun oldCallRecordsAreSettledByWhatTheTextsAreReadThrough() {

@@ -39,15 +39,14 @@ class RowSummaryTest {
             // A row's people leave out this account's own, as peopleOf does; its member names keep it, as memberNamesOf does.
             val people = members.filter { it != self }.mapIndexed { i, it -> Person("p$i", it, 0) }
             val messages = case.getValue("messages").jsonArray.map { messageOf(it.jsonObject) }
+            val typing = case["typing"]?.jsonArray?.mapIndexed { i, it -> Person("typing$i", it.jsonPrimitive.content, 0) }.orEmpty()
             val chat = Chat("google-direct:case", "Sample", people, emptyList(), group = group, messages = messages, memberNames = members,
-                typing = if (case.flag("typing")) Person("typing", "Sam Rivera", 0) else null, draft = case["draft"]?.jsonPrimitive?.content)
+                typing = typing, draft = case["draft"]?.jsonPrimitive?.content, lastActivity = case.time("lastActivity"))
             val line = RowSummary.of(chat)
             val expect = case.getValue("expect").jsonObject
             assertEquals(name, expect.getValue("kind").jsonPrimitive.content, line.kind.name.lowercase())
             assertEquals(name, expect.getValue("words").jsonPrimitive.content, line.words)
-            val time = expect.getValue("time").takeUnless { it is JsonNull }?.jsonPrimitive?.content
-            assertEquals(name, time, line.newest?.id)
-            assertEquals(name, messages.firstOrNull { it.id == time }?.time, line.time)
+            assertEquals(name, expect.time("time"), line.time)
         }
     }
 
@@ -69,6 +68,8 @@ class RowSummaryTest {
     }
 
     private fun JsonObject.flag(name: String) = this[name]?.jsonPrimitive?.boolean ?: false
+
+    private fun JsonObject.time(name: String) = this[name]?.takeUnless { it is JsonNull }?.jsonPrimitive?.content?.let(Instant::parse)
 
     private fun messageOf(row: JsonObject): Message {
         val id = row.getValue("id").jsonPrimitive.content

@@ -1,173 +1,264 @@
 {
-  "about": "What a conversation row's second line says, and which message its time comes from. Held by the PC's RowSummary (RowSummaryChecks) and the phone's (RowSummaryTest), so the two never word a row differently. Someone typing comes before a draft, and a draft before the newest message. The newest message is the newest by time, whatever order the list holds them in; a send that did not go and a message kept to send later never count, as the PC's history never holds them (they are the server's outbox). A case's group says whether the conversation is a group, members the names of its members (self is this account's own among them), typing that the other person is typing (a group's typing words are each client's own and not here), draft the unsent words. A message's sender is who wrote it, hermes that it is a Hermes reply (Markdown), notSent a send that did not go, scheduled one kept to send later. expect gives the line's kind (typing, draft or message), its words, and time, the id of the message whose time the row shows, or null when it has none.",
+  "about": "What a conversation row's second line says, and the time beside it. Held by the PC's RowSummary (RowSummaryChecks) and the phone's (RowSummaryTest), so the two never word or time a row differently. Someone typing comes before a draft, and a draft before the newest message. The newest message is the newest by time, whatever order the list holds them in; a send that did not go and a message kept to send later never count, as the PC's history never holds them (they are the server's outbox). The time is the conversation list's last activity, whatever the line shows: the server reads the list and each conversation's messages separately, so the list can name newer activity before its message is read. A case's group says whether the conversation is a group, members the names of its members (self is this account's own among them), lastActivity the time the conversation list gives it (none when absent), typing the names of who is typing, draft the unsent words. A message's sender is who wrote it, hermes that it is a Hermes reply (Markdown), notSent a send that did not go, scheduled one kept to send later. expect gives the line's kind (typing, draft or message), its words, and the time the row shows, or null when it shows none.",
   "cases": [
     {
       "name": "a message from the other person",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
       ],
-      "expect": { "kind": "message", "words": "See you soon", "time": "a" }
+      "expect": { "kind": "message", "words": "See you soon", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a message sent from here",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "On my way", "at": "2026-12-01T10:00:00Z", "outgoing": true }
       ],
-      "expect": { "kind": "message", "words": "You: On my way", "time": "a" }
+      "expect": { "kind": "message", "words": "You: On my way", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "the newest by time, whatever order the list holds them in",
+      "lastActivity": "2026-12-01T10:05:00Z",
       "messages": [
         { "id": "later", "text": "Later one", "at": "2026-12-01T10:05:00Z" },
         { "id": "earlier", "text": "Earlier one", "at": "2026-12-01T10:00:00Z", "outgoing": true }
       ],
-      "expect": { "kind": "message", "words": "Later one", "time": "later" }
+      "expect": { "kind": "message", "words": "Later one", "time": "2026-12-01T10:05:00Z" }
     },
     {
       "name": "someone typing comes before a draft and the message",
-      "typing": true,
+      "typing": ["Sam Rivera"],
       "draft": "Pick up bread",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
       ],
-      "expect": { "kind": "typing", "words": "typing…", "time": "a" }
+      "expect": { "kind": "typing", "words": "typing…", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a draft comes before the message",
       "draft": "Pick up bread",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
       ],
-      "expect": { "kind": "draft", "words": "Pick up bread", "time": "a" }
+      "expect": { "kind": "draft", "words": "Pick up bread", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a reaction sent from here is reworded",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "😂 to \" Unfortunate looking \"", "at": "2026-12-01T10:00:00Z", "outgoing": true }
       ],
-      "expect": { "kind": "message", "words": "You reacted 😂 to “Unfortunate looking”", "time": "a" }
+      "expect": { "kind": "message", "words": "You reacted 😂 to “Unfortunate looking”", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a reaction from the other person is reworded",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "👍 to “we'll need a resolution”", "at": "2026-12-01T10:00:00Z" }
       ],
-      "expect": { "kind": "message", "words": "Reacted 👍 to “we'll need a resolution”", "time": "a" }
+      "expect": { "kind": "message", "words": "Reacted 👍 to “we'll need a resolution”", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "words that only look like a reaction are not reworded",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Meet Bob to \"see\"", "at": "2026-12-01T10:00:00Z", "outgoing": true }
       ],
-      "expect": { "kind": "message", "words": "You: Meet Bob to \"see\"", "time": "a" }
+      "expect": { "kind": "message", "words": "You: Meet Bob to \"see\"", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a group member's reaction names them",
       "group": true,
       "members": ["Sam Rivera", "Alex Moore"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "👍 to “ok”", "at": "2026-12-01T10:00:00Z", "sender": "Sam Rivera" }
       ],
-      "expect": { "kind": "message", "words": "Sam reacted 👍 to “ok”", "time": "a" }
+      "expect": { "kind": "message", "words": "Sam reacted 👍 to “ok”", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a group message names its sender by first name",
       "group": true,
       "members": ["Sam Rivera", "Alex Moore"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "sender": "Sam Rivera" }
       ],
-      "expect": { "kind": "message", "words": "Sam: Thanks!", "time": "a" }
+      "expect": { "kind": "message", "words": "Sam: Thanks!", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "two members sharing a first name are named in full",
       "group": true,
       "members": ["Alex Moore", "Alex Chen", "Sam Rivera"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Running late", "at": "2026-12-01T10:00:00Z", "sender": "Alex Moore" }
       ],
-      "expect": { "kind": "message", "words": "Alex Moore: Running late", "time": "a" }
+      "expect": { "kind": "message", "words": "Alex Moore: Running late", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a sender named by a number is named in full",
       "group": true,
       "members": ["Sam Rivera"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Hi all", "at": "2026-12-01T10:00:00Z", "sender": "(202) 555-0147" }
       ],
-      "expect": { "kind": "message", "words": "(202) 555-0147: Hi all", "time": "a" }
+      "expect": { "kind": "message", "words": "(202) 555-0147: Hi all", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a group message from someone unnamed names nobody",
       "group": true,
       "members": ["Sam Rivera"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Hi all", "at": "2026-12-01T10:00:00Z", "sender": " " }
       ],
-      "expect": { "kind": "message", "words": "Hi all", "time": "a" }
+      "expect": { "kind": "message", "words": "Hi all", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a group message sent from here",
       "group": true,
       "members": ["Sam Rivera", "Alex Moore"],
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "outgoing": true }
       ],
-      "expect": { "kind": "message", "words": "You: Thanks!", "time": "a" }
+      "expect": { "kind": "message", "words": "You: Thanks!", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a Hermes reply is read without its Markdown",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "**Done.** The build passed.", "at": "2026-12-01T10:00:00Z", "hermes": true }
       ],
-      "expect": { "kind": "message", "words": "Done. The build passed.", "time": "a" }
+      "expect": { "kind": "message", "words": "Done. The build passed.", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "of two at the same instant, the later in the list",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "first", "text": "First", "at": "2026-12-01T10:00:00Z" },
         { "id": "second", "text": "Second", "at": "2026-12-01T10:00:00Z" }
       ],
-      "expect": { "kind": "message", "words": "Second", "time": "second" }
+      "expect": { "kind": "message", "words": "Second", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a member sharing a first name with this account's own is named in full",
       "group": true,
       "members": ["Alex Moore", "Alex Chen", "Sam Rivera"],
       "self": "Alex Moore",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "Running late", "at": "2026-12-01T10:00:00Z", "sender": "Alex Chen" }
       ],
-      "expect": { "kind": "message", "words": "Alex Chen: Running late", "time": "a" }
+      "expect": { "kind": "message", "words": "Alex Chen: Running late", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a send that did not go never replaces a newer reply",
+      "lastActivity": "2026-12-01T10:05:00Z",
       "messages": [
         { "id": "reply", "text": "Sure", "at": "2026-12-01T10:05:00Z" },
         { "id": "failed", "text": "Are you free?", "at": "2026-12-01T10:00:00Z", "outgoing": true, "notSent": true }
       ],
-      "expect": { "kind": "message", "words": "Sure", "time": "reply" }
+      "expect": { "kind": "message", "words": "Sure", "time": "2026-12-01T10:05:00Z" }
     },
     {
       "name": "a send that did not go never counts as the newest",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "reply", "text": "Sure", "at": "2026-12-01T10:00:00Z" },
         { "id": "failed", "text": "Are you free?", "at": "2026-12-01T10:05:00Z", "outgoing": true, "notSent": true }
       ],
-      "expect": { "kind": "message", "words": "Sure", "time": "reply" }
+      "expect": { "kind": "message", "words": "Sure", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a message kept to send later never counts as the newest",
+      "lastActivity": "2026-12-01T10:00:00Z",
       "messages": [
         { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" },
         { "id": "later", "text": "Happy birthday!", "at": "2026-12-01T10:05:00Z", "outgoing": true, "scheduled": true }
       ],
-      "expect": { "kind": "message", "words": "See you soon", "time": "a" }
+      "expect": { "kind": "message", "words": "See you soon", "time": "2026-12-01T10:00:00Z" }
     },
     {
       "name": "a conversation with nothing in it yet",
       "messages": [],
       "expect": { "kind": "message", "words": "", "time": null }
+    },
+    {
+      "name": "the time is the conversation list's, even before the newer message is read",
+      "lastActivity": "2026-12-01T10:07:00Z",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "message", "words": "See you soon", "time": "2026-12-01T10:07:00Z" }
+    },
+    {
+      "name": "with no time in the conversation list the row shows none",
+      "messages": [
+        { "id": "a", "text": "See you soon", "at": "2026-12-01T10:00:00Z" }
+      ],
+      "expect": { "kind": "message", "words": "See you soon", "time": null }
+    },
+    {
+      "name": "a group names who is typing by first name",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "typing": ["Sam Rivera"],
+      "lastActivity": "2026-12-01T10:00:00Z",
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "sender": "Alex Moore" }
+      ],
+      "expect": { "kind": "typing", "words": "Sam is typing…", "time": "2026-12-01T10:00:00Z" }
+    },
+    {
+      "name": "a group names two people typing",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore", "Jo Park"],
+      "typing": ["Sam Rivera", "Alex Moore"],
+      "lastActivity": "2026-12-01T10:00:00Z",
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "sender": "Jo Park" }
+      ],
+      "expect": { "kind": "typing", "words": "Sam and Alex are typing…", "time": "2026-12-01T10:00:00Z" }
+    },
+    {
+      "name": "a group counts three or more people typing",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore", "Jo Park"],
+      "typing": ["Sam Rivera", "Alex Moore", "Jo Park"],
+      "lastActivity": "2026-12-01T10:00:00Z",
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "typing", "words": "3 people are typing…", "time": "2026-12-01T10:00:00Z" }
+    },
+    {
+      "name": "a group member typing with no name is someone",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "typing": [" "],
+      "lastActivity": "2026-12-01T10:00:00Z",
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "outgoing": true }
+      ],
+      "expect": { "kind": "typing", "words": "Someone is typing…", "time": "2026-12-01T10:00:00Z" }
+    },
+    {
+      "name": "someone typing in a group comes before a draft",
+      "group": true,
+      "members": ["Sam Rivera", "Alex Moore"],
+      "typing": ["Alex Moore"],
+      "draft": "Pick up bread",
+      "lastActivity": "2026-12-01T10:00:00Z",
+      "messages": [
+        { "id": "a", "text": "Thanks!", "at": "2026-12-01T10:00:00Z", "sender": "Sam Rivera" }
+      ],
+      "expect": { "kind": "typing", "words": "Alex is typing…", "time": "2026-12-01T10:00:00Z" }
     }
   ]
 }

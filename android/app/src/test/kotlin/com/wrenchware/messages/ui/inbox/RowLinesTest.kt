@@ -20,7 +20,7 @@ class RowLinesTest {
     }
 
     @Test fun saysKindsAndLengthsNeverWords() {
-        val time = java.time.LocalDateTime.of(2026, 10, 27, 9, 0)
+        val time = java.time.Instant.parse("2026-10-27T09:00:00Z")
         val before = RowLines.Shown("message", InboxView.All, "See you at nine", "google-direct:preview:c1", time)
         val after = RowLines.Shown("message", InboxView.All, "Sample: See you at nine", "google-direct:m7", time.plusSeconds(2))
         val line = RowLines.describe(before, after, "GoogleMessages", 350, 120)!!
@@ -33,7 +33,7 @@ class RowLinesTest {
 
     // Instagram's stand-in ends ":preview" rather than holding "preview:", and must still count as a stand-in, not a real message.
     @Test fun knowsInstagramsStandIn() {
-        val time = java.time.LocalDateTime.of(2026, 10, 27, 9, 0)
+        val time = java.time.Instant.parse("2026-10-27T09:00:00Z")
         val before = RowLines.Shown("message", InboxView.All, "See you", "instagram:abc:preview", time)
         val after = RowLines.Shown("message", InboxView.All, "See you", "instagram:abc:m1", time)
         val line = RowLines.describe(before, after, "Instagram", 40, 40)!!
@@ -45,14 +45,14 @@ class RowLinesTest {
         assertTrue(typing, typing.contains(" words=typing len=0>7 shared=0 stand_in=none>no "))
     }
 
-    // A conversation with no sent or received message (New chat's, or one holding only messages kept for later) has no time of its own. Given "now"
-    // as its row's time, every minute's redraw would write a line saying it had moved a minute.
+    // A row the conversation list gives no time (New chat's conversation) shows none. Given "now" as its time, every minute's redraw would write a
+    // line saying it had moved a minute.
     @Test fun aRowWithNoMessageHasNoTime() {
         assertNull(RowLines.describe(RowLines.Shown("message", InboxView.All, "", null, null), RowLines.Shown("message", InboxView.All, "", null, null),
             "Messenger", 60_000, 60_000))
         assertNull(RowLines.describe(RowLines.Shown("draft", null, "", null, null), RowLines.Shown("draft", null, "", null, null), "Instagram", 120_000, 60_000))
-        // Its first message coming in says the time appeared, rather than how far it moved from a "now" that was never a message's.
-        val time = java.time.LocalDateTime.of(2026, 10, 27, 9, 0)
+        // Its first activity says the time appeared, rather than how far it moved from a "now" the list never gave.
+        val time = java.time.Instant.parse("2026-10-27T09:00:00Z")
         val first = RowLines.describe(RowLines.Shown("message", InboxView.All, "", null, null), RowLines.Shown("message", InboxView.All, "Hi", "m1", time),
             "Messenger", 900, 900)!!
         assertTrue(first, first.endsWith(" words=empty len=0>2 shared=0 stand_in=none>no message=other time=none on_screen_ms=900 since_ms=900"))
@@ -64,7 +64,7 @@ class RowLinesTest {
     // A label's view reads "OfLabel(label=Label(name=…, colour=…))", spaces and all: the line's words are measured apart from it, and nothing of the
     // label (its name, its colour, that it is a label) reaches the line.
     @Test fun aLabelsViewIsNeitherMeasuredNorWritten() {
-        val time = java.time.LocalDateTime.of(2026, 10, 27, 9, 0)
+        val time = java.time.Instant.parse("2026-10-27T09:00:00Z")
         val club = InboxView.OfLabel(Label("Book club night", LabelColour.Blue))
         val before = RowLines.Shown("message", club, "See you at nine", "google-direct:preview:c1", time)
         val after = RowLines.Shown("message", club, "Sample: See you at nine", "google-direct:m7", time)

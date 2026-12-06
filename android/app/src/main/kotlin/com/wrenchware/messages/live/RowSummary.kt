@@ -5,22 +5,20 @@ import com.wrenchware.messages.model.InboxView
 import com.wrenchware.messages.model.Message
 import com.wrenchware.messages.ui.common.messageWords
 import com.wrenchware.messages.ui.common.viewWords
-import java.time.LocalDateTime
+import java.time.Instant
 
 /**
- * What a conversation row's second line says, and the time beside it: someone typing, else a draft, else the newest message ([Chat.newest], the one
- * InboxOrder places the row by). The PC's RowSummary, held to the same table of cases (tests/MessageLink.ContractTests/Fixtures/row-summary-cases.json,
- * RowSummaryTest). The Voicemail and Scheduled views' own words for a message line are the phone's own ([viewWords]).
+ * What a conversation row's second line says, and the time beside it: someone typing, else a draft, else the newest message ([Chat.newest]). The time is
+ * the conversation list's ([Chat.lastActivity]), as on the PC: the server reads the list and each conversation's messages apart, so the list can name
+ * newer activity before the message is read. The PC's RowSummary, held to the same table of cases
+ * (tests/MessageLink.ContractTests/Fixtures/row-summary-cases.json, RowSummaryTest). The Voicemail and Scheduled views' own words for a message line are
+ * the phone's own ([viewWords]).
  */
 object RowSummary {
     enum class Kind { Typing, Draft, Message }
 
-    /** The line's [kind] and [words], and [newest], the message its time comes from; null with nothing in the conversation yet. */
-    data class Line(val kind: Kind, val words: String, val newest: Message?) {
-        val time: LocalDateTime? get() = newest?.time
-    }
-
-    private const val TYPING = "typing…"
+    /** The line's [kind] and [words], [newest], the message a message line words, and the row's [time]; null when the list gives it none. */
+    data class Line(val kind: Kind, val words: String, val newest: Message?, val time: Instant?)
 
     // Google's reaction previews look like: 😂 to " Unfortunate looking ".
     private val reaction = Regex("^(\\S{1,16}) to [\"“]\\s*(.*?)\\s*[\"”]$")
@@ -28,11 +26,24 @@ object RowSummary {
     fun of(chat: Chat, view: InboxView = InboxView.All): Line {
         val newest = chat.newest
         return when {
-            chat.typing != null -> Line(Kind.Typing, TYPING, newest)
-            chat.draft != null -> Line(Kind.Draft, chat.draft, newest)
-            else -> Line(Kind.Message, chat.viewWords(view) ?: newest?.let { words(it, chat.group, chat.memberNames) }.orEmpty(), newest)
+            chat.typing.isNotEmpty() -> Line(Kind.Typing, typing(chat.typing.map { it.name }, chat.group), newest, chat.lastActivity)
+            chat.draft != null -> Line(Kind.Draft, chat.draft, newest, chat.lastActivity)
+            else -> Line(Kind.Message, chat.viewWords(view) ?: newest?.let { words(it, chat.group, chat.memberNames) }.orEmpty(), newest, chat.lastActivity)
         }
     }
+
+    /**
+     * Who is typing, as the PC's ListTyping words it: "typing…" with one other person; in a group "Sam is typing…", "Sam and Alex are typing…" or
+     * "3 people are typing…". First names only, as the row is narrow; a name with none is "Someone".
+     */
+    private fun typing(names: List<String>, group: Boolean): String = when {
+        !group || names.isEmpty() -> "typing…"
+        names.size == 1 -> "${typerName(names[0])} is typing…"
+        names.size == 2 -> "${typerName(names[0])} and ${typerName(names[1])} are typing…"
+        else -> "${names.size} people are typing…"
+    }
+
+    private fun typerName(name: String) = firstName(name).ifEmpty { "Someone" }
 
     /**
      * A message's words after who wrote it ("You: ", and in a group "Sam: "), a reaction reworded ("Sam reacted 👍 to “ok”"). [members]: the group's

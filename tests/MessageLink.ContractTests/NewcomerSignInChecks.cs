@@ -13,14 +13,14 @@ internal static class NewcomerSignInChecks
     // Words a person should never be handed: how the app is built, or what its parts are called inside.
     private static readonly string[] DeveloperWords = ["helper", "Build.ps1", "ebuild", "library", "session", "browser-trust", "socket"];
 
-    public static Task RunAsync()
+    public static async Task RunAsync()
     {
         EncryptedTurnsOnOnlyAfterANewSignIn();
         HelperStartFailuresAreSaidPlainly();
+        await StartRefusedInEachServiceAsync();
         MessengerWordingPointsTheRightWay();
         InstagramWordingPointsTheRightWay();
         GoogleWordingPointsTheRightWay();
-        return Task.CompletedTask;
     }
 
     private static void EncryptedTurnsOnOnlyAfterANewSignIn()
@@ -145,18 +145,6 @@ internal static class NewcomerSignInChecks
         }
         Console.WriteLine("PASS A helper the system will not start is said as blocked, missing or failed in that platform's words, logged by its error number only");
 
-        // Each backend turns a refused start into its own fixed code or the plain sentence, and logs the number.
-        var messenger = Source("src/MessageLink.Backends/Services/Messenger/MessengerBackend.cs");
-        Check(messenger.Contains("catch (Exception failure) when (MessageLink.App.Services.HelperStartFailure.Code(failure) is { } code)", StringComparison.Ordinal)
-            && messenger.Contains("helper start failed {MessageLink.App.Services.HelperStartFailure.Fields(failure)}", StringComparison.Ordinal));
-        var voice = Source("src/MessageLink.Backends/Services/GoogleVoice/GoogleVoiceAccounts.cs");
-        Check(voice.Contains("catch (Exception failure) when (HelperStartFailure.Code(failure) is { } code)", StringComparison.Ordinal)
-            && voice.Contains("helper start failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal));
-        var instagram = Source("src/MessageLink.Backends/Services/Instagram/InstagramBackend.cs");
-        Check(instagram.Contains("instagram connect start_failed {HelperStartFailure.Fields(failure)}", StringComparison.Ordinal)
-            && instagram.Contains("throw new HelperStartException(HelperStartFailure.Missing);", StringComparison.Ordinal));
-        var google = Source("src/MessageLink.Backends/Services/GoogleMessages/GoogleMessagesBackend.cs");
-        Check(google.Contains("HelperStartFailure.Sentence(failure) ?? $\"Google Messages couldn't connect.", StringComparison.Ordinal));
         // Definite: the launch restore does not try a blocked helper three times.
         foreach (var code in new[] { HelperStartFailure.Blocked, HelperStartFailure.Missing, HelperStartFailure.Failed })
             Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
@@ -170,8 +158,72 @@ internal static class NewcomerSignInChecks
                 Check(!literal.Value.Contains("Build.ps1", StringComparison.Ordinal) && !literal.Value.Contains("Rebuild the", StringComparison.Ordinal)
                     && !literal.Value.Contains("helpers\\\\", StringComparison.Ordinal) && !literal.Value.Contains("helpers/", StringComparison.Ordinal));
         }
-        Console.WriteLine("PASS Every backend says a blocked or missing helper plainly, retries none of them, and no build instruction remains");
+        Console.WriteLine("PASS No service retries a blocked or missing helper, and no build instruction remains");
     }
+
+    // Each service connects to a helper Windows refuses to start (error 5, with a message naming a private path), through
+    // its own connect: Messenger and Voice fail with the fixed code, Instagram and Google Messages with the plain
+    // sentence, and each service's log names the refusal by its number only.
+    private static async Task StartRefusedInEachServiceAsync()
+    {
+        const string PrivatePath = @"C:\Users\synthetic-person\private path";
+        static Task Refuse() => throw new Win32Exception(5, PrivatePath);
+        var refusing = new FakeHelper((_, _, _) => Task.FromResult<object?>(new { })) { Starting = Refuse };
+        var blocked = HelperStartFailure.Sentence(HelperStartFailure.Blocked);
+        var root = Path.Combine(Path.GetTempPath(), "messages-start-refused-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var protector = new TestKit.XorProtector();
+        var slot = new ProviderAccountSlot(null, root);
+        try
+        {
+            await using (var messenger = new MessengerBackend(protector, slot) { Helper = { Launcher = refusing } })
+                Check(await FailureOf(messenger.ConnectAsync(new() { ["c_user"] = "1", ["xs"] = "synthetic" })) is InvalidOperationException { Message: HelperStartFailure.Blocked });
+            await using (var instagram = new InstagramBackend(protector, new Away(), accountSlot: slot) { Helper = { Launcher = refusing } })
+                Check(await FailureOf(instagram.ConnectAsync(new() { ["ds_user_id"] = "101", ["sessionid"] = "synthetic" }))
+                    is HelperStartException { Code: HelperStartFailure.Blocked } instagramSaid && instagramSaid.Message == blocked);
+            await using (var rig = new GoogleAccountRig())
+            {
+                await rig.SaveSessionAsync();
+                rig.Helpers.Starting = Refuse;
+                Check(await FailureOf(rig.Google.DiscoverAsync()) is MessageLink.Core.Backend.BackendException { Failure: MessageLink.Core.Backend.BackendFailure.Unavailable } googleSaid
+                    && googleSaid.Message == blocked);
+            }
+            await using (var voice = new MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts(new VoiceAccountsRig.VoiceBrowser(), protector) { Launcher = refusing })
+                Check(await FailureOf(voice.AddAsync(new() { ["SID"] = "synthetic" }, "profile")) is InvalidOperationException { Message: HelperStartFailure.Blocked }
+                    && voice.Accounts.Count == 0);
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        InstagramLog.Flush();
+        MessageLink.App.Services.GoogleMessages.GoogleMessagesLog.Flush();
+        MessageLink.App.Services.GoogleVoice.GoogleVoiceLog.Flush();
+        foreach (var (log, line) in new[]
+        {
+            (Path.Combine(Path.GetDirectoryName(MessengerBackend.SessionPath)!, Diagnostics.ProviderLogFile), "helper start failed reason=helper_blocked win32=5"),
+            (InstagramLog.FilePath, "instagram connect start_failed reason=helper_blocked win32=5"),
+            (AppPaths.Combine("GoogleMessages", Diagnostics.ProviderLogFile), "connect start_failed reason=helper_blocked win32=5"),
+            (AppPaths.Combine("GoogleVoice", Diagnostics.ProviderLogFile), "helper start failed reason=helper_blocked win32=5"),
+        })
+        {
+            // Messenger's log writes its queue on a thread of its own, so its line is waited for.
+            await Until(() => Text(log).Contains(line, StringComparison.Ordinal), log);
+            Check(!Text(log).Contains("synthetic-person", StringComparison.Ordinal));
+        }
+        static string Text(string path)
+        {
+            if (!File.Exists(path)) return "";
+            using var reader = new StreamReader(new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            return reader.ReadToEnd();
+        }
+        Console.WriteLine("PASS A helper the system refuses to start fails each service's own connect with its fixed code or the plain sentence, and each log names only the error number");
+    }
+
+    private static async Task<Exception?> FailureOf(Task task)
+    {
+        try { await task.WaitAsync(Waits.Patience); return null; }
+        catch (Exception failure) { return failure; }
+    }
+
+    private sealed class Away : IAppPresence { public bool Present => false; public event Action<bool>? Changed { add { } remove { } } }
 
     private static void MessengerWordingPointsTheRightWay()
     {

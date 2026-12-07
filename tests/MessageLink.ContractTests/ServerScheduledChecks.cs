@@ -302,6 +302,9 @@ internal static partial class ServerScheduledChecks
         public TaskCompletionSource HoldKey() { var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); keyHold = hold; return hold; }
         /// <summary>No hold is armed: one armed has been reached by a read of the key, which now waits on it.</summary>
         public bool KeyHoldReached => Volatile.Read(ref keyHold) is null;
+        private TaskCompletionSource? keysHeld;
+        /// <summary>Pauses every read of the key, whoever makes it, until the returned source is completed.</summary>
+        public TaskCompletionSource HoldKeys() { var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously); keysHeld = hold; return hold; }
 
         /// <param name="schedules">False: a server from before the schedule, which serves no scheduled.*.</param>
         /// <param name="keyFailures">How many of the first reads of the key fail, its schedule's start among them.</param>
@@ -325,6 +328,7 @@ internal static partial class ServerScheduledChecks
             public bool GooglePaired => true;
             public async Task<ServerIdentity> ReadAsync(CancellationToken cancellationToken = default)
             {
+                if (Volatile.Read(ref host.keysHeld) is { } all) await all.Task;
                 if (Interlocked.Exchange(ref host.keyHold, null) is { } hold) await hold.Task;
                 if (Interlocked.Increment(ref host.keyReads) == host.FailKeyRead) throw new IOException("The key could not be read.");
                 if (Interlocked.Decrement(ref host.KeyFailures) >= 0) throw new IOException("The key could not be read.");
@@ -391,6 +395,7 @@ internal static partial class ServerScheduledChecks
         public void Dispose()
         {
             Provider.SendGate?.TrySetResult();
+            JournalStore.Dying?.TrySetResult();
             Provider.PermissionGate?.TrySetResult();
             Provider.ChatGate?.TrySetResult();
             Provider.Hold = 0;
@@ -1588,8 +1593,12 @@ internal static partial class ServerScheduledChecks
         using var host = new Host(keyFailures: int.MaxValue);
         await Until(() => host.Lines.Count("^scheduled start failed error=IOException retry_s=5$") == 1, "the first start to fail");
         Interlocked.Exchange(ref host.KeyFailures, 0);
+        // The retry, and only the retry, reads the key next: nothing else here asks for it.
+        var reads = host.KeyReads;
         host.Clock.Advance(TimeSpan.FromSeconds(5));
-        await Within(host.Scheduled.StartAsync());
+        await Until(() => host.KeyReads > reads, "the second try");
+        await host.Scheduled.Idle;
+        Check(host.Lines.Count("^scheduled start failed ") == 1, "the second try failed too");
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-retry", Chat, Words, Start.AddMinutes(1)));
         Check(created.Status == ScheduledStatuses.Done);
         await host.MoveAsync(TimeSpan.FromMinutes(1));
@@ -1789,9 +1798,10 @@ internal static partial class ServerScheduledChecks
         Check((await host.Scheduled.SendNowAsync(new(ProtocolClient.NewOperationId(), made.Id!, made.Rev))).Status == ScheduledStatuses.Done);
         await Until(() => host.Provider.Sends == 1, "the send");
         // The server ends mid-send. Its successor is starting, its load paused on reading the key, when the create is
-        // replayed.
+        // replayed: the start is queued as the server is made, before the replay, and no read of the key ends until
+        // the hold is let go.
         TaskCompletionSource hold = null!;
-        host.Restart(whileDown: () => hold = host.HoldKey());
+        host.Restart(whileDown: () => hold = host.HoldKeys());
         var replay = host.Scheduled.CreateAsync(request);
         // Fixed: the replayed create is parked on the held key read with no signal that it got there.
         await Task.Delay(300);
@@ -1978,6 +1988,7 @@ internal static partial class ServerScheduledChecks
         var cancel = await host.Scheduled.CancelAsync(new(ProtocolClient.NewOperationId(), made.Id!, 0));
         Check(cancel.Status == ScheduledStatuses.Refused, "a discard with no key was answered " + cancel.Status);
         Check(!await host.Store.IsRetiredAsync(made.Id!), "an id was closed while its row still existed");
+        Check((await host.RowsAsync()).Single().Id == made.Id, "the refused discard took the row");
         host.LiveKey = () => LocalKey;
         Check((await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-no-key", Chat, Words, Start.AddHours(2)))).Status == ScheduledStatuses.Done && (await host.RowsAsync()).Length == 1);
         Check((await host.CancelNowAsync(made.Id!)).Status == ScheduledStatuses.Done && (await host.RowsAsync()).Length == 0, "the message could not be cancelled once the key was back");
@@ -2047,16 +2058,18 @@ internal static partial class ServerScheduledChecks
         await host.Scheduled!.StartAsync();
         var created = await host.Scheduled.CreateAsync(new ScheduledCreateParams("op-unstarted", Chat, Words, Start.AddMinutes(1)));
         Check(created.Status == ScheduledStatuses.Done, created.Message);
+        // The earlier operation on disk now, so no write of it is still to come.
+        await host.Journal.FlushAsync();
         var dying = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         host.JournalStore.Dying = dying;
         await host.MoveAsync(TimeSpan.FromMinutes(1));
         await Until(() => Volatile.Read(ref host.JournalStore.DyingWrites) == 1, "the send's start being written");
         Check((await host.RowsAsync()) is [{ State: ScheduledSendState.Sending, Attempt: 1 }] && host.Provider.Sends == 0);
-        // The process dies here: its schedule stops first, then the write it was making ends without landing.
-        host.JournalStore.Dying = null;
+        // The process dies here: its schedule stops first, then the write it was making ends without landing, and so
+        // does every write after it until the next server starts.
         host.Scheduled.Dispose();
         dying.SetResult();
-        await host.CrashAsync();
+        await host.CrashAsync(whileDown: () => host.JournalStore.Dying = null);
         await host.MoveAsync(TimeSpan.FromSeconds(1));
         await Until(async () => (await host.RowsAsync()).Length == 0 && host.Provider.Sends == 1, "the message to go after the restart");
         Check(host.Journal.Lookup(ServerScheduledSends.OperationId(created.Id!, 2)).State == OpState.Done && (await Unsettled(host)).Length == 0);

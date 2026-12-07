@@ -227,6 +227,7 @@ internal static class ProtocolReconnectChecks
         var id = host.OperationIds().Single();
         // The server started again and finds the send interrupted: that is unknown, never a reason to send it again.
         host.Restart();
+        Check(host.Journal.Lookup(id) is { State: OpState.Failed, Error.OutcomeUnknown: true }, "the restarted host lost the interrupted send's record: " + host.Journal.Lookup(id));
         host.Down = false;
         await Until(() => outcomes.Count == 1);
         Check(outcomes.Of(id) is { Verdict: OperationVerdict.Unknown, Receipt: null, Explanation: null }, "an operation the host found interrupted stays unknown");
@@ -459,10 +460,10 @@ internal static class ProtocolReconnectChecks
         var got = new Received();
         using var stop = new CancellationTokenSource();
         var running = feed.RunAsync(got.Receive, stop.Token);
-        await Until(() => got.Count == 1, "the opening resync");
+        await Until(() => got.Count == 1 && feed.Position.Since is not null, "the opening resync");
         Check(got.All[0].Kind == RealtimeKind.ResyncRequired);
         // Where the server's own log stood (its state) when the client caught up.
-        var since = feed.Position.Since;
+        var since = feed.Position.Since!.Value;
         for (var n = 1; n <= 3; n++) host.Log.Append(Ev(n));
         await Until(() => got.Count == 4 && feed.Position.Since == since + 3);
 
@@ -494,8 +495,8 @@ internal static class ProtocolReconnectChecks
         var got = new Received();
         using var stop = new CancellationTokenSource();
         var running = feed.RunAsync(got.Receive, stop.Token);
-        await Until(() => got.Count == 1);
-        var since = feed.Position.Since;
+        await Until(() => got.Count == 1 && feed.Position.Since is not null);
+        var since = feed.Position.Since!.Value;
         for (var n = 1; n <= 3; n++) host.Log.Append(Ev(n));
         await Until(() => feed.Position.Since == since + 3);
         var oldEpoch = host.Log.Epoch;

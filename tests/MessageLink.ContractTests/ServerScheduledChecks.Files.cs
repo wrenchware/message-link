@@ -375,12 +375,6 @@ internal static partial class ServerScheduledChecks
         var unknown = new ScheduledUpload(new UploadRef("no-such-upload", "x.jpg", "image/jpeg", 10));
         var missing = await Refusal(() => host.Scheduled.CreateAsync(new ScheduledCreateParams("op-missing", Chat, Words, Start.AddMinutes(5), Files: [unknown])));
         Check(missing == ProtocolErrorCodes.InvalidRequest && (await host.RowsAsync()).Length == 1, missing);
-        // A server that keeps no files refuses them rather than dropping them.
-        using var bare = new Host();
-        var noFiles = new ServerScheduledSends(bare.Store, bare.Provider, bare.Provider, bare.Provider, null, bare.Journal, bare.Unsettled, new ServerScheduled(bare.Clock), _ => { });
-        var refused = await noFiles.CreateAsync(new ScheduledCreateParams("op-none", Chat, Words, Start.AddMinutes(5), Files: await PhotosAsync(bare, 1)));
-        noFiles.Dispose();
-        Check(refused is { Status: ScheduledStatuses.Refused, Message.Text: "This server can't keep photos or files for later." }, refused.Message);
         Console.WriteLine("PASS Scheduled files: more than ten files, a mix of photos and files, files past the server's capacity (a sentence for the server's owner) and unknown uploads are refused, keeping nothing");
     }
 

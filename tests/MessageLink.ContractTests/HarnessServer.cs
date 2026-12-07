@@ -100,9 +100,9 @@ internal sealed class HarnessServer : IDisposable
         _ = new ProtocolDispatcher(server, services, Version, options.Served, options.Log, running.Journal) { HighestProtocol = Highest }.Start();
         lock (open)
         {
-            // Taken down while this one was being made: it ends with the rest, rather than outliving the Sever that
-            // missed it.
-            if (Down)
+            // Taken down, or restarted, while this one was being made: it ends with the rest, rather than outliving the
+            // Sever that missed it on a server that is gone.
+            if (Down || !ReferenceEquals(running, Server))
             {
                 client.Close();
                 return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));

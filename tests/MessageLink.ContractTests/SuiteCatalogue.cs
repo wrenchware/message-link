@@ -458,7 +458,7 @@ internal static class SuiteCatalogue
     {
         var listed = All.Select(entry => entry.Suite).ToHashSet();
         return [.. typeof(SuiteCatalogue).Assembly.GetTypes()
-            .Where(type => !type.IsNested && type.Name.EndsWith("Checks", StringComparison.Ordinal) && !listed.Contains(type)
+            .Where(type => type.Name.EndsWith("Checks", StringComparison.Ordinal) && !listed.Contains(type)
                 && type.GetCustomAttributes(typeof(NotASuiteAttribute), false).Length == 0)
             .Select(type => type.Name).Order(StringComparer.Ordinal)];
     }

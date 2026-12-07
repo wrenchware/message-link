@@ -2,7 +2,6 @@ using Microsoft.Extensions.DependencyInjection;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
-using MessageLink.Presentation.ViewModels;
 using MessageLink.App.Services;
 using MessageLink.App.Services.Instagram;
 
@@ -20,12 +19,12 @@ public partial class App
     private void StartRecentPhotos(ServiceProvider provider)
     {
         if (provider.GetService<IMediaPreparer>() is not { } preparer || provider.GetService<IUiDispatcher>() is not { } ui ||
-            provider.GetService<ChatListViewModel>() is not { } list || provider.GetService<IThreadCopies>() is not { } copies) return;
+            provider.GetService<InboxState>() is not { } inbox || provider.GetService<IThreadCopies>() is not { } copies) return;
         var warmer = new RecentPhotos(
             listed: async token =>
             {
                 IReadOnlyList<ChatSummary> chats = [];
-                await ui.InvokeAsync(() => { chats = list.Inbox.AllLoadedChats; return Task.CompletedTask; });
+                await ui.InvokeAsync(() => { chats = inbox.AllLoadedChats; return Task.CompletedTask; });
                 return chats;
             },
             rows: (chat, token) => HeldRowsAsync(copies, chat, token),

@@ -470,6 +470,7 @@ internal static class ProtocolTransportChecks
             var (client, server) = ProtocolRig.CreatePair();
             wire = client;
             Stats = new ProtocolCallStats("protocol served", line => { lock (Log) Log.Add(line); });
+            // A bare dispatcher over the catalogue's fake: each method's round trip is checked alone.
             Dispatcher = new ProtocolDispatcher(server, new ProtocolServices(Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake, Fake), "9.9.9",
                 Stats, line => { lock (Log) Log.Add(line); }, journal);
             _ = Dispatcher.Start();
@@ -535,6 +536,7 @@ internal static class ProtocolTransportChecks
             Check(raw.Fake.Direct.IsEmpty);
         }
         // The client object refuses a host it cannot talk to, with the fixed sentence and no ProtocolException.
+        // Bare dispatchers: the greeting's version range is the dispatcher's own.
         var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, new ProtocolServices(), "9.9.9").Start();
         using var newer = new ProtocolClient(clientEnd, "1.0.0", protocol: ProtocolVersion.Current + 2, minProtocol: ProtocolVersion.Current + 1);
@@ -637,6 +639,7 @@ internal static class ProtocolTransportChecks
             _ = Pump(relayFacingClient, relayFacingHost, ToHost);
             _ = Pump(relayFacingHost, relayFacingClient, ToClient);
             Journal = journal ?? new OperationJournal();
+            // A bare dispatcher behind a relay: the transport's ordering is what is checked.
             _ = new ProtocolDispatcher(host, services, "9.9.9", journal: Journal).Start();
         }
 

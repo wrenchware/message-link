@@ -94,6 +94,7 @@ internal static class RefusedRenameChecks
         foreach (var version in new[] { ProtocolVersion.Supported, ProtocolVersion.RefusedRows - 1, ProtocolVersion.Current })
         {
             var named = SharedCategories.ToWire(live, version);
+            // A bare dispatcher over one store: the wire names of shared rows are checked alone.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices(SharedState: store), "0.0.0-test");
             var serving = dispatcher.Start();

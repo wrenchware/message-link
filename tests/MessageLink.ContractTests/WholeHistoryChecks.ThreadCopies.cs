@@ -410,6 +410,7 @@ internal static partial class WholeHistoryChecks
         {
             var door = new SharedRig.Door(token =>
             {
+                // A bare dispatcher over the history checked here, as its own server.
                 var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
                 _ = new ProtocolDispatcher(serverEnd, services, "0.0-test", new ProtocolCallStats("protocol served", null)).Start();
                 return Task.FromResult<IFrameChannel>(clientEnd);

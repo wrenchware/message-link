@@ -9,9 +9,9 @@ using static ProtocolTransportChecks;
 using Frames = MessageLink.Protocol.Frames;
 
 // A client that reconnects: it makes a new connection after a loss, never sends a mutation again, and asks the host's
-// journal (ops.status) what became of the ones whose answer was lost. The host here is a real dispatcher over loopback
-// pairs, one pair per connection, sharing a journal and an event log that outlive any connection, as a separate server
-// process would. Nothing touches a provider or a store.
+// journal (ops.status) what became of the ones whose answer was lost. The host here is the harness's composed server, a
+// dispatcher per connection on the suite's transport, its journal and event log outliving any connection, as a separate
+// server process's do. Nothing touches a real provider or store.
 internal static class ProtocolReconnectChecks
 {
     public static async Task RunAsync()
@@ -31,13 +31,6 @@ internal static class ProtocolReconnectChecks
         await RestartMidSendAsync();
         await RefusedBackoffAsync();
         await ConnectionStateAsync();
-    }
-
-    // The least a send's fake backend does that matters here: it stops where the test says, and finishes whether or not
-    // it was cancelled.
-    private sealed class Idle : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
     }
 
     // The fake's receipts list a pending id that is not their own message id, which the outbox (rightly) does not
@@ -63,20 +56,28 @@ internal static class ProtocolReconnectChecks
         public void Close() => inner.Close();
     }
 
-    // A server that lives across connections: its journal and event log are its own, and each connection gets a new
-    // dispatcher.
+    // The harness's server (HarnessServer) over the catalogue's fake: its journal and event log outlive any connection,
+    // and each connection gets a new dispatcher.
     private sealed class Host : IDisposable
     {
+        private readonly HarnessServer server;
         public Fake Fake { get; } = new();
-        public OperationJournal Journal { get; private set; } = new();
-        public EventLog Log { get; private set; } = new(new Idle());
+        public OperationJournal Journal => server.Journal;
+        public EventLog Log => server.Log;
         public List<string> Lines { get; } = [];
         public List<string> Requests { get; } = [];
-        public volatile bool Down;
-        /// <summary>The schedule each new connection serves; none, as a server that keeps none.</summary>
+        /// <summary>Nothing is listening: a connection is refused.</summary>
+        public bool Down { get => server.Down; set => server.Down = value; }
+        /// <summary>The schedule each new connection serves in place of the server's own.</summary>
         public IScheduledCommands? Scheduled { get; set; }
         private int connections;
         private IFrameChannel? current;
+
+        public Host()
+        {
+            server = new(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), Log = line => { lock (Lines) Lines.Add(line); } });
+            server.Serve = services => services with { Sender = new PlainReceipts(services.Sender!), Scheduled = Scheduled ?? services.Scheduled };
+        }
 
         public int Connections => Volatile.Read(ref connections);
         public int Count(string method) { lock (Requests) return Requests.Count(frame => frame.Contains($"\"method\":\"{method}\"", StringComparison.Ordinal)); }
@@ -90,27 +91,20 @@ internal static class ProtocolReconnectChecks
                 }).Where(id => id.Length > 0 && id.Length == 32)];
         }
 
-        public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
+        public async Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
-            if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
-            var (client, server) = ProtocolRig.CreatePair();
-            var services = All(Fake) with { Events = Log, Sender = new PlainReceipts(Fake), Scheduled = Scheduled };
-            _ = new ProtocolDispatcher(server, services, "9.9.9", log: line => { lock (Lines) Lines.Add(line); }, journal: Journal).Start();
+            var client = await server.Connect(cancellationToken);
             Interlocked.Increment(ref connections);
             current = new Recording(client, Requests);
-            return Task.FromResult(current);
+            return current;
         }
 
         // The connection ends under the client, as a crashed server or a broken pipe would end it.
         public void Sever() => current?.Close();
 
-        // A server that started again: another run, so another epoch, and a journal that remembers nothing.
-        public void Restart()
-        {
-            Journal = new OperationJournal();
-            Log.Dispose();
-            Log = new EventLog(new Idle());
-        }
+        // A server that started again: another run, so another epoch, and a journal that finds what it was doing
+        // interrupted.
+        public void Restart() => server.Restart();
 
         public ProtocolClient NewClient(ServerStateCache? cache = null, int runningChecks = 15, TimeSpan? giveUp = null) => new(Connect, "0.0.0-test", log: line => { lock (Lines) Lines.Add(line); }, cache: cache)
         {
@@ -126,7 +120,7 @@ internal static class ProtocolReconnectChecks
         public bool Logged(string pattern) { lock (Lines) return Lines.Any(line => Regex.IsMatch(line, pattern)); }
         public int LoggedCount(string pattern) { lock (Lines) return Lines.Count(line => Regex.IsMatch(line, pattern)); }
 
-        public void Dispose() => Log.Dispose();
+        public void Dispose() => server.Dispose();
     }
 
     private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
@@ -231,15 +225,15 @@ internal static class ProtocolReconnectChecks
         host.Sever();
         Check(await send is SendException { OutcomeUnknown: true });
         var id = host.OperationIds().Single();
-        // The server started again and has no record: that is unknown, never a reason to send it again.
+        // The server started again and finds the send interrupted: that is unknown, never a reason to send it again.
         host.Restart();
         host.Down = false;
         await Until(() => outcomes.Count == 1);
-        Check(outcomes.Of(id) is { Verdict: OperationVerdict.Unknown, Receipt: null, Explanation: null }, "an operation the host has no record of stays unknown");
+        Check(outcomes.Of(id) is { Verdict: OperationVerdict.Unknown, Receipt: null, Explanation: null }, "an operation the host found interrupted stays unknown");
         Check(host.Count(ProtocolMethods.MessagesSend) == 1 && host.Fake.CallsOf(ProtocolMethods.MessagesSend) == 1, "an unknown operation was sent again");
         await Until(() => host.Logged("^ops reconcile asked=1 done=0 failed=0 unknown=1$"));
         gate.SetResult();
-        Console.WriteLine("PASS A host that restarted and remembers nothing answers unknown, and the client leaves it unknown and sends nothing");
+        Console.WriteLine("PASS A host that restarted mid-send answers unknown, and the client leaves it unknown and sends nothing");
     }
 
     private static async Task RunningAsync()
@@ -467,8 +461,10 @@ internal static class ProtocolReconnectChecks
         var running = feed.RunAsync(got.Receive, stop.Token);
         await Until(() => got.Count == 1, "the opening resync");
         Check(got.All[0].Kind == RealtimeKind.ResyncRequired);
+        // Where the server's own log stood (its state) when the client caught up.
+        var since = feed.Position.Since;
         for (var n = 1; n <= 3; n++) host.Log.Append(Ev(n));
-        await Until(() => got.Count == 4 && feed.Position.Since == 3);
+        await Until(() => got.Count == 4 && feed.Position.Since == since + 3);
 
         host.Down = true;
         host.Sever();
@@ -477,7 +473,7 @@ internal static class ProtocolReconnectChecks
         // The server goes on while the client is away.
         for (var n = 4; n <= 6; n++) host.Log.Append(Ev(n));
         host.Down = false;
-        await Until(() => got.Chats.Length == 6 && feed.Position.Since == 6, "the missed events");
+        await Until(() => got.Chats.Length == 6 && feed.Position.Since == since + 6, "the missed events");
         host.Log.Append(Ev(7));
         await Until(() => got.Chats.Length == 7);
         Check(got.Chats.SequenceEqual(Enumerable.Range(1, 7).Select(n => "chat-" + n)), "a gap or a duplicate: " + string.Join(",", got.Chats));
@@ -499,8 +495,9 @@ internal static class ProtocolReconnectChecks
         using var stop = new CancellationTokenSource();
         var running = feed.RunAsync(got.Receive, stop.Token);
         await Until(() => got.Count == 1);
+        var since = feed.Position.Since;
         for (var n = 1; n <= 3; n++) host.Log.Append(Ev(n));
-        await Until(() => feed.Position.Since == 3);
+        await Until(() => feed.Position.Since == since + 3);
         var oldEpoch = host.Log.Epoch;
 
         host.Down = true;

@@ -50,6 +50,7 @@ internal static class RemoteSignInProtocolChecks
 
         public Peer(Wire wire, int highest)
         {
+            // A bare dispatcher over the sign-in fakes: the sign-in methods are checked alone.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             Server = new SendTap(serverEnd);
             Dispatcher = new ProtocolDispatcher(Server, wire.Services, "0.0.0-test", wire.Served, wire.Write, wire.Journal) { HighestProtocol = highest };

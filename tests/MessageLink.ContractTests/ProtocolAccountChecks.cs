@@ -308,6 +308,7 @@ internal static class ProtocolAccountChecks
 
         public Connection(Rig rig, bool withCache, bool feed)
         {
+            // A bare dispatcher over the account fakes: the account methods and their pushed state are checked alone.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             Tap = new Tap(clientEnd);
             Dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", rig.Served, rig.Write, rig.Journal);

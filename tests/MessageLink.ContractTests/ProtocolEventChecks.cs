@@ -344,6 +344,7 @@ internal static class ProtocolEventChecks
 
         public Peer(EventLog? log, Func<IFrameChannel, IFrameChannel>? wrap = null)
         {
+            // A bare dispatcher over one event log: the log's subscription on the wire is checked alone.
             var (client, server) = ProtocolRig.CreatePair();
             wire = client;
             Dispatcher = new ProtocolDispatcher(wrap is null ? server : wrap(server), new ProtocolServices(Events: log), "9.9.9", log: line => { lock (Log) Log.Add(line); });
@@ -544,6 +545,7 @@ internal static class ProtocolEventChecks
     {
         var source = new Source();
         using var log = new EventLog(source);
+        // A bare dispatcher over one event log: the log's subscription on the wire is checked alone.
         var (clientWire, hostWire) = LoopbackChannel.CreatePair();
         var host = new UnsubscribeHeld(hostWire);
         _ = new ProtocolDispatcher(host, new ProtocolServices(Events: log), "9.9.9").Start();
@@ -840,6 +842,7 @@ internal static class ProtocolEventChecks
         // stream, then only the newest events.
         var source = new Source();
         using var log = new EventLog(source, subscriberQueue: 4);
+        // A bare dispatcher over one event log: the log's subscription on the wire is checked alone.
         var (clientWire, hostWire) = ProtocolRig.CreatePair();
         var gate = new Gated(hostWire);
         var dispatcher = new ProtocolDispatcher(gate, new ProtocolServices(Events: log), "9.9.9");

@@ -413,6 +413,7 @@ internal static class ProtocolPipeChecks
         PipeServer Start() => new(name, token, channel =>
         {
             lock (served) served.Add((WebSocketFrameChannel)channel);
+            // A bare dispatcher over the catalogue's fake: the pipe is what is checked.
             return new ProtocolDispatcher(channel, All(fake), "9.9.9", log: line => { lock (lines) lines.Add(line); }, journal: journal).Start();
         });
         var host = Start();
@@ -474,6 +475,7 @@ internal static class ProtocolPipeChecks
         await host.StartAsync();
         // Same server, same client, same calls: once over a pipe, once in memory.
         var piped = await MeasureAsync(PipeEndpoint.Connector(name, token));
+        // A bare dispatcher on loopback: the measure the pipe is compared against.
         var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, All(fake), "9.9.9").Start();
         var inMemory = await MeasureAsync(_ => Task.FromResult(clientEnd));

@@ -315,6 +315,7 @@ internal static class ServerLimitsChecks
             Interlocked.Increment(ref entered);
             await release.Task;
         };
+        // A bare dispatcher: its ceiling on requests in flight is its own.
         var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
         var dispatcher = new ProtocolDispatcher(serverEnd, All(fake), "0.0.0-test", log: null) { MaxRequestsInFlight = 3 };
         _ = dispatcher.Start();

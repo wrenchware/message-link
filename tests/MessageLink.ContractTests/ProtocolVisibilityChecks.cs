@@ -176,6 +176,7 @@ internal static class ProtocolVisibilityChecks
 
     private static async Task<(Connection Connection, Task Serving)> OpenAsync(ProtocolServices services, int version)
     {
+        // A bare dispatcher: the protocol's visibility rules are the dispatcher's own.
         var (client, server) = LoopbackChannel.CreatePair();
         var dispatcher = new ProtocolDispatcher(server, services, "9.9.9");
         var serving = dispatcher.Start();

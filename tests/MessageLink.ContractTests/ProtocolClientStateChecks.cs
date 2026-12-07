@@ -507,6 +507,7 @@ internal static class ProtocolClientStateChecks
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
             if (Down) return Task.FromException<IFrameChannel>(new IOException("Nothing is listening."));
+            // A bare dispatcher: client.state is checked alone, as the one port the dispatcher hands it to.
             var (client, server) = ProtocolRig.CreatePair();
             _ = new ProtocolDispatcher(server, new ProtocolServices(ClientState: State), "9.9.9").Start();
             Interlocked.Increment(ref connections);
@@ -573,6 +574,7 @@ internal static class ProtocolClientStateChecks
     private static async Task LateRequestAsync()
     {
         var sink = new Sink();
+        // A bare dispatcher: client.state is checked alone, as the one port the dispatcher hands it to.
         var (_, server) = ProtocolRig.CreatePair();
         var dispatcher = new ProtocolDispatcher(server, new ProtocolServices(ClientState: sink), "9.9.9");
         var request = RequestFrame.Create("r1", ProtocolMethods.ClientStateSet, S(true, false, [], true));

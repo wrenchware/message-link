@@ -194,6 +194,7 @@ internal static class HelperRestartPictureChecks
 
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken)
         {
+            // A bare dispatcher over the window's ports: what is checked is the picture a restart draws.
             var (client, server) = LoopbackChannel.CreatePair();
             _ = new ProtocolDispatcher(server, services, "0.0.0-test", null, _ => { }).Start();
             lock (open) open.Add(client);

@@ -1362,6 +1362,7 @@ internal static class ProtocolSharedStateChecks
         var leading = held.Where(field => OverClient(field.FieldType)).Select(field => field.DeclaringType!.Name + "." + field.Name).ToArray();
         Check(leading.Length == 0, "the replica holds the client or something made over it: " + string.Join(", ", leading));
         // The view a client hands out is not the client, and what it raises names the view, so neither leads back to it.
+        // A bare dispatcher: only a client's view of a connection is checked, which needs nothing served.
         var (near, far) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(far, new ProtocolServices(), "0.0.0-test").Start();
         using var client = new ProtocolClient(near, "0.0.0-test");

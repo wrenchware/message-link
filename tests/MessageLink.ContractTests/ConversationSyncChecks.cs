@@ -162,6 +162,7 @@ internal static class ConversationSyncChecks
     private static async Task OlderAsync(Rows source)
     {
         // A client of 22 is refused at its greeting, by a server of today.
+        // A bare dispatcher: the greeting and chats.sync's versions are checked, which nothing else changes.
         var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, new ProtocolServices(Chats: source, ConversationSync: new(source)), "0-test").Start();
         using var client = new ProtocolClient(clientEnd, "0-test", protocol: 22);

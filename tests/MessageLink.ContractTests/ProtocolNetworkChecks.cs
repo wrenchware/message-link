@@ -1480,6 +1480,7 @@ internal static class ProtocolNetworkChecks
         await using var wire = await Wire.StartAsync(All(fake));
         var token = await wire.PairAsync();
         var network = await MeasureAsync(wire.Connector(token));
+        // A bare dispatcher on loopback: the measure the network door is compared against.
         var (clientEnd, serverEnd) = LoopbackChannel.CreatePair();
         _ = new ProtocolDispatcher(serverEnd, All(fake), "9.9.9").Start();
         var inMemory = await MeasureAsync(_ => Task.FromResult(clientEnd));

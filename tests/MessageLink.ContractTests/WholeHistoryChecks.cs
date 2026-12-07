@@ -264,6 +264,7 @@ internal static partial class WholeHistoryChecks
                     new(A, restarted.Messages[0].Timestamp, restarted.Messages[0].SortKey, restarted.Messages[0].Id, 5));
                 Check(olderRemote.Messages.Count == 5 && olderRemote.More, "history.older over the wire");
             }
+            // A bare dispatcher: a server from before a protocol, which no composed server is.
             var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var oldDispatcher = new ProtocolDispatcher(oldServer, services, "0.0-test");
             var serving = oldDispatcher.Start();
@@ -1543,6 +1544,7 @@ internal static partial class WholeHistoryChecks
                 await wire.Client.ConnectAsync();
                 Check((await wire.Client.CallAsync<HistoryFeedParams, HistoryFeedResult>(ProtocolMethods.HistoryFeed, new())).Reset, "history.feed over the wire");
             }
+            // A bare dispatcher: a server from before a protocol, which no composed server is.
             var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var serving = new ProtocolDispatcher(oldServer, services, "0.0-test").Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.WholeHistory))
@@ -1617,6 +1619,7 @@ internal static partial class WholeHistoryChecks
             var (instagramOlder, _) = await reader.ReadOlderAsync(I, instagram.Messages[0], null, CancellationToken.None);
             Check(instagramOlder.Count == 0 && service.ReadsOf(I) == instagramReads && !ConversationExportReader.MayReadOlder(I), "Instagram is never read further back");
 
+            // A bare dispatcher: a server from before a protocol, which no composed server is.
             var (oldEnd, oldServer) = ProtocolRig.CreatePair();
             var serving = new ProtocolDispatcher(oldServer, new ProtocolServices(Chats: history, WholeHistory: history, Events: events), "0.0-test").Start();
             using (var old = new ProtocolClient(oldEnd, "0.0-test", protocol: ProtocolVersion.HermesApprovals))

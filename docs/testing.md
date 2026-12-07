@@ -26,7 +26,9 @@ figures were measured on 0.1.514.
 
 **What it catches.** Both servers run `MessageLink.Server`, so the harness checks one engine for both. The protocol
 suites run three times: in process, over a real named pipe and over TCP+TLS, each its own catalogue entry, so a
-transport difference fails a named suite. `LinuxServerChecks` links the Linux server's composition, keys and refusals
+transport difference fails a named suite. A suite that needs a server builds it with `HarnessServer`, which assembles
+it through `ProtocolServer.Compose` as both servers do; a suite that checks the dispatcher alone keeps a bare one and
+says why beside it. `LinuxServerChecks` links the Linux server's composition, keys and refusals
 and runs them on Windows. The `protocol-wire-<n>.json` fixtures hold the wire as a peer outside .NET sees it, one per
 protocol version, so a change to a method, event or row shape fails against the version it breaks. Shared fixtures in
 `Fixtures/` (account health, the phone's shared rows, a sealed push) are read by the phone's tests too, so the PC and

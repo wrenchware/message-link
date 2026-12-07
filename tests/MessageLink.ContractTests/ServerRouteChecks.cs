@@ -525,9 +525,11 @@ internal static class ServerRouteChecks
 
     // ---- End to end: a network server reached through the stand-in door ----
 
+    // The harness's server behind the real network door, as a server reached from another device.
     private sealed class Host : IAsyncDisposable
     {
         private readonly string folder = Path.Combine(Path.GetTempPath(), "messages-route-" + Guid.NewGuid().ToString("N"));
+        private readonly HarnessServer server;
         public Lines Log { get; } = new();
         public Clock Clock { get; } = new();
         public NetworkServer Network { get; private set; } = null!;
@@ -536,9 +538,15 @@ internal static class ServerRouteChecks
         public static async Task<Host> StartAsync()
         {
             var host = new Host();
-            host.Network = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9",
+            host.Network = await NetworkServer.StartAsync(host.server.Server.Services, host.server.Journal, HarnessServer.Version,
                 new NetworkServerOptions(host.folder, new Xor(), host.Log.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = 8, MaxPendingPerAddress = 8, Time = host.Clock });
             return host;
+        }
+
+        private Host()
+        {
+            var fake = new Fake();
+            server = new(new HarnessServerOptions { Provider = fake, Ports = All(fake) });
         }
 
         public int Seen => Log.Count("^protocol connection (accepted|refused)");
@@ -546,6 +554,7 @@ internal static class ServerRouteChecks
         public async ValueTask DisposeAsync()
         {
             await Network.DisposeAsync();
+            server.Dispose();
             try { Directory.Delete(folder, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }

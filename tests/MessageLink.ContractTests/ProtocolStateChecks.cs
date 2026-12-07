@@ -650,6 +650,7 @@ internal static class ProtocolStateChecks
         // resync.
         using (var rig = new Rig())
         {
+            // A bare dispatcher over the rig's log: the pushed state's delivery is checked alone.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices(Events: rig.Log), "9.9.9");
             _ = dispatcher.Start();

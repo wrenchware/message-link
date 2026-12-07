@@ -125,6 +125,7 @@ internal static class ProtocolLocalChecks
             Host = new PipeServer(PipeName, Token, channel =>
             {
                 Interlocked.Increment(ref connections);
+                // A bare dispatcher over the catalogue's fake: the app's client half and its pipe are checked.
                 return new ProtocolDispatcher(channel, services, Version, Served, Write, Journal).Start();
             }, Write);
             await Host.StartAsync();

@@ -178,6 +178,7 @@ internal static partial class ProtocolMediaChecks
             wire = client;
             // A finished read is kept for a minute here, not two seconds, so a test that starves for a while does not
             // fetch twice.
+            // A bare dispatcher: the media cache is the dispatcher's own, checked alone.
             Dispatcher = new ProtocolDispatcher(server, services, "9.9.9", log: log, journal: journal, mediaCache: cache ?? new MediaReadCache { FinishedLifetime = TimeSpan.FromMinutes(1) });
             Ended = Dispatcher.Start();
         }
@@ -1064,6 +1065,7 @@ internal static partial class ProtocolMediaChecks
         var failing = new FailAfterUploadChannel(clientEnd);
         using var store = new UploadStore();
         var fake = new MediaFake();
+        // A bare dispatcher: the media cache is the dispatcher's own, checked alone.
         _ = new ProtocolDispatcher(hostEnd, HostOf(fake, store), "9.9.9").Start();
         using var client = new ProtocolClient(failing, "0.0.0-test");
         var proxy = new MediaProxy(client, new ServerStateCache());

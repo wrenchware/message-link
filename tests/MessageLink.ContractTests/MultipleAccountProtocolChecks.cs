@@ -10,6 +10,7 @@ internal static class MultipleAccountProtocolChecks
         {
             var required = 1;
             var fake = new ProtocolTransportChecks.Fake();
+            // A bare dispatcher: the protocol a server requires is the dispatcher's own answer at the greeting.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, ProtocolTransportChecks.All(fake) with { RequiredProtocol = () => required }, "test");
             _ = dispatcher.Start();
@@ -27,6 +28,7 @@ internal static class MultipleAccountProtocolChecks
         }
         foreach (var version in new[] { 27, 29 })
         {
+            // A bare dispatcher: the protocol a server requires is the dispatcher's own answer at the greeting.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             var dispatcher = new ProtocolDispatcher(serverEnd, new ProtocolServices { RequiredProtocol = () => 30 }, "test");
             _ = dispatcher.Start();

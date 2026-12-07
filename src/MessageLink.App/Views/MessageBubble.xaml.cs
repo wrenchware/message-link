@@ -58,6 +58,8 @@ public sealed partial class MessageBubble : UserControl
             // taken as it comes, that Unloaded would stop the row on screen listening to its message, so its receipt
             // and reactions would stop changing.
             if (IsLoaded) return;
+            // A reply being written out is shown whole: the reveal runs a frame at a time only while the row is on screen.
+            FinishReveal();
             Subscribe(false);
             pointerOver = keyboardWithin = flyoutOpen = false;
             SetToolbarVisibility();

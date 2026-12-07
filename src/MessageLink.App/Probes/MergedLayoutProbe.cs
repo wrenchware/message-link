@@ -279,10 +279,11 @@ internal sealed class MergedLayoutProbe : App
                 await Part("links", () => SharedLinksLayoutProbeChecks.RunAsync(root, window, report));
                 await Part("cards", () => AttachmentCardProbeChecks.RunAsync(root, report));
                 await Part("colours", () => BubbleColourProbeChecks.RunAsync(root, report));
+                await Part("stream", () => HermesStreamProbeChecks.RunAsync(root, report));
                 await Part("hovertime", () => HoverTimeProbeChecks.RunAsync(root, report));
                 await Part("rows", () => ChatRowProbeChecks.RunAsync(root, report));
                 await Part("loading", () => StartupDotProbeChecks.RunAsync(root, report));
-                if (ran == 0) { Environment.ExitCode = 1; report.AppendLine($"FAIL no part named {string.Join(",", only)}: merged, instagram, pindrop, labels, switcher, startup, saved, search, links, cards, colours, hovertime, rows, loading"); }
+                if (ran == 0) { Environment.ExitCode = 1; report.AppendLine($"FAIL no part named {string.Join(",", only)}: merged, instagram, pindrop, labels, switcher, startup, saved, search, links, cards, colours, stream, hovertime, rows, loading"); }
             }
             catch (Exception error) { Environment.ExitCode = 1; report.AppendLine(error.ToString()); }
             finally

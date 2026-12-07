@@ -18,7 +18,7 @@ param(
     [ValidateSet('photo', 'quote', 'cold', 'tall', 'stale', 'leak', 'pixel', 'incoming', 'lock', 'details', 'restore', 'private', 'window', 'history-window', 'gif', 'scheduled', 'short', 'drag', 'switch')]
     [string]$From,
     # Parts of the merged probe alone (MESSAGELINK_PROBE_ONLY), comma-separated: merged, instagram, pindrop, labels, switcher,
-    # startup, saved, search, links, cards, colours, hovertime, rows, loading. Never a release check.
+    # startup, saved, search, links, cards, colours, stream, hovertime, rows, loading. Never a release check.
     [string]$Only,
     [int]$Repeat = 1,
     # Holds each launched probe to this share of one processor core, in percent, with a job object's CPU rate cap: a

@@ -139,6 +139,19 @@ internal static class SampleHermes
             run.Tool("search", label);
             await Task.Delay(step * 2).ConfigureAwait(false);
             run.ToolDone("search");
+            // A long Markdown answer comes a token at a time, as a real model's does, for watching a long reply stream in.
+            if (run.Pictures == 0 && asked.Contains("long answer", StringComparison.OrdinalIgnoreCase))
+            {
+                var streamed = new System.Text.StringBuilder();
+                foreach (var token in Tokens(LongReply))
+                {
+                    await Task.Delay(step / 8, run.Stopping).ConfigureAwait(false);
+                    streamed.Append(token);
+                    run.Delta(token);
+                }
+                run.Complete(streamed.ToString());
+                return;
+            }
             var words = reply.Split(' ');
             var size = Math.Max(1, (words.Length + 5) / 6);
             var said = new System.Text.StringBuilder();
@@ -151,6 +164,33 @@ internal static class SampleHermes
             }
             run.Complete(said.ToString());
         }
+
+        // Pieces of about a token: a word's first four characters, then the rest, each with the space or line break before it.
+        private static IEnumerable<string> Tokens(string text)
+        {
+            var at = 0;
+            while (at < text.Length)
+            {
+                var end = at;
+                while (end < text.Length && char.IsWhiteSpace(text[end])) end++;
+                var word = end;
+                while (end < text.Length && !char.IsWhiteSpace(text[end]) && end - word < 4) end++;
+                yield return text[at..end];
+                at = end;
+            }
+        }
+
+        private const string LongReply = "## Keeping a fern happy indoors\n\nFerns come from shady forest floors, so they want **steady moisture**, soft light and air " +
+            "that isn't too dry. Most trouble indoors comes from one of those three being off for a few weeks.\n\n### Light\n\nBright, indirect light is best. " +
+            "A north or east window works well; a south or west window is fine if a sheer curtain softens it. Direct afternoon sun scorches the fronds, which " +
+            "turn pale and crisp at the tips.\n\n### Water\n\n- Keep the soil evenly damp, like a wrung-out sponge.\n- Water when the top half inch feels dry.\n" +
+            "- Never let the pot sit in standing water: the roots rot.\n- Use room-temperature water; cold water shocks the roots.\n\n### Humidity\n\nThis is " +
+            "where most indoor ferns struggle. Heated rooms in winter can drop below 30% humidity, and a fern wants 50% or more. A few ways to help:\n\n" +
+            "1. Group plants together, so they share the moisture they give off.\n2. Set the pot on a tray of wet pebbles.\n3. Run a small humidifier nearby.\n" +
+            "4. Keep it away from radiators and heating vents.\n\n> Misting feels helpful but only raises humidity for a few minutes. A pebble tray or a " +
+            "humidifier does far more.\n\n### Feeding\n\nFeed once a month from spring to late summer with a balanced liquid fertilizer at half strength. " +
+            "Skip feeding in winter, when growth slows.\n\n| Season | Water | Feed |\n|:--|:--|:--|\n| Spring | Often | Monthly |\n| Summer | Often | Monthly |\n" +
+            "| Autumn | Less | None |\n| Winter | Sparingly | None |\n\nIf you'd like, I can set a monthly reminder to feed it, starting next spring.";
 
         private static string Reply(string asked, int pictures)
         {

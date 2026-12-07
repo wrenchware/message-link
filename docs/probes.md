@@ -10,7 +10,7 @@ a file there or defines a probe's type.
 Each probe covers one area:
 
 - history: the conversation view, bubbles, photo and video tiles, the media viewer, the composer and scrolling.
-- merged: the conversation list, merged conversations, labels, search and filters.
+- merged: the conversation list, merged conversations, labels, search and filters, bubble colours and a streaming Hermes reply.
 - message: the message window.
 - navigation: moving around the app and Settings.
 

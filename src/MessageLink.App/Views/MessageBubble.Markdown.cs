@@ -3,26 +3,22 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 
 namespace MessageLink.App.Views;
 
-// A Hermes reply drawn from its Markdown, and its words fading in as it streams.
+// A Hermes reply drawn from its Markdown, and its words written out as it streams.
 //
 // The server shows a streaming reply by changing the same message about every 300 ms (HermesBackend.FillEvery), each time with all of
 // it so far, and the row takes the new text in place (MessageItemViewModel.UpdateFrom). Drawn as it comes, each change would put a sentence on
-// screen at once. So when the text this bubble already shows grows, the characters that are new fade in one word after another over
-// about the time until the next change is due, each over FadeLength: the reply reads as written, not dropped in. The blocks are laid
-// out whole each time, so the bubble grows by the lines a change brings while their words are still clear; the list follows the
-// bottom as it always does (HistoryBottomAnchor). Only a reply growing in front of the reader fades: opening the conversation, or a
-// row scrolled back into view, draws it whole. With animation effects off the words appear as they come.
+// screen at once. So when the text this bubble already shows grows, the blocks are laid out whole and the new words are written out
+// one after another at an even pace (StreamReveal, MessageBubble.Reveal), the bubble growing a line at a time as they come. Only a
+// reply growing in front of the reader is written out: opening the conversation, or a row scrolled back into view, draws it whole.
+// With animation effects off the words appear as they come.
 public sealed partial class MessageBubble
 {
-    private static readonly TimeSpan FadeLength = TimeSpan.FromMilliseconds(220);
-    private static readonly TimeSpan FadePaceShortest = TimeSpan.FromMilliseconds(120), FadePaceLongest = TimeSpan.FromMilliseconds(600);
     // A change that brings more words than this (a report arriving whole) is shown at once.
     private const int FadeMostPieces = 400;
     private const double ItemIndent = 20;
@@ -31,12 +27,6 @@ public sealed partial class MessageBubble
     private string? markdownText;
     private Brush? markdownInk;
     private int markdownShown;
-    private long markdownGrewAt;
-    // The fade under way: characters fadeFrom to fadeTo, fadeRate of them a second from fadeStarted.
-    private Storyboard? fade;
-    private int fadeFrom, fadeTo;
-    private double fadeRate;
-    private long fadeStarted;
 
     private static bool ShowsMarkdown(MessageItemViewModel item) =>
         MessageText.IsMarkdown(item.Message) && !item.IsLargeEmoji && !(item.AnswerInBubble && item.AnswerUri is not null);
@@ -44,7 +34,7 @@ public sealed partial class MessageBubble
     private void HideMarkdown()
     {
         if (markdownKey is null) return;
-        StopFade();
+        FinishReveal();
         markdownKey = null; markdownText = null; markdownInk = null; markdownShown = 0;
         DropFlows("hidden");
         if (MarkdownBody is not null) { MarkdownBody.Children.Clear(); MarkdownBody.Visibility = Visibility.Collapsed; }
@@ -58,13 +48,6 @@ public sealed partial class MessageBubble
         flows.Clear();
     }
 
-    private void StopFade()
-    {
-        var board = fade;
-        fade = null;
-        board?.Stop();
-    }
-
     private void ShowMarkdown(MessageItemViewModel item)
     {
         var text = item.Message.Text!;
@@ -74,7 +57,7 @@ public sealed partial class MessageBubble
         // window on a dark system would draw these replies white on the light bubble. High contrast has no ink and keeps the theme's brush.
         var ink = linkInk is { } fill ? markdownInk as SolidColorBrush is { } kept && kept.Color == fill ? kept : new SolidColorBrush(fill) : MessageBody.Foreground;
         bool sameKey = key == markdownKey, sameInk = ReferenceEquals(ink, markdownInk), same = sameKey && sameInk;
-        // The stream's end trims the reply it built: the same words, so nothing is drawn again and a fade still running finishes.
+        // The stream's end trims the reply it built: the same words, so nothing is drawn again and a reveal still running finishes.
         if (same && markdownText is { } drawn && (text == drawn || text.TrimEnd() == drawn.TrimEnd())) { markdownText = text; return; }
 
         if (MarkdownBody is null) FindName(nameof(MarkdownBody));
@@ -86,47 +69,30 @@ public sealed partial class MessageBubble
 
         var now = Stopwatch.GetTimestamp();
         var grew = same && markdownText is { } before && text.Length > before.TrimEnd().Length && text.StartsWith(before.TrimEnd(), StringComparison.Ordinal);
-        // What is already fully drawn: everything shown before, less what a fade still running had not reached.
-        var settled = markdownShown;
-        if (fade is not null) settled = Math.Min(fadeTo, fadeFrom + (int)(Stopwatch.GetElapsedTime(fadeStarted, now).TotalSeconds * fadeRate));
-        StopFade();
-        var pace = grew ? Stopwatch.GetElapsedTime(markdownGrewAt, now) : TimeSpan.Zero;
-        pace = pace < FadePaceShortest ? FadePaceShortest : pace > FadePaceLongest ? FadePaceLongest : pace;
-        markdownGrewAt = now;
+        var animate = grew && Motion.Enabled && IsLoaded && ink is SolidColorBrush;
+        if (!animate) FinishReveal();
+        // What is already fully drawn: everything shown before, less what the reveal has not yet reached or is still fading in.
+        var running = animate ? reveal ??= new StreamReveal(this, MarkdownBody, markdownShown, MarkdownBody.ActualHeight) : null;
+        var settled = running?.SolidBefore ?? int.MaxValue;
         markdownKey = key; markdownText = text; markdownInk = ink;
 
         var blocks = HermesMarkdown.Parse(text);
         var colour = linkInk ?? (ink as SolidColorBrush)?.Color ?? Microsoft.UI.Colors.Gray;
-        var animate = grew && Motion.Enabled && IsLoaded && ink is SolidColorBrush;
-        var painter = new MarkdownPainter(this, ink, colour, animate ? settled : int.MaxValue);
-        // How many characters there are tells the pace; a first pass counts them, then they are drawn.
-        var total = MarkdownPainter.Count(blocks);
-        if (animate && total > settled) painter.Rate = (total - settled) / pace.TotalSeconds;
+        var painter = new MarkdownPainter(this, ink, colour, settled);
         DropFlows(!sameKey ? "row_reused" : grew ? "grew" : !sameInk ? "ink" : "text");
         MarkdownBody.Children.Clear();
         Draw(blocks, painter);
         markdownShown = painter.Offset;
 
-        if (painter.Fading.Count == 0) return;
-        if (painter.Fading.Count > FadeMostPieces) { foreach (var (brush, _) in painter.Fading) brush.Opacity = 1; return; }
-        var board = new Storyboard();
-        foreach (var (brush, begin) in painter.Fading)
+        if (running is null) return;
+        // A change bringing a whole report is shown at once.
+        if (painter.Fading.Count > FadeMostPieces)
         {
-            var step = new DoubleAnimation { From = 0, To = 1, Duration = FadeLength, BeginTime = begin, EnableDependentAnimation = true };
-            Storyboard.SetTarget(step, brush);
-            Storyboard.SetTargetProperty(step, "Opacity");
-            board.Children.Add(step);
+            foreach (var piece in painter.Fading) piece.Brush.Opacity = 1;
+            FinishReveal();
+            return;
         }
-        // At its end every word is left solid as its own value, not as the animation's: words still clear when it stops would stay unseen.
-        var fading = painter.Fading;
-        board.Completed += (_, _) =>
-        {
-            foreach (var (brush, _) in fading) brush.Opacity = 1;
-            board.Stop();
-            if (ReferenceEquals(fade, board)) fade = null;
-        };
-        fade = board; fadeFrom = settled; fadeTo = painter.Offset; fadeRate = painter.Rate; fadeStarted = now;
-        board.Begin();
+        running.Changed(painter.Fading, painter.Offset, now);
     }
 
     // A reply is one RichTextBlock, so one drag selects it from its first word to its last as it does the plain words:
@@ -221,12 +187,14 @@ public sealed partial class MessageBubble
             FontFamily = new FontFamily("Cascadia Mono, Consolas"), FontSize = 13,
         };
         var lines = block.Code.Split('\n');
+        painter.Pad = CodePad;
         for (var i = 0; i < lines.Length; i++)
         {
             if (i > 0) { paragraph.Inlines.Add(new LineBreak()); painter.Skip(1); }
             // A blank line is two breaks in a row, which keep its height; a copy gives it back empty.
             if (lines[i].Length > 0) painter.Add(paragraph.Inlines, new MessageTextRun(lines[i], Code: true));
         }
+        painter.Pad = 0;
         return paragraph;
     }
 
@@ -549,33 +517,18 @@ public sealed partial class MessageBubble
 
     private static SolidColorBrush Tint(Windows.UI.Color colour, byte alpha) => new(Windows.UI.Color.FromArgb(alpha, colour.R, colour.G, colour.B));
 
-    // Puts runs into the blocks, counting the characters it draws; those from `from` on each get their own brush, faded in later.
+    // Puts runs into the blocks, counting the characters it draws; those from `from` on each get their own brush, clear until the
+    // reveal reaches them (StreamReveal).
     private sealed class MarkdownPainter(MessageBubble bubble, Brush ink, Windows.UI.Color colour, int from)
     {
         public Brush Ink { get; } = ink;
         public Windows.UI.Color Colour { get; } = colour;
-        public double Rate { get; set; }
         public int Offset { get; private set; }
-        public List<(SolidColorBrush Brush, TimeSpan Begin)> Fading { get; } = [];
+        public List<RevealPiece> Fading { get; } = [];
+        // Room under the line of the words being added that belongs with them: a code block's box below its last line.
+        public double Pad { get; set; }
 
-        public static int Count(IReadOnlyList<MarkdownBlock> blocks)
-        {
-            var count = 0;
-            foreach (var block in blocks)
-            {
-                count += block.Kind switch
-                {
-                    MarkdownBlockKind.Code => block.Code.Length,
-                    MarkdownBlockKind.Item => (block.Marker ?? "•").Length + Shown(block.Runs),
-                    MarkdownBlockKind.Table => (block.Rows ?? []).Sum(row => row.Sum(Shown)),
-                    _ => Shown(block.Runs),
-                };
-            }
-            return count;
-        }
-        private static int Shown(IReadOnlyList<MessageTextRun> runs) => runs.Sum(run => (run.Link is { } uri ? Shortened(run.Text, uri) : run.Text).Length);
-
-        // Characters counted (Count) but drawn as no run: a code block's line breaks.
+        // Characters counted but drawn as no run: a code block's line breaks.
         public void Skip(int count) => Offset += count;
 
         public void Add(InlineCollection into, MessageTextRun part)
@@ -593,7 +546,7 @@ public sealed partial class MessageBubble
                 into.Add(link);
                 target = link.Inlines;
             }
-            if (Rate <= 0 || Offset <= from) { target.Add(Styled(text, part, null)); return; }
+            if (Offset <= from) { target.Add(Styled(text, part, null)); return; }
             var cut = Math.Max(0, from - start);
             if (cut > 0) target.Add(Styled(text[..cut], part, null));
             // One brush a word, the spaces after it with it, so the words come one at a time.
@@ -603,8 +556,9 @@ public sealed partial class MessageBubble
                 while (end < text.Length && !char.IsWhiteSpace(text[end])) end++;
                 while (end < text.Length && char.IsWhiteSpace(text[end])) end++;
                 var brush = new SolidColorBrush(Colour) { Opacity = 0 };
-                Fading.Add((brush, TimeSpan.FromSeconds((start + i - from) / Rate)));
-                target.Add(Styled(text[i..end], part, brush));
+                var run = Styled(text[i..end], part, brush);
+                Fading.Add(new(brush, start + i, run, Pad));
+                target.Add(run);
                 i = end;
             }
         }

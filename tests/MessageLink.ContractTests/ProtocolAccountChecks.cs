@@ -308,7 +308,7 @@ internal static class ProtocolAccountChecks
 
         public Connection(Rig rig, bool withCache, bool feed)
         {
-            // A bare dispatcher over the account fakes: the account methods and their pushed state are checked alone.
+            // A dispatcher over the server's services and journal, with the frames tapped and the calls counted here.
             var (clientEnd, serverEnd) = ProtocolRig.CreatePair();
             Tap = new Tap(clientEnd);
             Dispatcher = new ProtocolDispatcher(serverEnd, rig.Services, "0.0.0-test", rig.Served, rig.Write, rig.Journal);
@@ -378,24 +378,24 @@ internal static class ProtocolAccountChecks
         public Fake Misc { get; } = new();
         public ProtocolStateChecks.Source EventSource { get; } = new();
         public List<string> Lines { get; } = [];
-        public EventLog Log { get; }
-        public StatePublisher Publisher { get; }
-        public OperationJournal Journal { get; }
+        public EventLog Log => server.Log;
+        public StatePublisher Publisher => server.Server.StatePublisher;
+        public OperationJournal Journal => server.Journal;
         public ProtocolCallStats Served { get; }
-        public ProtocolServices Services { get; }
+        public ProtocolServices Services => server.Server.Services;
+        private readonly HarnessServer server;
 
+        // The harness's server over the account fakes, with the Fake behind its conversations, contacts and search.
         public Rig()
         {
-            StatePublisher? publisher = null;
-            Log = new EventLog(EventSource, log: Write) { BeforeSourceEvent = change => publisher?.Watch(change) };
             var builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host), AttachmentBatchRules.ItemLimit);
-            Publisher = publisher = new StatePublisher(Log, builder.Build, TimeSpan.FromHours(1), Write);
+            server = new HarnessServer(new HarnessServerOptions
+            {
+                Provider = Misc, Feed = EventSource, State = builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write,
+                Ports = new(Contacts: Misc, FrequentContacts: Misc, Search: Misc, MessengerAccount: Messenger, InstagramAccount: Instagram, GoogleAccount: Google, VoiceAccounts: Voice),
+            });
             Publisher.Attach(Messenger, Instagram, Google, Voice);
-            Publisher.Start();
-            Journal = new OperationJournal(log: Write);
             Served = new ProtocolCallStats("protocol served", Write);
-            Services = new ProtocolServices(Chats: Misc, History: Misc, Contacts: Misc, FrequentContacts: Misc, AttachmentBatches: Misc, Search: Misc, Events: Log, MessengerAccount: Messenger,
-                InstagramAccount: Instagram, GoogleAccount: Google, VoiceAccounts: Voice, State: Publisher);
         }
 
         public void Write(string line)
@@ -421,8 +421,7 @@ internal static class ProtocolAccountChecks
             Connection[] all;
             lock (connections) all = [.. connections];
             foreach (var connection in all) connection.Dispose();
-            Publisher.Dispose();
-            Log.Dispose();
+            server.Dispose();
         }
     }
 
@@ -824,9 +823,12 @@ internal static class ProtocolAccountChecks
         }
         foreach (var (where, text) in searched)
             Check(!text.Contains(Marker, StringComparison.OrdinalIgnoreCase), "a cookie value is in the " + where + ": " + text[..Math.Min(80, text.Length)]);
-        // The lines are the shared vocabulary: fixed words, versions and counts.
-        Check(rig.AllLines.All(line => Regex.IsMatch(line, "^protocol (state appended scopes=\\d+ voice=\\d+|journal (repeat state=(ended|running)|outcome=(unknown|cancelled-before-start)|refused reason=different-request)|hello version=\\d+ app=[0-9A-Za-z.+-]+|connected version=\\d+|events subscribed resync=(true|false)|settle gave up|(calls|served) method=[A-Za-z.]+ n=\\d+ avg_ms=[0-9.]+ worst_ms=[0-9.]+)$")),
-            "a log line is outside the fixed vocabulary: " + rig.AllLines.FirstOrDefault(line => !line.StartsWith("protocol ", StringComparison.Ordinal)));
+        // The lines are the shared vocabulary: fixed words, versions and counts, the protocol's and the server's own as it
+        // starts.
+        const string Vocabulary = "^(protocol (state appended scopes=\\d+ voice=\\d+|journal (repeat state=(ended|running)|outcome=(unknown|cancelled-before-start)|refused reason=different-request)|hello version=\\d+ app=[0-9A-Za-z.+-]+|connected version=\\d+|events subscribed resync=(true|false)|settle gave up|typing source (started|ended)|(calls|served) method=[A-Za-z.]+ n=\\d+ avg_ms=[0-9.]+ worst_ms=[0-9.]+)"
+            + "|journal loaded entries=\\d+ interrupted=\\d+|(incoming unarchive|marketplace label|scheduled sends) via=host|server compose step=host\\.[a-z_]+ ms=\\d+|shared store created"
+            + "|history store open chats=\\d+ filled=\\d+ seq=\\d+ bytes=\\d+ ms=\\d+)$";
+        Check(rig.AllLines.All(line => Regex.IsMatch(line, Vocabulary)), "a log line is outside the fixed vocabulary: " + rig.AllLines.FirstOrDefault(line => !Regex.IsMatch(line, Vocabulary)));
         Console.WriteLine($"PASS After sign-ins over the wire for all four services (and their refusals) no cookie value is in any log line, frame the client received, ops.status answer, journal entry or pushed state ({searched.Count} places searched, the request frames did carry them)");
     }
 

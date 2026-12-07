@@ -28,6 +28,9 @@ internal sealed record HarnessServerOptions
     /// <summary>The state the server pushes, read each time it is built; <see cref="HarnessServer.StateFor"/> its key by
     /// default.</summary>
     public Func<ServerState>? State { get; init; }
+    /// <summary>How often the server looks at its state again unprompted; the publisher's own few seconds by default.
+    /// A check that counts the states it caused sets it far away.</summary>
+    public TimeSpan? StateInterval { get; init; }
     /// <summary>Where the incoming unarchive keeps its watermarks; a store in the server's folder by default.</summary>
     public IPrivateStateStore? UnarchiveRows { get; init; }
     public long ScheduledFilesCapacity { get; init; } = ScheduledFileStore.DefaultCapacity;
@@ -167,7 +170,7 @@ internal sealed class HarnessServer : IDisposable
             new SqlitePrivateStateStore(Path.Combine(Folder, "sync.db"), protector), Path.Combine(Folder, "uploads"),
             new SavedPhotos(new SavedPhotoStore(Path.Combine(Folder, "saved-photos.db"), protector), () => options.Ports.Media, log), Hermes: null,
             _ => state, Version, log)
-        { Clock = clock });
+        { Clock = clock, StateInterval = options.StateInterval });
     }
 
     /// <summary>A server paired as <paramref name="localKey"/> that unarchives and fires scheduled sends, with no account

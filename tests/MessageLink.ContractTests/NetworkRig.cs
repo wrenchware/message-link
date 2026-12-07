@@ -20,33 +20,29 @@ internal static class NetworkRig
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    // The shared state with its space, uploads, the import, and a network server in front, stopped and started again on
-    // the same folder.
+    // The harness's server, paired as OwnKey, with a network server in front, stopped and started again on the same
+    // folder.
     internal sealed class Server : IAsyncDisposable
     {
-        private readonly Func<IStateImport, IStateImport>? wrap;
         private readonly Clock clock = new();
+        private readonly HarnessServer server;
         private NetworkServer? host;
-        private UploadStore? uploads;
-        private readonly OperationJournal journal;
-        public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-rig-" + Guid.NewGuid().ToString("N"));
+        private bool stopped;
+        public string Root => server.Folder;
         public Lines Lines { get; } = new();
         public Live Identity { get; } = new(OwnKey);
-        public SharedStateStore Store { get; private set; } = null!;
+        public SharedStateStore Store => server.Store;
 
         private readonly Func<ProtocolServices, ProtocolServices>? extend;
-        public UploadStore Uploads => uploads ?? throw new InvalidOperationException("The server is stopped.");
-
         private readonly Func<NetworkServerOptions, NetworkServerOptions>? configure;
 
+        /// <param name="extend">What the network server serves in place of the server's own services.</param>
         /// <param name="configure">The server's options beyond the rig's own (a check's pushes, a page's
         /// password).</param>
-        /// <param name="journal">The server's journal, when a check looks at what it wrote.</param>
-        public Server(Func<IStateImport, IStateImport>? wrap = null, Func<ProtocolServices, ProtocolServices>? extend = null, Func<NetworkServerOptions, NetworkServerOptions>? configure = null,
-            OperationJournal? journal = null)
+        public Server(Func<ProtocolServices, ProtocolServices>? extend = null, Func<NetworkServerOptions, NetworkServerOptions>? configure = null)
         {
-            this.wrap = wrap; this.extend = extend; this.configure = configure; this.journal = journal ?? new();
-            Directory.CreateDirectory(Root);
+            this.extend = extend; this.configure = configure;
+            server = new HarnessServer(new HarnessServerOptions { Identity = Identity, Protector = new Protector(), Log = Lines.Add });
         }
 
         public Uri Socket => new($"wss://127.0.0.1:{host!.Port}{NetworkEndpoint.Target}");
@@ -58,24 +54,23 @@ internal static class NetworkRig
         /// <summary>Moves the server's clock past any wait a code or a password try left.</summary>
         public void Pace() => clock.Now += PairingCodes.LongestWait;
 
+        /// <summary>Starts the network server; after a stop, over another server on the same files, as a process that
+        /// started again.</summary>
         public async Task StartAsync()
         {
-            uploads = new UploadStore();
-            Store = new SharedStateStore(Path.Combine(Root, "Server", SharedStateStore.FileName), new Protector(), Lines.Add);
-            Store.AttachSpace(null, Identity);
-            IStateImport import = new ServerStateImport(Store, uploads, () => Task.CompletedTask, Lines.Add);
-            var services = new ProtocolServices(SharedState: Store, Uploads: uploads, Imports: wrap?.Invoke(import) ?? import);
-            if (extend is not null) services = extend(services);
+            if (stopped) server.Restart();
+            stopped = false;
+            var services = extend?.Invoke(server.Server.Services) ?? server.Server.Services;
             var options = new NetworkServerOptions(Root, new Protector(), Lines.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = 8, MaxPendingPerAddress = 8, Time = clock };
-            host = await NetworkServer.StartAsync(services, journal, "9.9.9", configure?.Invoke(options) ?? options);
+            host = await NetworkServer.StartAsync(services, server.Journal, "9.9.9", configure?.Invoke(options) ?? options);
         }
 
         public async Task StopAsync()
         {
-            if (host is not null) await host.DisposeAsync();
+            if (host is null) return;
+            await host.DisposeAsync();
             host = null;
-            uploads?.Dispose();
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            stopped = true;
         }
 
         /// <summary>The code the server printed, for a PC that has not paired yet.</summary>
@@ -91,7 +86,7 @@ internal static class NetworkRig
         public async ValueTask DisposeAsync()
         {
             await StopAsync();
-            try { Directory.Delete(Root, true); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            server.Dispose();
         }
     }
 

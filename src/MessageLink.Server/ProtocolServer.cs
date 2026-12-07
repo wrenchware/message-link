@@ -122,6 +122,9 @@ internal sealed record ServerCoreOptions(ServerConversations Conversations, Prot
 {
     /// <summary>How long after starting the history's first walk begins; null keeps the history's own.</summary>
     public TimeSpan? HistoryWalkDelay { get; init; }
+    /// <summary>How often the state is looked at again with nothing to announce a change; null keeps the publisher's
+    /// own few seconds.</summary>
+    public TimeSpan? StateInterval { get; init; }
     /// <summary>The clock the journal and the records of unsettled sends read; null is the system's. The harness's server
     /// gives its own, to move a schedule's time on.</summary>
     public TimeProvider? Clock { get; init; }
@@ -339,7 +342,7 @@ internal sealed class ProtocolServer : IDisposable
         // takes those on its own page, as it does every account. Its repeats are rows of the shared state.
         IHermesAccount? hermesAccount = core.Hermes;
         var repeats = core.Hermes is { } prompts ? new ServerRepeats(shared, prompts, log: log) : null;
-        var statePublisher = new StatePublisher(eventLog, core.State(new ServerParts(identity, hermesAccount, repeats is not null)), write: log);
+        var statePublisher = new StatePublisher(eventLog, core.State(new ServerParts(identity, hermesAccount, repeats is not null)), core.StateInterval, log);
         publisher = statePublisher;
         if (hermesAccount is not null) hermesAccount.Changed += (_, _) => statePublisher.Refresh();
         var step = new StepClock(log);

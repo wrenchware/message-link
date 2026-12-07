@@ -91,16 +91,14 @@ internal static class PushedAccountStateChecks
         var instagram = new InstagramFake();
         var google = new GoogleFake();
         var voice = new VoiceFake();
-        var source = new ProtocolStateChecks.Source();
         var lines = new List<string>();
-        StatePublisher? publisher = null;
-        using var log = new EventLog(source, log: line => { lock (lines) lines.Add(line); }) { BeforeSourceEvent = change => publisher?.Watch(change) };
+        void Write(string line) { lock (lines) lines.Add(line); }
         var builder = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, account, instagram, google, voice, host), 10);
-        using (publisher = new StatePublisher(log, builder.Build, TimeSpan.FromHours(1)))
+        using (var server = new HarnessServer(new HarnessServerOptions { State = builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write }))
         {
+            var publisher = server.Server.StatePublisher;
             publisher.Attach(account, instagram, google, voice);
-            publisher.Start();
-            using var protocol = ProtocolRig.Start(new ProtocolServices(Events: log), "0.0.0-test", line => { lock (lines) lines.Add(line); });
+            using var protocol = ProtocolRig.Start(server.Server.Services, "0.0.0-test", Write, server.Journal);
             var cache = new ServerStateCache();
             var feed = new RealtimeFeedProxy(protocol.Client, cache);
             var proxy = new MessengerAccountProxy(protocol.Client, cache);

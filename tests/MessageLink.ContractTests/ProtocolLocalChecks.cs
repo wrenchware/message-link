@@ -69,11 +69,6 @@ internal static class ProtocolLocalChecks
         public static implicit operator string(Folder folder) => folder.Path;
     }
 
-    private sealed class Idle : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
-    }
-
     private sealed class Lines
     {
         private readonly List<string> lines = [];
@@ -83,12 +78,13 @@ internal static class ProtocolLocalChecks
         public IReadOnlyList<string> All { get { lock (lines) return [.. lines]; } }
     }
 
-    // A host over a real pipe, as MessageLinkServer.exe is: a token it makes when it starts listening, a journal
-    // and an event log of its own that outlive any connection, and the fake's ports behind a dispatcher for each
-    // connection. Until ListenAsync there is nothing to connect to, which is a server that is not running.
+    // A host over a real pipe, as MessageLinkServer.exe is: a token it makes when it starts listening, the harness's
+    // server over the fake, whose journal and event log outlive any connection, and a dispatcher over its services for
+    // each connection. Until ListenAsync there is nothing to connect to, which is a server that is not running.
     private sealed class Server : IAsyncDisposable
     {
         private readonly Folder folder = new();
+        private readonly HarnessServer server;
         private int connections;
 
         public Server(string version = "0.0.0-test")
@@ -96,9 +92,7 @@ internal static class ProtocolLocalChecks
             Version = version;
             PipeName = PipeEndpoint.PipeName("local-" + Guid.NewGuid().ToString("N"), ".harness");
             Token = new ClientToken(folder.Path, new ClientProtector());
-            Log = new EventLog(new Idle());
-            Publisher = new StatePublisher(Log, FakeState, TimeSpan.FromHours(1), Write);
-            Publisher.Start();
+            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), State = FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             Served = new ProtocolCallStats("protocol served", Write);
             Connector = PipeEndpoint.Connector(PipeName, Token, null, TimeSpan.FromMilliseconds(100));
         }
@@ -107,9 +101,7 @@ internal static class ProtocolLocalChecks
         public string PipeName { get; }
         public ClientToken Token { get; }
         public Fake Fake { get; } = new();
-        public EventLog Log { get; }
-        public StatePublisher Publisher { get; }
-        public OperationJournal Journal { get; } = new();
+        public OperationJournal Journal => server.Journal;
         public ProtocolCallStats Served { get; }
         public Lines Lines { get; } = new();
         public PipeServer? Host { get; private set; }
@@ -121,12 +113,10 @@ internal static class ProtocolLocalChecks
 
         public async Task ListenAsync()
         {
-            var services = All(Fake) with { Events = Log, State = Publisher };
             Host = new PipeServer(PipeName, Token, channel =>
             {
                 Interlocked.Increment(ref connections);
-                // A bare dispatcher over the catalogue's fake: the app's client half and its pipe are checked.
-                return new ProtocolDispatcher(channel, services, Version, Served, Write, Journal).Start();
+                return new ProtocolDispatcher(channel, server.Server.Services, Version, Served, Write, Journal).Start();
             }, Write);
             await Host.StartAsync();
         }
@@ -134,8 +124,7 @@ internal static class ProtocolLocalChecks
         public async ValueTask DisposeAsync()
         {
             if (Host is not null) await Host.DisposeAsync();
-            Publisher.Dispose();
-            Log.Dispose();
+            server.Dispose();
             folder.Dispose();
         }
     }

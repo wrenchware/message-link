@@ -71,10 +71,12 @@ internal static class ServerPipeChecks
         }
     }
 
-    // A server as the composition builds it, minus the providers. Owned servers have an owner; headless ones do not.
+    // A server as the composition builds it (the harness's server over the fake), behind the closed provider gate.
+    // Owned servers have an owner; headless ones do not.
     private sealed class Rig : IAsyncDisposable
     {
         private readonly string folder = Path.Combine(Path.GetTempPath(), "messages-serverpipe-" + Guid.NewGuid().ToString("N"));
+        private readonly HarnessServer server;
         public List<string> Lines { get; } = [];
         public List<string> Stops { get; } = [];
         public string Name { get; }
@@ -82,10 +84,9 @@ internal static class ServerPipeChecks
         public Fake Fake { get; } = new();
         public Inner Feed { get; } = new();
         public GatedRealtimeFeed Gate { get; }
-        public EventLog Events { get; }
-        public StatePublisher State { get; }
+        public EventLog Events => server.Log;
+        public StatePublisher State => server.Server.StatePublisher;
         public ServerClientState Clients { get; } = new();
-        public OperationJournal Journal { get; }
         public ServerPipe Pipe { get; }
         public Func<string?> Refuse { get; set; } = () => null;
         public Task Stopping = Task.CompletedTask;
@@ -96,16 +97,13 @@ internal static class ServerPipeChecks
             Name = name ?? PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
             Token = new ClientToken(Path.Combine(folder, "Server"), new Xor());
             Gate = new GatedRealtimeFeed(Feed);
-            Events = new EventLog(Gate, log: Write);
-            State = new StatePublisher(Events, FakeState, TimeSpan.FromHours(1), Write);
-            State.Start();
-            Journal = new OperationJournal(log: Write);
+            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), Feed = Gate, State = FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             var shutdown = new ServerShutdown(owned, () => Refuse(), reason =>
             {
                 lock (Stops) Stops.Add(reason);
                 Stopping = Task.Run(() => Pipe!.StopAsync(Drain));
             }, Write);
-            Pipe = new ServerPipe(Name, Token, All(Fake) with { Events = Events, State = State, ClientState = Clients, Shutdown = shutdown }, Journal, "9.9.9", Write) { MaxPending = maxPending };
+            Pipe = new ServerPipe(Name, Token, server.Server.Services with { ClientState = Clients, Shutdown = shutdown }, server.Journal, "9.9.9", Write) { MaxPending = maxPending };
         }
 
         public void Write(string line)
@@ -127,8 +125,7 @@ internal static class ServerPipeChecks
         public async ValueTask DisposeAsync()
         {
             await Pipe.DisposeAsync();
-            State.Dispose();
-            Events.Dispose();
+            server.Dispose();
             try { Directory.Delete(folder, true); } catch (IOException) { }
         }
     }

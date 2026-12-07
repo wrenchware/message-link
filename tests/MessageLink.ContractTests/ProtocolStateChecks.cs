@@ -197,43 +197,49 @@ internal static class ProtocolStateChecks
         public Task SignOutAsync(string key) { Actions.Enqueue("signout:" + key); return Task.CompletedTask; }
     }
 
-    // One host: its ports, the builder over them, the log and publisher that carry the state, a connection to it and a
-    // cache on the far side.
+    // One host: its ports and the builder over them, on the harness's server, whose log and publisher carry the state,
+    // a connection to it and a cache on the far side.
     internal sealed class Rig : IDisposable
     {
+        private readonly HarnessServer server;
+
         public StateHost Host { get; } = new();
         public MessengerFake Messenger { get; } = new();
         public InstagramFake Instagram { get; } = new();
         public GoogleFake Google { get; } = new();
         public VoiceFake Voice { get; } = new();
         public Source Source { get; } = new();
-        public EventLog Log { get; }
-        public StatePublisher Publisher { get; }
+        public EventLog Log => server.Log;
+        public StatePublisher Publisher => server.Server.StatePublisher;
         public LoopbackProtocol Protocol { get; }
         public ServerStateCache Cache { get; } = new();
         public RealtimeFeedProxy Feed { get; }
         public List<string> Lines { get; } = [];
         public ServerStateBuilder Builder { get; }
 
-        public Rig(TimeSpan? interval = null, int subscriberQueue = EventLog.DefaultSubscriberQueue, bool attach = true, IServerIdentity? identity = null)
+        /// <param name="interval">How often the server looks at its state unprompted; an hour away by default, so every
+        /// state a check counts is one it caused.</param>
+        public Rig(TimeSpan? interval = null, IServerIdentity? identity = null)
         {
-            StatePublisher? publisher = null;
-            Log = new EventLog(Source, subscriberQueue: subscriberQueue, log: line => { lock (Lines) Lines.Add(line); }) { BeforeSourceEvent = change => publisher?.Watch(change) };
             var builder = Builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host, identity), AttachmentBatchRules.ItemLimit);
-            Publisher = publisher = new StatePublisher(Log, builder.Build, interval ?? TimeSpan.FromHours(1), line => { lock (Lines) Lines.Add(line); });
-            if (attach) Publisher.Attach(Messenger, Instagram, Google, Voice);
-            Publisher.Start();
-            Protocol = ProtocolRig.Start(new ProtocolServices(Events: Log), "0.0.0-test", line => { lock (Lines) Lines.Add(line); });
+            server = new HarnessServer(new HarnessServerOptions { Feed = Source, State = builder.Build, StateInterval = interval ?? TimeSpan.FromHours(1), Log = Write });
+            // As the real server does once it is composed: each account's change counts in the state's revisions.
+            Publisher.Attach(Messenger, Instagram, Google, Voice);
+            Protocol = ProtocolRig.Start(server.Server.Services, "0.0.0-test", Write, server.Journal);
             Feed = new RealtimeFeedProxy(Protocol.Client, Cache) { RetryDelay = TimeSpan.FromMilliseconds(20) };
+        }
+
+        private void Write(string line)
+        {
+            lock (Lines) Lines.Add(line);
         }
 
         public MessagingProxy Proxy() => new(Protocol.Client, Cache);
 
         public void Dispose()
         {
-            Publisher.Dispose();
             Protocol.Dispose();
-            Log.Dispose();
+            server.Dispose();
         }
     }
 

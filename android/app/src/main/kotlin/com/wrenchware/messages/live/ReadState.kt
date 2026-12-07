@@ -121,7 +121,10 @@ class ReadState(
         return true
     }
 
-    /** How a read ended: [redraw] the conversation once more; [left] the person left before it went, and nothing after it is done. */
+    /** One conversation a Mark as read from a notification or the car tells ([readAsked]), up to [messageId]: for a merge, each member with something to tell. */
+    data class Ask(val chatId: String, val messageId: String)
+
+    /** How a read ended:[redraw] the conversation once more; [left] the person left before it went, and nothing after it is done. */
     class Told(val redraw: Boolean, val left: Boolean)
 
     /**
@@ -137,7 +140,7 @@ class ReadState(
             // say read while the service still says unread (Messenger's web can keep a conversation unread that the server shows
             // read), and only a read the service takes clears it there. A conversation never opened has nothing on screen to be
             // read through.
-            val alreadyRead = unread(chat, view) == 0 && !chat.isMarkedUnread
+            val alreadyRead = isRead(chat, unread(chat, view))
             if (alreadyRead && !member.held) continue
             val newest = member.newestId ?: continue
             val told = chat.id + "\n" + newest
@@ -264,12 +267,19 @@ class ReadState(
         }
 
         /**
+         * Whether a read has nothing to tell [chat], [unread] being its unread as the list shows it: the service itself may still keep it marked unread
+         * (Messenger's web can). One rule for the phone's open ([read]) and the car's Mark as read on a merge (CarConversations).
+         */
+        fun isRead(chat: ChatSummary, unread: Int) = unread == 0 && !chat.isMarkedUnread
+
+        /**
          * Mark as read from a notification or the car: the person's own ask, so it tells the service even where reading is private, as the PC's
          * notification does, and leaves the server's own check that the service can take it to the server (admitted, explicit). Once, never asked again
-         * later: a late read could take in what arrived since. What reading clears (ReadClears) follows on the same connection, by its caller.
+         * later: a late read could take in what arrived since. [asks] in turn; one not taken throws and the rest are not told, so the read is not taken.
+         * What reading clears (ReadClears) follows on the same connection, by its caller.
          */
-        suspend fun readAsked(service: ReadService, chatId: String, messageId: String) {
-            service.markRead(chatId, messageId, explicit = true) { true }
+        suspend fun readAsked(service: ReadService, asks: List<Ask>) {
+            for (ask in asks) service.markRead(ask.chatId, ask.messageId, explicit = true) { true }
         }
     }
 }

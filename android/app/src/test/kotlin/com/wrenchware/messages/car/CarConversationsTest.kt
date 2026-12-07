@@ -4,6 +4,7 @@ import com.wrenchware.messages.live.KeptConversation
 import com.wrenchware.messages.live.MergeEdits
 import com.wrenchware.messages.live.OfflineInbox
 import com.wrenchware.messages.live.PreferenceRows
+import com.wrenchware.messages.live.ReadState
 import com.wrenchware.messages.live.Remembered
 import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatParticipant
@@ -159,5 +160,36 @@ class CarConversationsTest {
         val shown = CarConversations.pick(OfflineInbox(kept)).single()
         assertEquals(voiceTexts.id, shown.chat.id)
         assertTrue(shown.unread)
+        // Its Mark as read reaches the call, as opening the merge on the phone does; the texts are read already.
+        assertEquals(listOf(ReadState.Ask(call.id, "${call.id}-last")), shown.reads)
+    }
+
+    /** The car's Mark as read on a merge tells every unread member, by the phone's rule (MergeEdits.toMarkRead), each up to its own newest message. */
+    @Test fun theCarsReadOfAMergeReachesEveryUnreadMember() {
+        val older = chat("gmessages:a", 1, unread = 2)
+        val read = chat("messenger:a", 2).copy(network = "Messenger")
+        val spam = chat("gvoice:me:t.a", 2, unread = 1).copy(network = "Google Voice", isSpam = true)
+        val newest = chat("instagram:a", 3).copy(network = "Instagram")
+        val merge = MergeEdits.create(null, "merged:a", "A", listOf(older, read, spam, newest).map(MergeEdits::snapshot))
+        val kept = Remembered(listOf(older, read, spam, newest), shared = mapOf(SharedKeys.Merges.keyOf(profile) to merge), profile = profile)
+        val keptOlder = KeptConversation(listOf(message(older.id, "o1", 0), message(older.id, "o2", 0, outgoing = true)))
+        val shown = CarConversations.pick(OfflineInbox(kept)) { if (it == older.id) keptOlder else null }.single()
+        assertEquals(newest.id, shown.chat.id)
+        // Up to the list's newest line, which comes after the kept copy.
+        assertEquals(listOf(ReadState.Ask(older.id, "${older.id}-last")), shown.reads)
+        // A member marked unread on a device is told too, as the phone tells it.
+        val marked = kept.copy(shared = kept.shared + (PreferenceRows.key(profile, read.id, "MarkedUnread") to PreferenceRows.on()))
+        assertEquals(listOf(older.id, read.id), CarConversations.pick(OfflineInbox(marked)).single().reads.map { it.chatId })
+        // Nothing unread is told nothing; the merge's own mark is cleared by the read's clearing (ReadClears).
+        val allRead = kept.copy(chats = listOf(older.copy(unreadCount = 0), read, spam.copy(unreadCount = 0), newest))
+        assertEquals(emptyList<ReadState.Ask>(), CarConversations.pick(OfflineInbox(allRead)).single().reads)
+    }
+
+    /** A conversation not merged reads itself up to its newest incoming message, read or not, as before. */
+    @Test fun aConversationNotMergedReadsItself() {
+        val kept = Remembered(listOf(chat("gmessages:a", 2)))
+        val shown = CarConversations.pick(OfflineInbox(kept)).single()
+        assertEquals(listOf(ReadState.Ask("gmessages:a", "gmessages:a-last")), shown.reads)
+        assertFalse(shown.merged)
     }
 }

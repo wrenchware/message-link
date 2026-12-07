@@ -135,17 +135,18 @@ private class ConversationsScreen(context: CarContext) : Screen(context) {
     // Drawn again from the kept list with the car's marks, so its unread follows the phone's rules (CarConversations.pick).
     private fun redraw() { lifecycleScope.launch { reload() } }
 
+    // Every unread member of a merge is told (CarConversation.reads), so the merge stays read once the car is done with it.
     private fun markRead(conversation: CarConversation) {
         val chatId = conversation.chat.id
-        val messageId = conversation.messages.lastOrNull { !it.isOutgoing }?.id
         val was = readHere[chatId]
         // Through all the car shows, even where the service's clock runs ahead of the phone's.
         val mark = listOfNotNull(Instant.now(), conversation.chat.lastActivity, conversation.messages.lastOrNull()?.timestamp).max()
         readHere[chatId] = mark
         redraw()
-        messageId ?: return
+        // A merge with nothing unread to tell still has its mark as unread to clear (ReadClears), on the read's connection.
+        if (conversation.reads.isEmpty() && !conversation.merged) return
         actions.launch {
-            if (NotificationActions.markRead(app, chatId, messageId, ActionLines.CAR)) { Notifications.read(app, chatId); return@launch }
+            if (NotificationActions.markRead(app, chatId, conversation.reads, ActionLines.CAR)) { Notifications.read(app, chatId); return@launch }
             // Not taken: the car's own mark goes, so it never shows read what stays unread everywhere else, and the car says so.
             withContext(Dispatchers.Main) {
                 if (readHere[chatId] == mark) { if (was != null) readHere[chatId] = was else readHere.remove(chatId) }

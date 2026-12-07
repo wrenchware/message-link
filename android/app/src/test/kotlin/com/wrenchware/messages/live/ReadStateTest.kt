@@ -212,8 +212,17 @@ class ReadStateTest {
     @Test
     fun markAsReadFromANotificationTellsTheServiceEvenWhereReadingIsPrivate() = runBlocking {
         val calls = Calls()
-        ReadState.readAsked(calls, "messenger:sam", "m-1")
+        ReadState.readAsked(calls, listOf(ReadState.Ask("messenger:sam", "m-1")))
         assertEquals(listOf(Triple("messenger:sam", "m-1", true)), calls.told)
         assertEquals("the server's own check decides", emptyList<String>(), calls.asked)
+    }
+
+    @Test
+    fun markAsReadOnAMergeTellsEachMemberAndStopsAtOneNotTaken() = runBlocking {
+        val calls = Calls()
+        ReadState.readAsked(calls, listOf(ReadState.Ask("messenger:sam", "m-1"), ReadState.Ask("gmessages:sam", "m-2")))
+        assertEquals(listOf(Triple("messenger:sam", "m-1", true), Triple("gmessages:sam", "m-2", true)), calls.told)
+        calls.refuse = java.io.IOException("not taken")
+        assertTrue(runCatching { ReadState.readAsked(calls, listOf(ReadState.Ask("instagram:sam", "m-3"))) }.exceptionOrNull() is java.io.IOException)
     }
 }

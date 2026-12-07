@@ -4,13 +4,17 @@ import com.wrenchware.messages.live.KeptConversation
 import com.wrenchware.messages.live.MergeEdits
 import com.wrenchware.messages.live.MergeRow
 import com.wrenchware.messages.live.OfflineInbox
+import com.wrenchware.messages.live.ReadState
 import com.wrenchware.messages.live.ThreadCopy
 import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatSummary
 import java.time.Instant
 
-/** A conversation as the car lists it: its provider conversation (which Reply and Mark as read go to), its newest messages, oldest first, and whether any is unread. */
-data class CarConversation(val chat: ChatSummary, val messages: List<ChatMessage>, val unread: Boolean)
+/**
+ * A conversation as the car lists it: its provider conversation (which Reply goes to), its newest messages, oldest first, and whether any is unread.
+ * [reads]: what its Mark as read tells, every unread member of a merge ([merged]) or the conversation itself.
+ */
+data class CarConversation(val chat: ChatSummary, val messages: List<ChatMessage>, val unread: Boolean, val reads: List<ReadState.Ask>, val merged: Boolean = false)
 
 /**
  * Which conversations the car shows, from what the phone keeps (InboxCache): Google's advice for a templated messaging app is the 5 to 10 newest, with
@@ -36,13 +40,26 @@ object CarConversations {
         val mergeOf = inbox.mergeRows.filter { !it.archived }.flatMap { merge -> merge.members.map { it.id to merge } }.toMap()
         return listed.filter { it.id !in left }.sortedWith(newest).take(limit).map { chat ->
             val merge = mergeOf[chat.id]
-            CarConversation(chat, messagesOf(chat, keptOf(chat.id)), if (merge != null) mergeUnread(chat, merge, inbox, readHere) else unreadOf(chat, inbox, readHere))
+            val kept = keptOf(chat.id)
+            if (merge == null) CarConversation(chat, messagesOf(chat, kept), unreadOf(chat, inbox, readHere), listOfNotNull(askOf(chat, kept)))
+            else CarConversation(chat, messagesOf(chat, kept), mergeUnread(chat, merge, inbox, readHere), mergeReads(merge, inbox, keptOf), merged = true)
         }
     }
 
     // The kept conversation's newest messages when it has some, with the list's newest after them if the conversation was kept before it came.
     private fun messagesOf(chat: ChatSummary, kept: KeptConversation?): List<ChatMessage> =
         ThreadCopy.keptLines(kept, chat.preview) { !it.isHidden && it.type != "system" }.takeLast(MESSAGES)
+
+    // Read up to its newest message from someone else that the car would show.
+    private fun askOf(chat: ChatSummary, kept: KeptConversation?): ReadState.Ask? =
+        ThreadCopy.keptLines(kept, chat.preview) { !it.isHidden && it.type != "system" }.lastOrNull { !it.isOutgoing }?.let { ReadState.Ask(chat.id, it.id) }
+
+    // The members opening the merge on the phone reads (MergeEdits.toMarkRead, over the members as the list folds them whose rows the phone keeps, as
+    // LiveInbox's read takes them) that have something to tell. The car's own marks are left out: they stand for the merge in the car alone, and the
+    // service still has the member unread. A member kept only as the merge's snapshot has no newest message the phone knows.
+    private fun mergeReads(merge: MergeRow, inbox: OfflineInbox, keptOf: (String) -> KeptConversation?): List<ReadState.Ask> =
+        MergeEdits.toMarkRead(inbox.membersOf(merge).filter { inbox.chat(it.id) != null })
+            .filter { !ReadState.isRead(it, inbox.unread(it)) }.mapNotNull { askOf(it, keptOf(it.id)) }
 
     // Unread as the phone's list counts it (ListState). The car cannot take a mark as unread off (only the app writes shared rows), so its own Mark as
     // read sets one aside in the car alone, until something newer arrives.
@@ -55,7 +72,8 @@ object CarConversations {
     }
 
     // A merge as every list shows it (MergedRow), over its members as the list folds them (a call record the car leaves out counts too). The car's Mark
-    // as read goes to the member that stands for the merge, so in the car it covers the whole merge until something newer arrives.
+    // as read tells every unread member ([mergeReads]), and its own mark on the member that stands for the merge covers it in the car until something
+    // newer arrives.
     private fun mergeUnread(chat: ChatSummary, merge: MergeRow, inbox: OfflineInbox, readHere: Map<String, Instant>): Boolean {
         val row = inbox.mergedRow(merge, inbox.membersOf(merge), readHere)
         if (!row.counted) return false

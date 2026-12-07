@@ -7,6 +7,7 @@ import androidx.core.app.RemoteInput
 import com.wrenchware.messages.live.InboxCache
 import com.wrenchware.messages.live.OfflineInbox
 import com.wrenchware.messages.live.ReadClears
+import com.wrenchware.messages.live.ReadState
 import com.wrenchware.messages.live.ServerStore
 import com.wrenchware.messages.protocol.Connection
 import com.wrenchware.messages.protocol.Methods
@@ -23,7 +24,7 @@ import java.time.Instant
 /**
  * Reply and Mark as read from a notification, without opening the app. A reply is written down and sent by a job of its
  * own (NotificationReplies), once under its own operation id and never again by itself: the receiver's ten seconds are
- * too few on a weak signal. Mark as read is one call on a connection of its own to the joined server (through the phone's
+ * too few on a weak signal. Mark as read is one call (one per unread member for a merge in the car) on a connection of its own to the joined server (through the phone's
  * Tailscale for a server on the tailnet), within the receiver's time and never later: Google Voice marks the whole
  * thread, so a late read could take in what arrived since.
  */
@@ -57,7 +58,7 @@ class NotificationActions : BroadcastReceiver() {
                     READ -> {
                         val messageId = intent.getStringExtra(Notifications.EXTRA_MESSAGE) ?: return@launch
                         val began = android.os.SystemClock.uptimeMillis()
-                        val (ok, cleared) = read(app, chatId, messageId, device)
+                        val (ok, cleared) = read(app, chatId, listOf(ReadState.Ask(chatId, messageId)), device)
                         val ms = android.os.SystemClock.uptimeMillis() - began
                         line = { via -> ActionLines.read(ok, ms, via, cleared) }
                         if (ok) Notifications.read(app, chatId)
@@ -96,10 +97,10 @@ class NotificationActions : BroadcastReceiver() {
             return words
         }
 
-        // The car's Mark as read, said to the diary as [reply] is.
-        internal suspend fun markRead(context: Context, chatId: String, messageId: String, via: String): Boolean {
+        // The car's Mark as read of [chatId], telling [asks] (every unread member of a merge), said to the diary as [reply] is.
+        internal suspend fun markRead(context: Context, chatId: String, asks: List<ReadState.Ask>, via: String): Boolean {
             val began = android.os.SystemClock.uptimeMillis()
-            val (ok, cleared) = read(context, chatId, messageId)
+            val (ok, cleared) = read(context, chatId, asks)
             val ms = android.os.SystemClock.uptimeMillis() - began
             scope.launch { PhoneDiary.write(ActionLines.read(ok, ms, via, cleared)) }
             if (ok) catchUpAfter(context.applicationContext)
@@ -149,15 +150,15 @@ class NotificationActions : BroadcastReceiver() {
         // receiver's budget, and never asked again later: a late read could take in what arrived since.
         // [device]: the server the notification was posted for (null from a notification that names none); joined to another since, nothing is marked.
         // Whether the read was taken, and once it was, what clearing its mark as unread and reminder did (ReadClears.clear): in the time the read leaves,
-        // never holding the read up, and never making a taken read look refused.
-        private suspend fun read(context: Context, chatId: String, messageId: String, device: String? = null): Pair<Boolean, ReadClears.Outcome?> {
+        // never holding the read up, and never making a taken read look refused. [asks]: what [chatId]'s read tells, which the car works out for a merge.
+        private suspend fun read(context: Context, chatId: String, asks: List<ReadState.Ask>, device: String? = null): Pair<Boolean, ReadClears.Outcome?> {
             val began = android.os.SystemClock.uptimeMillis()
             var cleared: ReadClears.Outcome? = null
             var taken = false
             val ok = runCatching {
                 if (device != null && ServerStore(context).read()?.deviceId != device) throw IllegalStateException("joined elsewhere")
                 withServer(context) { connection ->
-                    com.wrenchware.messages.live.ReadState.readAsked(com.wrenchware.messages.live.ConnectionReads(connection), chatId, messageId)
+                    ReadState.readAsked(com.wrenchware.messages.live.ConnectionReads(connection), asks)
                     taken = true
                     cleared = clearOnRead(context, connection, chatId, BUDGET_MS - CLOSE_MS - (android.os.SystemClock.uptimeMillis() - began))
                 }

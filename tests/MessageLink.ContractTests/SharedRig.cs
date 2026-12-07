@@ -181,6 +181,14 @@ internal static class SharedRig
         /// resync. The store is the same file.</summary>
         public void RestartLog() => host.Restart();
 
+        /// <summary>How many event feeds have subscribed on this server's connections. An event appended to the log
+        /// once a feed has subscribed is handed to that feed while its connection lasts; one appended before is not
+        /// when the feed's position names an earlier log (it is handed a resync and starts at the head).</summary>
+        public int Subscriptions => Lines.Count("^protocol events subscribed ");
+
+        /// <summary>Waits for a feed to subscribe after the <paramref name="after"/> counted before.</summary>
+        public Task SubscribedAsync(int after) => Until(() => Subscriptions > after, "a feed subscribing");
+
         public Task<IFrameChannel> Connect(CancellationToken cancellationToken) => host.Connect(cancellationToken);
 
         /// <summary>Every connection ends under its client, as a server that stopped or a network that

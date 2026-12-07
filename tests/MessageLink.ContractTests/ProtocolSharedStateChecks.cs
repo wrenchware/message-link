@@ -775,6 +775,8 @@ internal static class ProtocolSharedStateChecks
         using var host = NewHost();
         using var a = new Device(host, root.Sub("a"));
         await a.SyncedAsync();
+        // The events below are appended to the log directly, so they reach A only through a feed already subscribed.
+        await host.SubscribedAsync(0);
         // A's own rows that never leave it.
         var recents = PrivateState.KeyOf(Profile, "preferences", "emoji-recents");
         var cache = "cache:" + new string('E', 64);
@@ -794,11 +796,17 @@ internal static class ProtocolSharedStateChecks
         // commit.
         await Until(() => a.Lines.Has("^shared applied rows=0 ms=\\d+$"), "A applying the commit");
         Check(await Untouched(), "an event replaced a per-device row");
+        // A server made anew holding those rows, which A cannot reach until they are planted, so its first connection
+        // there reads them in its snapshot.
+        host.Down = true;
+        host.Sever();
+        await Until(() => !a.Client.IsConnected, "A noticing");
         var fresh = host.Replace();
         await fresh.SyncAsync(new StateSyncParams());
         Plant(host.StorePath, recents, "[\"theirs\"]", 1, 2);
         Plant(host.StorePath, cache, "{\"theirs\":true}", 1, 2);
-        host.Sever();
+        var subscribed = host.Subscriptions;
+        host.Down = false;
         await Until(() => a.Lines.Count("^shared sync reset=true") == 2, "the snapshot");
         Check(await Untouched(), "a snapshot replaced or dropped a per-device row");
 
@@ -811,8 +819,9 @@ internal static class ProtocolSharedStateChecks
             && (await fresh.SyncAsync(new StateSyncParams(), protocol: newer)).Rows.Any(row => row.Key == future));
         Check((await fresh.GetAsync(new StateGetParams([future]), protocol: ProtocolVersion.Current)).Rows.Count == 0
             && (await fresh.GetAsync(new StateGetParams([future]), protocol: newer)).Rows.Count == 1);
-        // The commit is named by its epoch and rev: the feed that resumed after the reconnect may hand A the first
-        // commit (rev 1, two rows) again meanwhile.
+        // A's feed was last placed in the old server's log, so it starts at the new log's head when it subscribes there:
+        // the commit goes in after that, or A is never handed it.
+        await host.SubscribedAsync(subscribed);
         var freshEpoch = (await fresh.SyncAsync(new StateSyncParams())).Epoch;
         host.Log.AppendShared(new SharedChange(freshEpoch, 2, [new SharedRow(future, 2, Value("{\"later\":1}"), false, 11) { Since = newer }]));
         Check((await a.FrameAsync(freshEpoch, 2)).Rows.Count == 0 && await a.Replica.ReadAsync(future) is null, "a connection was given a category newer than its version");

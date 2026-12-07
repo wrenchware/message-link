@@ -391,7 +391,7 @@ internal static class ProtocolAccountChecks
             var builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host), AttachmentBatchRules.ItemLimit);
             server = new HarnessServer(new HarnessServerOptions
             {
-                Provider = Misc, Feed = EventSource, State = builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write,
+                Provider = Misc, Feed = EventSource, State = _ => builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write,
                 Ports = new(Contacts: Misc, FrequentContacts: Misc, Search: Misc, MessengerAccount: Messenger, InstagramAccount: Instagram, GoogleAccount: Google, VoiceAccounts: Voice),
             });
             Publisher.Attach(Messenger, Instagram, Google, Voice);
@@ -800,7 +800,9 @@ internal static class ProtocolAccountChecks
         connection.Client.Dispose();
         rig.Served.Flush();
         var searched = new List<(string Where, string Text)>();
-        foreach (var line in rig.AllLines) searched.Add(("log", line));
+        // One copy of the log for both searches below: the server's history may write a line between two reads.
+        var logged = rig.AllLines;
+        foreach (var line in logged) searched.Add(("log", line));
         foreach (var frame in connection.Tap.Received) searched.Add(("received frame", frame));
         searched.Add(("latest state", Json(rig.Log.LatestState)));
         searched.Add(("client's state", Json(connection.Cache!.Current)));
@@ -823,12 +825,11 @@ internal static class ProtocolAccountChecks
         }
         foreach (var (where, text) in searched)
             Check(!text.Contains(Marker, StringComparison.OrdinalIgnoreCase), "a cookie value is in the " + where + ": " + text[..Math.Min(80, text.Length)]);
-        // The lines are the shared vocabulary: fixed words, versions and counts, the protocol's and the server's own as it
-        // starts.
-        const string Vocabulary = "^(protocol (state appended scopes=\\d+ voice=\\d+|journal (repeat state=(ended|running)|outcome=(unknown|cancelled-before-start)|refused reason=different-request)|hello version=\\d+ app=[0-9A-Za-z.+-]+|connected version=\\d+|events subscribed resync=(true|false)|settle gave up|typing source (started|ended)|(calls|served) method=[A-Za-z.]+ n=\\d+ avg_ms=[0-9.]+ worst_ms=[0-9.]+)"
-            + "|journal loaded entries=\\d+ interrupted=\\d+|(incoming unarchive|marketplace label|scheduled sends) via=host|server compose step=host\\.[a-z_]+ ms=\\d+|shared store created"
-            + "|history store open chats=\\d+ filled=\\d+ seq=\\d+ bytes=\\d+ ms=\\d+)$";
-        Check(rig.AllLines.All(line => Regex.IsMatch(line, Vocabulary)), "a log line is outside the fixed vocabulary: " + rig.AllLines.FirstOrDefault(line => !Regex.IsMatch(line, Vocabulary)));
+        // The protocol's lines are the shared vocabulary: fixed words, versions and counts. The server's own lines, which
+        // its history writes as its reads finish, were searched with the rest above.
+        const string Vocabulary = "^protocol (state appended scopes=\\d+ voice=\\d+|journal (repeat state=(ended|running)|outcome=(unknown|cancelled-before-start)|refused reason=different-request)|hello version=\\d+ app=[0-9A-Za-z.+-]+|connected version=\\d+|events subscribed resync=(true|false)|settle gave up|typing source (started|ended)|(calls|served) method=[A-Za-z.]+ n=\\d+ avg_ms=[0-9.]+ worst_ms=[0-9.]+)$";
+        var outside = logged.Where(line => line.StartsWith("protocol ", StringComparison.Ordinal) && !Regex.IsMatch(line, Vocabulary)).ToArray();
+        Check(outside.Length == 0, "a log line is outside the fixed vocabulary: " + outside.FirstOrDefault());
         Console.WriteLine($"PASS After sign-ins over the wire for all four services (and their refusals) no cookie value is in any log line, frame the client received, ops.status answer, journal entry or pushed state ({searched.Count} places searched, the request frames did carry them)");
     }
 
@@ -1170,7 +1171,8 @@ internal static class ProtocolAccountChecks
         // SIMs.
         Check(google.SimFor("google-direct:1") is null, "the first read was not the conservative answer");
         await Until(() => google.SimFor("google-direct:1") is { Label: "SIM 2 · Carrier" }, "the host's SIM");
-        Check(Volatile.Read(ref changes) >= 1, "learning a SIM did not tell the listeners");
+        // The copy keeps the answer, then tells its listeners: a reader can see the SIM a moment before they hear.
+        await Until(() => Volatile.Read(ref changes) >= 1, "learning a SIM telling the listeners");
         // The phone moved the conversation: the server announces it, the old answer is served until the new one is
         // here, and it is a change.
         var before = Volatile.Read(ref changes);

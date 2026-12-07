@@ -97,7 +97,7 @@ internal static class ServerPipeChecks
             Name = name ?? PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
             Token = new ClientToken(Path.Combine(folder, "Server"), new Xor());
             Gate = new GatedRealtimeFeed(Feed);
-            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), Feed = Gate, State = FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
+            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), Feed = Gate, State = _ => FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             var shutdown = new ServerShutdown(owned, () => Refuse(), reason =>
             {
                 lock (Stops) Stops.Add(reason);
@@ -156,14 +156,16 @@ internal static class ServerPipeChecks
         Check(Json(firstReceipt) == Json(secondReceipt) && rig.Fake.CallsOf(ProtocolMethods.MessagesSend) == 1, "a second client's repeat reached the provider");
         Check((await Within(two.OperationStatusAsync("op-shared"))).State == OpState.Done, "the journal is not the one host's");
 
-        // One event log: both clients are handed the same epoch, the same state at the same position, and then the same
-        // event.
+        // One event log: both clients are handed the same epoch, the same state at their own opening position, and then
+        // the same event. The server's history may record a row between the two subscriptions, so the positions can
+        // differ.
         var a = await Within(one.SubscribeEventsAsync(null, null));
         var b = await Within(two.SubscribeEventsAsync(null, null));
         Check(a.Epoch == b.Epoch && a.Resync && b.Resync);
         var aFirst = await Within(a.ReadAsync()); var aState = await Within(a.ReadAsync());
         var bFirst = await Within(b.ReadAsync()); var bState = await Within(b.ReadAsync());
-        Check(aFirst!.IsResync && bFirst!.IsResync && aState!.State is not null && bState!.State is not null && aState.Seq == bState.Seq, "the two clients were handed different states");
+        Check(aFirst!.IsResync && bFirst!.IsResync && aState!.State is not null && bState!.State is not null && aState.Seq == aFirst.Seq && bState.Seq == bFirst.Seq
+            && Json(aState.State) == Json(bState.State), "the two clients were handed different states");
         Check(rig.State.Appended == 1, "the state was published once for both");
 
         // The gate: two clients subscribing made the log ask for the providers' feed, and the gate did not open. Only

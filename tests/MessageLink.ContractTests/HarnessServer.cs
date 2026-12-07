@@ -25,9 +25,10 @@ internal sealed record HarnessServerOptions
     public IServerIdentity? Identity { get; init; }
     /// <summary>The clock of the shared state, the journal, the schedule and the incoming unarchive.</summary>
     public TimeProvider? Clock { get; init; }
-    /// <summary>The state the server pushes, read each time it is built; <see cref="HarnessServer.StateFor"/> its key by
-    /// default.</summary>
-    public Func<ServerState>? State { get; init; }
+    /// <summary>The state the server pushes, made from the parts Compose assembled (the identity with the space
+    /// attached), as each server makes its own, and read each time it is built; <see cref="HarnessServer.StateFor"/> its
+    /// key by default.</summary>
+    public Func<ServerParts, Func<ServerState>>? State { get; init; }
     /// <summary>How often the server looks at its state again unprompted; the publisher's own few seconds by default.
     /// A check that counts the states it caused sets it far away.</summary>
     public TimeSpan? StateInterval { get; init; }
@@ -162,14 +163,14 @@ internal sealed class HarnessServer : IDisposable
             Port<IChatSettingsBackend>(provider) ?? Refusing<IChatSettingsBackend>(), Port<IAttachmentBackend>(provider) ?? Refusing<IAttachmentBackend>(),
             Port<IAttachmentBatchBackend>(provider) ?? Refusing<IAttachmentBatchBackend>(), Port<IFirstMessageStarter>(provider) ?? Refusing<IFirstMessageStarter>(),
             Port<ITypingService>(provider) ?? Plain.Instance);
-        var state = options.State ?? (() => StateFor(options.LocalKey));
+        var state = options.State ?? (_ => () => StateFor(options.LocalKey));
         ScheduledFiles = new ScheduledFileStore(Path.Combine(Folder, "scheduled-files.db"), protector, options.ScheduledFilesCapacity);
         return ProtocolServer.Compose(new ServerCoreOptions(conversations, options.Ports, options.Feed ?? new SharedRig.Idle(), options.Identity ?? new Paired(options.LocalKey),
             store, new HistoryDatabase(Path.Combine(Folder, "history.db"), protector), journal, new ServerUnarchive(new PrivateState(unarchiveRows, () => store.ProfileAsync()), clock),
             new ServerScheduled(clock, ScheduledFiles),
             new SqlitePrivateStateStore(Path.Combine(Folder, "sync.db"), protector), Path.Combine(Folder, "uploads"),
             new SavedPhotos(new SavedPhotoStore(Path.Combine(Folder, "saved-photos.db"), protector), () => options.Ports.Media, log), Hermes: null,
-            _ => state, Version, log)
+            state, Version, log)
         { Clock = clock, StateInterval = options.StateInterval });
     }
 

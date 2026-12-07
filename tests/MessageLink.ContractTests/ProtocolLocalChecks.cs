@@ -92,7 +92,7 @@ internal static class ProtocolLocalChecks
             Version = version;
             PipeName = PipeEndpoint.PipeName("local-" + Guid.NewGuid().ToString("N"), ".harness");
             Token = new ClientToken(folder.Path, new ClientProtector());
-            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), State = FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
+            server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), State = _ => FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             Served = new ProtocolCallStats("protocol served", Write);
             Connector = PipeEndpoint.Connector(PipeName, Token, null, TimeSpan.FromMilliseconds(100));
         }

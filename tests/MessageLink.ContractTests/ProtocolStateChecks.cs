@@ -197,10 +197,11 @@ internal static class ProtocolStateChecks
         public Task SignOutAsync(string key) { Actions.Enqueue("signout:" + key); return Task.CompletedTask; }
     }
 
-    // One host: its ports and the builder over them, on the harness's server, whose log and publisher carry the state,
-    // a connection to it and a cache on the far side.
+    // One host: its ports, on the harness's server, whose log and publisher carry the state built over them, a
+    // connection to it and a cache on the far side.
     internal sealed class Rig : IDisposable
     {
+        private readonly HarnessServerOptions options;
         private readonly HarnessServer server;
 
         public StateHost Host { get; } = new();
@@ -215,19 +216,30 @@ internal static class ProtocolStateChecks
         public ServerStateCache Cache { get; } = new();
         public RealtimeFeedProxy Feed { get; }
         public List<string> Lines { get; } = [];
-        public ServerStateBuilder Builder { get; }
 
         /// <param name="interval">How often the server looks at its state unprompted; an hour away by default, so every
         /// state a check counts is one it caused.</param>
+        /// <param name="identity">The accounts' identities, which the server attaches its space to. None: a builder with
+        /// no identity port, which puts none in the state.</param>
         public Rig(TimeSpan? interval = null, IServerIdentity? identity = null)
         {
-            var builder = Builder = new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host, identity), AttachmentBatchRules.ItemLimit);
-            server = new HarnessServer(new HarnessServerOptions { Feed = Source, State = builder.Build, StateInterval = interval ?? TimeSpan.FromHours(1), Log = Write });
+            // The state is built over the identity Compose attached, as the real server's is.
+            options = new HarnessServerOptions
+            {
+                Feed = Source, Identity = identity, StateInterval = interval ?? TimeSpan.FromHours(1), Log = Write,
+                State = parts => new ServerStateBuilder(new ServerStatePorts(Host, Host, Host, Host, Host, Host, Host, Host, Messenger, Instagram, Google, Voice, Host,
+                    identity is null ? null : parts.Identity), AttachmentBatchRules.ItemLimit).Build,
+            };
+            server = new HarnessServer(options);
             // As the real server does once it is composed: each account's change counts in the state's revisions.
             Publisher.Attach(Messenger, Instagram, Google, Voice);
             Protocol = ProtocolRig.Start(server.Server.Services, "0.0.0-test", Write, server.Journal);
             Feed = new RealtimeFeedProxy(Protocol.Client, Cache) { RetryDelay = TimeSpan.FromMilliseconds(20) };
         }
+
+        /// <summary>This server started again over the same accounts: a new process that has heard nothing from the
+        /// providers yet.</summary>
+        public HarnessServer Restarted() => new(options with { Feed = new Source() });
 
         private void Write(string line)
         {
@@ -814,13 +826,15 @@ internal static class ProtocolStateChecks
         var restarted = new ServerStateCache();
         restarted.Apply(rig.Publisher.Latest!.Value.State);
         Check(restarted.Health("messenger:9").WaitsOnUser, "a client that was not told the stop");
-        // A server restarted while it waits, which hears no stop again, says it from its first look.
-        var log = new EventLog(new Source());
-        var again = new StatePublisher(log, rig.Builder.Build);
-        again.Start();
-        Check(again.Latest!.Value.State.Scopes.Single(s => s.Scope == ProviderScopes.Messenger) is { WaitsOnSignIn: true, Health: AccountHealthWords.WaitsOnSignIn },
-            "a restarted server forgot the wait");
-        again.Dispose();
+        // A server restarted while it waits, which hears no stop again, says it from its first look, to a client of it.
+        using (var again = rig.Restarted())
+        using (var protocol = ProtocolRig.Start(again.Server.Services, "0.0.0-test", journal: again.Journal))
+        {
+            var events = await Within(protocol.Client.SubscribeEventsAsync(null, null));
+            Check((await Within(events.ReadAsync()))!.IsResync);
+            Check((await Within(events.ReadAsync()))!.State?.Scopes.Single(s => s.Scope == ProviderScopes.Messenger) is { WaitsOnSignIn: true, Health: AccountHealthWords.WaitsOnSignIn },
+                "a restarted server forgot the wait");
+        }
         // A reader resuming from a cursor it kept across its own restart, past the stop and the state that said it (the
         // phone), is given the state too.
         using (var resumed = rig.Log.Subscribe(rig.Log.Head, rig.Log.Epoch))

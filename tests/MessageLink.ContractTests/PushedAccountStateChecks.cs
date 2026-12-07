@@ -94,7 +94,7 @@ internal static class PushedAccountStateChecks
         var lines = new List<string>();
         void Write(string line) { lock (lines) lines.Add(line); }
         var builder = new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, account, instagram, google, voice, host), 10);
-        using (var server = new HarnessServer(new HarnessServerOptions { State = builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write }))
+        using (var server = new HarnessServer(new HarnessServerOptions { State = _ => builder.Build, StateInterval = TimeSpan.FromHours(1), Log = Write }))
         {
             var publisher = server.Server.StatePublisher;
             publisher.Attach(account, instagram, google, voice);

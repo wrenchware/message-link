@@ -441,7 +441,7 @@ internal static class MlinkSessionChecks
             Current = initial ?? State;
             server = new HarnessServer(new HarnessServerOptions
             {
-                Provider = Provider, State = () => Current,
+                Provider = Provider, State = _ => () => Current,
                 Ports = new(ReadState: Provider, Settings: Provider, Deletion: Provider, Diagnostics: Provider, Logs: Provider),
             });
             ISharedState? serving = null;

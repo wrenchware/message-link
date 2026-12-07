@@ -792,9 +792,10 @@ internal static class ProtocolSharedStateChecks
         Plant(host.StorePath, cache, "{\"theirs\":true}", 1, 2);
         host.Log.AppendShared(new SharedChange(epoch, 1, [new SharedRow(recents, 1, Value("[\"theirs\"]"), false, 10) { Since = 2 }, new SharedRow(cache, 1, Value("{\"theirs\":true}"), false, 15) { Since = 2 }]));
         Check((await a.FrameAsync(epoch, 1)).Rows.Count == 2, "the host's rows did not reach A");
-        // The log line follows the replica's apply, so once it is there the replica has made what it would of the
-        // commit.
-        await Until(() => a.Lines.Has("^shared applied rows=0 ms=\\d+$"), "A applying the commit");
+        // The replica moves its position in the step that applies the commit, so once it holds rev 1 it has made what
+        // it would of it. That is the event's apply, or the sync the feed's first resync asks for when it reads the
+        // planted rows first (the replica then skips the event as held); both judge the rows alike.
+        await Until(async () => await a.Replica.PositionAsync() == (epoch, 1), "A applying the commit");
         Check(await Untouched(), "an event replaced a per-device row");
         // A server made anew holding those rows, which A cannot reach until they are planted, so its first connection
         // there reads them in its snapshot.
@@ -1004,6 +1005,8 @@ internal static class ProtocolSharedStateChecks
         using var stop = new CancellationTokenSource();
         var feed = new RealtimeFeedProxy(client) { RetryDelay = TimeSpan.FromMilliseconds(20) }.RunAsync((_, _) => Task.CompletedTask, stop.Token);
         await client.CallAsync<StateSyncParams, StateSyncResult>(ProtocolMethods.StateSync, new StateSyncParams());
+        // The sync can be answered before the feed subscribes, and a feed that subscribes after a commit starts past it.
+        await host.SubscribedAsync(0);
         Check(client.Version == ProtocolVersion.RefusedRows - 1);
         var key = SharedCategories.Refused.KeyOf(Profile, "op-event");
         var older = SharedCategories.ToWire(key, ProtocolVersion.RefusedRows - 1);

@@ -179,7 +179,7 @@ internal static class ProtocolSharedReadChecks
             Device.Replica.Told += (_, what) => { lock (Told) Told.Add(what); };
             Marks = Device.Marks;
             Gate = new PrivateReadingGate(Service, Service, Reading);
-            List = new ChatListViewModel(Device.Reader, Device.State, readHere: Marks);
+            List = new ChatListViewModel(new InboxState(Device.Reader, Device.State, readHere: Marks));
             Changes = Device.Followers;
             Changes.Quiet = TimeSpan.FromMilliseconds(20);
         }
@@ -191,7 +191,7 @@ internal static class ProtocolSharedReadChecks
             if (list)
             {
                 await Ui.InvokeAsync(() => List.RefreshCommand.ExecuteAsync(null));
-                Changes.Attach(Ui, List);
+                Changes.Attach(Ui, List.Inbox);
             }
             await Marks.EnsureLoadedAsync();
         }
@@ -213,7 +213,7 @@ internal static class ProtocolSharedReadChecks
 
         public void Dispose()
         {
-            Changes.Detach(List);
+            Changes.Detach(List.Inbox);
             Shared.Dispose();
             List.Dispose();
             Device.Dispose();
@@ -346,16 +346,16 @@ internal static class ProtocolSharedReadChecks
         // A reads x privately: the gate keeps the marker from the service, and the list marks the conversation read
         // here.
         await a.Gate.MarkReadAsync("messenger:x", "m1");
-        await a.Ui.InvokeAsync(() => { a.List.ApplyAcknowledgedRead("messenger:x", at); return Task.CompletedTask; });
+        await a.Ui.InvokeAsync(() => { a.List.Inbox.ApplyAcknowledgedRead("messenger:x", at); return Task.CompletedTask; });
         Check(a.Service.Reads == 0 && a.Reading.WithheldReads == 1 && await Unread(a, "messenger:x") == 0);
         // B's row is not bold any more, with no reload and without B asking its service anything; y, which nobody read,
         // still is.
         await Until(async () => await Unread(b, "messenger:x") == 0, "A's private read on B's list");
         Check(await Unread(b, "messenger:y") == 2 && b.Marks.Through("messenger:x") == at && b.Service.Reads == 0);
         // The service still says unread, which is what the other person and the phone see; only the marks differ.
-        Check((await b.Ui.ReadAsync(() => b.List.AllLoadedChats.Single(chat => chat.Id == "messenger:x"))).UnreadCount == 1);
+        Check((await b.Ui.ReadAsync(() => b.List.Inbox.AllLoadedChats.Single(chat => chat.Id == "messenger:x"))).UnreadCount == 1);
         Check(b.Lines.Has("^shared list applied rows=\\d+ chats=\\d+ ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
-        Check(await Unread(b, "messenger:y") == 2 && !(await b.Ui.ReadAsync(() => b.List.UnreadChats.All(chat => chat.Id != "messenger:y"))));
+        Check(await Unread(b, "messenger:y") == 2 && !(await b.Ui.ReadAsync(() => b.List.Inbox.UnreadChats.All(chat => chat.Id != "messenger:y"))));
         Console.WriteLine("PASS A private read on A clears the row's bold on B with no reload: A's gate sends nothing to its service, B's list shows the conversation read while its service still says unread, and the conversation nobody read stays unread");
     }
 

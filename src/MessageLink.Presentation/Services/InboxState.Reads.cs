@@ -1,15 +1,13 @@
-using MessageLink.Presentation.Services;
 using MessageLink.Core.Messaging;
 
-namespace MessageLink.Presentation.ViewModels;
+namespace MessageLink.Presentation.Services;
 
-public sealed partial class ChatListViewModel
+// Previews filled in, and reads: what a row shows read while its service catches up, and what reading a conversation answers.
+public sealed partial class InboxState
 {
     private readonly Dictionary<string, DateTimeOffset?> previewAttempts = [];
     private readonly Dictionary<string, ChatMessage> previewFallbacks = [];
-    private readonly Dictionary<string, int> chatLoadingCounts = [];
-    // The rows whose swirl is actually on screen, which is a smaller set than the rows doing work: see BeginChatLoading.
-    private readonly HashSet<string> chatLoadingShown = [];
+    private readonly Dictionary<string, int> rowWork = [];
     private readonly Dictionary<string, LocalRead> localReads = [];
     private long localReadAttempt;
     private readonly SemaphoreSlim previewGate = new(3);
@@ -21,34 +19,25 @@ public sealed partial class ChatListViewModel
     /// <summary>A row as the list shows it (<see cref="ShownUnread.Present"/>): its read-here mark and any read in flight laid over it.</summary>
     public ChatSummary Present(ChatSummary chat) =>
         ShownUnread.Present(chat, readHere?.Through(chat.Id), localReads.TryGetValue(chat.Id, out var read) ? read.Boundary : null);
-    // A row says it is updating only once the update has been running long enough to be worth saying — see
-    // ProgressIndicator. Nearly all of this work is a few hundred milliseconds of reading one conversation's summary
-    // back after a receipt, and a swirl that appears and disappears inside a second reads as a fault in that row
-    // rather than as progress. Which row it was is exactly what it fails to explain, so it is worse than nothing.
-    private void BeginChatLoading(string chatId)
+
+    /// <summary>Raised with a row's id when work on it (filling its preview) starts or ends: <see cref="IsWorking"/> says which.</summary>
+    public event EventHandler<string>? RowWorkChanged;
+    /// <summary>Whether work on this row is under way.</summary>
+    public bool IsWorking(string chatId) => rowWork.ContainsKey(chatId);
+    private void BeginWork(string chatId)
     {
-        var count = chatLoadingCounts.GetValueOrDefault(chatId) + 1;
-        chatLoadingCounts[chatId] = count;
-        if (count == 1) _ = RevealChatLoadingAsync(chatId, generation);
+        var count = rowWork.GetValueOrDefault(chatId) + 1;
+        rowWork[chatId] = count;
+        if (count == 1) RowWorkChanged?.Invoke(this, chatId);
     }
-    private async Task RevealChatLoadingAsync(string chatId, int version)
+    private void EndWork(string chatId)
     {
-        if (ProgressDelay > TimeSpan.Zero)
-        {
-            try { await Task.Delay(ProgressDelay, lifetime.Token); }
-            catch (OperationCanceledException) { return; }
-        }
-        // Still running, still this list, and not already saying so.
-        if (version != generation || !chatLoadingCounts.ContainsKey(chatId) || !chatLoadingShown.Add(chatId)) return;
-        Chats.FirstOrDefault(item => item.Chat.Id == chatId)?.SetLoading(true);
+        if (!rowWork.TryGetValue(chatId, out var count)) return;
+        if (count > 1) { rowWork[chatId] = count - 1; return; }
+        rowWork.Remove(chatId);
+        RowWorkChanged?.Invoke(this, chatId);
     }
-    private void EndChatLoading(string chatId)
-    {
-        if (!chatLoadingCounts.TryGetValue(chatId, out var count)) return;
-        if (count > 1) { chatLoadingCounts[chatId] = count - 1; return; }
-        chatLoadingCounts.Remove(chatId);
-        if (chatLoadingShown.Remove(chatId)) Chats.FirstOrDefault(item => item.Chat.Id == chatId)?.SetLoading(false);
-    }
+
     // A provider that sends no snippet for a conversation whose last message was a photo or an audio clip leaves its row
     // without a second line until a history read fills one in (below). Replacing the saved copy's filled line with the
     // provider's empty one at each launch would read the history again, and the row would sit a line short and then grow
@@ -72,13 +61,13 @@ public sealed partial class ChatListViewModel
             {
                 var cachedIndex = loaded.FindIndex(c => c.Id == target.Id);
                 if (cachedIndex >= 0 && previewFallbacks.TryGetValue(target.Id, out var fallback))
-                { loaded[cachedIndex] = loaded[cachedIndex] with { Preview = fallback }; UpdateRow(loaded[cachedIndex]); BatchRebuild(); }
+                { loaded[cachedIndex] = loaded[cachedIndex] with { Preview = fallback }; ShowRow(loaded[cachedIndex]); PublishBatch(); }
                 return;
             }
             previewFallbacks.Remove(target.Id);
             previewAttempts[target.Id] = target.LastActivity;
             var entered = false;
-            BeginChatLoading(target.Id);
+            BeginWork(target.Id);
             try
             {
                 await previewGate.WaitAsync(token); entered = true;
@@ -89,25 +78,25 @@ public sealed partial class ChatListViewModel
                 var index = loaded.FindIndex(c => c.Id == target.Id);
                 if (index < 0 || loaded[index].LastActivity != target.LastActivity || loaded[index].Preview is { IsHidden: false }) return;
                 // A filled preview cannot move the row — the guard above required its activity to be unchanged — so the
-                // text goes straight into the row it belongs to and the rebuild it asks for joins the batch.
-                if (latest is not null) { previewFallbacks[target.Id] = latest; loaded[index] = loaded[index] with { Preview = latest }; UpdateRow(loaded[index]); BatchRebuild(); filled = true; }
+                // text goes straight into the row it belongs to and the publish it asks for joins the batch.
+                if (latest is not null) { previewFallbacks[target.Id] = latest; loaded[index] = loaded[index] with { Preview = latest }; ShowRow(loaded[index]); PublishBatch(); filled = true; }
             }
             catch { if (version == generation) previewAttempts.Remove(target.Id); }
-            finally { if (entered) previewGate.Release(); EndChatLoading(target.Id); }
+            finally { if (entered) previewGate.Release(); EndWork(target.Id); }
         }
-        // Three fills run at once and share one rebuild, drawn at most once per RedrawFlush while they run and once more
-        // as they end. Nothing else waits for them: these reads have no time limit, and holding the list's redraw across
+        // Three fills run at once and share one publish, at most once per RedrawFlush while they run and once more
+        // as they end. Nothing else waits for them: these reads have no time limit, and holding the inbox's publish across
         // them would hold every other change to the list as well.
         Begin(previewBatches);
         try { await Task.WhenAll(targets.Select(FillAsync)); }
         catch { /* A missing preview must not interrupt chat synchronization. */ }
         finally { End(previewBatches); }
-        if (rebuildWanted) Rebuild();
+        if (publishWanted) Publish();
         // Saved, so the next launch starts with the line rather than reading it again (see KeepKnownPreview).
         if (filled && version == generation) SaveLoadedSoon();
     }
 
-    // Raised with a row's id when reading clears the user's Mark unread, so the saved preference can be cleared too.
+    /// <summary>Raised with a row's id when reading clears the user's Mark unread, so the saved preference can be cleared too.</summary>
     public event EventHandler<string>? MarkedUnreadCleared;
     private void ClearMarkedUnread(string chatId)
     {
@@ -119,11 +108,13 @@ public sealed partial class ChatListViewModel
             loaded[i] = chat with { IsMarkedUnread = false }; cleared = true;
             MarkedUnreadCleared?.Invoke(this, chat.Id);
         }
-        if (cleared) Rebuild();
+        if (cleared) Publish();
     }
 
-    // Raised with a conversation id when reading ends a snooze, so the saved snooze can be cleared too. A merged
-    // row reports its member conversations as well: the snooze may have been set on any of them.
+    /// <summary>
+    /// Raised with a conversation id when reading ends a snooze, so the saved snooze can be cleared too. A merged
+    /// row reports its member conversations as well: the snooze may have been set on any of them.
+    /// </summary>
     public event EventHandler<string>? SnoozeCleared;
     private void ClearSnooze(string chatId)
     {
@@ -138,21 +129,25 @@ public sealed partial class ChatListViewModel
             SnoozeCleared?.Invoke(this, chat.Id);
             foreach (var member in chat.MemberChatIds) SnoozeCleared?.Invoke(this, member);
         }
-        if (cleared) Rebuild();
+        if (cleared) Publish();
     }
 
     /// <summary>What seeing a conversation answers, read or not: Mark unread is undone and a snooze's reminder is no longer owed. The row's unread stays as it is.</summary>
     public void ApplySeen(string chatId)
     {
-        using var held = HoldRebuild();
+        using var held = PublishOnce();
         ClearMarkedUnread(chatId);
         ClearSnooze(chatId);
     }
 
+    /// <summary>
+    /// Shows a conversation read through <paramref name="activityAtRead"/> while its read is on its way, and undoes Mark unread and a snooze.
+    /// Returns the attempt to confirm (<see cref="ApplyAcknowledgedRead"/>) or cancel (<see cref="CancelPendingRead"/>); 0 when nothing was laid over.
+    /// </summary>
     public long ApplyPendingRead(string chatId, DateTimeOffset? activityAtRead)
     {
-        // Up to three changes below, drawn once on the way out rather than three times over.
-        using var held = HoldRebuild();
+        // Up to three changes below, published once on the way out rather than three times over.
+        using var held = PublishOnce();
         // Reading the conversation is what undoes Mark unread.
         ClearMarkedUnread(chatId);
         // Reading it is also the answer a snooze was waiting to give, so the reminder is no longer owed.
@@ -162,7 +157,7 @@ public sealed partial class ChatListViewModel
         if (localReads.TryGetValue(chatId, out var existing) && existing.Confirmed && existing.Boundary == activityAtRead) return 0;
         var attempt = ++localReadAttempt;
         localReads[chatId] = new(activityAtRead, attempt, false);
-        Rebuild();
+        Publish();
         return attempt;
     }
 
@@ -171,7 +166,7 @@ public sealed partial class ChatListViewModel
         if (attempt == 0 || !localReads.TryGetValue(chatId, out var current) || current.Confirmed ||
             current.Attempt != attempt || current.Boundary != activityAtRead) return;
         localReads.Remove(chatId);
-        Rebuild();
+        Publish();
     }
 
     public void ApplyAcknowledgedRead(string chatId, DateTimeOffset? activityAtRead, long attempt = 0)
@@ -184,7 +179,7 @@ public sealed partial class ChatListViewModel
         localReads[chatId] = new(activityAtRead, kept, true);
         // A read its service was not told of is kept past this run: the service will go on saying it is unread.
         if (readHere?.Wants(chatId) == true) readHere.Mark(chatId, activityAtRead.Value);
-        Rebuild();
+        Publish();
         _ = TrustServiceAfterGraceAsync(chatId, kept);
     }
 
@@ -207,7 +202,7 @@ public sealed partial class ChatListViewModel
         if (!Current()) return;
         // The row may be the copy from before the read, if the service announced nothing after taking it. Asked once more, so a read the
         // service kept is not shown unread from that old copy. Not Instagram's: asking is a request to Instagram, and its read already
-        // announced the conversation, so the list holds what Instagram said after it.
+        // announced the conversation, so the inbox holds what Instagram said after it.
         if (!chatId.StartsWith("instagram:", StringComparison.Ordinal))
         {
             ChatSummary fresh;
@@ -222,11 +217,11 @@ public sealed partial class ChatListViewModel
         localReads.Remove(chatId);
         var row = loaded.FirstOrDefault(c => c.Id == chatId);
         if (row is { UnreadCount: > 0 } && row.LastActivity <= boundary) ReadNotKept?.Invoke(this, chatId);
-        Rebuild();
+        Publish();
     }
 
     /// <summary>
-    /// Reads conversations this list does not hold back from their services into it, as a change event naming them would.
+    /// Reads conversations this inbox does not hold back from their services into it, as a change event naming them would.
     /// A merged conversation's member that has dropped off its service's recent listing announces no change when it is
     /// read, so without this the merged row would go on showing the member as it was. Returns how many were read back and
     /// how many could not be.
@@ -245,11 +240,11 @@ public sealed partial class ChatListViewModel
             if (IsHeldRemoved(id)) continue;
             // One a change event brought in meanwhile is kept: it can be newer than this answer (a message arriving).
             if (loaded.Any(c => c.Id == id)) { read++; continue; }
-            if (loaded.Count >= 2000) continue;
+            if (loaded.Count >= Cap) continue;
             loaded.Add(chat);
             read++;
         }
-        if (read > 0 && version == generation) { Rebuild(); SaveLoadedSoon(); }
+        if (read > 0 && version == generation) { Publish(); SaveLoadedSoon(); }
         return (read, failed);
     }
 

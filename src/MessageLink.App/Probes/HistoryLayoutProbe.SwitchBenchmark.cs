@@ -49,7 +49,7 @@ internal sealed partial class HistoryLayoutProbe
             if (slowest is not { } worst || ms > worst.Ms) slowest = (ms, line);
         }
         history.Timed += Timed;
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens);
         root.Children.Clear(); root.Children.Add(view);
         var renders = 0;

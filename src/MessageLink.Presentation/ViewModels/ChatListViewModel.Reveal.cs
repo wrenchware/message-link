@@ -17,7 +17,7 @@ public sealed partial class ChatListViewModel
     {
         var cleared = ChatListFilters.None;
         // Each filter asks for a rebuild as it changes; they are drawn once, and always before this returns.
-        using (HoldRebuild())
+        using (Inbox.PublishOnce())
         {
             if (Scope != scope) { Scope = scope; cleared |= ChatListFilters.Scope; }
             if (HasAccountFilter) cleared |= ChatListFilters.Service;
@@ -37,10 +37,10 @@ public sealed partial class ChatListViewModel
     public (ChatItemViewModel? Row, ChatListFilters Cleared) RevealChat(ChatSummary chat)
     {
         ChatListFilters cleared;
-        using (HoldRebuild())
+        using (Inbox.PublishOnce())
         {
             cleared = ClearFilters(chat.IsSpam ? InboxScope.Spam : chat.IsArchived ? InboxScope.Archived : InboxScope.Inbox);
-            IncludeCreatedChat(chat);
+            Inbox.Include(chat);
         }
         return (Chats.FirstOrDefault(row => row.Chat.Id == chat.Id), cleared);
     }

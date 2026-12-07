@@ -410,6 +410,7 @@ internal static class SuiteCatalogue
         Of(VoiceTextRouteChecks.RunAsync, 0.1),
         Of(QuietCallChecks.RunAsync, 0.1),
         Of(ShownUnreadChecks.RunAsync, 0.1),
+        Of(InboxStateChecks.RunAsync, 0.1),
         Of(InboxOrderChecks.RunAsync, 0.1),
         Of(InboxViewChecks.RunAsync, 0.1),
         Of(ConversationPreferenceCaseChecks.RunAsync, 0.1),

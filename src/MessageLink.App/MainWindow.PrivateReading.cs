@@ -57,7 +57,7 @@ public sealed partial class MainWindow
     // has it unread. Choosing it tells the service, which is the one thing private reading held back.
     private MenuFlyoutItem? SendReadReceiptItem(ChatSummary chat, Func<string, string, Func<Task>, MenuFlyoutItem> item)
     {
-        if (Chats.ReadHereOnly(chat) is not { Count: > 0 } ids) return null;
+        if (Chats.Inbox.ReadHereOnly(chat) is not { Count: > 0 } ids) return null;
         var services = ids.Select(PrivateReading.Of).OfType<ReadService>().Select(PrivateReading.Name).Distinct().ToArray();
         var send = item("Send read receipt", ReadGlyph, () => SendReadReceiptAsync(chat, ids));
         ToolTipService.SetToolTip(send, $"Tells {string.Join(" and ", services)} it's read. Private reading held that back.");
@@ -70,11 +70,11 @@ public sealed partial class MainWindow
         chatActionBusy = true;
         try
         {
-            var members = Chats.AllLoadedChats.Where(c => ids.Contains(c.Id)).ToArray();
+            var members = Chats.Inbox.AllLoadedChats.Where(c => ids.Contains(c.Id)).ToArray();
             var target = new ChatTarget(chat.Id, chat.Title, chat.Title, chat.Type == "group", members,
                 [.. members.Select(m => m.Network).Distinct()], chat.LastActivity, false);
             // Only the conversations read here privately: a merged row's other members are not read by this.
-            var outcome = await new ExplicitRead(App.Ports.ExplicitReadStateWriter, Chats, Merges, ClearMergedSnoozeAsync).MarkAsync(target, _ => null);
+            var outcome = await new ExplicitRead(App.Ports.ExplicitReadStateWriter, Chats.Inbox, Merges, ClearMergedSnoozeAsync).MarkAsync(target, _ => null);
             Services.AppLog.Write($"private-reading receipt members={members.Length} outcome={outcome.ToString().ToLowerInvariant()}");
             if (outcome is ReadOutcome.Failed) ShowChatListNotice("Couldn't send the read receipt. Nothing was retried.");
             else if (outcome is ReadOutcome.Unavailable) ShowChatListNotice("A read receipt isn't available for this conversation right now.");

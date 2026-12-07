@@ -13,11 +13,11 @@ internal static class ConnectionWarningChecks
         backend.Connections["google-direct:"] = true;
         backend.Connections["messenger:"] = false;
         var initial = Hold(); backend.Page = initial.Task;
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var syncLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         sync.Allocated += (_, line) => syncLines.Enqueue(line);
         var clock = new Clock(); var notice = new ShellNotice(clock);

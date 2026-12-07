@@ -22,7 +22,7 @@ public sealed partial class ConversationView : IVisibleReadScreen
     /// was never considered, since nothing in the view moved; the read rule decides as for any other viewing activity.</summary>
     internal async void Uncovered() => await visibleRead.UncoveredAsync();
 
-    private VisibleRead CreateVisibleRead() => new(History, chats, accessTokens, this, new VisibleReadPorts(
+    private VisibleRead CreateVisibleRead() => new(History, chats.Inbox, accessTokens, this, new VisibleReadPorts(
         Reads: () => App.Ports.ReadStateWriter,
         ServiceConnected: ReadConnected,
         ScopeOf: MessageLink.Protocol.ProviderScopes.OfChat,

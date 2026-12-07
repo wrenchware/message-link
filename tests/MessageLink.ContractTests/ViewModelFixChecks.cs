@@ -29,13 +29,13 @@ internal static class ViewModelFixChecks
     {
         var reader = new Reader();
         reader.Held.Add("c");
-        using var model = new ChatListViewModel(reader, follower: new NamedRows()) { ProgressDelay = TimeSpan.Zero };
+        using var model = new ChatListViewModel(new InboxState(reader, follower: new NamedRows())) { ProgressDelay = TimeSpan.Zero };
         await model.RefreshCommand.ExecuteAsync(null);
         Check(reader.HistoryReads == 1 && model.Chats.Count == 1);
         reader.Chats["new"] = Chat("new", minutes: 30);
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "new", ["new"])], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "new", ["new"])], false, default);
         Check(model.Chats.First().Chat.Id == "new");
-        model.ApplyLocalSetting("c", ChatSetting.Pinned, true);
+        model.Inbox.ApplyLocalSetting("c", ChatSetting.Pinned, true);
         Check(model.Chats.First().Chat.Id == "c");
         model.PromoteChat(Chat("fresh", minutes: -30));
         Check(model.Chats.Any(row => row.Chat.Id == "fresh"));
@@ -65,12 +65,12 @@ internal static class ViewModelFixChecks
         var previous = SynchronizationContext.Current;
         ChatListViewModel model;
         SynchronizationContext.SetSynchronizationContext(context);
-        try { model = new ChatListViewModel(reader) { ProgressDelay = TimeSpan.Zero, WaitingRedrawReport = TimeSpan.FromMilliseconds(400) }; }
+        try { model = new ChatListViewModel(new InboxState(reader) { WaitingRedrawReport = TimeSpan.FromMilliseconds(400) }) { ProgressDelay = TimeSpan.Zero }; }
         finally { SynchronizationContext.SetSynchronizationContext(previous); }
         using (model)
         {
             var lines = new List<string>();
-            model.Allocated += (_, line) => { lock (lines) lines.Add(line); };
+            model.Inbox.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             await model.RefreshCommand.ExecuteAsync(null);
             // "c" filled at once, inside the flush window of the rebuild before it; "b" is still reading.
             Check(model.Chats.Single(r => r.Chat.Id == "c").Line.Words == "visible c" && !reader.Pending["b"].Task.IsCompleted);
@@ -100,11 +100,11 @@ internal static class ViewModelFixChecks
             var arrivals = 0;
             model.NewMessagesReceived += (_, _) => arrivals++;
             Check(model.Chats.Any(row => MergedConversations.IsMerged(row.Chat.Id)) && model.Chats.All(row => row.Chat.Id != "google-direct:a"));
-            await model.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:a", ["new"], true)], false, default);
+            await model.Inbox.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:a", ["new"], true)], false, default);
             Check(arrivals == 1);
             // A conversation the list does not show still does not count.
             reader.Chats["google-direct:hidden"] = Chat("google-direct:hidden", minutes: 5) with { IsArchived = true };
-            await model.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:hidden", ["new"], true)], false, default);
+            await model.Inbox.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:hidden", ["new"], true)], false, default);
             Check(arrivals == 1);
         }
         Console.WriteLine("PASS A new message in a merged conversation brings the list to the top like any other");
@@ -124,7 +124,7 @@ internal static class ViewModelFixChecks
                 Check(model.Chats.All(row => !row.ShowNetworkBadge));
                 model.ShowServiceBadges = true;
                 var toggled = model.Chats.Select(row => row.ShowNetworkBadge).ToArray();
-                model.RebuildMerged();
+                model.Inbox.Publish();
                 Check(toggled.SequenceEqual(model.Chats.Select(row => row.ShowNetworkBadge)) && toggled.All(shown => shown == second));
             }
         }
@@ -223,11 +223,11 @@ internal static class ViewModelFixChecks
     private static async Task CheckMergedDoesNotHoldListAsync()
     {
         var feed = new Feed(); var backend = new LinkedBackend { MergedConnected = true };
-        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
+        using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Start();
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         await Until(() => chats.Chats.Count == 1 && !chats.IsBusy && sync.ConnectionState == SyncState.Live);
@@ -250,11 +250,11 @@ internal static class ViewModelFixChecks
     private static async Task CheckCaughtUpNotReappliedAsync()
     {
         var feed = new Feed(); var backend = new LinkedBackend();
-        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
+        using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         using var window = new ConversationViewModel(backend, new());
         using var windowComposer = new ComposerViewModel(backend, outbox);
         var lines = new List<string>();
@@ -321,7 +321,7 @@ internal static class ViewModelFixChecks
         var state = new PrivateState(new MemoryStore(), new Tokens());
         var merges = new MergedConversations(state);
         await merges.MergeAsync("Combined", [reader.Chats["google-direct:a"], reader.Chats["google-direct:b"]]);
-        var model = new ChatListViewModel(reader, state, merges, follower: new NamedRows());
+        var model = new ChatListViewModel(new InboxState(reader, state, merges, follower: new NamedRows()), merges: merges);
         await model.RefreshCommand.ExecuteAsync(null);
         return (model, merges, reader);
     }

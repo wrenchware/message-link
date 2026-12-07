@@ -125,7 +125,7 @@ public static class ConversationSuggestions
         return (item.Kind == ConversationActivityKind.Sent ? 1 : OpenWeight) * recency * hour * day;
     }
 
-    // The candidates are the rows the inbox shows (ChatListViewModel.InboxChats); this keeps out anything archived or spam
+    // The candidates are the rows the inbox shows (InboxState.InboxChats); this keeps out anything archived or spam
     // a caller passes anyway, and an id a command line cannot carry.
     private static bool Eligible(ChatSummary chat) => !chat.IsArchived && !chat.IsSpam && LaunchCommand.IsChatId(chat.Id);
 

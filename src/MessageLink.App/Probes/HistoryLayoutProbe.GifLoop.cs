@@ -38,7 +38,7 @@ internal sealed partial class HistoryLayoutProbe
             .AddSingleton<IMediaReader>(new GifStill(await StillAsync())).AddSingleton<ITypingService>(backend).BuildServiceProvider();
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens) { Width = 620, Height = 640 };
         root.Children.Clear(); root.Children.Add(view);
         var playersBefore = AnimatedAttachment.LivePlayers;

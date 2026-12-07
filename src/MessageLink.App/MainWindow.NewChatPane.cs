@@ -167,7 +167,7 @@ public sealed partial class MainWindow
         if (newChatModel is not null && initialContact is null && initialQuery is null)
         { ShowSettings(false); showingConversation = true; UpdateLayoutMode(); NewChatHost.Visibility = Visibility.Visible; ChatList.SelectedItem = Chats.BeginNewChat(); return; }
         CloseNewChatPane();
-        var model = new NewChatViewModel(App.Ports.ContactBackend, accessTokens, App.Ports.GroupBackend, () => Chats.AllLoadedChats)
+        var model = new NewChatViewModel(App.Ports.ContactBackend, accessTokens, App.Ports.GroupBackend, () => Chats.Inbox.AllLoadedChats)
             { TextingPreference = Services.AppPreferences.TextingAccount };
         newChatModel = model;
         NewChatAccount[] accountChoices = [];

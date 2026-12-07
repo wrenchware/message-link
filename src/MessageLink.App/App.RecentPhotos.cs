@@ -25,7 +25,7 @@ public partial class App
             listed: async token =>
             {
                 IReadOnlyList<ChatSummary> chats = [];
-                await ui.InvokeAsync(() => { chats = list.AllLoadedChats; return Task.CompletedTask; });
+                await ui.InvokeAsync(() => { chats = list.Inbox.AllLoadedChats; return Task.CompletedTask; });
                 return chats;
             },
             rows: (chat, token) => HeldRowsAsync(copies, chat, token),

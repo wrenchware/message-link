@@ -67,7 +67,7 @@ public sealed partial class ConversationView
         }
         // "Also on <service>": the merge picker's own suggestions for this person, kept to services the merge does not have and
         // conversations active lately. Worked out from the loaded list only; choosing one opens the Add dialog.
-        var alsoOn = History.AlsoOn(chats.AllLoadedChats, DateTimeOffset.UtcNow)
+        var alsoOn = History.AlsoOn(chats.Inbox.AllLoadedChats, DateTimeOffset.UtcNow)
             .Select(s => new ConversationDetailsPane.AlsoOnRow(s.Chat.Id, History.ServiceRoute(s.Chat), MergeSuggestions.Reason(s.Kind) + " · " + s.Chat.Title))
             .ToArray();
         detailsBody.Update(chat, History.Accounts, History.Messages.Select(row => row.Message).ToArray(), alsoOn);

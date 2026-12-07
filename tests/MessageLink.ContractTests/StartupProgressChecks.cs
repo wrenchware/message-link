@@ -198,11 +198,11 @@ internal static class StartupProgressChecks
         foreach (var failFirst in new[] { false, true })
         {
             var feed = new Feed(); var backend = new Backend { FailFirst = failFirst };
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(new InboxState(backend));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var resyncs = new List<(TimeSpan Began, TimeSpan Heard)>();
             var taps = 0;
             sync.ListResynced += (_, began) => { lock (resyncs) resyncs.Add((began, ProgressIndicator.SinceLaunch)); };
@@ -230,11 +230,11 @@ internal static class StartupProgressChecks
         {
             // A throwing listener leaves the sync live and is reported by its type alone.
             var feed = new Feed(); var backend = new Backend();
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(new InboxState(backend));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.ListResynced += (_, _) => throw new InvalidOperationException("listener");

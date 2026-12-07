@@ -23,8 +23,8 @@ public sealed partial class MainWindow
         timer.Tick += (_, _) => ExpireMutes();
         muteExpiry = timer;
         // Every rebuild that finds a new nearest end moves the timer to it.
-        Chats.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Chats.NextMuteExpiry)) ArmMuteExpiry(); };
-        Chats.MergedMutesLapsed += (_, ids) => _ = SettleLapsedGroupMutesAsync(ids);
+        Chats.Inbox.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(Chats.Inbox.NextMuteExpiry)) ArmMuteExpiry(); };
+        Chats.Inbox.MergedMutesLapsed += (_, ids) => _ = SettleLapsedGroupMutesAsync(ids);
         // The reader lifts an Instagram archive on whatever thread read the conversation; the log takes any thread. Its
         // only lines are about Instagram conversations, so they go to Instagram's log.
         Action<string> log = Services.Instagram.InstagramLog.Write;
@@ -37,7 +37,7 @@ public sealed partial class MainWindow
     {
         if (muteExpiry is not { } timer) return;
         timer.Stop();
-        if (closed || Chats.NextMuteExpiry is not { } next) return;
+        if (closed || Chats.Inbox.NextMuteExpiry is not { } next) return;
         // A moment past its end, so the tick finds it ended rather than a millisecond short.
         var wait = next - DateTimeOffset.UtcNow + TimeSpan.FromMilliseconds(250);
         timer.Interval = wait < TimeSpan.Zero ? TimeSpan.Zero : wait > MuteExpiryStep ? MuteExpiryStep : wait;
@@ -48,7 +48,7 @@ public sealed partial class MainWindow
     {
         if (closed) return;
         var expired = new List<string>();
-        var count = Chats.ExpireMutes(DateTimeOffset.UtcNow, expired);
+        var count = Chats.Inbox.ExpireMutes(DateTimeOffset.UtcNow, expired);
         if (count > 0) Services.AppLog.Write($"chat mute expired count={count}");
         if (expired.Count > 0) _ = ClearLapsedMutesAsync(expired);
         ArmMuteExpiry();

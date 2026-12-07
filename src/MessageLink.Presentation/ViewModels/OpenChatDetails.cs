@@ -38,7 +38,7 @@ public sealed class OpenChatDetails(Action titleChanged)
     {
         var chat = read;
         foreach (var (at, row) in new[] { latestNamed, latest }.OfType<(long At, ReappliedChat Row)>().DistinctBy(change => change.At))
-            if (at > stamp && row.Chat.Id == read.Id) chat = Names(ChatListViewModel.WithShared(chat, row.Chat, names: false), row);
+            if (at > stamp && row.Chat.Id == read.Id) chat = Names(InboxState.WithShared(chat, row.Chat, names: false), row);
         Set(chat);
         return chat;
     }
@@ -52,14 +52,14 @@ public sealed class OpenChatDetails(Action titleChanged)
     }
 
     /// <summary>
-    /// A shared change (<see cref="ChatListViewModel.WithShared"/>), taken when it is the open conversation's. False for any other.
+    /// A shared change (<see cref="InboxState.WithShared"/>), taken when it is the open conversation's. False for any other.
     /// </summary>
     public bool Shared(ReappliedChat row)
     {
         if (Current is not { } chat || chat.Id != row.Chat.Id) return false;
         latest = (++changes, row);
         if (row.Names) latestNamed = latest;
-        Set(ChatListViewModel.WithShared(chat, row.Chat, row.Names));
+        Set(InboxState.WithShared(chat, row.Chat, row.Names));
         return true;
     }
 

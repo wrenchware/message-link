@@ -161,7 +161,7 @@ internal sealed partial class HistoryLayoutProbe
             syntheticProviders.Add(services); SetSyntheticServices(services);
             var history = new ConversationViewModel(backend, new ConversationCache(), windows: kept) { LinkPreviewsEnabled = false };
             history.AttachOutbox(outbox);
-            var chats = new ChatListViewModel(backend);
+            var chats = new ChatListViewModel(new InboxState(backend));
             var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens) { Width = 620, Height = 580 };
             root.Children.Clear(); root.Children.Add(view);
             using var rig = new PolishRig(view, history, [chats, history, composer, outbox]);

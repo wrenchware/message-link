@@ -14,12 +14,12 @@ internal static class IncomingArchiveChecks
             await Test("incoming message returns " + id.Split(':')[0] + " to the inbox without reading it", async () =>
             {
                 var f = new Fixture(id);
-                using var list = new ChatListViewModel(f.Backend, follower: new NamedRows());
+                using var list = new ChatListViewModel(new InboxState(f.Backend, follower: new NamedRows()));
                 await list.RefreshCommand.ExecuteAsync(null);
                 Check(list.Chats.Count == 0);
                 await f.ConnectAsync();
                 Check(await f.Observer.ObserveAsync(f.Event, default));
-                await list.ApplyEventsAsync([new(RealtimeKind.ChatChanged, id)], false, default);
+                await list.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, id)], false, default);
                 Check(list.Chats.Single().Chat is { IsArchived: false, UnreadCount: 1 });
                 list.Scope = InboxScope.Archived;
                 Check(list.Chats.Count == 0 && f.Backend.Mutations == 1 && f.Backend.Reads == 0 && f.Backend.Sends == 0);

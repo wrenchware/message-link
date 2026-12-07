@@ -85,8 +85,8 @@ public sealed class ConversationTargets : IDisposable
     // first NameKeys keys are its title and label; the rest are the people in it.
     private sealed record Entry(ChatTarget Target, ChatSummary Row, (string Name, string? Phone)[] Keys, int NameKeys);
 
-    /// <param name="loaded">The rows as the list shows them (ChatListViewModel.AllShownChats).</param>
-    /// <param name="present">How the list shows a row (ChatListViewModel.Present), for a merge's members <paramref name="loaded"/> leaves out: one a
+    /// <param name="loaded">The rows as the list shows them (InboxState.AllShownChats).</param>
+    /// <param name="present">How the list shows a row (InboxState.Present), for a merge's members <paramref name="loaded"/> leaves out: one a
     /// refresh left off the page is shown from the copy kept of it, as the list would show that copy now.</param>
     public ConversationTargets(Func<IReadOnlyList<ChatSummary>> loaded, MergedConversations merges,
         Func<ChatSummary, ChatSummary?>? voiceTextRoute = null, Func<ChatSummary, ChatSummary>? present = null)

@@ -5,7 +5,7 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
 
-// The list follows the server's rows from a position saved with them (ListFollower, through ChatListViewModel); the open conversations follow the
+// The list follows the server's rows from a position saved with them (ListFollower, through InboxState); the open conversations follow the
 // realtime events.
 public enum SyncState { Disconnected, Connecting, Waiting, Updating, Live, Interrupted, PartiallyConnected }
 
@@ -21,7 +21,7 @@ public sealed record AppliedBatch(IReadOnlyList<RealtimeEvent> Events, bool Full
 /// composers' Live flag, the typing-widened batch window and the status line and warning.
 /// </summary>
 public sealed partial class SyncViewModel(IRealtimeFeed feed, IMessageSender sender, IUiDispatcher dispatcher,
-    ChatListViewModel chats, ConversationViewModel history, ComposerViewModel composer, Outbox outbox,
+    InboxState chats, ConversationViewModel history, ComposerViewModel composer, Outbox outbox,
     ComposerActivity? typing = null, ConversationCache? kept = null) : ObservableObject, IDisposable
 {
     // How long a batch is gathered before it is applied. Applying is interface-thread work, and every provider's

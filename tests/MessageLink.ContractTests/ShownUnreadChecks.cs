@@ -45,11 +45,11 @@ internal static class ShownUnreadChecks
         var marks = new ReadHereMarks();
         await marks.EnsureLoadedAsync();
         marks.Mark(readPrivately.Id, At);
-        using var model = new ChatListViewModel(new Reader(plain, muted, archived, spam, readPrivately), readHere: marks);
+        using var model = new ChatListViewModel(new InboxState(new Reader(plain, muted, archived, spam, readPrivately), readHere: marks));
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.UnreadChatCount == 3 && model.UnreadChats.Select(c => c.Id).Order(StringComparer.Ordinal)
-            .SequenceEqual(new[] { plain.Id, muted.Id, archived.Id }.Order(StringComparer.Ordinal)), $"badge counted {model.UnreadChatCount}");
-        Check(model.UnreadCountFor(new ChatFilter("Google Messages", Network: "Google Messages")) == 3, "the Services menu's count");
+        Check(model.Inbox.UnreadChatCount == 3 && model.Inbox.UnreadChats.Select(c => c.Id).Order(StringComparer.Ordinal)
+            .SequenceEqual(new[] { plain.Id, muted.Id, archived.Id }.Order(StringComparer.Ordinal)), $"badge counted {model.Inbox.UnreadChatCount}");
+        Check(model.Inbox.UnreadCountFor(null, "Google Messages") == 3, "the Services menu's count");
         Console.WriteLine("PASS Shown unread: the badge, tray and Services counts take in muted and archived conversations, and leave out spam and private reads");
 
         // A merged row is counted by its members' count as shown: its newest message can be the person's own while a
@@ -88,24 +88,24 @@ internal static class ShownUnreadChecks
         var marks = new ReadHereMarks();
         await marks.EnsureLoadedAsync();
         var reader = new Reader(away, staying);
-        using var model = new ChatListViewModel(reader, merges: merges, readHere: marks);
+        using var model = new ChatListViewModel(new InboxState(reader, merges: merges, readHere: marks), merges: merges);
         await model.RefreshCommand.ExecuteAsync(null);
-        using var targets = new ConversationTargets(() => model.AllShownChats, merges, present: model.Present);
+        using var targets = new ConversationTargets(() => model.Inbox.AllShownChats, merges, present: model.Inbox.Present);
         bool MlinkUnread() => targets.Entries().Single(t => t.DisplayId == id).Unread();
-        Check(model.UnreadChatCount == 1 && MlinkUnread(), "the merge counts while its member is unread");
+        Check(model.Inbox.UnreadChatCount == 1 && MlinkUnread(), "the merge counts while its member is unread");
         reader.Chats = [staying];
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.AllLoadedChats.All(c => c.Id != away.Id) && model.UnreadChatCount == 1 && MlinkUnread(), "a member off the page still counts as it was");
+        Check(model.Inbox.AllLoadedChats.All(c => c.Id != away.Id) && model.Inbox.UnreadChatCount == 1 && MlinkUnread(), "a member off the page still counts as it was");
         marks.Mark(away.Id, At);
-        model.RebuildMerged();
-        Check(model.UnreadChatCount == 0, $"the window counted {model.UnreadChatCount} after a private read of a member off the page");
+        model.Inbox.Publish();
+        Check(model.Inbox.UnreadChatCount == 0, $"the window counted {model.Inbox.UnreadChatCount} after a private read of a member off the page");
         Check(!MlinkUnread(), "mlink counted a member off the page read privately");
         Console.WriteLine("PASS Shown unread: a merged member off the page, read privately on another device, is read in the window and mlink");
 
         // A merge marked unread with every member read counts in mlink, as in the window.
         await merges.SetAsync(id, group => group with { MarkedUnread = true });
-        model.RebuildMerged();
-        Check(model.UnreadChatCount == 1 && MlinkUnread(), "a merge marked unread with nothing unread in its members");
+        model.Inbox.Publish();
+        Check(model.Inbox.UnreadChatCount == 1 && MlinkUnread(), "a merge marked unread with nothing unread in its members");
         Check(!targets.Entries().Single(t => t.DisplayId == id).Unread("Google Messages"), "one service's column counts members alone, as the window's does");
         Console.WriteLine("PASS Shown unread: a merge marked unread counts in mlink with every member read");
 

@@ -46,7 +46,7 @@ internal static class OptimizationChecks
         Check(failed.OldestCursor == "same-cursor" && failed.HasMore && failed.UnavailableScopes!.Single() == "google-direct:", "A failed page retains its retry position and unavailable scope");
         var reader = new Backend();
         reader.Page = new([Chat("google-direct:old"), Chat("instagram:old")], false, null, null);
-        using var list = new ChatListViewModel(reader);
+        using var list = new ChatListViewModel(new InboxState(reader));
         await list.RefreshCommand.ExecuteAsync(null);
         reader.Page = new([Chat("instagram:new")], false, null, null, Warning: "partial", UnavailableScopes: ["google-direct:"]);
         await list.RefreshCommand.ExecuteAsync(null);
@@ -97,7 +97,7 @@ internal static class OptimizationChecks
         backend.Connections["google-direct:"] = false;
         backend.Connections["instagram:"] = true;
         var combined = new CompositeRealtimeFeed(() => true, ("google-direct:", google), ("instagram:", instagram));
-        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
+        using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var otherHistory = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
@@ -105,7 +105,7 @@ internal static class OptimizationChecks
         using var other = new ComposerViewModel(backend, outbox);
         await phone.SelectAsync("google-direct:a");
         await other.SelectAsync("instagram:b");
-        using var sync = new SyncViewModel(combined, backend, new Dispatcher(), chats, history, phone, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(combined, backend, new Dispatcher(), chats.Inbox, history, phone, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Attach(otherHistory, other);
         sync.Start();
         await instagram.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
@@ -134,7 +134,7 @@ internal static class OptimizationChecks
         var split = new Backend();
         split.Connections["google-direct:"] = false; split.Connections["instagram:"] = true;
         var kept = new ConversationCache();
-        using var splitChats = new ChatListViewModel(split);
+        using var splitChats = new ChatListViewModel(new InboxState(split));
         using var shown = new ConversationViewModel(split, kept);
         using var splitOutbox = new Outbox(split);
         using var splitComposer = new ComposerViewModel(split, splitOutbox);
@@ -142,7 +142,7 @@ internal static class OptimizationChecks
         await shown.OpenAsync(Chat("google-direct:shown"));
         Check(kept.Peek("instagram:kept") is not null, "The conversation left closed is kept");
         using var splitSync = new SyncViewModel(new CompositeRealtimeFeed(() => true, ("google-direct:", down), ("instagram:", up)),
-            split, new Dispatcher(), splitChats, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            split, new Dispatcher(), splitChats.Inbox, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         splitSync.Start();
         await up.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         try { await Until(() => kept.Peek("instagram:kept") is null); }

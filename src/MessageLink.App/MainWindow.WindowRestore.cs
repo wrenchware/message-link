@@ -106,7 +106,7 @@ public sealed partial class MainWindow
                 await Merges.EnsureLoadedAsync();
                 if (closed) break;
                 var final = restoreLoadsDone;
-                var loaded = Chats.AllLoadedChats;
+                var loaded = Chats.Inbox.AllLoadedChats;
                 var listed = loaded.Select(chat => chat.Id).ToHashSet(StringComparer.Ordinal);
                 string? Resolve(string id) => MergedConversations.IsMerged(id)
                     ? Merges.Find(id) is not null && Merges.Members(id).Any(member => listed.Contains(member.Id)) ? id : null

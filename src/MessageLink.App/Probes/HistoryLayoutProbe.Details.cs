@@ -38,7 +38,7 @@ internal sealed partial class HistoryLayoutProbe
         var merges = new MergedConversations(state);
         var reader = new MergedChatReader(identities, merges);
         using var history = new ConversationViewModel(reader, new ConversationCache(), merges: merges) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(reader);
+        using var chats = new ChatListViewModel(new InboxState(reader));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens);
         var host = (Grid)XamlReader.Load("""
             <Grid xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"

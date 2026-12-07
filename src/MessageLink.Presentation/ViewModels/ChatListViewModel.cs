@@ -1,9 +1,8 @@
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using MessageLink.Core.Backend;
 using MessageLink.Core.Messaging;
-using MessageLink.Core.Services;
+using MessageLink.Core.Backend;
 using MessageLink.Presentation.Services;
 
 namespace MessageLink.Presentation.ViewModels;
@@ -22,29 +21,48 @@ public enum EmptyListReason { NoService, Filtered, LoadedOnly, Empty }
 public sealed record EmptyListState(string Text, EmptyListReason Reason, bool OffersAddAccount, bool OffersClearFilters);
 
 /// <summary>
-/// The conversation list. As a client of a server it presents what its follower (<see cref="IListFollower"/>) says the server's rows are, read through its
-/// reader's decorators; with no server (the sample conversations, the probes) it reads its reader's pages.
+/// The conversation list: the window's view of its <see cref="InboxState"/>. It reconciles each snapshot the inbox publishes into
+/// <see cref="Chats"/>, narrowed by the view, services, kind and labels chosen here, and adds what only the window's rows show: the draft and
+/// typing lines, a row's working swirl, the conversation New chat opened and the row held while it is read.
 /// </summary>
-public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? state = null, MergedConversations? merges = null, LabelStore? labels = null,
-    ComposerDrafts? drafts = null, ReadHereMarks? readHere = null, IListFollower? follower = null) : ObservableObject, IDisposable, INoticeSource
+/// <param name="merges">The merges a service filter looks through, to list a merged row when one of its members matches.</param>
+/// <param name="labels">The labels the list is narrowed to and each row shows.</param>
+/// <param name="drafts">The saved drafts behind each row's draft line and the Drafts view.</param>
+public sealed partial class ChatListViewModel : ObservableObject, IDisposable, INoticeSource
 {
+    private readonly MergedConversations? merges;
+    private readonly LabelStore? labels;
+    private readonly ComposerDrafts? drafts;
+    public ChatListViewModel(InboxState inbox, MergedConversations? merges = null, LabelStore? labels = null, ComposerDrafts? drafts = null)
+    {
+        Inbox = inbox; this.merges = merges; this.labels = labels; this.drafts = drafts;
+        inbox.Published += Reconcile;
+        inbox.RowChanged += RowChanged;
+        inbox.RowWorkChanged += RowWorkChanged;
+        inbox.Notice += Noticed;
+        inbox.NewMessages += NewMessagesArrived;
+        inbox.PropertyChanged += InboxChanged;
+        if (drafts is not null) drafts.Changed += DraftChanged;
+    }
+
+    /// <summary>The inbox this list shows.</summary>
+    public InboxState Inbox { get; }
+
     // See ProgressIndicator: how long a row works before it says so. Settable so the offline checks can watch both
     // sides of it without waiting out the real delay.
     public TimeSpan ProgressDelay { get; init; } = ProgressIndicator.Delay;
-    // How long batch work must have waited before a redraw inside it is reported (NoteWaitingRedraw). Settable for the
-    // offline checks, like ProgressDelay.
-    public TimeSpan WaitingRedrawReport { get; init; } = TimeSpan.FromSeconds(1);
-    private readonly List<ChatSummary> loaded = [];
-    // A followed list's rows are saved by its follower, with where they stand in the server's feed.
-    private readonly SavedChatList? savedList = state is null || follower is not null ? null : new SavedChatList(state);
-    private readonly HashSet<string> cursors = [];
     private readonly CancellationTokenSource lifetime = new();
-    private CancellationTokenSource? request;
-    private string? cursor;
-    private int generation;
-    [ObservableProperty] private bool isBusy;
-    [ObservableProperty] private bool isListLoading;
-    [ObservableProperty] private bool hasMore;
+    private bool disposed;
+
+    public bool IsBusy => Inbox.IsBusy;
+    public bool IsListLoading => Inbox.IsListLoading;
+    public bool HasMore => Inbox.HasMore;
+    private void InboxChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(InboxState.IsBusy) or nameof(InboxState.IsListLoading) or nameof(InboxState.HasMore)) OnPropertyChanged(e.PropertyName);
+        if (e.PropertyName is nameof(InboxState.IsBusy) or nameof(InboxState.HasMore)) { RefreshCommand.NotifyCanExecuteChanged(); LoadMoreCommand.NotifyCanExecuteChanged(); }
+    }
+
     [ObservableProperty] private string status = "Connect to load conversations.";
     private bool markingAdvisory;
     public bool StatusIsAdvisory { get; private set; } = true;
@@ -55,61 +73,23 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         try { Status = value; }
         finally { markingAdvisory = false; }
     }
+    private void Noticed(object? sender, InboxNotice notice)
+    {
+        if (notice.Text is not { } text) UpdateSummaryStatus();
+        else if (notice.Advisory) Advisory(text);
+        else Status = text;
+    }
     [ObservableProperty] private string title = "Chats";
     [ObservableProperty] private InboxScope scope;
     public FillableCollection<ChatItemViewModel> Chats { get; } = new();
+    /// <summary>A realtime batch brought a new message to a conversation this list shows.</summary>
     public event EventHandler? NewMessagesReceived;
-    public event EventHandler? PinnedChatsChanged;
-    private string pinnedSignature = "";
-    private readonly List<string> pinnedOrder = [];
-    private string? pinnedOrderProfile;
-    // Pinned inbox chats in list order, regardless of the current view or account filter (Ctrl+1–9, jump list).
-    public IReadOnlyList<ChatSummary> PinnedChats { get; private set; } = [];
-    // Every conversation the inbox shows, pinned or not, whatever the current view or filter: what the taskbar jump list's
-    // suggestions are chosen from (ConversationSuggestions). Updated with PinnedChats, without an event of its own.
-    public IReadOnlyList<ChatSummary> InboxChats { get; private set; } = [];
-    /// <summary>
-    /// Every conversation loaded, before the inbox's own filters narrow it. New chat suggests people from this
-    /// rather than from <see cref="Chats"/>, so an unread-only or per-service view of the inbox does not quietly
-    /// decide who New chat is allowed to offer.
-    /// </summary>
-    public IReadOnlyList<ChatSummary> AllLoadedChats => [.. loaded];
-    /// <summary>
-    /// <see cref="AllLoadedChats"/> as the list shows them: read here (the read-here marks, reads in flight), Mark unread counted. What the console names and
-    /// lists; a read it is asked for reads the services' own rows, which say what each service still holds unread.
-    /// </summary>
-    public IReadOnlyList<ChatSummary> AllShownChats => [.. loaded.Select(Present)];
-    public void RebuildMerged() => Rebuild();
-
-    /// <summary>
-    /// The account this PC is signed in as on a service, as that service itself names it. Every provider already
-    /// marks the account's own participant in a conversation — Google Messages from <c>IsMe</c>, Messenger and
-    /// Instagram from their <c>self</c> flag — so this needs no call, no new protocol field and nothing kept in
-    /// sync with a sign-in. What it cannot do is answer before that service has loaded a conversation, and a
-    /// service with none returns null rather than a guess.
-    /// </summary>
-    public ChatParticipant? SelfOn(string network)
+    // Events name the provider's conversation, and a merged one is listed under its own row, so a member's id counts.
+    private void NewMessagesArrived(object? sender, IReadOnlyList<string> ids)
     {
-        foreach (var chat in loaded)
-        {
-            if (!string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase)) continue;
-            foreach (var person in chat.Participants)
-                if (person.IsSelf == true) return person;
-        }
-        return null;
+        if (ids.Any(id => Chats.Any(c => c.Chat.Id == id || c.Chat.MemberChatIds.Contains(id)))) NewMessagesReceived?.Invoke(this, EventArgs.Empty);
     }
 
-    public event EventHandler? UnreadChatsChanged;
-    // Unread conversations in every view, muted and archived ones included and spam left out (taskbar and tray badge; ShownUnread).
-    public int UnreadChatCount { get; private set; }
-    /// <summary>
-    /// The conversations <see cref="UnreadChatCount"/> counts, newest first, at most <see cref="UnreadChatsShown"/> of
-    /// them (the tray menu lists these). The same rows by the same test, so the list and the number never disagree.
-    /// </summary>
-    public IReadOnlyList<ChatSummary> UnreadChats { get; private set; } = [];
-    public const int UnreadChatsShown = 10;
-    // The last rebuild's presented rows, for UnreadCountFor: the Services menu asks as it opens.
-    private ChatSummary[] lastPresented = [];
     public ObservableCollection<ChatFilter> Filters { get; } = [new("All services")];
     private IReadOnlyList<ChatFilter> selectedFilters = Array.Empty<ChatFilter>();
     public IReadOnlyList<ChatFilter> SelectedFilters => selectedFilters;
@@ -207,26 +187,9 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         {
             if (showServiceBadges == value) return;
             showServiceBadges = value;
-            foreach (var item in Chats) item.ShowNetwork = multipleSources && value;
+            foreach (var item in Chats) item.ShowNetwork = Inbox.Snapshot.MultipleSources && value;
         }
     }
-    // Whether the list holds more than one real account, as of the last rebuild; the badge setting and the rebuild share
-    // it. A merged row's "local" account is not a service, so one account with a merge in it still shows no badges —
-    // the setter and the rebuild must count alike, or turning badges on hides them until the next rebuild.
-    private bool multipleSources;
-    private bool CountSources()
-    {
-        string? first = null;
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            var account = loaded[i].AccountId;
-            if (account == MergedAccountId) continue;
-            if (first is null) first = account;
-            else if (!string.Equals(first, account, StringComparison.Ordinal)) return true;
-        }
-        return false;
-    }
-    private const string MergedAccountId = "local";
     public string AccountFilterLabel => string.Join(", ", selectedFilters.Select(f => f.Label));
     [ObservableProperty] private ChatKind kind;
     partial void OnKindChanged(ChatKind value) { OnPropertyChanged(nameof(FilterDescription)); Rebuild(); }
@@ -266,267 +229,62 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     partial void OnScopeChanged(InboxScope value) { heldUnreadChatId = null; heldDraftChatId = null; Title = value == InboxScope.Inbox ? "Chats" : value.ToString(); OnPropertyChanged(nameof(FilterDescription)); Rebuild(); }
     private bool CanLoad() => !IsBusy;
     private bool CanLoadMore() => !IsBusy && HasMore;
-    partial void OnIsBusyChanged(bool value) { RefreshCommand.NotifyCanExecuteChanged(); LoadMoreCommand.NotifyCanExecuteChanged(); }
-    partial void OnHasMoreChanged(bool value) => LoadMoreCommand.NotifyCanExecuteChanged();
 
-    // The app refreshes the list on its own at launch and whenever a service connects, and a bar moving over a list that
-    // is already on screen tells the user nothing. Only a refresh they chose says it is loading, or one with no list to
-    // show yet (see LoadAsync).
+    // The app refreshes the list on its own at launch and whenever a service connects; see InboxState.RefreshAsync.
     [RelayCommand(CanExecute = nameof(CanLoad))]
-    private Task RefreshAsync() => LoadAsync(true, announce: false);
-    public Task RefreshChosenAsync() => IsBusy ? Task.CompletedTask : LoadAsync(true);
-    // A service that hands back a page it already gave has nothing more to give from where paging stands, so Load more
-    // conversations then starts again from the newest page.
-    private bool restartPaging;
+    private Task RefreshAsync() => Inbox.RefreshAsync(announce: false);
+    public Task RefreshChosenAsync() => Inbox.RefreshChosenAsync();
     [RelayCommand(CanExecute = nameof(CanLoadMore))]
-    private Task LoadMoreAsync() => LoadAsync(restartPaging);
+    private Task LoadMoreAsync() => Inbox.LoadMoreAsync();
 
-    // announce: whether the list says it is loading. A refresh somebody asked for should; one the app decided to
-    // do on its own should not — the bar appearing over a conversation list nobody touched reads as something being
-    // wrong, and the reconciliation that needs this is invisible when it finds nothing, which is most of the time.
-    private async Task LoadAsync(bool refresh, bool announce = true)
-    {
-        if (IsBusy) return;
-        var version = generation;
-        request?.Dispose();
-        request = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        var token = request.Token;
-        IsBusy = true;
-        IsListLoading = announce;
-        Advisory(refresh ? "Loading conversations…" : "Loading more conversations…");
-        try
-        {
-            if (merges is not null) await merges.EnsureLoadedAsync();
-            if (labels is not null) await labels.EnsureLoadedAsync();
-            await EnsurePinnedOrderAsync(token);
-            // Before the cached rows are drawn, so a conversation read here privately is never drawn unread first.
-            if (readHere is not null) await readHere.EnsureLoadedAsync();
-            if (refresh && loaded.Count == 0 && state is not null)
-            {
-                try
-                {
-                    var profile = await state.ProfileAsync();
-                    // Before the cached rows are drawn, so the first rows drawn already say "Draft: …" where they should.
-                    var draftsMs = profile is null ? null : await LoadDraftsAsync(profile);
-                    // A followed list draws the server's rows its follower saved, with no call; one with no server, what it showed last.
-                    var saved = profile is null ? null : follower is not null ? await HeldRowsAsync(token) : await savedList!.ReadAsync(profile);
-                    if (version != generation) return;
-                    // A follower holding nothing yet has nothing cached to draw.
-                    if (saved is not null && (saved.Length > 0 || follower is null))
-                    {
-                        loaded.AddRange(saved.Take(2000).Select(ReceiptRules.FromSaved));
-                        Rebuild();
-                        Advisory("Cached conversations · checking for updates…");
-                    }
-                    if (draftsMs is { } ms) ReportDrafts(ms);
-                }
-                catch { }
-            }
-            // A list that was not read from the cache (no profile then, or rows already loaded) still gets its drafts once.
-            if (drafts is not null && drafts.Profile is null && state is not null && await state.ProfileAsync() is { } signedIn)
-            {
-                var draftsMs = await LoadDraftsAsync(signedIn);
-                if (version != generation) return;
-                if (drafts.HasAny) Rebuild();
-                if (draftsMs is { } ms) ReportDrafts(ms);
-            }
-            // Nothing on screen to read meanwhile: an empty list is worth explaining whoever started the load.
-            if (!announce && loaded.Count == 0) IsListLoading = true;
-            if (follower is not null)
-            {
-                // Caught up from where the follower stands: every row the server keeps is held, so there is never more to load.
-                await FollowAsync([], true, version, token);
-                if (version != generation) return;
-                await ClaimUnownedDraftsAsync();
-                if (loaded.Count >= 2000) Advisory("Showing the 2,000 most recent conversations.");
-                return;
-            }
-            var page = await reader.GetChatsAsync(refresh ? null : cursor, token);
-            if (version != generation) return;
-            // What each row already says, for KeepKnownPreview: a refresh empties the list before adding the page back.
-            var known = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
-            foreach (var chat in loaded) known.TryAdd(chat.Id, chat);
-            if (refresh) { ReplaceLoaded(PartialChatPages.Preserve(loaded, page).ToArray()); cursors.Clear(); restartPaging = false; }
-            foreach (var chat in WithoutHeldRemovals(page.Items))
-            {
-                var index = loaded.FindIndex(c => c.Id == chat.Id);
-                if (index >= 0) loaded[index] = KeepKnownPreview(chat, loaded[index]);
-                else if (loaded.Count < 2000) loaded.Add(KeepKnownPreview(chat, known.GetValueOrDefault(chat.Id)));
-            }
-            var repeated = page.HasMore && (page.OldestCursor is null || !cursors.Add(page.OldestCursor));
-            cursor = page.OldestCursor;
-            restartPaging = repeated;
-            HasMore = page.HasMore && loaded.Count < 2000;
-            Rebuild();
-            await ClaimUnownedDraftsAsync();
-            if (page.Warning is { Length: > 0 }) Status = page.Warning;
-            _ = FillMissingPreviewsAsync(token);
-            if (repeated && HasMore) Status = "Couldn't load more conversations. Choose Load more conversations to try again.";
-            else if (loaded.Count >= 2000) Advisory("Showing the 2,000 most recent conversations.");
-            await SaveLoadedAsync();
-        }
-        catch (OperationCanceledException) { }
-        catch (BackendException ex) { if (version == generation) Status = ex.Message + (loaded.Count > 0 ? " Previously loaded conversations may be out of date." : ""); }
-        catch (Exception) { if (version == generation) Status = "Could not load conversations. Check the connection and try again."; }
-        finally { if (version == generation) { IsBusy = false; IsListLoading = false; } }
-    }
+    // Every change to what the list shows here is drawn through the inbox's publish, so the clocks and the counts are read with it.
+    private void Rebuild() => Inbox.Publish();
 
-    // How many conversations of one network the list holds, and how many of those the current view shows. The two
-    // differ for archived conversations and whenever a filter is on; reporting both tells a missing conversation from
-    // a hidden one.
-    public (int Loaded, int Shown, int Archived) NetworkCounts(string network) => (
-        loaded.Count(chat => string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase)),
-        Chats.Count(item => string.Equals(item.Chat.Network, network, StringComparison.OrdinalIgnoreCase)),
-        loaded.Count(chat => string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase) && chat.IsArchived));
-
-    // Recomputing the list presents every loaded conversation, sorts them and reconciles the bound collection, too much
-    // to do once per changed conversation in a batch of realtime events. Batch work — a realtime batch, the preview
-    // fill — asks through BatchRebuild, which draws at most once per RedrawFlush and never later than that.
-    //
-    // It is not a scope shared by every caller: one that flushed only when the next rebuild arrived would let a preview
-    // fill waiting on a slow history read hold everybody's redraw, so a new conversation, a delete, a pin or a
-    // conversation revealed from a notification would sit undrawn until that unrelated read came back. Everything else
-    // draws at once, except inside a synchronous hold (ClearFilters, RevealChat), which draws once on its way out.
-    private int holdDepth;
-    private bool rebuildWanted, flushScheduled, disposed;
-    private long lastRebuild;
-    private static readonly TimeSpan RedrawFlush = TimeSpan.FromMilliseconds(300);
-    // The interface thread this list was made on, which the trailing redraw comes back to whoever asked for it. Without
-    // one — the offline checks have no interface thread — there is no timer, and batch work is drawn as its batch ends.
-    private readonly SynchronizationContext? home = SynchronizationContext.Current;
-    private void Rebuild()
-    {
-        if (holdDepth > 0) { rebuildWanted = true; return; }
-        // A scope shared with batch work would leave this one undrawn; see NoteWaitingRedraw.
-        if (System.Diagnostics.Stopwatch.GetElapsedTime(lastRebuild) < RedrawFlush) NoteWaitingRedraw();
-        RebuildNow();
-    }
-    private void RebuildNow()
-    {
-        rebuildWanted = false;
-        var building = UiActivity.Start();
-        try { RebuildCore(); }
-        finally { lastRebuild = System.Diagnostics.Stopwatch.GetTimestamp(); UiActivity.Rebuild(building); }
-    }
-    private void BatchRebuild()
-    {
-        var since = System.Diagnostics.Stopwatch.GetElapsedTime(lastRebuild);
-        if (holdDepth == 0 && since >= RedrawFlush) { RebuildNow(); return; }
-        rebuildWanted = true;
-        if (flushScheduled || disposed || home is null) return;
-        flushScheduled = true;
-        _ = FlushAsync(RedrawFlush - since);
-    }
-    private async Task FlushAsync(TimeSpan wait)
-    {
-        try { await Task.Delay(wait > TimeSpan.Zero ? wait : TimeSpan.Zero, lifetime.Token).ConfigureAwait(false); }
-        catch (OperationCanceledException) { return; }
-        // Posted rather than resumed, so the redraw is on the interface thread even if a batch was started off it.
-        home!.Post(_ =>
-        {
-            flushScheduled = false;
-            if (!rebuildWanted || disposed) return;
-            NoteWaitingRedraw();
-            RebuildNow();
-        }, null);
-    }
-    private HeldRebuild HoldRebuild() => new(this);
-    private readonly struct HeldRebuild : IDisposable
-    {
-        private readonly ChatListViewModel owner;
-        public HeldRebuild(ChatListViewModel owner) { this.owner = owner; owner.holdDepth++; }
-        public void Dispose() { if (--owner.holdDepth == 0 && owner.rebuildWanted) owner.RebuildNow(); }
-    }
-
-    // Batch work under way, by kind: how many are running and when the earliest of them began. Several preview fills can
-    // run at once, so one start time per kind would be overwritten by a later fill while an earlier one still waited.
-    private sealed class RunningBatches(string kind)
-    {
-        public readonly string Kind = kind;
-        public int Count;
-        public long Since;
-        public bool Reported;
-    }
-    private readonly RunningBatches eventBatches = new("events"), previewBatches = new("previews");
-    private static void Begin(RunningBatches batches)
-    {
-        if (batches.Count++ > 0) return;
-        batches.Since = System.Diagnostics.Stopwatch.GetTimestamp(); batches.Reported = false;
-    }
-    private static void End(RunningBatches batches) { if (batches.Count > 0) batches.Count--; }
-    // A redraw inside RedrawFlush of the last one, while batch work has waited a second or more, is one a scope shared
-    // with that work would leave undrawn until it finished. Said once per waiting stretch, with how long it had waited: fixed text
-    // and a timing only, which the app writes to its log.
-    private void NoteWaitingRedraw()
-    {
-        foreach (var batches in (ReadOnlySpan<RunningBatches>)[eventBatches, previewBatches])
-        {
-            if (batches.Count == 0 || batches.Reported) continue;
-            var waited = System.Diagnostics.Stopwatch.GetElapsedTime(batches.Since);
-            if (waited < WaitingRedrawReport) continue;
-            batches.Reported = true;
-            Allocated?.Invoke(this, $"list redraw flushed during a waiting batch kind={batches.Kind} waited_ms={(long)waited.TotalMilliseconds}");
-        }
-    }
-    // One row's content, without recomputing and reconciling the whole list for it. What a conversation says can be
-    // shown the moment it is read; where it belongs in the order and what it does to the counts can wait for the batch.
-    private void UpdateRow(ChatSummary chat)
+    // One row's content, from the inbox, without reconciling the whole list for it.
+    private void RowChanged(object? sender, ChatSummary chat)
     {
         foreach (var item in Chats)
-            if (item.Chat.Id == chat.Id) { UpdateItem(item, Present(chat)); return; }
+            if (item.Chat.Id == chat.Id) { UpdateItem(item, chat); return; }
     }
-    private void RebuildCore()
+    // The last snapshot's rows decide whether a row shows its badge; see InboxSnapshot.MultipleSources.
+    private void Reconcile(object? sender, InboxSnapshot snapshot)
     {
         SyncLabels();
         var existing = new Dictionary<string, ChatItemViewModel>(Chats.Count, StringComparer.Ordinal);
         for (var i = 0; i < Chats.Count; i++) existing[Chats[i].Chat.Id] = Chats[i];
         var desired = new List<ChatItemViewModel>(Chats.Count + 1);
         if (newChatDraft is not null) desired.Add(newChatDraft);
-        // Presented once and handed on to the unread count and the pinned list, rather than each of them walking and
-        // presenting the loaded conversations again and a rebuild reading every conversation three times over.
-        // The loaded rows are the services' own, so they say which conversations read here the service has caught up with.
-        readHere?.Settle(loaded);
-        var presentedRows = new ChatSummary[loaded.Count];
-        for (var i = 0; i < loaded.Count; i++) presentedRows[i] = Present(loaded[i]);
-        var projected = merges is not null ? merges.Project(presentedRows, Present) : presentedRows;
-        var presented = SettleMutes(projected is ChatSummary[] array ? array : [.. projected]);
+        var presented = snapshot.Rows;
         SettlePromotion(presented);
-        // Keep members visible if the parent has not yet been paged in, so no history becomes unreachable.
-        HashSet<string>? parentIds = null;
-        for (var i = 0; i < presented.Length; i++)
-            if (presented[i].MemberChatIds.Count > 0) (parentIds ??= new(StringComparer.Ordinal)).Add(presented[i].Id);
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
-        multipleSources = CountSources();
-        var pinnedRank = BuildPinnedRank();
         var held = Scope switch { InboxScope.Unread => heldUnreadChatId, InboxScope.Drafts => heldDraftChatId, _ => null };
-        var visible = new List<ChatSummary>(presented.Length);
-        for (var i = 0; i < presented.Length; i++)
+        var visible = new List<ChatSummary>(presented.Count);
+        for (var i = 0; i < presented.Count; i++)
         {
             var c = presented[i];
             if (!MergedConversations.IsMerged(c.Id) &&
-                (MergedConversations.IsMerged(c.MergedIntoChatId) ||
-                 (filtered ? c.MemberChatIds.Count != 0 : c.MergedIntoChatId is not null && parentIds?.Contains(c.MergedIntoChatId) == true)))
+                (MergedConversations.IsMerged(c.MergedIntoChatId) || (filtered ? c.MemberChatIds.Count != 0 : snapshot.ShownThroughParent(c))))
                 continue;
             if (!MatchesFilters(c) || !Listed(c)) continue;
             if (InboxViews.Lists(c, Scope, HasDraft(c), MatchesLabel(c), promotion?.Id, held)) visible.Add(c);
         }
-        foreach (var chat in InboxOrder.Of(visible, pinnedRank, promotion?.Id))
+        foreach (var chat in InboxOrder.Of(visible, snapshot.PinnedRank, promotion?.Id))
         {
             if (existing.TryGetValue(chat.Id, out var item)) UpdateItem(item, chat);
             else item = new(chat);
             // Before a new row is added, so it is first drawn with its draft line and typing as they are.
             item.SetDraft(DraftFor(chat));
             item.SetTyping(TypingFor(chat));
-            item.SetLoading(chatLoadingShown.Contains(chat.Id));
+            item.SetLoading(rowWorkShown.Contains(chat.Id));
             item.SetLabels(LabelsOf(chat));
-            item.ShowNetwork = multipleSources && ShowServiceBadges;
+            item.ShowNetwork = snapshot.MultipleSources && ShowServiceBadges;
             desired.Add(item);
         }
         // Preserve item identity and selection when adding pages or changing a scope.
         var ids = new HashSet<string>(desired.Count, StringComparer.Ordinal);
         for (var i = 0; i < desired.Count; i++) ids.Add(desired[i].Chat.Id);
         for (var i = Chats.Count - 1; i >= 0; i--) if (!ids.Contains(Chats[i].Chat.Id)) Chats.RemoveAt(i);
-        var reordered = CollectionReordering.TrySingleMove(Chats,desired);
+        var reordered = CollectionReordering.TrySingleMove(Chats, desired);
         // A list filled from nothing (the cached inbox at launch) goes in as one change; see FillableCollection.
         if (!reordered && Chats.Count == 0 && desired.Count > 1)
         {
@@ -546,16 +304,12 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
         }
         while (Chats.Count > desired.Count) Chats.RemoveAt(Chats.Count - 1);
         UpdateFrozen(desired);
-        UpdatePinned(presented, parentIds, pinnedRank);
-        UpdateUnread(presented, parentIds);
-        UpdateMuteExpiry(presented);
-        if (lapsedGroupMutes.Count > 0) MergedMutesLapsed?.Invoke(this, [.. lapsedGroupMutes]);
         UpdateSummaryStatus();
     }
     private void UpdateSummaryStatus()
     {
         var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
-        var summary = $"{Chats.Count} shown · {loaded.Count} loaded" + (HasMore ? " · More available" : "");
+        var summary = $"{Chats.Count} shown · {Inbox.Snapshot.Loaded} loaded" + (HasMore ? " · More available" : "");
         if (filtered) summary += " · Filter applies to loaded chats";
         if (Chats.Count == 0) summary = HasMore ? "No matches in loaded chats. Load more conversations." : "No conversations in this view.";
         Advisory(summary);
@@ -568,606 +322,70 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
             (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
         return MergedConversations.IsMerged(chat.Id) && merges is not null ? merges.Members(chat.Id).Any(Match) : Match(chat);
     }
-    private void UpdateUnread(ChatSummary[] presented, HashSet<string>? parentIds)
+
+    // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
+    public event EventHandler<string>? Allocated;
+
+    // ---- A row's working swirl ----
+    //
+    // A row says it is updating only once the update has been running long enough to be worth saying — see
+    // ProgressIndicator. Nearly all of this work is a few hundred milliseconds of reading one conversation's summary
+    // back after a receipt, and a swirl that appears and disappears inside a second reads as a fault in that row
+    // rather than as progress. Which row it was is exactly what it fails to explain, so it is worse than nothing.
+    private readonly HashSet<string> rowWorkShown = [];
+    // Bumped when rows are forgotten, so a swirl waiting out its delay from before then is not shown.
+    private int rowEpoch;
+    private void RowWorkChanged(object? sender, string chatId)
     {
-        lastPresented = presented;
-        // A merged conversation's members count through its row, unless that row is not paged in yet.
-        var unread = new List<ChatSummary>();
-        for (var i = 0; i < presented.Length; i++)
+        if (Inbox.IsWorking(chatId)) { _ = RevealRowWorkAsync(chatId, rowEpoch); return; }
+        if (rowWorkShown.Remove(chatId)) Chats.FirstOrDefault(item => item.Chat.Id == chatId)?.SetLoading(false);
+    }
+    private async Task RevealRowWorkAsync(string chatId, int epoch)
+    {
+        if (ProgressDelay > TimeSpan.Zero)
         {
-            var c = presented[i];
-            if (ShownUnread.CountsShown(c) && (c.MergedIntoChatId is null || parentIds?.Contains(c.MergedIntoChatId) != true)) unread.Add(c);
+            try { await Task.Delay(ProgressDelay, lifetime.Token); }
+            catch (OperationCanceledException) { return; }
         }
-        ChatSummary[] shown;
-        if (unread.Count == 0) shown = [];
-        else
-        {
-            unread.Sort(static (a, b) =>
-            {
-                var time = Nullable.Compare(b.LastActivity, a.LastActivity);
-                return time != 0 ? time : string.CompareOrdinal(a.Id, b.Id);
-            });
-            var take = Math.Min(unread.Count, UnreadChatsShown);
-            shown = new ChatSummary[take];
-            unread.CopyTo(0, shown, 0, take);
-        }
-        // A conversation replacing another in the list with the count unchanged is still a change to what the tray shows.
-        var same = unread.Count == UnreadChatCount && shown.Length == UnreadChats.Count;
-        for (var i = 0; same && i < shown.Length; i++)
-            if (!string.Equals(shown[i].Id, UnreadChats[i].Id, StringComparison.Ordinal)) same = false;
-        UnreadChats = shown;
-        if (same) return;
-        UnreadChatCount = unread.Count;
-        UnreadChatsChanged?.Invoke(this, EventArgs.Empty);
+        // Still running, still this list, and not already saying so.
+        if (epoch != rowEpoch || disposed || !Inbox.IsWorking(chatId) || !rowWorkShown.Add(chatId)) return;
+        Chats.FirstOrDefault(item => item.Chat.Id == chatId)?.SetLoading(true);
     }
 
     /// <summary>
-    /// How many conversations from one service (or one account) are waiting to be read, by the rule
-    /// <see cref="UnreadChatCount"/> uses (<see cref="ShownUnread"/>), for the Services menu. A merged conversation's members count under their own
-    /// service, as the filtered list shows them. A filter naming no service or account is the whole inbox, and gives <see cref="UnreadChatCount"/> itself.
-    /// </summary>
-    public int UnreadCountFor(ChatFilter filter)
-    {
-        if (filter.AccountId is null && filter.Network is null) return UnreadChatCount;
-        var count = 0;
-        foreach (var chat in lastPresented)
-        {
-            if (chat.MemberChatIds.Count > 0) continue;
-            if (filter.AccountId is { } account && chat.AccountId != account) continue;
-            if (filter.Network is { } network && !string.Equals(chat.Network, network, StringComparison.OrdinalIgnoreCase)) continue;
-            if (ShownUnread.CountsShown(chat)) count++;
-        }
-        return count;
-    }
-    private void UpdatePinned(ChatSummary[] presented, HashSet<string>? parentIds, Func<string, int>? pinnedRank = null)
-    {
-        var inbox = new List<ChatSummary>(presented.Length);
-        List<ChatSummary>? pinned = null;
-        for (var i = 0; i < presented.Length; i++)
-        {
-            var c = presented[i];
-            if (c.IsArchived || c.IsSpam || ShownUnread.IsQuietCall(c) || c.MergedIntoChatId is not null && parentIds?.Contains(c.MergedIntoChatId) == true) continue;
-            inbox.Add(c);
-            if (c.IsPinned) (pinned ??= []).Add(c);
-        }
-        InboxChats = inbox.ToArray();
-        PinnedChats = pinned is null ? [] : InboxOrder.Of(pinned, pinnedRank ?? BuildPinnedRank()).ToArray();
-        var signature = PinnedChats.Count == 0 ? "" : string.Join("\n", PinnedChats.Select(c => c.Id + "\t" + c.Title));
-        if (signature == pinnedSignature) return;
-        pinnedSignature = signature;
-        PinnedChatsChanged?.Invoke(this, EventArgs.Empty);
-    }
-    private Func<string, int> BuildPinnedRank()
-    {
-        if (pinnedOrder.Count == 0) return static _ => int.MaxValue;
-        var ranks = new Dictionary<string, int>(pinnedOrder.Count, StringComparer.Ordinal);
-        for (var i = 0; i < pinnedOrder.Count; i++) ranks.TryAdd(pinnedOrder[i], i);
-        return id => ranks.TryGetValue(id, out var rank) ? rank : int.MaxValue;
-    }
-    private int PinnedRank(string id)
-    {
-        var index = pinnedOrder.IndexOf(id);
-        return index < 0 ? int.MaxValue : index;
-    }
-    private async Task EnsurePinnedOrderAsync(CancellationToken token, bool reload = false)
-    {
-        if (state is null) return;
-        var profile = await state.ProfileAsync();
-        if (profile is null || profile == pinnedOrderProfile && !reload) return;
-        try
-        {
-            var saved = await state.ReadAsync<string[]>(profile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!) ?? [];
-            token.ThrowIfCancellationRequested();
-            pinnedOrder.Clear();
-            pinnedOrder.AddRange(saved.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal));
-            pinnedOrderProfile = profile;
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { pinnedOrder.Clear(); pinnedOrderProfile = profile; }
-    }
-    /// <summary>
-    /// After a restore added saved rows under the profile already loaded: merged conversations, labels and the pinned
-    /// order are read again, because each is held in memory once loaded and its next change would write that copy over
-    /// what was restored. A restore adds merges and labels independently, so labels on conversations that are now
-    /// merged move to the merged row, as merging by hand moves them. Returns how many merged rows took labels over.
-    /// </summary>
-    public async Task<int> ReloadRestoredAsync()
-    {
-        if (merges is not null) await merges.ReloadAsync();
-        if (labels is not null) await labels.ReloadAsync();
-        var relabelled = 0;
-        if (labels is { IsAvailable: true } && merges is not null)
-            foreach (var id in merges.GroupIds)
-                if (labels.Merge(id, merges.Members(id).Select(member => member.Id))) relabelled++;
-        await EnsurePinnedOrderAsync(CancellationToken.None, reload: true);
-        Rebuild();
-        return relabelled;
-    }
-    private async Task SavePinnedOrderAsync()
-    {
-        if (state is null || pinnedOrderProfile is null) return;
-        try { await state.WriteAsync(pinnedOrderProfile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!, pinnedOrder.ToArray()); }
-        catch { }
-    }
-    /// <summary>The saved pin order, by conversation id, including ids not loaded now.</summary>
-    public IReadOnlyList<string> PinnedOrderIds => [.. pinnedOrder];
-
-    /// <summary>
-    /// Takes the conversations the test matches out of the saved pin order, which is the one copy of it: changed here,
-    /// saved and shown. Returns how many ids went.
-    /// </summary>
-    public async Task<int> ForgetPinnedAsync(Func<string, bool> matches)
-    {
-        await EnsurePinnedOrderAsync(CancellationToken.None);
-        var removed = pinnedOrder.RemoveAll(id => matches(id));
-        if (removed == 0) return 0;
-        Rebuild();
-        await SavePinnedOrderAsync();
-        return removed;
-    }
-
-    /// <summary>
-    /// Drops the loaded rows the test matches, with everything remembered about them, and saves the list. A load or event
-    /// batch under way is abandoned like <see cref="Clear"/> does, so it cannot put a dropped row back from an older read.
-    /// Returns how many rows went.
+    /// Drops the loaded rows the test matches from the inbox (<see cref="InboxState.ForgetRows"/>), with everything this list remembers about
+    /// them. Returns how many rows went.
     /// </summary>
     public int ForgetRows(Func<string, bool> matches)
     {
-        generation++;
-        request?.Cancel(); IsBusy = false; IsListLoading = false;
-        var removed = loaded.RemoveAll(chat => matches(chat.Id));
-        // The follower lets go of them too, or the next whole read of what it holds would bring them back.
-        follower?.Forget(matches);
-        foreach (var id in previewAttempts.Keys.Where(matches).ToArray()) previewAttempts.Remove(id);
-        foreach (var id in previewFallbacks.Keys.Where(matches).ToArray()) previewFallbacks.Remove(id);
-        foreach (var id in localReads.Keys.Where(matches).ToArray()) localReads.Remove(id);
-        readHere?.Forget(matches);
-        foreach (var id in heldRemovals.Keys.Where(matches).ToArray()) heldRemovals.Remove(id);
-        foreach (var id in chatLoadingCounts.Keys.Where(matches).ToArray()) chatLoadingCounts.Remove(id);
-        chatLoadingShown.RemoveWhere(id => matches(id));
-        if (promotion is { } promoted && matches(promoted.Id)) promotion = null;
+        rowEpoch++;
+        rowWorkShown.RemoveWhere(id => matches(id));
+        if (promotion is { } promoted && matches(promoted.Id)) SetPromotion(null);
         if (heldUnreadChatId is { } held && matches(held)) heldUnreadChatId = null;
         if (heldDraftChatId is { } heldDraft && matches(heldDraft)) heldDraftChatId = null;
         foreach (var id in typingTexts.Keys.Where(matches).ToArray()) typingTexts.Remove(id);
-        cursors.Clear(); cursor = null; HasMore = false; restartPaging = false;
-        Rebuild();
-        SaveLoadedSoon();
-        return removed;
+        return Inbox.ForgetRows(matches);
     }
 
-    public bool MovePinnedChat(string chatId, string targetId, bool after)
-    {
-        if (chatId == targetId) return false;
-        var ordered = InboxOrder.Of((merges?.Project(loaded) ?? loaded).Where(c => c.IsPinned && !c.IsArchived && !c.IsSpam && c.MergedIntoChatId is null), PinnedRank)
-            .Select(c => c.Id).Distinct(StringComparer.Ordinal).ToList();
-        if (!ordered.Remove(chatId)) return false;
-        var target = ordered.IndexOf(targetId);
-        if (target < 0) return false;
-        ordered.Insert(target + (after ? 1 : 0), chatId);
-        foreach (var unseen in pinnedOrder.Where(id => !ordered.Contains(id, StringComparer.Ordinal)).ToArray()) ordered.Add(unseen);
-        pinnedOrder.Clear(); pinnedOrder.AddRange(ordered);
-        Rebuild();
-        _ = SavePinnedOrderAsync();
-        return true;
-    }
-    public async Task ApplyEventsAsync(IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
-    {
-        var version = generation;
-        IsBusy = true;
-        try { await ApplyEventsCoreAsync(events, full, token); }
-        finally { if (version == generation) IsBusy = false; }
-        // Events name the provider's conversation, and a merged one is listed under its own row, so a member's id counts.
-        if (version == generation && !full && events.Any(e => e.Kind == RealtimeKind.MessageChanged && e.IsNewMessage == true &&
-                e.ChatId is { } id && Chats.Any(c => c.Chat.Id == id || c.Chat.MemberChatIds.Contains(id))))
-            NewMessagesReceived?.Invoke(this, EventArgs.Empty);
-    }
-
-    /// <summary>The follower has rows waiting (the server's row events, which come with no realtime event of their own): take them with
-    /// <see cref="TakeRowsAsync"/>. Raised on any thread; never for a list with no server.</summary>
-    public event EventHandler? RowsWaiting
-    {
-        add { if (follower is not null) follower.Waiting += value; }
-        remove { if (follower is not null) follower.Waiting -= value; }
-    }
-
-    /// <summary>Takes the rows the follower has waiting, unless the list is busy, which the caller tries again after: false then.</summary>
-    public async Task<bool> TakeRowsAsync(CancellationToken token)
-    {
-        if (IsBusy) return false;
-        await ApplyEventsAsync([], false, token);
-        return true;
-    }
-
-    private async Task ApplyEventsCoreAsync(IReadOnlyList<RealtimeEvent> events, bool full, CancellationToken token)
-    {
-        if (follower is not null)
-        {
-            await FollowAsync(events, full, generation, token);
-            return;
-        }
-        // No server: nothing follows events, and a full pass reads the first page again (the sample conversations).
-        if (!full) return;
-        var version = generation;
-        var page = await reader.GetChatsAsync(cancellationToken: token);
-        if (version != generation) return;
-        var retained = PartialChatPages.Preserve(loaded, page).ToArray();
-        ReplaceLoaded(page.Items.Concat(retained).DistinctBy(chat => chat.Id).ToArray()); cursors.Clear(); restartPaging = false; cursor = page.OldestCursor;
-        if (cursor is not null) cursors.Add(cursor);
-        HasMore = page.HasMore && cursor is not null;
-        Rebuild();
-        if (page.Warning is { Length: > 0 }) Status = page.Warning;
-        _ = FillMissingPreviewsAsync(token);
-        SaveLoadedSoon();
-    }
-
-    // What the follower says changed, read from what it holds through this list's reader (its decorators), and drawn. Each part of it says what it
-    // costs: taking from the follower (with its catch-up), reading and applying the rows.
-    private async Task FollowAsync(IReadOnlyList<RealtimeEvent> events, bool catchUp, int version, CancellationToken token)
-    {
-        var mark = GC.GetAllocatedBytesForCurrentThread();
-        long Since() { var now = GC.GetAllocatedBytesForCurrentThread(); var grew = now - mark; mark = now; return grew / 1024; }
-        var changes = await follower!.FollowAsync(events, catchUp, token);
-        var fetchKb = Since();
-        if (version != generation) return;
-        // One rebuild for the batch instead of one per conversation in it, which for a burst of twenty changed
-        // conversations would recompute and reconcile the whole list twenty-one times over, on the interface thread.
-        var dirty = false;
-        Begin(eventBatches);
-        try
-        {
-            foreach (var id in changes.Removed)
-            {
-                // The server has caught up with a deletion made here: what it says next is its real answer.
-                ReleaseRemoval(id); previewAttempts.Remove(id); previewFallbacks.Remove(id);
-                if (loaded.RemoveAll(c => c.Id == id) > 0) dirty = true;
-            }
-            var refill = !changes.Whole && catchUp &&
-                changes.HeldCount is { } heldCount && loaded.Count < 2000 && loaded.Count < heldCount;
-            if (changes.Whole || refill)
-            {
-                var rows = await HeldRowsAsync(token);
-                if (version != generation) return;
-                ReplaceLoaded(WithoutHeldRemovals(rows).Take(2000));
-                cursors.Clear(); cursor = null; restartPaging = false; HasMore = false;
-                dirty = true;
-            }
-            if (!changes.Whole && !refill && changes.Changed.Count > 0)
-            {
-                using var held = follower.Held();
-                foreach (var id in changes.Changed)
-                {
-                    // What this conversation's preview should say is remembered against the activity it was read at, so nothing is forgotten here: a
-                    // genuinely new message moves that activity and the fill reads again by itself.
-                    ChatSummary chat;
-                    try { chat = await reader.GetChatAsync(id, token); }
-                    catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
-                    catch (Exception) { continue; }
-                    if (version != generation) return;
-                    if (IsHeldRemoved(id))
-                    {
-                        // Reported through the list's diagnostic line, which the app writes to its log.
-                        Allocated?.Invoke(this, "list kept a deleted conversation out against a stale provider read");
-                        continue;
-                    }
-                    var index = loaded.FindIndex(c => c.Id == id);
-                    if (index >= 0) loaded[index] = chat = KeepKnownPreview(chat, loaded[index]);
-                    else AddWithinCap(chat);
-                    // The row shows what was just read; where it belongs in the order, and what it does to the unread count, settle when the
-                    // batch rebuilds.
-                    UpdateRow(chat);
-                    dirty = true;
-                }
-            }
-        }
-        finally { End(eventBatches); }
-        if (dirty || rebuildWanted) Rebuild();
-        else if (catchUp) UpdateSummaryStatus();
-        var applyKb = Since();
-        if (changes.Warning is { Length: > 0 }) Status = changes.Warning;
-        if (changes.Any || catchUp) _ = FillMissingPreviewsAsync(token);
-        if (fetchKb + applyKb >= SlowApplyKb)
-            Allocated?.Invoke(this, $"list alloc fetch_kb={fetchKb} apply_kb={applyKb} save_kb=0 loaded={loaded.Count} events={events.Count} resync={catchUp}");
-    }
-
-    // A followed list holds every row the server keeps, so at the cap a conversation that has just become active takes the place of the least recently
-    // active one rather than staying out of the list.
-    private void AddWithinCap(ChatSummary chat)
-    {
-        if (loaded.Count < 2000) { loaded.Add(chat); return; }
-        var oldest = 0;
-        for (var i = 1; i < loaded.Count; i++)
-            if ((loaded[i].LastActivity ?? DateTimeOffset.MinValue) < (loaded[oldest].LastActivity ?? DateTimeOffset.MinValue)) oldest = i;
-        if ((chat.LastActivity ?? DateTimeOffset.MinValue) > (loaded[oldest].LastActivity ?? DateTimeOffset.MinValue)) loaded[oldest] = chat;
-    }
-
-    // Every row the follower holds, through this list's reader (its decorators), newest first: no call is made.
-    private async Task<ChatSummary[]> HeldRowsAsync(CancellationToken token)
-    {
-        using var held = follower!.Held();
-        return [.. (await reader.GetChatsAsync(cancellationToken: token)).Items];
-    }
-
-    // Low enough to catch an ordinary batch as well as a resync: the ordinary ones cost two and a half megabytes
-    // apiece, under the synchronization's own threshold.
-    private const long SlowApplyKb = 1024;
-    // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
-    public event EventHandler<string>? Allocated;
-    // Asks the server for its newest page when this list is showing anything as unread, when the window comes forward.
-    //
-    // Google Messages does not reliably push the reading of a conversation on the phone (docs/PROVIDERS.md), and the
-    // server's rows follow only what is pushed. A read of the list is what asks the phone again: the server's Google
-    // account answers from the list it holds and reads the phone behind it, announcing each conversation the phone says
-    // differently (GoogleMessagesBackend.RefreshListBehind), so what changed comes back as the server's row events. The
-    // window coming forward is when reading something on the phone has most likely just happened.
-    //
-    // The cost is paid only when there is an answer worth having: nothing unread, nothing asked. A conversation
-    // marked unread on this PC does not count, because that mark is this person's own and no answer from the
-    // provider is them changing their mind about it. A list with no server has no phone to ask.
-    public async Task ReconcileUnreadAsync()
-    {
-        if (follower is null || !loaded.Any(chat => chat.UnreadCount > 0 && !chat.IsMarkedUnread)) return;
-        var version = generation;
-        await follower.ReadNewestAsync(lifetime.Token);
-        if (version == generation && !disposed) _ = FillMissingPreviewsAsync(lifetime.Token);
-    }
-
-    // A list with no server written back to the protected store (SavedChatList), at most once a second however often it changes. A followed list's
-    // rows are saved by its follower, with where they stand in the server's feed.
-    //
-    // This is a cache of what was last seen, read at the next launch so the inbox has something to draw before any
-    // provider connects. It is not the source of anything, and nothing waits on it. Copying and sealing all
-    // three hundred-odd conversations after every realtime event costs a measured megabyte each time, so only the rows
-    // that changed are written, serialized off this thread, and a burst still writes once.
-    //
-    // Writing the newest state a moment later is exactly as correct as writing every intermediate one, because only
-    // the last of them was ever going to be read. A save already in flight is left to finish and the next state is
-    // written after it, so the copy on disk always ends up being the last one there was.
-    private static readonly TimeSpan SaveInterval = TimeSpan.FromSeconds(1);
-    private DateTimeOffset lastSave = DateTimeOffset.MinValue;
-    // Set before the write is started, not after. A write with nothing to wait for finishes synchronously, and
-    // assigning the task afterwards would overwrite the "finished" the write itself had already recorded — leaving it
-    // permanently in flight and every later save skipped for good.
-    private bool saving;
-    // Something changed while a save was already on its way. Noting it rather than dropping it is what makes the
-    // last state the one that lands: a save captures the list at the moment it runs, so one already in flight knows
-    // nothing about a change made after it started, and without this the final change would simply never be written.
-    private bool saveWanted;
-    private void SaveLoadedSoon()
-    {
-        if (savedList is null) return;
-        if (saving) { saveWanted = true; return; }
-        saving = true;
-        var wait = lastSave + SaveInterval - DateTimeOffset.UtcNow;
-        _ = WriteAfterAsync(wait > TimeSpan.Zero ? wait : TimeSpan.Zero);
-    }
-    private async Task WriteAfterAsync(TimeSpan wait)
-    {
-        try
-        {
-            if (wait > TimeSpan.Zero) await Task.Delay(wait, lifetime.Token);
-            await SaveLoadedAsync();
-        }
-        catch (OperationCanceledException) { }
-        finally { lastSave = DateTimeOffset.UtcNow; saving = false; }
-        // Whatever arrived while that was running gets its own turn, which ends as soon as changes do.
-        if (!saveWanted || lifetime.IsCancellationRequested) return;
-        saveWanted = false;
-        SaveLoadedSoon();
-    }
-
-    private async Task SaveLoadedAsync()
-    {
-        if (state is null || savedList is null) return;
-        var snapshot = loaded.ToArray();
-        try { var profile = await state.ProfileAsync(); if (profile is not null) await savedList.SaveAsync(profile, snapshot); }
-        catch { }
-    }
-    public void Clear()
-    {
-        generation++;
-        newChatDraft = null; promotion = null; heldUnreadChatId = null; heldDraftChatId = null;
-        typingTexts.Clear();
-        previewAttempts.Clear();
-        previewFallbacks.Clear();
-        localReads.Clear();
-        request?.Cancel(); IsBusy = false; IsListLoading = false;
-        chatLoadingCounts.Clear();
-        chatLoadingShown.Clear();
-        pinnedOrder.Clear(); pinnedOrderProfile = null;
-        loaded.Clear(); cursors.Clear(); Chats.Clear(); cursor = null; HasMore = false;
-        UpdatePinned([], null);
-        UpdateUnread([], null);
-        Advisory("Connect to load conversations.");
-    }
-    // A snooze is a local moment rather than a setting, so it has its own applier. Null ends it.
-    public void ApplySnooze(string chatId, DateTimeOffset? until)
-    {
-        var changed = false;
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            var chat = loaded[i];
-            if (chat.Id != chatId && !chat.MemberChatIds.Contains(chatId)) continue;
-            loaded[i] = chat with { SnoozedUntil = until }; changed = true;
-        }
-        if (changed) Rebuild();
-    }
-    // A mute set from this PC, with the moment a timed one ends (null: until turned off). Unmuting clears the moment.
-    public void ApplyMute(string chatId, bool muted, DateTimeOffset? until)
-    {
-        var changed = false;
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            if (loaded[i].Id != chatId) continue;
-            loaded[i] = loaded[i] with { IsMuted = muted, MutedUntil = muted ? until : null }; changed = true;
-        }
-        if (changed) Rebuild();
-    }
-
-    // The latest moment ExpireMutes was told had come. A rebuild reads the clock itself too; this is for a caller whose
-    // moment runs ahead of it (the timer fires on time, the offline checks pass a moment of their own).
-    private DateTimeOffset mutesSettledThrough = DateTimeOffset.MinValue;
-    private DateTimeOffset MuteNow() { var now = DateTimeOffset.UtcNow; return now > mutesSettledThrough ? now : mutesSettledThrough; }
-    // A timed mute whose moment has come is no mute, whether it was read before its moment (the saved list, a row read
-    // an hour ago) or belongs to a merged conversation, whose moment is carried onto its row here.
-    private ChatSummary[] SettleMutes(ChatSummary[] presented)
-    {
-        var now = MuteNow();
-        lapsedGroupMutes.Clear();
-        for (var i = 0; i < presented.Length; i++)
-        {
-            var chat = presented[i];
-            var merged = MergedConversations.IsMerged(chat.Id) && merges is not null;
-            var until = merged ? merges!.MutedUntil(chat.Id) : chat.MutedUntil;
-            if (until is { } end && end <= now)
-            {
-                presented[i] = chat with { IsMuted = false, MutedUntil = null };
-                if (merged) lapsedGroupMutes.Add(chat.Id);
-            }
-            else if (!chat.IsMuted) { if (chat.MutedUntil is not null) presented[i] = chat with { MutedUntil = null }; }
-            else if (chat.MutedUntil != until) presented[i] = chat with { MutedUntil = until };
-        }
-        return presented;
-    }
-
-    // Merged conversations the last rebuild showed unmuted because their timed mute had ended while their saved group
-    // still says muted.
-    private readonly List<string> lapsedGroupMutes = [];
-    /// <summary>
-    /// Raised after a rebuild that showed merged conversations unmuted because their timed mute had ended while their saved
-    /// group still says muted: at the moment itself, or at the first rebuild after a restart when it ended while the app was
-    /// closed. The row reads the end, but the chat console, its typing line and repeat reminders read the group's own Muted,
-    /// so the handler settles the group (<see cref="MergedConversations.SetAsync"/> clears an ended mute). Raised again at
-    /// each rebuild until the group is settled.
-    /// </summary>
-    public event EventHandler<IReadOnlyList<string>>? MergedMutesLapsed;
-    /// <summary>The nearest moment a timed mute on a loaded conversation ends; null when none is waiting to.</summary>
-    public DateTimeOffset? NextMuteExpiry { get; private set; }
-    private void UpdateMuteExpiry(ChatSummary[] presented)
-    {
-        DateTimeOffset? next = null;
-        foreach (var chat in presented)
-            if (chat is { IsMuted: true, MutedUntil: { } until } && (next is null || until < next)) next = until;
-        if (next == NextMuteExpiry) return;
-        NextMuteExpiry = next;
-        OnPropertyChanged(nameof(NextMuteExpiry));
-    }
-
-    /// <summary>
-    /// Shows every timed mute whose moment has come as unmuted, which also counts its unread conversation again, and
-    /// returns how many there were. The ids of single conversations among them are added to <paramref name="expired"/>,
-    /// for their saved mute to be cleared; merged ones are reported by <see cref="MergedMutesLapsed"/> from the rebuild.
-    /// </summary>
-    public int ExpireMutes(DateTimeOffset now, ICollection<string>? expired = null)
-    {
-        if (now > mutesSettledThrough) mutesSettledThrough = now;
-        var count = 0;
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            if (loaded[i] is not { IsMuted: true, MutedUntil: { } until } chat || until > now) continue;
-            loaded[i] = chat with { IsMuted = false, MutedUntil = null };
-            if (!MergedConversations.IsMerged(chat.Id)) expired?.Add(chat.Id);
-            count++;
-        }
-        // A merged conversation's moment lives in its group; its row was presented muted at the last rebuild.
-        foreach (var chat in lastPresented)
-            if (MergedConversations.IsMerged(chat.Id) && chat is { IsMuted: true, MutedUntil: { } end } && end <= now) count++;
-        if (count > 0 || NextMuteExpiry <= now) Rebuild();
-        return count;
-    }
-
-    public void ApplyLocalSetting(string chatId, ChatSetting setting, bool value)
-    {
-        for (var i = 0; i < loaded.Count; i++)
-        {
-            var chat = loaded[i];
-            if (chat.Id != chatId) continue;
-            // Muted from here without a moment is muted until turned off, and unmuted is no mute at all: either way no end.
-            loaded[i] = setting switch { ChatSetting.Pinned => chat with { IsPinned = value }, ChatSetting.Muted => chat with { IsMuted = value, MutedUntil = null }, ChatSetting.Archived => chat with { IsArchived = value },
-                ChatSetting.MarkedUnread => chat with { IsMarkedUnread = value }, ChatSetting.Spam => chat with { IsSpam = value }, _ => chat };
-        }
-        if (setting == ChatSetting.Pinned)
-        {
-            pinnedOrder.Remove(chatId);
-            if (value) pinnedOrder.Insert(0, chatId);
-            _ = SavePinnedOrderAsync();
-        }
-        Rebuild();
-    }
-    public void RemoveChat(string chatId)
-    {
-        HoldRemoval(chatId);
-        if (loaded.RemoveAll(c => c.Id == chatId) == 0) return;
-        Rebuild();
-        _ = SaveLoadedAsync();
-    }
-    // A deferred write that has not happened yet is not worth keeping the app open for: the cache is a
-    // convenience for the next launch and the state it would have written is a second old at most.
-    // Marked disposed first, so a late BatchRebuild never asks the disposed lifetime for its token.
     public void Dispose()
     {
-        disposed = true; generation++; lifetime.Cancel(); request?.Dispose(); lifetime.Dispose();
-        if (draftsHooked && drafts is not null) drafts.Changed -= DraftChanged;
+        disposed = true; lifetime.Cancel(); lifetime.Dispose();
+        Inbox.Published -= Reconcile; Inbox.RowChanged -= RowChanged; Inbox.RowWorkChanged -= RowWorkChanged;
+        Inbox.Notice -= Noticed; Inbox.NewMessages -= NewMessagesArrived; Inbox.PropertyChanged -= InboxChanged;
+        if (drafts is not null) drafts.Changed -= DraftChanged;
         if (followed is not null) { followed.ActiveChatChanged -= FollowedChanged; followed = null; drafts?.Holding(openHold, null); }
+        // The window's list and the inbox it shows end together.
+        Inbox.Dispose();
     }
 
     // ---- The row's second line: "Draft: …" and "typing…" ----
     //
-    // Both are set on the row by the rebuild, before a new row is first added, and changed one row at a time between
-    // rebuilds. Neither is ever put on a ChatSummary, so the saved list cache holds no draft text.
+    // Both are set on the row by the reconcile, before a new row is first added, and changed one row at a time between
+    // publishes. Neither is ever put on a ChatSummary, so the saved list cache holds no draft text.
 
-    private bool draftsHooked;
     // The conversation open in the Drafts view, kept listed while it is open (as heldUnreadChatId is in Unread), so
     // sending the draft does not pull the row out from under the reader.
     private string? heldDraftChatId;
-
-    // Reads the saved drafts; returns how long that took, or null when nothing was read (already read, or it failed).
-    private async Task<long?> LoadDraftsAsync(string profile)
-    {
-        if (drafts is null || state is null || drafts.Profile == profile) return null;
-        HookDrafts();
-        var started = System.Diagnostics.Stopwatch.GetTimestamp();
-        try
-        {
-            await drafts.LoadAsync(state, profile);
-            return (long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        }
-        catch (Exception failure)
-        {
-            // Rows show their previews as before; the next load reads the drafts again.
-            Allocated?.Invoke(this, $"drafts load failed error={failure.GetType().Name} ms={(long)System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds}");
-            return null;
-        }
-    }
-
-    // Drafts saved before Messenger's were filed by account go to the account whose conversations these are (DraftOwners). A
-    // failure leaves them where they are, hidden, and is tried again with the next load.
-    private async Task ClaimUnownedDraftsAsync()
-    {
-        if (drafts is null || state is null) return;
-        try
-        {
-            if (await state.ProfileAsync() is not { } profile) return;
-            if (await drafts.ClaimUnownedAsync(state, profile, loaded.Select(chat => chat.Id).ToArray())) Rebuild();
-        }
-        catch (Exception failure) { Allocated?.Invoke(this, $"drafts migrate failed error={failure.GetType().Name}"); }
-    }
-
-    // Said once the rows are on screen, counting this profile's conversations with a draft among those loaded. The stored
-    // rows cannot say which profile they belong to (their keys are keyed hashes), so counting them would include every
-    // profile that ever saved a draft on this PC.
-    private void ReportDrafts(long ms)
-    {
-        var rows = 0;
-        if (drafts is not null && drafts.HasAny) foreach (var chat in loaded) if (drafts.For(chat.Id) is not null) rows++;
-        Allocated?.Invoke(this, $"drafts loaded rows={rows} ms={ms}");
-    }
-
-    private void HookDrafts()
-    {
-        if (draftsHooked || drafts is null) return;
-        draftsHooked = true;
-        drafts.Changed += DraftChanged;
-    }
 
     // What a row's draft line shows: nothing for a conversation open in any composer, whose text belongs to whoever is
     // writing it; a merged row shows a member's draft, and nothing while any member (or the row itself) is open.
@@ -1189,6 +407,8 @@ public sealed partial class ChatListViewModel(IChatReader reader, PrivateState? 
     private bool HasDraft(ChatSummary chat) =>
         drafts is not null && (drafts.For(chat.Id) is not null || chat.MemberChatIds.Any(member => drafts.For(member) is not null));
 
+    // The interface thread this list was made on, which a draft change made elsewhere comes back to.
+    private readonly SynchronizationContext? home = SynchronizationContext.Current;
     // A draft saved, sent, cleared, or a conversation opened or left in a composer. Only the rows it names change, and each
     // only if its line does; the Drafts view is recomputed, since whether a row is listed there can change too.
     private void DraftChanged(object? sender, string chatId)

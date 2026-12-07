@@ -28,14 +28,14 @@ public sealed partial class MainWindow
 
     private void InitializeChatMenu()
     {
-        void MergesChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.RebuildMerged(); });
+        void MergesChanged(object? sender, EventArgs args) => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.Inbox.Publish(); });
         var merges = Merges;
         merges.Changed += MergesChanged;
         void CallsSettled(object? sender, IReadOnlyList<ChatSummary> calls) => DispatcherQueue.TryEnqueue(() => { if (!closed) _ = TellSettledCallsAsync(calls); });
         merges.CallRecordsSettled += CallsSettled;
-        // A read its service took and then did not keep: shown unread again once the grace ended (ChatListViewModel.ReadTrustGrace).
+        // A read its service took and then did not keep: shown unread again once the grace ended (InboxState.ReadTrustGrace).
         // The service's word only, never which conversation.
-        Chats.ReadNotKept += (_, chatId) => Services.AppLog.Write($"read not kept service={chatId[..Math.Max(0, chatId.IndexOf(':'))]}");
+        Chats.Inbox.ReadNotKept += (_, chatId) => Services.AppLog.Write($"read not kept service={chatId[..Math.Max(0, chatId.IndexOf(':'))]}");
         // The instance subscribed to: at a Windows restart the app's services end before this window's Closed runs.
         Closed += (_, _) => { merges.Changed -= MergesChanged; merges.CallRecordsSettled -= CallsSettled; };
         Chats.PropertyChanged += (_, e) =>
@@ -497,11 +497,11 @@ public sealed partial class MainWindow
 
     // Snoozed from the notification itself rather than this menu, so the row is told what the file now says.
     private void Snooze_FromNotification(object? sender, ChatSnooze snooze)
-        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.ApplySnooze(snooze.ChatId, snooze.Until); });
+        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.Inbox.ApplySnooze(snooze.ChatId, snooze.Until); });
 
     // The reminder loop has delivered a snooze and cleared it, on its own thread.
     private void Snooze_Expired(object? sender, string chatId)
-        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.ApplySnooze(chatId, null); });
+        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.Inbox.ApplySnooze(chatId, null); });
 
     // Pin, mute, marked unread, remind me later and an archive kept here, by ConversationPreferences' rules over this window's list. Given up
     // once the window has closed.
@@ -509,7 +509,7 @@ public sealed partial class MainWindow
     {
         get
         {
-            return new(App.Ports.LocalChatPreferences, App.Ports.ChatSnoozes, Merges, Chats, accessTokens, Services.AppLog.Write, () => !closed);
+            return new(App.Ports.LocalChatPreferences, App.Ports.ChatSnoozes, Merges, Chats.Inbox, accessTokens, Services.AppLog.Write, () => !closed);
         }
     }
 
@@ -552,17 +552,17 @@ public sealed partial class MainWindow
             if (line.StartsWith("instagram ", StringComparison.Ordinal)) Services.Instagram.InstagramLog.Write(line);
             else Services.AppLog.Write(line);
         }
-        public void Show(string chatId, ChatSetting setting, bool value) => window.Chats.ApplyLocalSetting(chatId, setting, value);
+        public void Show(string chatId, ChatSetting setting, bool value) => window.Chats.Inbox.ApplyLocalSetting(chatId, setting, value);
 
         public async Task SetMergedArchivedAsync(string mergedId, bool archived)
         {
             await window.Merges.SetAsync(mergedId, group => group with { Archived = archived });
-            window.Chats.RebuildMerged();
+            window.Chats.Inbox.Publish();
         }
 
         public async Task DeletedAsync(ChatSummary chat)
         {
-            window.Chats.RemoveChat(chat.Id);
+            window.Chats.Inbox.RemoveChat(chat.Id);
             window.Recent.Forget(chat.Id);
             window.TransferLabels(() => window.Labels.Forget(chat.Id), "forget");
             // A deleted conversation's own window has nothing left to show.

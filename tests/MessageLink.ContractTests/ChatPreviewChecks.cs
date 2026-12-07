@@ -1,5 +1,6 @@
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 
 internal static class ChatPreviewChecks
@@ -11,7 +12,7 @@ internal static class ChatPreviewChecks
         await CheckQuietRefreshAsync();
         await CheckBatchFillAsync();
         await CheckUnchangedCatchUpFillsMissingPreviewAndRefillsCapAsync();
-        var reader = new Reader(); using var model = new ChatListViewModel(reader, follower: new NamedRows());
+        var reader = new Reader(); using var model = new ChatListViewModel(new InboxState(reader, follower: new NamedRows()));
         var order=new System.Collections.ObjectModel.ObservableCollection<string>(["a","b","c","d"]);
         var moves=0; order.CollectionChanged+=(_,e)=> { Check(e.Action==System.Collections.Specialized.NotifyCollectionChangedAction.Move); moves++; };
         Check(MessageLink.Presentation.Services.CollectionReordering.TrySingleMove(order,["b","c","d","a"]) && moves==1);
@@ -34,25 +35,25 @@ internal static class ChatPreviewChecks
         await model.RefreshCommand.ExecuteAsync(null);
         Check(model.Chats.Single().Line.Words == "visible message" && reader.HistoryReads == 1);
         var time = reader.Chat.LastActivity;
-        var pendingRead = model.ApplyPendingRead("c", time);
+        var pendingRead = model.Inbox.ApplyPendingRead("c", time);
         Check(pendingRead != 0 && !model.Chats.Single().HasUnread);
-        model.CancelPendingRead("c", time, pendingRead);
+        model.Inbox.CancelPendingRead("c", time, pendingRead);
         Check(model.Chats.Single().HasUnread);
-        pendingRead = model.ApplyPendingRead("c", time);
-        model.ApplyAcknowledgedRead("c", time, pendingRead);
+        pendingRead = model.Inbox.ApplyPendingRead("c", time);
+        model.Inbox.ApplyAcknowledgedRead("c", time, pendingRead);
         Check(!model.Chats.Single().HasUnread);
         reader.Chat = reader.Chat with { LastActivity = time!.Value.AddSeconds(1), UnreadCount = 1 };
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        model.ApplyAcknowledgedRead("c", time);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        model.Inbox.ApplyAcknowledgedRead("c", time);
         Check(model.Chats.Single().HasUnread);
         reader.Chat = reader.Chat with { LastActivity = time.Value.AddSeconds(2), UnreadCount = 1,
             Preview = Reader.Message("mine", false) with { IsOutgoing = true, Timestamp = time.Value.AddSeconds(2) } };
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        Check(!model.Chats.Single().HasUnread && model.UnreadChatCount == 0 && model.Chats.Single().Line.Words == "You: visible message");
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        Check(!model.Chats.Single().HasUnread && model.Inbox.UnreadChatCount == 0 && model.Chats.Single().Line.Words == "You: visible message");
         reader.Chat = reader.Chat with { LastActivity = time.Value.AddSeconds(3), UnreadCount = 1,
             Preview = Reader.Message("incoming", false) with { Timestamp = time.Value.AddSeconds(3) } };
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
-        Check(model.Chats.Single().HasUnread && model.UnreadChatCount == 1);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        Check(model.Chats.Single().HasUnread && model.Inbox.UnreadChatCount == 1);
         var draft = model.BeginNewChat();
         Check(draft.IsDraft && draft.AvatarChatId is null && model.Chats.First() == draft);
         await model.RefreshCommand.ExecuteAsync(null);
@@ -66,13 +67,13 @@ internal static class ChatPreviewChecks
         // Which rows a change reaches is the follower's to say (the server's rows, ProtocolListFollowChecks); the list keeps its row object and
         // announces only a genuinely new message.
         reader.Chat = reader.Chat with { UnreadCount = 0 };
-        await model.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:c", ["google-direct:m"], false)], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:c", ["google-direct:m"], false)], false, default);
         Check(ReferenceEquals(row, model.Chats.Single()) && arrivals == 0 && !model.Chats.Single().HasUnread);
-        await model.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:c", ["google-direct:new"], true)], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.MessageChanged, "google-direct:c", ["google-direct:new"], true)], false, default);
         Check(arrivals == 1);
 
         var pendingReader = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
-        using var pendingModel = new ChatListViewModel(pendingReader) { ProgressDelay = TimeSpan.Zero };
+        using var pendingModel = new ChatListViewModel(new InboxState(pendingReader)) { ProgressDelay = TimeSpan.Zero };
         await pendingModel.RefreshCommand.ExecuteAsync(null);
         var pendingRow = pendingModel.Chats.Single();
         Check(!pendingModel.IsListLoading && pendingRow.IsLoading && pendingModel.StatusIsAdvisory);
@@ -85,11 +86,11 @@ internal static class ChatPreviewChecks
         // A row whose work finishes quickly never swirls: a changed row is read from what the follower holds, and announcing that makes a
         // conversation look permanently busy.
         var briefReader = new Reader();
-        using var briefModel = new ChatListViewModel(briefReader, follower: new NamedRows()) { ProgressDelay = TimeSpan.FromSeconds(5) };
+        using var briefModel = new ChatListViewModel(new InboxState(briefReader, follower: new NamedRows())) { ProgressDelay = TimeSpan.FromSeconds(5) };
         await briefModel.RefreshCommand.ExecuteAsync(null);
         var swirled = false;
         briefModel.Chats.Single().PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ChatItemViewModel.IsLoading)) swirled = true; };
-        await briefModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
+        await briefModel.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
         Check(!swirled && !briefModel.Chats.Single().IsLoading);
 
         // And the work itself happens once. This conversation's provider sends no snippet — its preview is
@@ -97,33 +98,33 @@ internal static class ChatPreviewChecks
         // afterwards without a newer message in it must not fetch that history again: a receipt arriving against a
         // photo somebody sent is not new text for the row to show.
         var settledReader = new Reader();
-        using var settledModel = new ChatListViewModel(settledReader, follower: new NamedRows()) { ProgressDelay = TimeSpan.Zero };
+        using var settledModel = new ChatListViewModel(new InboxState(settledReader, follower: new NamedRows())) { ProgressDelay = TimeSpan.Zero };
         await settledModel.RefreshCommand.ExecuteAsync(null);
         Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Line.Words == "visible message");
         for (var repeat = 0; repeat < 3; repeat++)
-            await settledModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
+            await settledModel.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
         // One page read, and the row still says what that page said even though the summary that replaced it did not.
         Check(settledReader.HistoryReads == 1 && settledModel.Chats.Single().Line.Words == "visible message");
         // A message that genuinely arrives moves the conversation's activity, and that is what asks again.
         settledReader.Chat = settledReader.Chat with { LastActivity = settledReader.Chat.LastActivity!.Value.AddMinutes(1) };
-        await settledModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
+        await settledModel.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c")], false, default);
         Check(settledReader.HistoryReads == 2);
 
         // A batch of realtime events rebuilds the list on the interface thread once, not once per conversation in it.
         // What the conversations say must still be right the moment the batch is applied.
         var batchReader = new BatchReader();
-        using var batchModel = new ChatListViewModel(batchReader, follower: new NamedRows());
+        using var batchModel = new ChatListViewModel(new InboxState(batchReader, follower: new NamedRows()));
         await batchModel.RefreshCommand.ExecuteAsync(null);
         Check(batchModel.Chats.Count == 6);
         // No changes -> 0 rebuilds.
         MessageLink.Presentation.Services.UiActivity.Take();
-        await batchModel.ApplyEventsAsync([], false, default);
+        await batchModel.Inbox.ApplyEventsAsync([], false, default);
         Check(MessageLink.Presentation.Services.UiActivity.Take().Rebuilds == 0);
         // Wait past the 300 ms RedrawFlush window so a synchronous BatchRebuild inside the loop would have double-rebuilt.
         await Task.Delay(350);
         foreach (var id in BatchReader.Ids) batchReader.Titles[id] = $"Renamed {id}";
         MessageLink.Presentation.Services.UiActivity.Take();
-        await batchModel.ApplyEventsAsync([.. BatchReader.Ids.Select(id => new RealtimeEvent(RealtimeKind.ChatChanged, id))], false, default);
+        await batchModel.Inbox.ApplyEventsAsync([.. BatchReader.Ids.Select(id => new RealtimeEvent(RealtimeKind.ChatChanged, id))], false, default);
         var applied = MessageLink.Presentation.Services.UiActivity.Take();
         Check(applied.Rebuilds == 1 && batchReader.ChatReads == BatchReader.Ids.Length);
         Check(batchModel.Chats.All(c => c.Title == $"Renamed {c.Chat.Id}"));
@@ -134,7 +135,7 @@ internal static class ChatPreviewChecks
         unreadReader.Chat = unreadReader.Chat with { Id = "google-direct:m", UnreadCount = 1,
             LastActivity = time.Value, Preview = Reader.Message("incoming", false) with { Timestamp = time.Value } };
         var unreadRows = new NamedRows();
-        using var unreadModel = new ChatListViewModel(unreadReader, follower: unreadRows);
+        using var unreadModel = new ChatListViewModel(new InboxState(unreadReader, follower: unreadRows));
         await unreadModel.RefreshCommand.ExecuteAsync(null);
         Check(unreadModel.Chats.Single().HasUnread);
         // Read on the phone. Nothing arrives; the answer only exists if somebody asks for it, and the asking is the server's newest page of the
@@ -145,22 +146,22 @@ internal static class ChatPreviewChecks
         // that usually finds nothing.
         var announced = false;
         unreadModel.PropertyChanged += (_, args) => { if (args.PropertyName == nameof(unreadModel.IsListLoading) && unreadModel.IsListLoading) announced = true; };
-        await unreadModel.ReconcileUnreadAsync();
+        await unreadModel.Inbox.ReconcileUnreadAsync();
         Check(unreadRows.Newest == 1 && !announced);
         unreadRows.Announce("google-direct:m");
-        Check(await unreadModel.TakeRowsAsync(default) && !unreadModel.Chats.Single().HasUnread);
+        Check(await unreadModel.Inbox.TakeRowsAsync(default) && !unreadModel.Chats.Single().HasUnread);
         // A refresh somebody asked for still says so.
         await unreadModel.RefreshChosenAsync();
         Check(announced);
         // Nothing is unread now, so there is nothing to ask about and coming back to the window costs nothing.
-        await unreadModel.ReconcileUnreadAsync();
+        await unreadModel.Inbox.ReconcileUnreadAsync();
         Check(unreadRows.Newest == 1);
         // A conversation this person marked unread here is their own mark, and no answer from the provider is them
         // changing their mind about it — so it is never asked about and never cleared.
         unreadReader.Chat = unreadReader.Chat with { IsMarkedUnread = true };
-        await unreadModel.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "google-direct:m")], false, default);
+        await unreadModel.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "google-direct:m")], false, default);
         Check(unreadModel.Chats.Single().HasUnread);
-        await unreadModel.ReconcileUnreadAsync();
+        await unreadModel.Inbox.ReconcileUnreadAsync();
         Check(unreadRows.Newest == 1 && unreadModel.Chats.Single().HasUnread);
         Console.WriteLine("PASS Unread rows are reconciled on demand because Google never says a conversation was read elsewhere");
         Console.WriteLine("PASS Hidden chat previews use visible history, survive refresh and preserve newer unread activity after a read acknowledgement");
@@ -191,18 +192,18 @@ internal static class ChatPreviewChecks
     // returns it, and only then reports it removed. The reader here keeps returning it throughout, as the phone does.
     private static async Task CheckDeletedEchoAsync()
     {
-        var reader = new Reader(); using var model = new ChatListViewModel(reader, follower: new NamedRows());
+        var reader = new Reader(); using var model = new ChatListViewModel(new InboxState(reader, follower: new NamedRows()));
         await model.RefreshCommand.ExecuteAsync(null);
         Check(model.Chats.Single().Chat.Id == "c");
-        model.RemoveChat("c");
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        model.Inbox.RemoveChat("c");
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
         Check(model.Chats.Count == 0);
         await model.RefreshCommand.ExecuteAsync(null);
         Check(model.Chats.Count == 0);
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatDeleted, "c", ["c"])], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatDeleted, "c", ["c"])], false, default);
         Check(model.Chats.Count == 0);
         // Once the provider has reported the removal, what it says next is its real answer again.
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
         Check(model.Chats.Single().Chat.Id == "c");
         Console.WriteLine("PASS A deleted conversation stays gone through the provider's stale echo until it reports the removal");
     }
@@ -211,18 +212,18 @@ internal static class ChatPreviewChecks
     // A fresh list with the same activity must keep that line rather than blank it and fill it again.
     private static async Task CheckKnownPreviewKeptAsync()
     {
-        var reader = new Reader(); using var model = new ChatListViewModel(reader, follower: new NamedRows());
+        var reader = new Reader(); using var model = new ChatListViewModel(new InboxState(reader, follower: new NamedRows()));
         await model.RefreshCommand.ExecuteAsync(null);
         Check(model.Chats.Single().Line.Words == "visible message" && reader.HistoryReads == 1);
         var row = model.Chats.Single();
         var blanked = false;
         row.PropertyChanged += (_, e) => { if (e.PropertyName is nameof(ChatItemViewModel.Line) or "" or null && row.Line.Words.Length == 0) blanked = true; };
         await model.RefreshCommand.ExecuteAsync(null);
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
         Check(!blanked && row.Line.Words == "visible message" && reader.HistoryReads == 1);
         // New activity is a new answer: the line is read again for it.
         reader.Chat = reader.Chat with { LastActivity = reader.Chat.LastActivity!.Value.AddSeconds(5) };
-        await model.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
+        await model.Inbox.ApplyEventsAsync([new(RealtimeKind.ChatChanged, "c", ["c"])], false, default);
         await Until(() => reader.HistoryReads == 2, "the line read again");
         Check(reader.HistoryReads == 2);
         Console.WriteLine("PASS A filled preview line survives a fresh list with unchanged activity and is re-read after new activity");
@@ -232,7 +233,7 @@ internal static class ChatPreviewChecks
     // user chose, or one with nothing to show yet, still shows the bar.
     private static async Task CheckQuietRefreshAsync()
     {
-        var reader = new Reader(); using var model = new ChatListViewModel(reader);
+        var reader = new Reader(); using var model = new ChatListViewModel(new InboxState(reader));
         var announced = false;
         model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ChatListViewModel.IsListLoading) && model.IsListLoading) announced = true; };
         await model.RefreshCommand.ExecuteAsync(null);
@@ -249,7 +250,7 @@ internal static class ChatPreviewChecks
     // row objects and changes row by row.
     private static async Task CheckBatchFillAsync()
     {
-        var reader = new BatchReader(); using var model = new ChatListViewModel(reader);
+        var reader = new BatchReader(); using var model = new ChatListViewModel(new InboxState(reader));
         var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
         model.Chats.CollectionChanged += (_, e) => changes.Add(e.Action);
         await model.RefreshCommand.ExecuteAsync(null);
@@ -269,7 +270,7 @@ internal static class ChatPreviewChecks
         var reader = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         reader.HistoryPending.SetException(new InvalidOperationException("transient read failure"));
         var quiet = new QuietCatchUpFollower(1);
-        using var model = new ChatListViewModel(reader, follower: quiet);
+        using var model = new ChatListViewModel(new InboxState(reader, follower: quiet));
         // First load populates from follower, catch-up sees no changes, initial fill fails.
         await model.RefreshCommand.ExecuteAsync(null);
         await Until(() => reader.HistoryReads == 1, "initial fill attempted");
@@ -283,12 +284,12 @@ internal static class ChatPreviewChecks
         // Returning to the window (ReconcileUnreadAsync -> ReadNewestAsync with unchanged rows) also retries a failed fill.
         var reconReader = new Reader { HistoryPending = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         reconReader.HistoryPending.SetException(new InvalidOperationException("transient read failure"));
-        using var reconModel = new ChatListViewModel(reconReader, follower: new QuietCatchUpFollower(1));
+        using var reconModel = new ChatListViewModel(new InboxState(reconReader, follower: new QuietCatchUpFollower(1)));
         await reconModel.RefreshCommand.ExecuteAsync(null);
         await Until(() => reconReader.HistoryReads == 1, "initial fill attempted before reconcile");
         Check(reconModel.Chats.Single().Line.Words == "");
         reconReader.HistoryPending = null;
-        await reconModel.ReconcileUnreadAsync();
+        await reconModel.Inbox.ReconcileUnreadAsync();
         await Until(() => reconModel.Chats.Single().Line.Words == "visible message", "missing preview retried on reconcile");
         Check(reconReader.HistoryReads == 2);
 
@@ -296,27 +297,27 @@ internal static class ChatPreviewChecks
         // while an unchanged Refresh refills the capped inbox back to 2,000.
         var capReader = new LargeFollowerReader(2005);
         var capFollower = new QuietCatchUpFollower(2005);
-        using var capModel = new ChatListViewModel(capReader, follower: capFollower);
+        using var capModel = new ChatListViewModel(new InboxState(capReader, follower: capFollower));
         await capModel.RefreshCommand.ExecuteAsync(null);
-        Check(capModel.AllLoadedChats.Count == 2000);
+        Check(capModel.Inbox.AllLoadedChats.Count == 2000);
         var older = await capReader.GetChatAsync("c2004");
         var (revealed, _) = capModel.RevealChat(older);
-        Check(revealed is not null && capModel.AllLoadedChats.Count == 2001);
+        Check(revealed is not null && capModel.Inbox.AllLoadedChats.Count == 2001);
         // Deleting two other rows via live events drops loaded to 1,999 without dropping the revealed older chat.
-        var drop1 = capModel.AllLoadedChats[0].Id;
-        var drop2 = capModel.AllLoadedChats[1].Id;
+        var drop1 = capModel.Inbox.AllLoadedChats[0].Id;
+        var drop2 = capModel.Inbox.AllLoadedChats[1].Id;
         capReader.Remove(drop1);
         capReader.Remove(drop2);
         capFollower.HeldCount = 2003;
         capFollower.NextRemoved = [drop1];
-        await capModel.ApplyEventsAsync([], false, default);
+        await capModel.Inbox.ApplyEventsAsync([], false, default);
         capFollower.NextRemoved = [drop2];
-        await capModel.ApplyEventsAsync([], false, default);
+        await capModel.Inbox.ApplyEventsAsync([], false, default);
         capFollower.NextRemoved = null;
-        Check(capModel.AllLoadedChats.Count == 1999 && capModel.AllLoadedChats.Any(c => c.Id == "c2004"));
+        Check(capModel.Inbox.AllLoadedChats.Count == 1999 && capModel.Inbox.AllLoadedChats.Any(c => c.Id == "c2004"));
         // An unchanged Refresh refills the 2,000-row inbox from the follower.
         await capModel.RefreshChosenAsync();
-        Check(capModel.AllLoadedChats.Count == 2000 && capModel.AllLoadedChats.All(c => c.Id != drop1 && c.Id != drop2));
+        Check(capModel.Inbox.AllLoadedChats.Count == 2000 && capModel.Inbox.AllLoadedChats.All(c => c.Id != drop1 && c.Id != drop2));
         Console.WriteLine("PASS Unchanged catch-up and reconcile retry missing previews, live deletions keep revealed chats, and Refresh refills a 2,000-row inbox");
     }
 

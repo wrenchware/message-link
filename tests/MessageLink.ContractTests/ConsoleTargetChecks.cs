@@ -265,13 +265,13 @@ internal static class ConsoleTargetChecks
         var patM = Chat("messenger:pat", "Messenger", "Pat", 14) with { UnreadCount = 3 };
         var patId = await f.Merges.MergeAsync("Pat", [patG, patM]);
         f.Reader.Chats = [lauren, quiet, locked, broken, patG, patM];
-        using var chats = new ChatListViewModel(f.Reader, f.State, f.Merges);
+        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
         await chats.RefreshCommand.ExecuteAsync(null);
-        var targets = new ConversationTargets(() => chats.AllLoadedChats, f.Merges);
+        var targets = new ConversationTargets(() => chats.Inbox.AllLoadedChats, f.Merges);
         var reads = new Reads { Unavailable = { locked.Id } };
-        var read = new ExplicitRead(reads, chats, f.Merges);
+        var read = new ExplicitRead(reads, chats.Inbox, f.Merges);
         ChatTarget Target(string id) => targets.Entries().Single(e => e.DisplayId == id);
-        var unreadBefore = chats.UnreadChatCount;
+        var unreadBefore = chats.Inbox.UnreadChatCount;
         Check(unreadBefore == 4);
 
         for (var n = 0; n < 500; n++)
@@ -285,29 +285,29 @@ internal static class ConsoleTargetChecks
         var newest = Said(lauren.Id, "lauren-newest", 1);
         Check(await read.MarkAsync(Target(lauren.Id), id => id == lauren.Id ? newest : null) == ReadOutcome.Complete);
         Check(reads.Marks.SequenceEqual([(lauren.Id, "lauren-newest")]));
-        Check(chats.UnreadChatCount == unreadBefore - 1);
+        Check(chats.Inbox.UnreadChatCount == unreadBefore - 1);
         Console.WriteLine("PASS Mark read makes exactly one call, through the newest incoming message, and the row reads read");
 
         reads.Marks.Clear(); reads.Asks = 0;
         Check(await read.MarkAsync(Target(quiet.Id), _ => null) == ReadOutcome.NothingUnread && reads.Asks == 0 && reads.Marks.Count == 0);
         Check(await read.MarkAsync(Target(locked.Id), _ => null) == ReadOutcome.Unavailable && reads.Asks == 1 && reads.Marks.Count == 0);
-        Check(chats.UnreadChatCount == unreadBefore - 1);
+        Check(chats.Inbox.UnreadChatCount == unreadBefore - 1);
         Console.WriteLine("PASS Nothing unread makes no call; a conversation the router cannot mark read is left alone");
 
         reads.Marks.Clear();
         Check(await read.MarkAsync(Target(patId), _ => null) == ReadOutcome.Complete);
         Check(reads.Marks.OrderBy(m => m.Chat, StringComparer.Ordinal).SequenceEqual([(patG.Id, patG.Preview!.Id), (patM.Id, patM.Preview!.Id)]));
-        Check(chats.UnreadChatCount == unreadBefore - 2);
+        Check(chats.Inbox.UnreadChatCount == unreadBefore - 2);
         Console.WriteLine("PASS A merged person is marked read once per member with an incoming message");
 
         reads.Marks.Clear();
         reads.Throw.Add(broken.Id);
         var during = -1;
-        reads.During = () => during = chats.UnreadChatCount;
+        reads.During = () => during = chats.Inbox.UnreadChatCount;
         Check(await read.MarkAsync(Target(broken.Id), _ => null) == ReadOutcome.Failed);
         Check(reads.Marks.Count(m => m.Chat == broken.Id) == 1);
         // Shown read while the marker was written, and unread again once it failed: the badge comes back.
-        Check(during == unreadBefore - 3 && chats.UnreadChatCount == unreadBefore - 2);
+        Check(during == unreadBefore - 3 && chats.Inbox.UnreadChatCount == unreadBefore - 2);
         Console.WriteLine("PASS A failed mark read is not retried, and the list's unread badge returns");
 
         // Many at once (/read all): each target as one MarkAsync, in order, counted by outcome; the failed one is not

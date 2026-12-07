@@ -7,34 +7,32 @@ public sealed partial class ChatListViewModel
 {
     private ChatItemViewModel? newChatDraft;
     private InboxViews.Promotion? promotion;
-    public void IncludeCreatedChat(ChatSummary chat)
+    // The promoted conversation is kept through the inbox's full reloads for as long as it is promoted.
+    private void SetPromotion(InboxViews.Promotion? next)
     {
-        if (MessageLink.Presentation.Services.MergedConversations.IsMerged(chat.Id)) { Rebuild(); return; }
-        var index = loaded.FindIndex(c => c.Id == chat.Id);
-        // Pin and mute are local preferences the backend summary doesn't carry.
-        if (index >= 0) loaded[index] = chat with { IsPinned = loaded[index].IsPinned, IsMuted = loaded[index].IsMuted };
-        else loaded.Add(chat);
-        // A newly created empty conversation may not yet appear in the phone's inbox response.
-        Rebuild();
+        promotion = next;
+        Inbox.KeepThroughReloads(next?.Id);
     }
     // A chat opened from New chat goes to the top of the inbox below pinned chats, even when it is old or archived,
     // until a different chat is opened. It then returns to its place by activity.
     public void PromoteChat(ChatSummary chat)
     {
-        promotion = new(merges?.DisplayId(chat.Id) ?? chat.Id);
-        IncludeCreatedChat(chat);
+        SetPromotion(new(merges?.DisplayId(chat.Id) ?? chat.Id));
+        Inbox.Include(chat);
     }
-    // Each rebuild reads the promoted row again (InboxViews.Promotion). The presented row is read because a merge's
+    // Each reconcile reads the promoted row again (InboxViews.Promotion). The presented row is read because a merge's
     // archive is its group's.
     private void SettlePromotion(IEnumerable<ChatSummary> presented)
     {
         if (promotion is null || presented.FirstOrDefault(c => c.Id == promotion.Id) is not { } row) return;
-        promotion = promotion.After(row.IsArchived, row.IsSpam);
+        var next = promotion.After(row.IsArchived, row.IsSpam);
+        if (next is null) SetPromotion(null);
+        else promotion = next;
     }
     public void ReleasePromotion(string? activeChatId)
     {
         if (promotion is null || activeChatId is null || activeChatId == promotion.Id) return;
-        promotion = null;
+        SetPromotion(null);
         Rebuild();
     }
     private string? heldUnreadChatId;
@@ -50,17 +48,6 @@ public sealed partial class ChatListViewModel
         if (hold == heldUnreadChatId) return;
         heldUnreadChatId = hold;
         Rebuild();
-    }
-    // A promoted chat can be missing from the phone's first inbox page (an empty new chat, an old thread);
-    // keep it through a full reload so it doesn't vanish and reappear.
-    private void ReplaceLoaded(IEnumerable<ChatSummary> chats)
-    {
-        var promoted = loaded.FirstOrDefault(c => c.Id == promotion?.Id);
-        var known = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
-        foreach (var chat in loaded) known.TryAdd(chat.Id, chat);
-        loaded.Clear();
-        loaded.AddRange(WithoutHeldRemovals(chats).Select(chat => KeepKnownPreview(chat, known.GetValueOrDefault(chat.Id))));
-        if (promoted is not null && !loaded.Any(c => c.Id == promoted.Id)) loaded.Add(promoted);
     }
     public ChatItemViewModel BeginNewChat()
     {

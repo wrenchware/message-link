@@ -2,7 +2,6 @@ using System.Diagnostics;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
-using MessageLink.Presentation.ViewModels;
 using MessageLink.Protocol;
 
 namespace MessageLink.Client;
@@ -32,7 +31,7 @@ namespace MessageLink.Client;
 /// </remarks>
 internal sealed class SharedListChanges : IDisposable
 {
-    private sealed record Target(IUiDispatcher Ui, ChatListViewModel List, Action<IReadOnlyList<ReappliedChat>>? Shown, Action<string>? Told);
+    private sealed record Target(IUiDispatcher Ui, InboxState List, Action<IReadOnlyList<ReappliedChat>>? Shown, Action<string>? Told);
 
     /// <summary>
     /// What the window says when another device's merges or labels left out a change made here: the conversation is in
@@ -86,10 +85,10 @@ internal sealed class SharedListChanges : IDisposable
     /// then, and after <see cref="Detach"/>, changes are let go: the list reads every row with its settings as they are
     /// when it loads. <paramref name="told"/> says <see cref="ChangedElsewhereNotice"/>, on the same thread.
     /// </summary>
-    public void Attach(IUiDispatcher ui, ChatListViewModel list, Action<IReadOnlyList<ReappliedChat>>? shown = null, Action<string>? told = null) =>
+    public void Attach(IUiDispatcher ui, InboxState list, Action<IReadOnlyList<ReappliedChat>>? shown = null, Action<string>? told = null) =>
         target = new(ui, list, shown, told);
 
-    public void Detach(ChatListViewModel list)
+    public void Detach(InboxState list)
     {
         if (target is { } held && ReferenceEquals(held.List, list)) target = null;
     }
@@ -239,7 +238,7 @@ internal sealed class SharedListChanges : IDisposable
         var regrouped = burst.Keys.Contains(SharedCategories.Merges.KeyOf(profile), StringComparer.Ordinal);
         var regroup = regrouped || burst.Keys.Contains(SharedCategories.Labels.KeyOf(profile), StringComparer.Ordinal);
         // Another device's private reads: ReadHereMarks holds them (the replica hands them over first, as it does the
-        // merges and labels), and the redraw applies them to every row (ChatListViewModel.Present), clearing the bold
+        // merges and labels), and the redraw applies them to every row (InboxState.Present), clearing the bold
         // of a conversation read on another device. Nothing to read again.
         var readHere = burst.Keys.Contains(SharedCategories.ReadHere.KeyOf(profile), StringComparer.Ordinal);
         regroup |= readHere;
@@ -332,12 +331,12 @@ internal sealed class SharedListChanges : IDisposable
     }
 
     // On the interface thread. Once per burst: the next change of IsBusy to false gathers its keys again.
-    private void AgainWhenIdle(ChatListViewModel list, Burst burst)
+    private void AgainWhenIdle(InboxState list, Burst burst)
     {
         System.ComponentModel.PropertyChangedEventHandler? idle = null;
         idle = (_, e) =>
         {
-            if (e.PropertyName != nameof(ChatListViewModel.IsBusy) || list.IsBusy) return;
+            if (e.PropertyName != nameof(InboxState.IsBusy) || list.IsBusy) return;
             list.PropertyChanged -= idle;
             Gather(burst.Keys, burst.Arrived, burst.All);
         };

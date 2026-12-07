@@ -37,9 +37,9 @@ internal sealed partial class HistoryLayoutProbe
         var marks = new ReadHereMarks(null, reading);
         using var history = new ConversationViewModel(backend, new ConversationCache(), readHere: marks) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        using var chats = new ChatListViewModel(new UnreadReader(backend, [privately.Id, openly.Id]), readHere: marks);
+        using var chats = new ChatListViewModel(new InboxState(new UnreadReader(backend, [privately.Id, openly.Id]), readHere: marks));
         await chats.RefreshCommand.ExecuteAsync(null);
-        Check(chats.UnreadChatCount == 2, $"The generated list started with {chats.UnreadChatCount} unread conversations, not 2.");
+        Check(chats.Inbox.UnreadChatCount == 2, $"The generated list started with {chats.Inbox.UnreadChatCount} unread conversations, not 2.");
         var view = new ConversationView(history, composer, transfers, connection, chats, tokens) { Width = 620, Height = 580 };
         root.Children.Clear(); root.Children.Add(view);
         try
@@ -52,21 +52,21 @@ internal sealed partial class HistoryLayoutProbe
             await WaitRestoreAsync(() => marks.Through(privately.Id) is not null, 1000);
             Check(reads.Calls == 0 && reading.WithheldReads >= 1,
                 $"Reading a conversation read privately reached the writer {reads.Calls} times (withheld {reading.WithheldReads}).");
-            Check(chats.UnreadChatCount == 1 && marks.Through(privately.Id) is not null && chats.ReadHereOnly(Row(chats, privately.Id)).Count == 1,
-                $"A conversation read privately was not shown read here (unread={chats.UnreadChatCount}, marked={marks.Through(privately.Id) is not null}).");
+            Check(chats.Inbox.UnreadChatCount == 1 && marks.Through(privately.Id) is not null && chats.Inbox.ReadHereOnly(Row(chats, privately.Id)).Count == 1,
+                $"A conversation read privately was not shown read here (unread={chats.Inbox.UnreadChatCount}, marked={marks.Through(privately.Id) is not null}).");
             report.AppendLine($"PASS reading a Messenger conversation with private reading on shows it read here and sends no read marker (withheld={reading.WithheldReads})");
 
             reading.Set(ReadService.Messenger, false);
             await history.OpenAsync(openly);
             await WaitRestoreAsync(() => reads.Calls > 0, 4000);
-            Check(reads.Calls >= 1 && chats.UnreadChatCount == 0 && marks.Through(openly.Id) is null,
-                $"With private reading off, reading did not send its marker (reads={reads.Calls} unread={chats.UnreadChatCount}).");
+            Check(reads.Calls >= 1 && chats.Inbox.UnreadChatCount == 0 && marks.Through(openly.Id) is null,
+                $"With private reading off, reading did not send its marker (reads={reads.Calls} unread={chats.Inbox.UnreadChatCount}).");
             report.AppendLine("PASS with private reading off, reading the next conversation sends its read marker as before");
         }
         finally { view.Close(); root.Children.Clear(); }
     }
 
-    private static ChatSummary Row(ChatListViewModel chats, string id) => chats.AllLoadedChats.Single(chat => chat.Id == id);
+    private static ChatSummary Row(ChatListViewModel chats, string id) => chats.Inbox.AllLoadedChats.Single(chat => chat.Id == id);
 
     // The generated conversations as a service reporting them unread, as it goes on doing after a private read.
     private sealed class UnreadReader(IChatReader inner, string[] unread) : IChatReader

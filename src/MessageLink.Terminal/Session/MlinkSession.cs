@@ -41,7 +41,7 @@ public sealed class MlinkSession : IAsyncDisposable
     private ComposedClient? composed;
     private StateIdentity identity = null!;
     private MessagingProxy messaging = null!;
-    private ChatListViewModel chats = null!;
+    private InboxState chats = null!;
     private LabelStore labels = null!;
     private ActivityStream stream = null!;
     private Outbox outbox = null!;
@@ -53,7 +53,7 @@ public sealed class MlinkSession : IAsyncDisposable
     private ComposerViewModel composer = null!;
     private SavedMessages saved = null!;
     private Task? streamWorker, loading;
-    private EventHandler? reconnected, mergesChanged, labelsChanged;
+    private EventHandler? reconnected, mergesChanged;
     private EventHandler<string>? markedUnreadCleared, snoozeCleared;
     private EventHandler<ServerState>? stateChanged;
     private SharedListChanges? shared;
@@ -123,7 +123,7 @@ public sealed class MlinkSession : IAsyncDisposable
 
         // ---- The conversation list, read as the window reads it (the composition's reader) ----
         var reader = composed.Reader;
-        chats = new ChatListViewModel(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks, follower: composed.ListFollower);
+        chats = new InboxState(reader, composed.PrivateState, merges, labels, readHere: composed.ReadHereMarks, follower: composed.ListFollower);
         chats.Allocated += (_, line) => log(line);
 
         // ---- Another device's changes, and this terminal's reads, reaching the server's rows (as the window's do) ----
@@ -134,17 +134,10 @@ public sealed class MlinkSession : IAsyncDisposable
         this.merges = merges;
         mergesChanged = (_, _) => _ = dispatcher.InvokeAsync(() =>
         {
-            if (Volatile.Read(ref disposed) == 0) chats.RebuildMerged();
+            if (Volatile.Read(ref disposed) == 0) chats.Publish();
             return Task.CompletedTask;
         });
         merges.Changed += mergesChanged;
-        // A label change undone or let go, or another device's book: the list draws it unless it already has.
-        labelsChanged = (_, _) => _ = dispatcher.InvokeAsync(() =>
-        {
-            if (Volatile.Read(ref disposed) == 0) chats.ApplyLabelsIfChanged();
-            return Task.CompletedTask;
-        });
-        labels.Changed += labelsChanged;
         // Reading clears Mark unread and a snooze in the list (/read); the server's rows follow, so they do not come back here or stay on other devices.
         markedUnreadCleared = (_, chatId) => _ = ClearRowAsync("marked_unread", async profile => await chatPreferences.SetAsync(profile, chatId, ChatSetting.MarkedUnread, false));
         snoozeCleared = (_, chatId) => _ = ClearRowAsync("snooze", async profile => await snoozes.SetAsync(profile, chatId, null));
@@ -307,7 +300,6 @@ public sealed class MlinkSession : IAsyncDisposable
         if (reconnected is not null) link.Client.Reconnected -= reconnected;
         if (stateChanged is not null) link.State.StateChanged -= stateChanged;
         if (merges is not null && mergesChanged is not null) merges.Changed -= mergesChanged;
-        if (labels is not null && labelsChanged is not null) labels.Changed -= labelsChanged;
         if (chats is not null)
         {
             if (markedUnreadCleared is not null) chats.MarkedUnreadCleared -= markedUnreadCleared;

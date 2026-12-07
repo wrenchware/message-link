@@ -131,7 +131,7 @@ public static class SharedCategories
     /// shown, never cached.</summary>
     public static SharedCategory QuickReplies { get; } = new(Preferences, "quick-replies", SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedState);
     /// <summary>The pinned order: <c>preferences:&lt;H(profile, "pinned-order")&gt;</c>, a list of chat ids
-    /// (ChatListViewModel).</summary>
+    /// (InboxState).</summary>
     public static SharedCategory PinnedOrder { get; } = new(Preferences, "pinned-order", SharedConflictPolicy.LastWriterWins, ProtocolVersion.SharedPreferences);
     // The three stores a peer below protocol 3 keeps as files on each PC (LocalChatPreferenceStore,
     // LocalContactNameStore) or on the server (the ChatSnoozes-v1 stores). Every key in them is shared: the profile is

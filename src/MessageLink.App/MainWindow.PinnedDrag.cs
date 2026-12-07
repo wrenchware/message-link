@@ -145,7 +145,7 @@ public sealed partial class MainWindow
         if (PinnedSlideNow() is { Slide.TargetId: { } targetId } found)
         {
             pinMoveLanding = true;
-            try { moved = Chats.MovePinnedChat(dragged, targetId, found.Slide.After); }
+            try { moved = Chats.Inbox.MovePinnedChat(dragged, targetId, found.Slide.After); }
             finally { pinMoveLanding = false; }
         }
         // Laid out in the new order before the offsets go, so the cards don't jump back for a frame first.

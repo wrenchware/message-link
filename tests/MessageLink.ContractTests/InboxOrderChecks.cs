@@ -32,7 +32,7 @@ internal static class InboxOrderChecks
         var a = Chat("google-direct:a", at);
         var b = Chat("google-direct:b", at);
         var old = Chat("google-direct:old", at.AddYears(-2));
-        using var model = new ChatListViewModel(new Reader(c, old, a, b));
+        using var model = new ChatListViewModel(new InboxState(new Reader(c, old, a, b)));
         await model.RefreshCommand.ExecuteAsync(null);
         string Shown() => string.Join(", ", model.Chats.Select(item => item.Chat.Id));
         Check(Shown() == "google-direct:a, google-direct:b, google-direct:c, google-direct:old", $"the list showed {Shown()}");

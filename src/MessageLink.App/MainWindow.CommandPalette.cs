@@ -95,7 +95,7 @@ public sealed partial class MainWindow
                 choices.Add(new($"Insert quick reply: {reply.Name}", () => InsertQuickReplyAsync(reply)));
         }
         choices.Add(new("Quick replies…", () => ShowQuickRepliesAsync()));
-        foreach (var chat in Merges.Project(Chats.AllLoadedChats).Where(c => !c.IsSpam && c.MergedIntoChatId is null).OrderByDescending(c => c.LastActivity))
+        foreach (var chat in Merges.Project(Chats.Inbox.AllLoadedChats).Where(c => !c.IsSpam && c.MergedIntoChatId is null).OrderByDescending(c => c.LastActivity))
         {
             choices.Add(new($"Message {chat.Title} · {chat.Network}", () => OpenChatByIdAsync(chat.Id, "palette")));
             choices.Add(new($"{(chat.IsMuted ? "Unmute" : "Mute")} {chat.Title} · {chat.Network}",

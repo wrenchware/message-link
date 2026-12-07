@@ -154,11 +154,11 @@ internal static class FirstRunChecks
     private static async Task SyncIgnoresWhatIsNotSetUpAsync()
     {
         var feed = new Feed(); var backend = new Backend();
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var applied = 0; var lines = new ConcurrentQueue<string>();
         sync.BatchApplied += (_, _) => Interlocked.Increment(ref applied);
         sync.Allocated += (_, line) => lines.Enqueue(line);
@@ -202,7 +202,7 @@ internal static class FirstRunChecks
             new EmptyListState("No conversations in this view.", EmptyListReason.Filtered, false, true));
         Check(ChatListViewModel.EmptyState(false, false, false) == new EmptyListState("No conversations in this view.", EmptyListReason.Empty, false, false));
 
-        using var model = new ChatListViewModel(new Backend());
+        using var model = new ChatListViewModel(new InboxState(new Backend()));
         Check(!model.HasActiveFilters);
         model.Kind = ChatKind.Calls; Check(model.HasActiveFilters);
         model.ClearFilters(InboxScope.Inbox); Check(!model.HasActiveFilters);

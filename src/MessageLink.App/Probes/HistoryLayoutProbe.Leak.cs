@@ -74,7 +74,7 @@ internal sealed partial class HistoryLayoutProbe
         SetSyntheticServices(provider);
         var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        var chats = new ChatListViewModel(backend);
+        var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
             { Width = 620, Height = 580 };
         if (stage != "made")

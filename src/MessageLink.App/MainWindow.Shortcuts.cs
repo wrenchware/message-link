@@ -153,7 +153,7 @@ public sealed partial class MainWindow
 
     private void OpenPinnedChat(int index)
     {
-        if (index < Chats.PinnedChats.Count) _ = OpenChatByIdAsync(Chats.PinnedChats[index].Id, "pinned");
+        if (index < Chats.Inbox.PinnedChats.Count) _ = OpenChatByIdAsync(Chats.Inbox.PinnedChats[index].Id, "pinned");
     }
 
     public void BringToFront()

@@ -12,7 +12,7 @@ public sealed partial class MainWindow
     {
         // The sample registers none, so nothing below is attached for it.
         if (App.Ports.SharedListChanges is not { } shared) return;
-        var chats = Chats;
+        var chats = Chats.Inbox;
         shared.Attach(new UiDispatcher(), chats, rows =>
         {
             if (closed) return;

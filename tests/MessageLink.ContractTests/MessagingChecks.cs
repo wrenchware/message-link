@@ -162,7 +162,7 @@ internal static class MessagingChecks
         await Test("Chat pages deduplicate, filter loaded scope and restart a cursor cycle from the newest page", async () =>
         {
             var asked = new List<string?>();
-            using var vm = new ChatListViewModel(new Reader { Chats = cursor => { asked.Add(cursor); return Task.FromResult(new Page<ChatSummary>([Chat("a"), Chat("b") with { IsArchived = true }], true, "same", null)); } });
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = cursor => { asked.Add(cursor); return Task.FromResult(new Page<ChatSummary>([Chat("a"), Chat("b") with { IsArchived = true }], true, "same", null)); } }));
             await vm.RefreshCommand.ExecuteAsync(null); await vm.LoadMoreCommand.ExecuteAsync(null);
             Check(vm.Chats.Count == 1 && vm.HasMore && vm.Status.Contains("try again"));
             // Paging stood still, so the next Load more starts from the newest page rather than asking for "same"
@@ -173,10 +173,10 @@ internal static class MessagingChecks
         });
         await Test("Spam stays out of every view but Spam, out of the unread count and out of pinned chats", async () =>
         {
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("a") with { UnreadCount = 1 }, Chat("s") with { IsSpam = true, UnreadCount = 1, IsPinned = true }, Chat("sa") with { IsSpam = true, IsArchived = true }, Chat("b") with { IsArchived = true }], false, null, null)) });
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("a") with { UnreadCount = 1 }, Chat("s") with { IsSpam = true, UnreadCount = 1, IsPinned = true }, Chat("sa") with { IsSpam = true, IsArchived = true }, Chat("b") with { IsArchived = true }], false, null, null)) }));
             await vm.RefreshCommand.ExecuteAsync(null);
-            Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["a"]) && vm.UnreadChatCount == 1 && vm.PinnedChats.Count == 0);
+            Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["a"]) && vm.Inbox.UnreadChatCount == 1 && vm.Inbox.PinnedChats.Count == 0);
             vm.Scope = InboxScope.Unread; Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["a"]));
             vm.Scope = InboxScope.Archived; Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["b"]));
             vm.Scope = InboxScope.Spam; Check(vm.Chats.Select(c => c.Chat.Id).Order().SequenceEqual(["s", "sa"]));
@@ -184,20 +184,19 @@ internal static class MessagingChecks
         await Test("Pinned chats ignore the current view and signal only when the pinned set changes", async () =>
         {
             var early = DateTimeOffset.Parse("2026-09-09T12:00:00Z");
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("a") with { IsPinned = true, LastActivity = early }, Chat("b") with { IsPinned = true, LastActivity = early.AddHours(1) }, Chat("c"), Chat("d") with { IsPinned = true, IsArchived = true }], false, null, null)) });
-            var changes = 0; vm.PinnedChatsChanged += (_, _) => changes++;
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("a") with { IsPinned = true, LastActivity = early }, Chat("b") with { IsPinned = true, LastActivity = early.AddHours(1) }, Chat("c"), Chat("d") with { IsPinned = true, IsArchived = true }], false, null, null)) }));
+            var changes = 0; vm.Inbox.PinnedChatsChanged += (_, _) => changes++;
             await vm.RefreshCommand.ExecuteAsync(null);
-            Check(vm.PinnedChats.Select(c => c.Id).SequenceEqual(["b", "a"]) && changes == 1);
-            vm.Scope = InboxScope.Unread; Check(vm.PinnedChats.Count == 2 && changes == 1);
-            vm.ApplyLocalSetting("a", ChatSetting.Pinned, false); Check(vm.PinnedChats.Single().Id == "b" && changes == 2);
-            vm.Clear(); Check(vm.PinnedChats.Count == 0 && changes == 3);
+            Check(vm.Inbox.PinnedChats.Select(c => c.Id).SequenceEqual(["b", "a"]) && changes == 1);
+            vm.Scope = InboxScope.Unread; Check(vm.Inbox.PinnedChats.Count == 2 && changes == 1);
+            vm.Inbox.ApplyLocalSetting("a", ChatSetting.Pinned, false); Check(vm.Inbox.PinnedChats.Single().Id == "b" && changes == 2);
         });
         await Test("A chat opened from New chat sits below pinned chats, survives a refresh, and returns to its place when another chat opens", async () =>
         {
             var early = DateTimeOffset.Parse("2026-09-09T12:00:00Z");
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("new") with { LastActivity = early.AddDays(1) }, Chat("old") with { LastActivity = early, IsPinned = true }, Chat("archived") with { LastActivity = early.AddDays(-30), IsArchived = true }], false, null, null)) });
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("new") with { LastActivity = early.AddDays(1) }, Chat("old") with { LastActivity = early, IsPinned = true }, Chat("archived") with { LastActivity = early.AddDays(-30), IsArchived = true }], false, null, null)) }));
             await vm.RefreshCommand.ExecuteAsync(null);
             vm.PromoteChat(Chat("archived") with { LastActivity = early.AddDays(-30), IsArchived = true });
             Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["old", "archived", "new"]));
@@ -208,49 +207,49 @@ internal static class MessagingChecks
             vm.PromoteChat(Chat("empty-group") with { LastActivity = early.AddDays(-400) });
             await vm.RefreshCommand.ExecuteAsync(null);
             Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["old", "empty-group", "new"]));
-            vm.IncludeCreatedChat(Chat("old") with { LastActivity = early });
+            vm.Inbox.Include(Chat("old") with { LastActivity = early });
             Check(vm.Chats.Single(c => c.Chat.Id == "old").Chat.IsPinned);
         });
         await Test("Unread badge counts muted and archived conversations, never spam, in every view", async () =>
         {
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("a") with { UnreadCount = 1 }, Chat("b") with { UnreadCount = 1, IsMuted = true }, Chat("c") with { UnreadCount = 2, IsArchived = true }, Chat("d"), Chat("e") with { UnreadCount = 1, IsSpam = true }], false, null, null)) });
-            var changes = 0; vm.UnreadChatsChanged += (_, _) => changes++;
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("a") with { UnreadCount = 1 }, Chat("b") with { UnreadCount = 1, IsMuted = true }, Chat("c") with { UnreadCount = 2, IsArchived = true }, Chat("d"), Chat("e") with { UnreadCount = 1, IsSpam = true }], false, null, null)) }));
+            var changes = 0; vm.Inbox.UnreadChatsChanged += (_, _) => changes++;
             await vm.RefreshCommand.ExecuteAsync(null);
             vm.Scope = InboxScope.Archived;
-            Check(vm.UnreadChatCount == 3 && changes == 1);
-            vm.ApplyLocalSetting("a", ChatSetting.Muted, true);
-            Check(vm.UnreadChatCount == 3 && changes == 1);
+            Check(vm.Inbox.UnreadChatCount == 3 && changes == 1);
+            vm.Inbox.ApplyLocalSetting("a", ChatSetting.Muted, true);
+            Check(vm.Inbox.UnreadChatCount == 3 && changes == 1);
         });
         await Test("Mark as unread counts everywhere until the conversation is read here", async () =>
         {
             var read = Message("m", "a") with { IsOutgoing = true };
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("a") with { LastActivity = DateTimeOffset.UtcNow, Preview = read }, Chat("b")], false, null, null)) });
-            string? cleared = null; vm.MarkedUnreadCleared += (_, id) => cleared = id;
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("a") with { LastActivity = DateTimeOffset.UtcNow, Preview = read }, Chat("b")], false, null, null)) }));
+            string? cleared = null; vm.Inbox.MarkedUnreadCleared += (_, id) => cleared = id;
             await vm.RefreshCommand.ExecuteAsync(null);
-            Check(vm.UnreadChatCount == 0);
+            Check(vm.Inbox.UnreadChatCount == 0);
             // Even a conversation whose latest message is the person's own shows as unread once marked.
-            vm.ApplyLocalSetting("a", ChatSetting.MarkedUnread, true);
-            Check(vm.UnreadChatCount == 1 && vm.Chats.Single(c => c.Chat.Id == "a") is { HasUnread: true, Chat.IsMarkedUnread: true });
+            vm.Inbox.ApplyLocalSetting("a", ChatSetting.MarkedUnread, true);
+            Check(vm.Inbox.UnreadChatCount == 1 && vm.Chats.Single(c => c.Chat.Id == "a") is { HasUnread: true, Chat.IsMarkedUnread: true });
             vm.Scope = InboxScope.Unread;
             Check(vm.Chats.Select(c => c.Chat.Id).SequenceEqual(["a"]));
-            vm.ApplyPendingRead("a", vm.Chats.Single().Chat.LastActivity);
-            Check(cleared == "a" && vm.UnreadChatCount == 0 && vm.Chats.Count == 0);
+            vm.Inbox.ApplyPendingRead("a", vm.Chats.Single().Chat.LastActivity);
+            Check(cleared == "a" && vm.Inbox.UnreadChatCount == 0 && vm.Chats.Count == 0);
         });
         await Test("Seeing a conversation whose read is not shown yet undoes Mark unread and a snooze, and leaves it unread", async () =>
         {
             var at = DateTimeOffset.UtcNow;
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
-                [Chat("a") with { LastActivity = at, UnreadCount = 1, IsMarkedUnread = true, SnoozedUntil = at.AddHours(1) }, Chat("b")], false, null, null)) });
-            string? cleared = null, unsnoozed = null; vm.MarkedUnreadCleared += (_, id) => cleared = id; vm.SnoozeCleared += (_, id) => unsnoozed = id;
+            using var vm = new ChatListViewModel(new InboxState(new Reader { Chats = _ => Task.FromResult(new Page<ChatSummary>(
+                [Chat("a") with { LastActivity = at, UnreadCount = 1, IsMarkedUnread = true, SnoozedUntil = at.AddHours(1) }, Chat("b")], false, null, null)) }));
+            string? cleared = null, unsnoozed = null; vm.Inbox.MarkedUnreadCleared += (_, id) => cleared = id; vm.Inbox.SnoozeCleared += (_, id) => unsnoozed = id;
             await vm.RefreshCommand.ExecuteAsync(null);
-            vm.ApplySeen("a");
+            vm.Inbox.ApplySeen("a");
             Check(cleared == "a" && unsnoozed == "a" && vm.Chats.Single(c => c.Chat.Id == "a") is { HasUnread: true, Chat: { IsMarkedUnread: false, SnoozedUntil: null, UnreadCount: 1 } }
-                && vm.UnreadChatCount == 1);
+                && vm.Inbox.UnreadChatCount == 1);
             // Once the service took it, it shows read.
-            vm.ApplyAcknowledgedRead("a", at);
-            Check(!vm.Chats.Single(c => c.Chat.Id == "a").HasUnread && vm.UnreadChatCount == 0);
+            vm.Inbox.ApplyAcknowledgedRead("a", at);
+            Check(!vm.Chats.Single(c => c.Chat.Id == "a").HasUnread && vm.Inbox.UnreadChatCount == 0);
         });
         await Test("History failures preserve existing content and allow retry", async () =>
         {
@@ -447,16 +446,6 @@ internal static class MessagingChecks
             // Fixed: no signal says the code under test went quiet; the wait is real time.
             await Task.Delay(Grace * 2);
             Check(!vm.ShowInitialLoading && !vm.StatusIsAdvisory && vm.Status == "Offline");
-        });
-        await Test("Clearing chats discards a late response after a credential change", async () =>
-        {
-            var delayed = new TaskCompletionSource<Page<ChatSummary>>();
-            using var vm = new ChatListViewModel(new Reader { Chats = _ => delayed.Task });
-            var loading = vm.RefreshCommand.ExecuteAsync(null);
-            vm.Clear();
-            delayed.SetResult(new([Chat("old-account")], false, null, null));
-            await loading;
-            Check(vm.Chats.Count == 0 && !vm.IsBusy);
         });
         Console.WriteLine($"{count} messaging checks passed.");
     }

@@ -360,9 +360,9 @@ internal static class ProtocolListFollowChecks
                     Reading = () => new PrivateReading(PrivateReading.All),
                     List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
                 });
-            List = new ChatListViewModel(composed.Reader, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks,
-                composed.ListFollower);
-            batcher = new FeedBatcher(ports.Events, List, composed.Outbox, loop, messaging, Lines.Add) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
+            List = new ChatListViewModel(new InboxState(composed.Reader, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks,
+                composed.ListFollower), merges: composed.Merges, labels: composed.Labels, drafts: composed.ComposerDrafts);
+            batcher = new FeedBatcher(ports.Events, List.Inbox, composed.Outbox, loop, messaging, Lines.Add) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
             // No hook of its own for a reconnect, as the window has none: its follower catches up when the connection comes back.
             link.State.StateChanged += (_, _) => batcher.ConnectionChanged();
         }
@@ -375,7 +375,7 @@ internal static class ProtocolListFollowChecks
             return window;
         }
 
-        public IReadOnlyList<ChatSummary> Rows() => List.AllLoadedChats;
+        public IReadOnlyList<ChatSummary> Rows() => List.Inbox.AllLoadedChats;
 
         // The follower has saved since the last change, at most a save interval later.
         public bool Saved(int count) => !Lines.Has("^list save failed") && composed.PrivateState.ProfileAsync().Result is { } profile &&

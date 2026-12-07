@@ -381,7 +381,7 @@ internal static class LabelChecks
             ],
         };
         var merged = await merges.MergeAsync("Merged person", [reader.Chats[1], reader.Chats[2]]);
-        var model = new ChatListViewModel(reader, state, merges, labels);
+        var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), merges: merges, labels: labels);
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("m", "Messenger", "Two", "connected", "b", "cloud"), new("v", "Google Voice", "Three", "connected", "v", "local")]);
         await model.RefreshCommand.ExecuteAsync(null);
         Check(Ids(model).SequenceEqual(["gm:one", "gv:call", merged]) && labels.IsAvailable && labels.Count == 0);
@@ -401,13 +401,13 @@ internal static class LabelChecks
         Check(row.Labels.SequenceEqual([work, family]) && model.Chats.Single(item => item.Chat.Id == fixture.Merged).Labels.SequenceEqual([work]));
         Check(row.FirstPill == new LabelChip("Work", "blue") && row.SecondPill == new LabelChip("Family", "green"));
         Check(row.AccessibleName.EndsWith(" unread. Labels: Work, Family.", StringComparison.Ordinal));
-        model.ApplyLocalSetting("gm:one", ChatSetting.Pinned, true);
+        model.Inbox.ApplyLocalSetting("gm:one", ChatSetting.Pinned, true);
         Check(row.FirstPill == LabelPills.Pinned && row.SecondPill == new LabelChip("+2", null, "Work, Family"));
         Check(row.AccessibleName.Contains("Pinned. Labels: Work, Family."));
         // Taking a label off shows at once; with Pinned and one label, both fit.
         labels.Set("gm:one", work.Id, false); model.ApplyLabels();
         Check(row.FirstPill == LabelPills.Pinned && row.SecondPill == new LabelChip("Family", "green"));
-        model.ApplyLocalSetting("gm:one", ChatSetting.Pinned, false);
+        model.Inbox.ApplyLocalSetting("gm:one", ChatSetting.Pinned, false);
         Check(row.FirstPill == new LabelChip("Family", "green") && row.SecondPill is null);
         await labels.LastSave;
         Console.WriteLine("PASS Labels: rows show Pinned then labels in their colours, +N past two, and say every label to a screen reader");
@@ -505,7 +505,7 @@ internal static class LabelChecks
         var merges = new MergedConversations(state);
         var labels = new LabelStore(state);
         var reader = new Reader { Chats = [Chat("gm:one", "a", "Google Messages"), Chat("gm:two", "a", "Google Messages"), Chat("ms:three", "m", "Messenger")] };
-        using var model = new ChatListViewModel(reader, state, merges, labels);
+        using var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), merges: merges, labels: labels);
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("m", "Messenger", "Two", "connected", "b", "cloud")]);
         await model.RefreshCommand.ExecuteAsync(null);
         Check(labels.IsAvailable && labels.Count == 0 && Ids(model).SequenceEqual(["gm:one", "gm:two", "ms:three"]));
@@ -518,7 +518,7 @@ internal static class LabelChecks
         // Held in memory, none of it shows yet.
         Check(labels.Count == 0 && merges.GroupIds.Count == 0);
 
-        Check(await model.ReloadRestoredAsync() == 1);
+        Check(await model.Inbox.ReloadRestoredAsync() == 1);
         Check(Ids(model).SequenceEqual(["gm:one", merged]) && labels.Find("restored") is { Name: "Restored" });
         Check(labels.For(merged).Select(l => l.Id).SequenceEqual(["restored"]) && labels.For("gm:two").Count == 0);
         // The next change keeps what was restored rather than writing the empty copy over it.
@@ -526,7 +526,7 @@ internal static class LabelChecks
         await labels.LastSave;
         var book = (await state.ReadAsync<LabelBook>(profile, SharedCategories.Labels.Category, "book"))!;
         Check(book.Labels.Select(l => l.Id).SequenceEqual(["restored", work.Id]) && book.On(merged).SequenceEqual(["restored"]));
-        model.ApplyLocalSetting(merged, ChatSetting.Pinned, true);
+        model.Inbox.ApplyLocalSetting(merged, ChatSetting.Pinned, true);
         await Task.Yield();
         Check((await state.ReadAsync<string[]>(profile, "preferences", "pinned-order"))!.SequenceEqual([merged, "gm:one"]));
         await merges.SetAsync(merged, group => group with { Muted = true });

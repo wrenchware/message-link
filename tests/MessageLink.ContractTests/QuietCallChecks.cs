@@ -23,12 +23,12 @@ internal static class QuietCallChecks
         var talked = Call("t.talked", "incoming") with { IsCallHistory = false };
         var archived = Call("archived", "incoming", unread: 1) with { IsArchived = true };
         var reader = new Reader { Chats = [answered, made, unanswered, missed, voicemail, texts, talked, archived] };
-        using var model = new ChatListViewModel(reader);
+        using var model = new ChatListViewModel(new InboxState(reader));
         await model.RefreshCommand.ExecuteAsync(null);
         Check(Ids(model).SequenceEqual(Sorted(missed, voicemail, texts, talked)));
-        Check(model.UnreadChatCount == 3 && model.UnreadChats.All(c => !ShownUnread.IsQuietCall(c)));
-        Check(model.UnreadCountFor(new ChatFilter("Google Voice", Network: "Google Voice")) == 3);
-        Check(model.InboxChats.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(Sorted(missed, voicemail, texts, talked)));
+        Check(model.Inbox.UnreadChatCount == 3 && model.Inbox.UnreadChats.All(c => !ShownUnread.IsQuietCall(c)));
+        Check(model.Inbox.UnreadCountFor(null, "Google Voice") == 3);
+        Check(model.Inbox.InboxChats.Select(c => c.Id).Order(StringComparer.Ordinal).SequenceEqual(Sorted(missed, voicemail, texts, talked)));
         model.Scope = InboxScope.Unread;
         Check(Ids(model).SequenceEqual(Sorted(missed, voicemail, texts)));
         model.Scope = InboxScope.Archived;

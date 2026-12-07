@@ -105,6 +105,7 @@ public sealed partial class MainWindow : Window
         // Where an unusually large synchronization reports itself. Counts and kilobytes only.
         Sync.Allocated += (_, line) => Services.AppLog.Write(line);
         Chats.Allocated += (_, line) => Services.AppLog.Write(line);
+        Chats.Inbox.Allocated += (_, line) => Services.AppLog.Write(line);
         History.Timed += (_, line) => Services.AppLog.Write(line);
         outbox.Timed += (_, line) => Services.AppLog.Write(line);
         // "Always send with" passes over a service that has stopped and waits on the user, as the server's state says.
@@ -178,7 +179,7 @@ public sealed partial class MainWindow : Window
         awaySince = null;
         if (closed || away < AwayLongEnough || now - lastUnreadReconcile < UnreadReconcileInterval) return;
         lastUnreadReconcile = now;
-        try { await Chats.ReconcileUnreadAsync(); }
+        try { await Chats.Inbox.ReconcileUnreadAsync(); }
         catch (Exception) { /* The badge stays as it was; the next refresh settles it. */ }
     }
 

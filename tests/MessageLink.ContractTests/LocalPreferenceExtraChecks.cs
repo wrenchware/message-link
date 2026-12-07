@@ -108,33 +108,33 @@ internal static class LocalPreferenceExtraChecks
         await store.SetMutedAsync(profile, "timed", true, soon);
         await store.SetMutedAsync(profile, "later", true, later);
         await store.SetMutedAsync(profile, "always", true, null);
-        using var model = new ChatListViewModel(new LocalPreferenceChatReader(source, store, tokens));
-        var changes = 0; model.UnreadChatsChanged += (_, _) => changes++;
+        using var model = new ChatListViewModel(new InboxState(new LocalPreferenceChatReader(source, store, tokens)));
+        var changes = 0; model.Inbox.UnreadChatsChanged += (_, _) => changes++;
         var expiries = new List<DateTimeOffset?>();
-        model.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(ChatListViewModel.NextMuteExpiry)) expiries.Add(model.NextMuteExpiry); };
+        model.Inbox.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(InboxState.NextMuteExpiry)) expiries.Add(model.Inbox.NextMuteExpiry); };
         await model.RefreshCommand.ExecuteAsync(null);
-        var first = model.NextMuteExpiry ?? DateTimeOffset.MinValue;
-        Check(model.UnreadChatCount == 3 && Math.Abs((first - soon).TotalMilliseconds) < 1);
+        var first = model.Inbox.NextMuteExpiry ?? DateTimeOffset.MinValue;
+        Check(model.Inbox.UnreadChatCount == 3 && Math.Abs((first - soon).TotalMilliseconds) < 1);
         var row = model.Chats.Single(item => item.Chat.Id == "timed");
         Check(row.MuteText.StartsWith("Muted until ", StringComparison.Ordinal) && row.MuteText == "Muted until " + ChatItemViewModel.MuteMoment(first, DateTimeOffset.Now));
         Check(model.Chats.Single(item => item.Chat.Id == "always").MuteText == "Muted");
         Console.WriteLine("PASS Timed mute: the list names the nearest end, and the row says Muted until its time");
 
         // Nothing has ended yet: nothing changes.
-        Check(model.ExpireMutes(soon.AddSeconds(-1)) == 0 && model.UnreadChatCount == 3);
+        Check(model.Inbox.ExpireMutes(soon.AddSeconds(-1)) == 0 && model.Inbox.UnreadChatCount == 3);
         var expired = new List<string>();
         var before = changes;
-        Check(model.ExpireMutes(soon.AddSeconds(1), expired) == 1 && expired.SequenceEqual(["timed"]));
-        Check(model.UnreadChatCount == 3 && changes == before && !row.Chat.IsMuted && row.Chat.MutedUntil is null && row.MuteText == "Muted");
-        Check(model.NextMuteExpiry is { } next && Math.Abs((next - later).TotalMilliseconds) < 1 && expiries.Count >= 2);
+        Check(model.Inbox.ExpireMutes(soon.AddSeconds(1), expired) == 1 && expired.SequenceEqual(["timed"]));
+        Check(model.Inbox.UnreadChatCount == 3 && changes == before && !row.Chat.IsMuted && row.Chat.MutedUntil is null && row.MuteText == "Muted");
+        Check(model.Inbox.NextMuteExpiry is { } next && Math.Abs((next - later).TotalMilliseconds) < 1 && expiries.Count >= 2);
         // A later rebuild, with the clock still short of the moment the timer saw, does not bring the mute back.
-        model.ApplyLocalSetting("always", ChatSetting.Pinned, true);
-        Check(!model.Chats.Single(item => item.Chat.Id == "timed").Chat.IsMuted && model.UnreadChatCount == 3);
+        model.Inbox.ApplyLocalSetting("always", ChatSetting.Pinned, true);
+        Check(!model.Chats.Single(item => item.Chat.Id == "timed").Chat.IsMuted && model.Inbox.UnreadChatCount == 3);
         Console.WriteLine("PASS Timed mute: ExpireMutes shows the conversation unmuted once its moment passes, counted unread muted or not");
 
-        model.ApplyMute("always", true, later.AddHours(1));
+        model.Inbox.ApplyMute("always", true, later.AddHours(1));
         Check(model.Chats.Single(item => item.Chat.Id == "always").Chat is { IsMuted: true, MutedUntil: not null });
-        model.ApplyLocalSetting("always", ChatSetting.Muted, true);
+        model.Inbox.ApplyLocalSetting("always", ChatSetting.Muted, true);
         Check(model.Chats.Single(item => item.Chat.Id == "always").Chat is { IsMuted: true, MutedUntil: null });
         Console.WriteLine("PASS Timed mute: a mute set without a moment clears any earlier end");
     }
@@ -150,15 +150,15 @@ internal static class LocalPreferenceExtraChecks
         var merged = await merges.MergeAsync("Synthetic person", source.Chats);
         var until = now.AddHours(1);
         await merges.SetMutedAsync(merged, true, until);
-        using var model = new ChatListViewModel(source, state, merges);
+        using var model = new ChatListViewModel(new InboxState(source, state, merges), merges: merges);
         var lapsed = new List<string>();
-        model.MergedMutesLapsed += (_, ids) => lapsed.AddRange(ids);
+        model.Inbox.MergedMutesLapsed += (_, ids) => lapsed.AddRange(ids);
         await model.RefreshCommand.ExecuteAsync(null);
         var row = model.Chats.Single(item => item.Chat.Id == merged);
-        Check(row.Chat is { IsMuted: true, MutedUntil: { } shown } && shown == until && model.NextMuteExpiry == until && model.UnreadChatCount == 1);
+        Check(row.Chat is { IsMuted: true, MutedUntil: { } shown } && shown == until && model.Inbox.NextMuteExpiry == until && model.Inbox.UnreadChatCount == 1);
         Check(merges.IsMuted(merged, until.AddSeconds(-1)) && !merges.IsMuted(merged, until.AddSeconds(1)) && lapsed.Count == 0);
-        Check(model.ExpireMutes(until.AddSeconds(1)) == 1 && model.UnreadChatCount == 1);
-        Check(model.Chats.Single(item => item.Chat.Id == merged).Chat is { IsMuted: false, MutedUntil: null } && model.NextMuteExpiry is null);
+        Check(model.Inbox.ExpireMutes(until.AddSeconds(1)) == 1 && model.Inbox.UnreadChatCount == 1);
+        Check(model.Chats.Single(item => item.Chat.Id == merged).Chat is { IsMuted: false, MutedUntil: null } && model.Inbox.NextMuteExpiry is null);
         Console.WriteLine("PASS Timed mute: a merged conversation carries its MutedUntil onto its row and unmutes when it passes");
 
         // The row reads the end; the console, typing line and repeat reminders read the saved group's Muted. The
@@ -169,7 +169,7 @@ internal static class LocalPreferenceExtraChecks
         await merges.SetAsync(merged, group => group);
         Check(merges.Find(merged) is { Muted: false, MutedUntil: null });
         lapsed.Clear();
-        model.RebuildMerged();
+        model.Inbox.Publish();
         Check(lapsed.Count == 0 && model.Chats.Single(item => item.Chat.Id == merged).Chat is { IsMuted: false, MutedUntil: null });
         Console.WriteLine("PASS Timed mute: a merged conversation's ended mute is reported by the rebuild and settled in its saved group");
 
@@ -178,11 +178,11 @@ internal static class LocalPreferenceExtraChecks
         await merges.SetMutedAsync(merged, true, until.AddHours(-1));
         clock.Now = until.AddSeconds(1);
         Check(merges.Find(merged) is { Muted: true, MutedUntil: not null });
-        using var restarted = new ChatListViewModel(source, state, merges);
+        using var restarted = new ChatListViewModel(new InboxState(source, state, merges), merges: merges);
         var reported = new List<string>();
-        restarted.MergedMutesLapsed += (_, ids) => reported.AddRange(ids);
+        restarted.Inbox.MergedMutesLapsed += (_, ids) => reported.AddRange(ids);
         await restarted.RefreshCommand.ExecuteAsync(null);
-        Check(reported.Contains(merged) && restarted.Chats.Single(item => item.Chat.Id == merged).Chat is { IsMuted: false } && restarted.NextMuteExpiry is null);
+        Check(reported.Contains(merged) && restarted.Chats.Single(item => item.Chat.Id == merged).Chat is { IsMuted: false } && restarted.Inbox.NextMuteExpiry is null);
         // Muted again before the settle is written: the settle keeps the new mute rather than clearing it.
         var again = clock.Now.AddHours(8);
         await merges.SetMutedAsync(merged, true, again);

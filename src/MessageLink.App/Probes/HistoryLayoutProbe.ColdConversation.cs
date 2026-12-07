@@ -39,7 +39,7 @@ internal sealed partial class HistoryLayoutProbe
             SetSyntheticServices(provider);
             var cache = new ConversationCache();
             using var history = new ConversationViewModel(backend, cache) { LinkPreviewsEnabled = false };
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(new InboxState(backend));
             var view = new ConversationView(history, composer, transfers,
                 new ConnectionViewModel(backend), chats, tokens) { Width = 580, Height = 540 };
             // Window-active deliberately stays false, independently of every fake's inability to write a read marker.
@@ -206,7 +206,7 @@ internal sealed partial class HistoryLayoutProbe
             SetSyntheticServices(provider);
             var cache = new ConversationCache();
             using var history = new ConversationViewModel(backend, cache) { LinkPreviewsEnabled = false };
-            using var chats = new ChatListViewModel(backend);
+            using var chats = new ChatListViewModel(new InboxState(backend));
             var view = new ConversationView(history, composer, transfers,
                 new ConnectionViewModel(backend), chats, tokens) { Width = 580, Height = 900 };
             root.Children.Add(view);

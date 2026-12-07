@@ -471,11 +471,11 @@ internal static class ActivityStreamChecks
     private static async Task SyncTap()
     {
         var feed = new Feed(); var backend = new Backend();
-        using var chats = new ChatListViewModel(backend, follower: new NamedRows());
+        using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var taps = new List<AppliedBatch>();
         var lines = new List<string>();
         sync.BatchApplied += (_, batch) => { lock (taps) taps.Add(batch); };

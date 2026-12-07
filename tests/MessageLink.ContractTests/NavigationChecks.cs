@@ -172,58 +172,59 @@ internal static class NavigationChecks
             ],
         };
         var merged = await merges.MergeAsync("Linked person", [reader.Chats[6], reader.Chats[7]]);
-        using var model = new ChatListViewModel(reader, state, merges);
+        using var model = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
         model.SetAccounts([new("m", "Messenger", "Me", "connected", "b", "cloud"), new("i", "Instagram", "Me", "connected", "b", "cloud"),
             new("v1", "Google Voice", "First", "connected", "v", "local"), new("v2", "Google Voice", "Second", "connected", "v", "local"),
             new("g", "Google Messages", "Phone", "connected", "b", "cloud")]);
         var changed = 0;
-        model.UnreadChatsChanged += (_, _) => changed++;
+        model.Inbox.UnreadChatsChanged += (_, _) => changed++;
         await model.RefreshCommand.ExecuteAsync(null);
         ChatFilter Network(string name) => model.Filters.Single(f => f.Network == name);
         ChatFilter Account(string id) => model.Filters.Single(f => f.AccountId == id);
+        int Unread(ChatFilter filter) => model.Inbox.UnreadCountFor(filter.AccountId, filter.Network);
 
         // The badge: ms:one, ms:two, ms:muted, ig:one, gv:one, gv:two, the merged row and gm:archived; not gm:spam
         // (muted and archived count).
-        Check(model.UnreadChatCount == 8 && changed >= 1);
-        Check(model.UnreadCountFor(Network("Messenger")) == 4);
-        Check(model.UnreadCountFor(Network("Instagram")) == 1);
-        Check(model.UnreadCountFor(Account("v1")) == 1 && model.UnreadCountFor(Account("v2")) == 1 && model.UnreadCountFor(Network("Google Voice")) == 2);
-        Check(model.UnreadCountFor(Network("Google Messages")) == 1);
-        Check(model.UnreadCountFor(model.Filters[0]) == model.UnreadChatCount);
+        Check(model.Inbox.UnreadChatCount == 8 && changed >= 1);
+        Check(Unread(Network("Messenger")) == 4);
+        Check(Unread(Network("Instagram")) == 1);
+        Check(Unread(Account("v1")) == 1 && Unread(Account("v2")) == 1 && Unread(Network("Google Voice")) == 2);
+        Check(Unread(Network("Google Messages")) == 1);
+        Check(Unread(model.Filters[0]) == model.Inbox.UnreadChatCount);
         Console.WriteLine("PASS Unread counts: per service by the badge's test, a merged conversation's members under their own service");
 
-        var ids = model.UnreadChats.Select(c => c.Id).ToArray();
+        var ids = model.Inbox.UnreadChats.Select(c => c.Id).ToArray();
         Check(ids.SequenceEqual(["ms:one", "ms:muted", "ig:one", "gv:one", "ms:two", "gv:two", merged, "gm:archived"]));
-        Check(model.UnreadChats.Count == Math.Min(model.UnreadChatCount, 10));
+        Check(model.Inbox.UnreadChats.Count == Math.Min(model.Inbox.UnreadChatCount, 10));
         Check(!ids.Intersect(["gm:spam", "gm:read", "ms:linked", "gm:linked"]).Any());
         Console.WriteLine("PASS Unread list: newest first, the badge's rows exactly, muted and archived ones included, no spam or merged member");
 
         // Muting the merged row, or one conversation, leaves every count as it was, and raises no change.
         var before = changed;
         await merges.SetAsync(merged, group => group with { Muted = true });
-        model.RebuildMerged();
-        Check(model.UnreadChatCount == 8 && model.UnreadCountFor(Network("Messenger")) == 4 && model.UnreadChats.Any(c => c.Id == merged));
-        model.ApplyLocalSetting("ms:one", ChatSetting.Muted, true);
-        Check(model.UnreadChatCount == 8 && changed == before && model.UnreadChats.Any(c => c.Id == "ms:one"));
+        model.Inbox.Publish();
+        Check(model.Inbox.UnreadChatCount == 8 && Unread(Network("Messenger")) == 4 && model.Inbox.UnreadChats.Any(c => c.Id == merged));
+        model.Inbox.ApplyLocalSetting("ms:one", ChatSetting.Muted, true);
+        Check(model.Inbox.UnreadChatCount == 8 && changed == before && model.Inbox.UnreadChats.Any(c => c.Id == "ms:one"));
         Console.WriteLine("PASS Unread list: muting a merged row or one conversation changes no count");
     }
 
     private static async Task UnreadCapAsync()
     {
         var reader = new Reader { Chats = [.. Enumerable.Range(0, 14).Select(i => Chat($"gm:{i:00}", "g", "Google Messages", 1, i))] };
-        using var model = new ChatListViewModel(reader);
+        using var model = new ChatListViewModel(new InboxState(reader));
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.UnreadChatCount == 14 && model.UnreadChats.Count == 10 && model.UnreadChats.Count == Math.Min(model.UnreadChatCount, 10));
-        Check(model.UnreadChats.Select(c => c.Id).SequenceEqual(Enumerable.Range(0, 10).Select(i => $"gm:{i:00}")));
-        Check(model.UnreadCountFor(new("Google Messages", Network: "Google Messages")) == 14);
+        Check(model.Inbox.UnreadChatCount == 14 && model.Inbox.UnreadChats.Count == 10 && model.Inbox.UnreadChats.Count == Math.Min(model.Inbox.UnreadChatCount, 10));
+        Check(model.Inbox.UnreadChats.Select(c => c.Id).SequenceEqual(Enumerable.Range(0, 10).Select(i => $"gm:{i:00}")));
+        Check(model.Inbox.UnreadCountFor(null, "Google Messages") == 14);
         Console.WriteLine("PASS Unread list: capped at ten, newest first, while the count stays whole");
         // The oldest becomes the newest: the count is the same, but the ten listed are not, and the tray must hear of
         // it.
         var changed = 0;
-        model.UnreadChatsChanged += (_, _) => changed++;
+        model.Inbox.UnreadChatsChanged += (_, _) => changed++;
         reader.Chats = [.. reader.Chats.Select(c => c.Id == "gm:13" ? c with { LastActivity = Now.AddMinutes(1) } : c)];
         await model.RefreshCommand.ExecuteAsync(null);
-        Check(model.UnreadChatCount == 14 && changed >= 1 && model.UnreadChats[0].Id == "gm:13" && model.UnreadChats.All(c => c.Id != "gm:09"));
+        Check(model.Inbox.UnreadChatCount == 14 && changed >= 1 && model.Inbox.UnreadChats[0].Id == "gm:13" && model.Inbox.UnreadChats.All(c => c.Id != "gm:09"));
         Console.WriteLine("PASS Unread list: a conversation taking another's place with the count unchanged raises the change");
     }
 

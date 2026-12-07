@@ -1,26 +1,25 @@
 using MessageLink.Core.Messaging;
-using MessageLink.Presentation.Services;
 
-namespace MessageLink.Presentation.ViewModels;
+namespace MessageLink.Presentation.Services;
 
-// What another device changed, reaching a client of a Message Link Server's list: a pin, mute,
-// marked unread, archive here, snooze or name made elsewhere, and the pinned order. The rows come with this PC's settings
-// already applied again (LocalPreferenceChatReader.ReapplyAsync); a burst of them is applied here at once, with one redraw.
-public sealed partial class ChatListViewModel
+// What another device changed, reaching a client of a Message Link Server: a pin, mute, marked unread, archive here, snooze or name made
+// elsewhere, and the pinned order. The rows come with this PC's settings already applied again (LocalPreferenceChatReader.ReapplyAsync); a
+// burst of them is applied here at once, with one publish.
+public sealed partial class InboxState
 {
     /// <summary>
     /// Takes this PC's settings from <paramref name="rows"/> onto the loaded conversations of the same id, reads the pinned
-    /// order again when <paramref name="pinnedOrder"/>, and redraws once. A row not loaded is passed over (it is drawn with
+    /// order again when <paramref name="pinnedOrder"/>, and publishes once. A row not loaded is passed over (it is shown with
     /// its settings when it is read), and nothing else of a loaded row changes: what it says and when, its unread count and
     /// its participants' own details stay what the last provider read made them.
     /// </summary>
     /// <param name="current">
     /// Whether a row is still what to apply, asked after the pinned order is read and with nothing awaited between it and the
-    /// redraw: a provider read that lands while the order is read is newer than the copy the row was made from, and is kept.
+    /// publish: a provider read that lands while the order is read is newer than the copy the row was made from, and is kept.
     /// </param>
     /// <param name="regroup">
-    /// Another device's merges or labels came. They are already held where the list reads them from (MergedConversations,
-    /// LabelStore), and the redraw, the one this burst makes, builds the merged rows and the labels from them again.
+    /// Another device's merges or labels came. They are already held where the inbox reads them from (MergedConversations,
+    /// LabelStore), and the publish, the one this burst makes, builds the merged rows and the labels from them again.
     /// </param>
     /// <returns>How many loaded rows changed, and the rows taken (the others failed <paramref name="current"/>).</returns>
     public async Task<(int Changed, IReadOnlyList<ReappliedChat> Taken)> ApplySharedAsync(IReadOnlyList<ReappliedChat> rows, bool pinnedOrder,
@@ -42,7 +41,7 @@ public sealed partial class ChatListViewModel
             changed++;
         }
         if (changed == 0 && !pinnedOrder && !regroup) return (0, taken);
-        Rebuild();
+        Publish();
         if (changed > 0) SaveLoadedSoon();
         return (changed, taken);
     }

@@ -58,7 +58,7 @@ public sealed partial class MainWindow
             });
         }
         void IconsCleared() => DispatcherQueue.TryEnqueue(() => ScheduleJumpList(TimeSpan.FromSeconds(1)));
-        Chats.PinnedChatsChanged += PinnedChanged;
+        Chats.Inbox.PinnedChatsChanged += PinnedChanged;
         History.ActiveChatChanged += Opened;
         outbox.ItemChanged += Sent;
         AppPreferences.Changed += PreferencesChanged;
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         if (icons is not null) icons.Cleared += IconsCleared;
         Closed += (_, _) =>
         {
-            Chats.PinnedChatsChanged -= PinnedChanged;
+            Chats.Inbox.PinnedChatsChanged -= PinnedChanged;
             History.ActiveChatChanged -= Opened;
             outbox.ItemChanged -= Sent;
             AppPreferences.Changed -= PreferencesChanged;
@@ -126,10 +126,10 @@ public sealed partial class MainWindow
             var now = DateTimeOffset.Now;
             // The pinned chats the list can show (TaskbarJumpList shows up to nine, by name), so no picture is written for
             // one it leaves out.
-            var pinned = Chats.PinnedChats.OrderBy(chat => chat.Title, StringComparer.CurrentCultureIgnoreCase)
+            var pinned = Chats.Inbox.PinnedChats.OrderBy(chat => chat.Title, StringComparer.CurrentCultureIgnoreCase)
                 .ThenBy(chat => chat.Id, StringComparer.Ordinal).Take(ConversationSuggestions.MaxPinned).ToArray();
-            var exclude = Chats.PinnedChats.Select(chat => chat.Id).ToHashSet(StringComparer.Ordinal);
-            var suggested = ConversationSuggestions.Rank(activity.Events, Chats.InboxChats, Merges.DisplayId, exclude, now);
+            var exclude = Chats.Inbox.PinnedChats.Select(chat => chat.Id).ToHashSet(StringComparer.Ordinal);
+            var suggested = ConversationSuggestions.Rank(activity.Events, Chats.Inbox.InboxChats, Merges.DisplayId, exclude, now);
             var icons = App.Ports.JumpListIcons;
             var drawing = AppPreferences.JumpListPhotos ? icons : null;
             async Task<List<TaskbarJumpList.Entry>> Entries(IEnumerable<ChatSummary> chats)

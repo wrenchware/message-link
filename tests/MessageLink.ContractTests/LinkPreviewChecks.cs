@@ -28,7 +28,7 @@ internal static class LinkPreviewChecks
         }
         var source = new Reader();
         var wrapped = new LocalPreferenceChatReader(source, new Preferences(), new Tokens());
-        using (var list = new ChatListViewModel(wrapped))
+        using (var list = new ChatListViewModel(new InboxState(wrapped)))
         {
             await list.RefreshCommand.ExecuteAsync(null);
             Check(source.HistoryReads == 1 && source.Requests.Count == 0);

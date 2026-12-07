@@ -56,6 +56,10 @@ order.
   reach. Opening a conversation shows its cached copy at once and asks the server only for what changed since that
   revision. `KeptConversation` keeps the earlier name, "kept copy", because the shape of the saved copies is derived
   from that class.
+- **Inbox state** (`InboxState` in Presentation) is a PC client's conversation list and its rules: the rows loaded and
+  followed from the server, the merged rows, the mute and snooze clocks, reads in flight, the unread count and the
+  tray's list, and the pinned list with its saved order. Services and mlink change it through its methods. It
+  publishes one snapshot per change, and the window's conversation list only filters and draws that snapshot.
 - **Instagram read marker** (`InstagramReadMarker` in Backends) is one Instagram account's rule for marking a
   conversation read: whether a read is sent at all (inbox only, not held back after a failure), at which Instagram item
   and time, and whether Instagram kept a read it took. It turns a list row's preview id and the app's message ids into

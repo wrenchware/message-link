@@ -94,10 +94,10 @@ public sealed partial class MainWindow
         Chats.ApplyLabels(); UpdateScopePills();
         if (opening is not null)
         {
-            Chats.RebuildMerged();
+            Chats.Inbox.Publish();
             return opening;
         }
-        if (plainMerged) Chats.RebuildMerged();
+        if (plainMerged) Chats.Inbox.Publish();
         return "synthetic:0";
     }
 

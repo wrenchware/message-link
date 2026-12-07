@@ -7,7 +7,7 @@ public sealed partial class ConversationViewModel
 {
     /// <summary>
     /// When <paramref name="row"/> is the conversation open here: its title (when the row knows its names), and the settings
-    /// Details shows (mute), taken from it (<see cref="ChatListViewModel.WithShared"/>), with no read of the conversation.
+    /// Details shows (mute), taken from it (<see cref="InboxState.WithShared"/>), with no read of the conversation.
     /// False for any other.
     /// </summary>
     public bool ApplyShared(ReappliedChat row)

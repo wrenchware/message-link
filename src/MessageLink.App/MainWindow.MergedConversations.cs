@@ -20,7 +20,7 @@ public sealed partial class MainWindow
         {
             var at = await ProfileEpochs.ReadAsync(accessTokens);
             await Merges.EnsureLoadedAsync();
-            Merges.Observe(Chats.AllLoadedChats);
+            Merges.Observe(Chats.Inbox.AllLoadedChats);
             var candidates = MergeCandidates([chat]);
             var suggestions = MergeSuggestions.Find([chat], candidates);
             AppLog.Write(MergeSuggestions.LogLine(candidates.Count, suggestions));
@@ -58,7 +58,7 @@ public sealed partial class MainWindow
             AppLog.Write($"merge chosen suggested={picker.SuggestedChosen} other={picker.OtherChosen} phones_differ={picker.CautionShown}");
             // The merged row wears every label its conversations wore, Voice call records it took in included.
             TransferLabels(() => Labels.Merge(id, Merges.Members(id).Select(member => member.Id)), "merge");
-            Chats.RebuildMerged();
+            Chats.Inbox.Publish();
             await History.OpenAsync(await App.Ports.ChatReader.GetChatAsync(id));
             ChatList.SelectedItem = Chats.Chats.FirstOrDefault(c => c.Chat.Id == id);
         }
@@ -67,21 +67,21 @@ public sealed partial class MainWindow
     }
 
     private IReadOnlyList<ChatSummary> MergeCandidates(IReadOnlyCollection<ChatSummary> anchor) =>
-        MergeSuggestions.Candidates(anchor, Chats.AllLoadedChats, Merges.MemberIds(), App.Ports.KnownGoogleConversations);
+        MergeSuggestions.Candidates(anchor, Chats.Inbox.AllLoadedChats, Merges.MemberIds(), App.Ports.KnownGoogleConversations);
 
     // A saved directory choice may never have been in this window's inbox. Retain it there once chosen so unmerge
     // restores its row too, and subsequent additions use the same current summary.
     private void IncludeMergeChoices(IEnumerable<ChatSummary> choices)
     {
-        var loaded = Chats.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-        foreach (var choice in choices) if (loaded.Add(choice.Id)) Chats.IncludeCreatedChat(choice);
+        var loaded = Chats.Inbox.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        foreach (var choice in choices) if (loaded.Add(choice.Id)) Chats.Inbox.Include(choice);
     }
 
     private void EnableOlderMergeChoices(MergePickerContent picker, IReadOnlyCollection<ChatSummary> anchors)
     {
         picker.EnableOlderLoading(Chats.LoadMoreCommand, () =>
         {
-            Merges.Observe(Chats.AllLoadedChats);
+            Merges.Observe(Chats.Inbox.AllLoadedChats);
             var candidates = MergeCandidates(anchors);
             var suggestions = MergeSuggestions.Find(anchors, candidates);
             AppLog.Write(MergeSuggestions.LogLine(candidates.Count, suggestions));
@@ -100,7 +100,7 @@ public sealed partial class MainWindow
         {
             var at = await ProfileEpochs.ReadAsync(accessTokens);
             await Merges.EnsureLoadedAsync();
-            Merges.Observe(Chats.AllLoadedChats);
+            Merges.Observe(Chats.Inbox.AllLoadedChats);
             if (Merges.Find(chat.Id) is not { } group) return;
             var room = MergedConversations.MaxMembers - group.Members.Length;
             if (room <= 0) { ShowChatListNotice("A merged conversation holds up to eight conversations."); return; }
@@ -145,7 +145,7 @@ public sealed partial class MainWindow
         // An added conversation's labels move onto the merged row, as at merge time.
         TransferLabels(() => Labels.Merge(id, Merges.Members(id).Select(member => member.Id)), "merge");
         App.Ports.ConversationCache.Remove(id);
-        Chats.RebuildMerged();
+        Chats.Inbox.Publish();
         var shown = History.ActiveChatId;
         if (shown == id) await History.ReloadMembershipAsync();
         else if (open || shown is not null && selected.Any(c => c.Id == shown))
@@ -168,7 +168,7 @@ public sealed partial class MainWindow
         {
             var at = await ProfileEpochs.ReadAsync(accessTokens);
             await Merges.EnsureLoadedAsync();
-            Merges.Observe(Chats.AllLoadedChats);
+            Merges.Observe(Chats.Inbox.AllLoadedChats);
             if (Merges.Find(chat.Id) is not { } group) return;
             if (!Merges.CanRemoveMember(chat.Id)) { ShowChatListNotice("A merged conversation keeps at least two conversations. Unmerge it instead."); return; }
             // Only the conversations the user chose. Voice call records and text routes that joined through a Voice member
@@ -210,7 +210,7 @@ public sealed partial class MainWindow
             }, "merge-remove");
             // A merge has no copy of its own: it is drawn from its members' thread copies, so what left is simply not drawn.
             App.Ports.ConversationCache.Remove(chat.Id);
-            Chats.RebuildMerged();
+            Chats.Inbox.Publish();
             var open = History.ActiveChatId == chat.Id;
             if (open)
             {
@@ -268,17 +268,17 @@ public sealed partial class MainWindow
             var here = History.ActiveChatId == chat.Id;
             // One of the rows the list shows again: a Voice text route made up for a call is not one, and opened nothing.
             target = here ? MergedConversations.UnmergeTarget(History.SendChatId, members,
-                Chats.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal)) : null;
+                Chats.Inbox.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal)) : null;
             if (here) History.Deselect();
             await Merges.UnmergeAsync(chat.Id);
             IncludeMergeChoices(originals);
             // Each conversation listed on its own again keeps the labels the merged row had.
             TransferLabels(() => Labels.Unmerge(chat.Id, members.Select(member => member.Id)), "unmerge");
-            Chats.RebuildMerged();
+            Chats.Inbox.Publish();
         }
         catch (Exception failure) { ShowChatListNotice(MergedConversations.FailureWords(failure, "Could not unmerge this conversation. Try again.")); return; }
         finally { lease.Dispose(); }
-        if (target is null || closed || Chats.AllLoadedChats.FirstOrDefault(c => c.Id == target) is not { } row) return;
+        if (target is null || closed || Chats.Inbox.AllLoadedChats.FirstOrDefault(c => c.Id == target) is not { } row) return;
         // The unmerge is done whatever happens here. Opening from the list's own row needs no read that can fail (an
         // Instagram that is not connected throws, which would read as the unmerge failing); the conversation's own
         // loading reports anything wrong with its history.

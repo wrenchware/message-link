@@ -41,11 +41,11 @@ internal static class VisibleReadChecks
         await f.Read.ScheduleAsync();
         f.Connected = true; f.Screen.Closed = true;
         await f.Read.ScheduleAsync();
-        Check(f.Reads.Marks.Count == 0 && f.Reads.Asks == 0 && f.Chats.UnreadChatCount == 1);
+        Check(f.Reads.Marks.Count == 0 && f.Reads.Asks == 0 && f.Chats.Inbox.UnreadChatCount == 1);
         f.Screen.Closed = false;
         Check(f.Read.CanRead());
         await f.Read.ScheduleAsync();
-        Check(f.Reads.Marks.SequenceEqual([(chat.Id, "sal-newest")]) && f.Chats.UnreadChatCount == 0);
+        Check(f.Reads.Marks.SequenceEqual([(chat.Id, "sal-newest")]) && f.Chats.Inbox.UnreadChatCount == 0);
         Console.WriteLine("PASS Inactive, covered, scrolled up, opening a search result, not connected or closed: no read; all met: one marker through the newest message");
     }
 
@@ -79,9 +79,9 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
-            Check(f.Reads.Marks.Count == 0 && f.Reads.Asks == 0 && !f.Read.CanRead() && f.Chats.UnreadChatCount == 1);
+            Check(f.Reads.Marks.Count == 0 && f.Reads.Asks == 0 && !f.Read.CanRead() && f.Chats.Inbox.UnreadChatCount == 1);
             f.Present = () => true;
-            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0);
+            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.Inbox.UnreadChatCount == 0);
         }
         await using (var f = await Fixture.OpenAsync([chat], chat))
         {
@@ -90,7 +90,7 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             Check(looks >= 2 && f.Reads.Marks.Count == 0 && f.Reads.Asks == 0);
             f.Present = () => true;
-            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0);
+            await Until(() => f.Reads.Marks.Count == 1 && f.Chats.Inbox.UnreadChatCount == 0);
         }
         var other = Chat("google-direct:pat", "Google Messages", 30, unread: 1);
         var member = Chat("messenger:pat", "Messenger", 20, unread: 2);
@@ -100,9 +100,9 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             // Fixed: nothing signals that the code under test decided to do nothing.
             await Task.Delay(100);
-            Check(f.Reads.Marks.Count == 0 && f.Chats.UnreadChats.Single().UnreadCount == 3);
+            Check(f.Reads.Marks.Count == 0 && f.Chats.Inbox.UnreadChats.Single().UnreadCount == 3);
             f.Present = () => true;
-            await Until(() => f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0 && f.Logged.Any(l => l.StartsWith("merged read ", StringComparison.Ordinal)));
+            await Until(() => f.Reads.Marks.Count == 2 && f.Chats.Inbox.UnreadChatCount == 0 && f.Logged.Any(l => l.StartsWith("merged read ", StringComparison.Ordinal)));
         }
         Console.WriteLine("PASS Nobody at the PC: no read, a merged one too; someone back: read with no viewing activity, also when away began during the settle");
     }
@@ -130,16 +130,16 @@ internal static class VisibleReadChecks
         var chat = Chat("google-direct:lauren", "Google Messages", 5, unread: 2);
         await using var f = await Fixture.OpenAsync([chat], chat);
         var during = -1;
-        f.Reads.During = () => during = f.Chats.UnreadChatCount;
+        f.Reads.During = () => during = f.Chats.Inbox.UnreadChatCount;
         f.Reads.Throw.Add(chat.Id);
         await f.Read.ScheduleAsync();
-        Check(during == 0 && f.Chats.UnreadChatCount == 1 && f.Reads.Asks == 0);
+        Check(during == 0 && f.Chats.Inbox.UnreadChatCount == 1 && f.Reads.Asks == 0);
         f.Reads.Throw.Clear(); during = -1;
         await f.Read.ScheduleAsync();
-        Check(during == 0 && f.Chats.UnreadChatCount == 0 && f.Reads.Marks.Count == 2);
+        Check(during == 0 && f.Chats.Inbox.UnreadChatCount == 0 && f.Reads.Marks.Count == 2);
         // The same newest message again: shown read, not told twice.
         await f.Read.ScheduleAsync();
-        Check(f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0);
+        Check(f.Reads.Marks.Count == 2 && f.Chats.Inbox.UnreadChatCount == 0);
         Console.WriteLine("PASS Google's read is shown first, put back when it fails, and the same newest message is told once");
 
         await UncoveredAsync();
@@ -157,7 +157,7 @@ internal static class VisibleReadChecks
             var uncovered = f.Read.UncoveredAsync();
             await f.History.OpenAsync(next);
             await uncovered;
-            Check(f.Reads.Marks.Count == 0 && f.Chats.AllLoadedChats.Single(c => c.Id == left.Id).IsMarkedUnread);
+            Check(f.Reads.Marks.Count == 0 && f.Chats.Inbox.AllLoadedChats.Single(c => c.Id == left.Id).IsMarkedUnread);
         }
         await using (var f = await Fixture.OpenAsync([left, next], left))
         {
@@ -166,7 +166,7 @@ internal static class VisibleReadChecks
             Check(f.Reads.Marks.Count == 0);
             f.Screen.Obscured = false;
             await f.Read.UncoveredAsync();
-            Check(f.Reads.Marks.SequenceEqual([(left.Id, "left-newest")]) && !f.Chats.AllLoadedChats.Single(c => c.Id == left.Id).IsMarkedUnread);
+            Check(f.Reads.Marks.SequenceEqual([(left.Id, "left-newest")]) && !f.Chats.Inbox.AllLoadedChats.Single(c => c.Id == left.Id).IsMarkedUnread);
         }
         Console.WriteLine("PASS Uncovering reads the conversation still open once it settles, and never the one being left");
     }
@@ -179,15 +179,15 @@ internal static class VisibleReadChecks
         await using var f = await Fixture.OpenAsync([chat], chat);
         f.Reads.Unavailable.Add(chat.Id);
         await f.Read.ScheduleAsync();
-        Check(f.Reads.Asks == 1 && f.Reads.Marks.Count == 0 && f.Chats.UnreadChatCount == 1);
+        Check(f.Reads.Asks == 1 && f.Reads.Marks.Count == 0 && f.Chats.Inbox.UnreadChatCount == 1);
         f.Reads.Unavailable.Clear(); f.Reads.Throw.Add(chat.Id);
         var during = -1;
-        f.Reads.During = () => during = f.Chats.UnreadChatCount;
+        f.Reads.During = () => during = f.Chats.Inbox.UnreadChatCount;
         await f.Read.ScheduleAsync();
-        Check(during == 1 && f.Chats.UnreadChatCount == 1);
+        Check(during == 1 && f.Chats.Inbox.UnreadChatCount == 1);
         f.Reads.Throw.Clear();
         await f.Read.ScheduleAsync();
-        Check(during == 1 && f.Chats.UnreadChatCount == 0 && f.Reads.Marks.Count == 2);
+        Check(during == 1 && f.Chats.Inbox.UnreadChatCount == 0 && f.Reads.Marks.Count == 2);
         Console.WriteLine("PASS Another service's read is asked first, never shown when refused or failed, and shown once taken");
     }
 
@@ -195,24 +195,24 @@ internal static class VisibleReadChecks
     // service still says unread for the same newest message, it is told again.
     private static async Task LostReadToldAgainAsync()
     {
-        var grace = ChatListViewModel.ReadTrustGrace;
-        ChatListViewModel.ReadTrustGrace = TimeSpan.FromMilliseconds(150);
+        var grace = InboxState.ReadTrustGrace;
+        InboxState.ReadTrustGrace = TimeSpan.FromMilliseconds(150);
         try
         {
             var chat = Chat("messenger:sal", "Messenger", 5, unread: 1);
             await using var f = await Fixture.OpenAsync([chat], chat);
             await f.Read.ScheduleAsync();
-            Check(f.Reads.Marks.Count == 1 && f.Chats.UnreadChatCount == 0);
+            Check(f.Reads.Marks.Count == 1 && f.Chats.Inbox.UnreadChatCount == 0);
             await f.Read.ScheduleAsync();
             Check(f.Reads.Marks.Count == 1);
             // The service went on saying unread (the reader's copy is unchanged), so the list shows it unread after the
             // grace.
-            await Until(() => f.Chats.UnreadChatCount != 0);
-            Check(f.Chats.UnreadChatCount == 1);
+            await Until(() => f.Chats.Inbox.UnreadChatCount != 0);
+            Check(f.Chats.Inbox.UnreadChatCount == 1);
             await f.Read.ScheduleAsync();
-            Check(f.Reads.Marks.Count == 2 && f.Chats.UnreadChatCount == 0);
+            Check(f.Reads.Marks.Count == 2 && f.Chats.Inbox.UnreadChatCount == 0);
         }
-        finally { ChatListViewModel.ReadTrustGrace = grace; }
+        finally { InboxState.ReadTrustGrace = grace; }
         Console.WriteLine("PASS A read the service lost is told again once the grace is over, and not within it");
     }
 
@@ -225,12 +225,12 @@ internal static class VisibleReadChecks
         var insta = Chat("instagram:pat", "Instagram", 10, unread: 1);
         await using (var f = await Fixture.OpenMergedAsync([read, voice, insta], markedUnread: true))
         {
-            Check(f.Chats.UnreadChats.Single().UnreadCount == 3);
+            Check(f.Chats.Inbox.UnreadChats.Single().UnreadCount == 3);
             f.Reads.Unavailable.Add(insta.Id);
             await f.Read.ScheduleAsync();
             Check(f.Reads.Marks.Select(m => m.Chat).SequenceEqual([voice.Id, read.Id]));
             // Instagram's one unread is all the merged row still shows.
-            Check(f.Chats.UnreadChats.Single().UnreadCount == 1);
+            Check(f.Chats.Inbox.UnreadChats.Single().UnreadCount == 1);
             Check(f.Merges.Find(f.DisplayId) is { MarkedUnread: false });
             Check(f.Logged.Single(l => l.StartsWith("merged read ", StringComparison.Ordinal)) is var line &&
                 line.Contains(" marked=2 known=0 refused=1 failed=0 stopped=none ", StringComparison.Ordinal));
@@ -243,7 +243,7 @@ internal static class VisibleReadChecks
             await f.Read.ScheduleAsync();
             Check(f.Reads.Marks.Count == 1 && f.Logged.Any(l => l.Contains(" marked=1 ", StringComparison.Ordinal) && l.Contains(" stopped=left ", StringComparison.Ordinal)));
             // Instagram, shown read before the first member was told and never told itself, is shown unread again.
-            Check(f.Chats.UnreadChats.Single().UnreadCount == 1);
+            Check(f.Chats.Inbox.UnreadChats.Single().UnreadCount == 1);
         }
         Console.WriteLine("PASS Leaving a merged conversation stops the members still waiting, and they stay unread");
     }
@@ -267,9 +267,9 @@ internal static class VisibleReadChecks
             Reader.Chats = rows;
             var state = new PrivateState(new Store(), new Tokens());
             Merges = new(state);
-            Chats = new(Reader, state, Merges);
+            Chats = new(new InboxState(Reader, state, Merges), Merges);
             History = new(new MergedChatReader(Reader, Merges), new(), merges: Merges);
-            Read = new(History, Chats, new Tokens(), Screen, new VisibleReadPorts(
+            Read = new(History, Chats.Inbox, new Tokens(), Screen, new VisibleReadPorts(
                 Reads: () => Reads,
                 ServiceConnected: _ => Connected,
                 ScopeOf: ProviderScopes.OfChat,

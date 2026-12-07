@@ -273,7 +273,7 @@ internal static class LocalStateBackup
     // A restore adds merges and labels independently, so the backup's labels can name a merged row this PC does not
     // have — its own merges were kept instead. Those labels go to the conversations the backup had merged there; once
     // the list reads them again they show on those conversations, or move to the row this PC merged them into
-    // (ChatListViewModel.ReloadRestoredAsync). Otherwise they would be kept where nothing ever shows them.
+    // (InboxState.ReloadRestoredAsync). Otherwise they would be kept where nothing ever shows them.
     private static byte[] Rehome(byte[] book, IReadOnlyDictionary<string, string[]> theirs, IReadOnlySet<string> here)
     {
         if (theirs.Count == 0) return book;

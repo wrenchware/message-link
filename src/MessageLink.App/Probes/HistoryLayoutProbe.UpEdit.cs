@@ -40,7 +40,7 @@ internal sealed partial class HistoryLayoutProbe
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         // Never the active window as far as reading goes; it stands in for one only for the edit's own check.
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
             { Width = 620, Height = 580, ProbeTreatAsActive = true };

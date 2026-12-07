@@ -161,6 +161,7 @@ public partial class App : Application
         collection.AddSingleton<ComposerViewModel>();
         collection.AddSingleton<SyncViewModel>();
         collection.AddSingleton<ConnectionViewModel>();
+        collection.AddSingleton<InboxState>();
         collection.AddSingleton<ChatListViewModel>();
         // What a window drew last when it has no thread copies to draw from (the sample conversations); a server's client draws
         // from its thread copies (ClientPortRegistrations.AddLocal).

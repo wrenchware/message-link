@@ -23,7 +23,7 @@ public sealed record PreferenceToggle(ConsoleActionResult Result, bool On, strin
 /// merges row; one conversation's is a preference row of the notification profile, given up (nothing shown) when that profile changed while
 /// it was written, or the client closed. Reading a conversation clears its snooze and its marked unread elsewhere, not here.
 /// </summary>
-public sealed class ConversationPreferences(ILocalChatPreferences preferences, IChatSnoozes snoozes, MergedConversations merges, ChatListViewModel chats,
+public sealed class ConversationPreferences(ILocalChatPreferences preferences, IChatSnoozes snoozes, MergedConversations merges, InboxState chats,
     IAccessTokenStore tokens, Action<string> log, Func<bool>? stillOpen = null)
 {
     public const string PreferenceFailedWords = "Could not save this chat preference. Try again.";
@@ -88,7 +88,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
                     _ => group,
                 });
                 if (setting == ChatSetting.MarkedUnread && !on) await ClearMembersMarkedAsync(chat.Id);
-                if (Open) chats.RebuildMerged();
+                if (Open) chats.Publish();
                 return ConsoleActionResult.Done;
             }
             if (await ProfileEpochs.ReadAsync(tokens) is not { Profile: { } profile } at) return GivenUp;
@@ -117,7 +117,7 @@ public sealed class ConversationPreferences(ILocalChatPreferences preferences, I
             if (MergedConversations.IsMerged(chat.Id))
             {
                 await merges.SetMutedAsync(chat.Id, muted, until);
-                if (Open) chats.RebuildMerged();
+                if (Open) chats.Publish();
             }
             else
             {

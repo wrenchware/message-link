@@ -205,7 +205,7 @@ public sealed partial class MainWindow
     }
     private void CompactHeaderMore_Click(object sender, RoutedEventArgs args) => BuildCompactHeaderMenu().ShowAt((FrameworkElement)sender);
 
-    private HashSet<string> NavigationTargets() => Chats.AllLoadedChats.Select(chat => Merges.DisplayId(chat.Id))
+    private HashSet<string> NavigationTargets() => Chats.Inbox.AllLoadedChats.Select(chat => Merges.DisplayId(chat.Id))
         .Concat(Chats.Chats.Where(row => row.IsRealChat).Select(row => row.Chat.Id)).ToHashSet(StringComparer.Ordinal);
     private void UpdateNavigationButtons()
     {

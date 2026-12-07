@@ -114,7 +114,7 @@ public partial class App
     // any other service, whose ids already name their account or are cleared by their own reset, and for a conversation
     // not listed yet. On the interface thread, where the schedule runs.
     private Task<string?> ScheduledScopeAsync(string chatId) =>
-        chatId.StartsWith("messenger:", StringComparison.Ordinal) && window?.Chats.AllLoadedChats.FirstOrDefault(chat => chat.Id == chatId) is { } source
+        chatId.StartsWith("messenger:", StringComparison.Ordinal) && window?.Chats.Inbox.AllLoadedChats.FirstOrDefault(chat => chat.Id == chatId) is { } source
             ? Ports.SavedMessageScopeAsync(source) : Task.FromResult<string?>(null);
 
     // With the window, after notifications are registered: overdue scheduled messages are judged against this moment

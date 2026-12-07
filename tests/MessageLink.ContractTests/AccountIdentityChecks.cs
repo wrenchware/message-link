@@ -1,6 +1,7 @@
 using MessageLink.App.Services.Instagram;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 
 // Settings names the account each service is signed in as. Google Messages and Messenger cost nothing to ask: both
@@ -11,11 +12,11 @@ internal static class AccountIdentityChecks
 {
     public static async Task RunAsync()
     {
-        using var model = new ChatListViewModel(new NoChats());
+        using var model = new ChatListViewModel(new InboxState(new NoChats()));
 
         // Nothing loaded is not "no account": it is no answer. A card with no answer says nothing rather than
         // inventing one, which is the whole reason this returns a participant and not a string.
-        Check(model.SelfOn("Instagram") is null && model.SelfOn("Google Messages") is null);
+        Check(model.Inbox.SelfOn("Instagram") is null && model.Inbox.SelfOn("Google Messages") is null);
         Console.WriteLine("PASS Account identity: a service with no loaded conversation has no answer");
 
         model.PromoteChat(Chat("gm-1", "Google Messages", [
@@ -25,23 +26,23 @@ internal static class AccountIdentityChecks
             Person("messenger:user:9", "Jordan Rivera", self: true)]));
 
         // The right account, from the right service. A network's answer never comes from another network's chat.
-        Check(model.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
-        Check(model.SelfOn("Google Messages")?.Id == "+12025550147");
+        Check(model.Inbox.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
+        Check(model.Inbox.SelfOn("Google Messages")?.Id == "+12025550147");
         Console.WriteLine("PASS Account identity: each service answers with its own account's participant");
 
         // Case is the provider's business, not the caller's: the network string reaching this comes from four
         // different backends and two of them spell their own name in more than one place.
-        Check(model.SelfOn("messenger")?.DisplayName == "Jordan Rivera");
-        Check(model.SelfOn("GOOGLE MESSAGES")?.Id == "+12025550147");
+        Check(model.Inbox.SelfOn("messenger")?.DisplayName == "Jordan Rivera");
+        Check(model.Inbox.SelfOn("GOOGLE MESSAGES")?.Id == "+12025550147");
         Console.WriteLine("PASS Account identity: the network is matched without regard to case");
 
         // A conversation whose participants are all counterparts contributes no answer, and must not make the
         // search stop early: the answer may be in the next conversation down.
-        using var later = new ChatListViewModel(new NoChats());
+        using var later = new ChatListViewModel(new InboxState(new NoChats()));
         later.PromoteChat(Chat("msgr-quiet", "Messenger", [Person("messenger:user:2", "Sam Rivers")]));
-        Check(later.SelfOn("Messenger") is null);
+        Check(later.Inbox.SelfOn("Messenger") is null);
         later.PromoteChat(Chat("msgr-loud", "Messenger", [Person("messenger:user:9", "Jordan Rivera", self: true)]));
-        Check(later.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
+        Check(later.Inbox.SelfOn("Messenger")?.DisplayName == "Jordan Rivera");
         Console.WriteLine("PASS Account identity: a conversation without the account keeps the search going");
 
         Instagram();

@@ -176,16 +176,16 @@ internal static class ReceiptRuleChecks
 
         var chat = Chat("single", [Me, Ann]) with { Id = "messenger:7", UnreadCount = 0, LastActivity = DateTimeOffset.UtcNow };
         var list = new ListReader(chat);
-        using var model = new ChatListViewModel(list);
+        using var model = new ChatListViewModel(new InboxState(list));
         await model.RefreshCommand.ExecuteAsync(null);
         var arrivals = 0;
         model.NewMessagesReceived += (_, _) => arrivals++;
         var reads = list.ChatReads;
         var receiptEvent = events.Single(e => e.IsNewMessage == false);
-        for (var repeat = 0; repeat < 3; repeat++) await model.ApplyEventsAsync([receiptEvent], false, default);
+        for (var repeat = 0; repeat < 3; repeat++) await model.Inbox.ApplyEventsAsync([receiptEvent], false, default);
         // A receipt is not an arrival, and the list reads no summary for an event: the server's rows say what changed (ListFollower).
         Check(arrivals == 0 && list.ChatReads == reads);
-        await model.ApplyEventsAsync([events.Single(e => e.IsNewMessage == true)], false, default);
+        await model.Inbox.ApplyEventsAsync([events.Single(e => e.IsNewMessage == true)], false, default);
         Check(arrivals == 1 && list.ChatReads == reads);
         Console.WriteLine("PASS A Messenger receipt redraws its messages without being announced as a new message");
     }

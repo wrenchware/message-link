@@ -57,8 +57,8 @@ internal static class ListRowChecks
         await f.State.WriteAsync(profile, "cache", "chats", f.Reader.Chats);
         var lines = new List<string>();
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
-        list.Allocated += (_, line) => { lock (lines) lines.Add(line); };
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
+        list.Inbox.Allocated += (_, line) => { lock (lines) lines.Add(line); };
         string? firstSeen = "unset";
         list.Chats.CollectionChanged += (_, args) =>
         {
@@ -97,7 +97,7 @@ internal static class ListRowChecks
         var profile = (await f.State.ProfileAsync())!;
         await f.State.WriteAsync(profile, "draft", "gm:b", new Draft("Saved for B", null, null));
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         Check(Row(list, "gm:b").DraftPreview == "Saved for B");
         // A second composer, as a conversation window has, sharing the index.
@@ -142,7 +142,7 @@ internal static class ListRowChecks
         var profile = (await f.State.ProfileAsync())!;
         await f.State.WriteAsync(profile, "draft", "gm:b", new Draft("Saved for B", null, null));
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         using var outbox = new Outbox(f.Sender, [], Step);
         using var main = new ComposerViewModel(f.Sender, outbox, null, f.State, null, drafts) { IsLive = true };
@@ -174,7 +174,7 @@ internal static class ListRowChecks
         var profile = (await f.State.ProfileAsync())!;
         await f.State.WriteAsync(profile, "draft", "ms:d", new Draft("Draft in D", null, null));
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         var merged = Row(list, f.Merged);
         Check(merged.DraftPreview == "Draft in D");
@@ -215,7 +215,7 @@ internal static class ListRowChecks
         await f.State.WriteAsync(profile, "draft", "gm:a", new Draft("Draft in A", null, null));
         await f.State.WriteAsync(profile, "draft", "ms:d", new Draft("Draft in D", "reply-id", "A reply"));
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         Check(Row(list, f.Merged).DraftPreview == "Draft in D" && Row(list, "gm:a").DraftPreview == "Draft in A");
 
@@ -259,7 +259,7 @@ internal static class ListRowChecks
         var profile = (await f.State.ProfileAsync())!;
         await f.State.WriteAsync(profile, "draft", "gm:c", new Draft("Secret " + Sentinel, null, null));
         var drafts = new ComposerDrafts();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, drafts);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         drafts.Saved("gm:a", "Another " + Sentinel);
         Check(list.Chats.Count(row => row.DraftPreview?.Contains(Sentinel, StringComparison.Ordinal) == true) == 2);
@@ -332,7 +332,8 @@ internal static class ListRowChecks
     private static async Task TypingRowsAsync()
     {
         var f = await FixtureAsync();
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges, null, new ComposerDrafts(), follower: new NamedRows());
+        var drafts = new ComposerDrafts();
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges, null, drafts, follower: new NamedRows()), merges: f.Merges, drafts: drafts);
         await list.RefreshCommand.ExecuteAsync(null);
         var typing = new ListTyping(f.Merges.DisplayId);
         list.RowActivity += (_, row) => { if (typing.Activity(row)) list.SetTyping(row, typing.Text(row)); };
@@ -359,12 +360,12 @@ internal static class ListRowChecks
         Check(typing.Text("gm:a") == "typing…" && a.TypingText == "typing…");
         // The reply arrives 0.4 s later, as a realtime change the list reads back.
         f.Reader.Chats = f.Reader.Chats.Select(chat => chat.Id == "gm:a" ? chat with { LastActivity = At.AddMinutes(1), Preview = Message("gm:a", "The new reply") } : chat).ToArray();
-        await list.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.MessageChanged, "gm:a", IsNewMessage: true)], false, CancellationToken.None);
+        await list.Inbox.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.MessageChanged, "gm:a", IsNewMessage: true)], false, CancellationToken.None);
         Check(a.Line.Words.Contains("The new reply", StringComparison.Ordinal) && a.TypingText == "" && typing.Text("gm:a") is null && list.TypingRows == 1);
         // Never the old preview with the words gone.
         Check(seen.Count > 0 && !seen.Any(line => line.Kind == RowSummary.Kind.Message && line.Words == old));
         // A row rebuilt while someone types keeps the words.
-        list.RebuildMerged();
+        list.Inbox.Publish();
         Check(Row(list, f.Merged).TypingText == "typing…");
         list.SetTyping(f.Merged, null);
         Check(Row(list, f.Merged).TypingText == "" && list.TypingRows == 0);

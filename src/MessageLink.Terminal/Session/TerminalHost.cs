@@ -14,7 +14,7 @@ namespace MessageLink.Terminal.Session;
 
 /// <summary>What <see cref="TerminalHost"/> is made of: the session's parts it reads and acts through.</summary>
 internal sealed record TerminalHostParts(ServerLink Link, MlinkContext Context, Action<string> Copy,
-    MessagingProxy Messaging, ChatListViewModel Chats, MergedConversations Merges, LabelStore Labels, ILocalChatPreferences ChatPreferences,
+    MessagingProxy Messaging, InboxState Chats, MergedConversations Merges, LabelStore Labels, ILocalChatPreferences ChatPreferences,
     IChatSnoozes Snoozes, SavedMessages Saved, MessageActionsViewModel Actions, Outbox Outbox, FeedBatcher Pump, ServerDiagnosticsReader Diagnostics,
     IServerLogs Logs, IServerIdentity Identity, IAccessTokenStore Tokens, ScheduledServerLink Scheduled, Func<RepeatServerLink> Repeats,
     DateTimeOffset Launched);

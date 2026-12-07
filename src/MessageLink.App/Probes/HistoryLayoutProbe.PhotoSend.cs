@@ -32,7 +32,7 @@ internal sealed partial class HistoryLayoutProbe
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
             { Width = 620, Height = 580 };
         // It deliberately never becomes window-active: no read marker service exists.
@@ -159,7 +159,7 @@ internal sealed partial class HistoryLayoutProbe
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
             { Width = 620, Height = 580 };
         root.Children.Add(view);
@@ -224,7 +224,7 @@ internal sealed partial class HistoryLayoutProbe
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
         history.AttachOutbox(outbox);
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
             { Width = 620, Height = 580 };
         root.Children.Add(view);

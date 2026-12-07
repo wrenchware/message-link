@@ -49,13 +49,13 @@ internal sealed partial class TerminalHost
         public async Task SetMergedArchivedAsync(string mergedId, bool archived)
         {
             await Parts.Merges.SetAsync(mergedId, group => group with { Archived = archived });
-            Parts.Chats.RebuildMerged();
+            Parts.Chats.Publish();
         }
 
         public Task DeletedAsync(ChatSummary chat)
         {
             Parts.Chats.RemoveChat(chat.Id);
-            try { if (Parts.Labels.Forget(chat.Id)) Parts.Chats.ApplyLabels(); }
+            try { Parts.Labels.Forget(chat.Id); }
             catch (Exception failure) { Parts.Context.Log($"mlink labels forget failed error={failure.GetType().Name}"); }
             return Task.CompletedTask;
         }
@@ -82,7 +82,6 @@ internal sealed partial class TerminalHost
         if (!parts.Labels.IsAvailable || parts.Labels.Labels.FirstOrDefault(l => l.Name == label) is not { } found) return ConsoleActionResult.NotHere;
         return parts.Labels.SetAndSaveAsync(parts.Merges.DisplayId(chat.Id), found.Id, on, "Could not change this conversation's labels. Try again.", () =>
         {
-            parts.Chats.ApplyLabels();
             parts.Context.Log($"mlink labels change={(on ? "add" : "remove")} definitions={parts.Labels.Count.ToString(CultureInfo.InvariantCulture)} " +
                 $"assignments={parts.Labels.AssignmentCount.ToString(CultureInfo.InvariantCulture)}");
         });

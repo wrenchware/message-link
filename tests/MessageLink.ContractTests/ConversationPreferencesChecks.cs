@@ -105,7 +105,7 @@ internal static class ConversationPreferencesChecks
         // A conversation marked unread before the merge keeps the merge marked unread, and the merge's Mark as read takes its mark off too.
         var marked = f.Merges.Members(f.Merged)[1].Id;
         await f.Store.SetAsync(f.Profile, marked, ChatSetting.MarkedUnread, true);
-        f.Chats.ApplyLocalSetting(marked, ChatSetting.MarkedUnread, true);
+        f.Chats.Inbox.ApplyLocalSetting(marked, ChatSetting.MarkedUnread, true);
         Check(await f.Module.SetAsync(f.Row(f.Merged), ChatSetting.MarkedUnread, false) == ConsoleActionResult.Done);
         Check(f.Merges.Find(f.Merged) is { MarkedUnread: false } && !(await f.Store.GetAsync(f.Profile, marked)).MarkedUnread && !f.Row(f.Merged).IsMarkedUnread,
             "Mark as read left the merge or its conversation marked unread");
@@ -266,14 +266,14 @@ internal static class ConversationPreferencesChecks
             var reader = new Reader { Chats = [Chat(Single), Chat(Other), Chat("gvoice:synthetic:t.1") with { Network = "Google Voice" }, Chat("ms:b") with { Network = "Messenger" },
                 Chat(Instagram) with { Network = "Instagram" }] };
             var merged = await merges.MergeAsync("Synthetic person", [reader.Chats[2], reader.Chats[3]]);
-            var chats = new ChatListViewModel(reader, state, merges);
+            var chats = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
             await chats.RefreshCommand.ExecuteAsync(null);
             // As the window and mlink do: a merges row that changes redraws the list, while the client is open.
             Fixture? fixture = null;
-            merges.Changed += (_, _) => { if (fixture!.Open) chats.RebuildMerged(); };
+            merges.Changed += (_, _) => { if (fixture!.Open) chats.Inbox.Publish(); };
             var store = new Store(new LocalChatPreferenceStore(directory));
             var snoozes = new Snoozes();
-            var module = new ConversationPreferences(store, snoozes, merges, chats, tokens, line => fixture!.Logs.Add(line), () => fixture!.Open);
+            var module = new ConversationPreferences(store, snoozes, merges, chats.Inbox, tokens, line => fixture!.Logs.Add(line), () => fixture!.Open);
             fixture = new Fixture
             {
                 Module = module, Store = store, Snoozes = snoozes, Merges = merges, Chats = chats, Tokens = tokens,

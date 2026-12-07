@@ -14,7 +14,7 @@ internal static class StartupConversationLayoutProbeChecks
     internal static async Task RunAsync(Grid host, System.Text.StringBuilder report)
     {
         var backend = new StartupBackend();
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         using var history = new ConversationViewModel(backend, new ConversationCache());
         var connection = new ConnectionViewModel(backend);
         var root = new Grid { Width = 500, Height = 400 };
@@ -46,7 +46,7 @@ internal static class StartupConversationLayoutProbeChecks
             "A slow unrelated provider prevented the first displayed native row from opening its history.");
         backend.ReleaseConnection(); await connecting;
         startup.InitialLoadCompleted();
-        chats.IncludeCreatedChat(backend.Later);
+        chats.Inbox.Include(backend.Later);
         await Task.Delay(260);
         Check(history.ActiveChatId == backend.First.Id && selections == 1, "Later provider completion replaced the startup conversation.");
         report.AppendLine("PASS native startup opens the first displayed pinned row and its history while another provider is still connecting, once only");

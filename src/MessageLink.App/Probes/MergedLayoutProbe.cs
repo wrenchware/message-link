@@ -402,7 +402,7 @@ internal sealed class MergedLayoutProbe : App
         var cache = new ConversationCache();
         var transfers = new MessageLink.App.Services.AttachmentTransfers(new AttachmentCardProbeChecks.Files(), tokens, outbox, backend);
         using var history = new ConversationViewModel(reader, cache, merges: merges) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(reader);
+        using var chats = new ChatListViewModel(new InboxState(reader));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
         {
             Width = 620, Height = 560, RequestedTheme = theme,
@@ -472,7 +472,7 @@ internal sealed class MergedLayoutProbe : App
         var reader = new MergedChatReader(source, merges);
         var transfers = new MessageLink.App.Services.AttachmentTransfers(new AttachmentCardProbeChecks.Files(), tokens, outbox, backend);
         using var history = new ConversationViewModel(reader, new ConversationCache(), merges: merges) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(reader);
+        using var chats = new ChatListViewModel(new InboxState(reader));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
         {
             Width = 620, Height = 560, RequestedTheme = theme,
@@ -557,7 +557,7 @@ internal sealed class MergedLayoutProbe : App
         var reader = new MergedChatReader(source, merges);
         var transfers = new MessageLink.App.Services.AttachmentTransfers(new AttachmentCardProbeChecks.Files(), tokens, outbox, backend);
         using var history = new ConversationViewModel(reader, new ConversationCache(), merges: merges) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(reader);
+        using var chats = new ChatListViewModel(new InboxState(reader));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
         {
             Width = 620, Height = 560, RequestedTheme = theme,
@@ -619,7 +619,7 @@ internal sealed class MergedLayoutProbe : App
         var reader = new MergedChatReader(source, merges);
         var transfers = new MessageLink.App.Services.AttachmentTransfers(new AttachmentCardProbeChecks.Files(), tokens, outbox, backend);
         using var history = new ConversationViewModel(reader, new ConversationCache(), merges: merges) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(reader);
+        using var chats = new ChatListViewModel(new InboxState(reader));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens)
         {
             Width = 620, Height = 560, RequestedTheme = theme,

@@ -110,7 +110,7 @@ internal static class ConversationActionsChecks
     {
         var state = new PrivateState(new MemoryState(), new Tokens());
         var merges = new MergedConversations(state);
-        return new(new KeptStore(sides), new NoSnoozes(), merges, new MessageLink.Presentation.ViewModels.ChatListViewModel(new NoChats(), state, merges), new Tokens(), sides.Log);
+        return new(new KeptStore(sides), new NoSnoozes(), merges, new InboxState(new NoChats(), state, merges), new Tokens(), sides.Log);
     }
 
     private static async Task ArchiveAsync()

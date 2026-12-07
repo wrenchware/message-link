@@ -122,8 +122,8 @@ internal static class ProtocolSharedListChecks
             Source = new Counted(chats);
             device.Conversations.Inner = Source;
             Reader = device.Composed.SourceReader;
-            List = new ChatListViewModel(above?.Invoke(device.Reader) ?? device.Reader, device.State, follower: follower);
-            List.PinnedChatsChanged += (_, _) => Interlocked.Increment(ref PinnedChanges);
+            List = new ChatListViewModel(new InboxState(above?.Invoke(device.Reader) ?? device.Reader, device.State, follower: follower));
+            List.Inbox.PinnedChatsChanged += (_, _) => Interlocked.Increment(ref PinnedChanges);
             History = new ConversationViewModel(device.Reader, new ConversationCache());
             Shared = device.Followers;
             Shared.Quiet = quiet ?? Quiet;
@@ -135,13 +135,13 @@ internal static class ProtocolSharedListChecks
             Attach();
         }
 
-        public void Attach() => Shared.Attach(Ui, List, rows => { foreach (var row in rows) History.ApplyShared(row); });
+        public void Attach() => Shared.Attach(Ui, List.Inbox, rows => { foreach (var row in rows) History.ApplyShared(row); });
 
-        public Task<ChatSummary> RowAsync(string id) => Ui.ReadAsync(() => List.AllLoadedChats.Single(chat => chat.Id == id));
+        public Task<ChatSummary> RowAsync(string id) => Ui.ReadAsync(() => List.Inbox.AllLoadedChats.Single(chat => chat.Id == id));
 
         public void Dispose()
         {
-            Shared.Detach(List);
+            Shared.Detach(List.Inbox);
             History.Dispose();
             List.Dispose();
         }
@@ -204,16 +204,16 @@ internal static class ProtocolSharedListChecks
         // unread count holds the marked one.
         var shown = await window.Ui.ReadAsync(() => window.List.Chats.Select(item => item.Chat.Id).ToArray());
         Check(shown[0] == "messenger:pin" && !shown.Contains("instagram:archived"), string.Join(",", shown));
-        Check(await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin"])));
+        Check(await window.Ui.ReadAsync(() => window.List.Inbox.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin"])));
 
         // The pinned order: A pins a second and orders the two; B shows A's order, then A's reorder.
         await a.Preferences.SetAsync(Profile, "messenger:plain", ChatSetting.Pinned, true);
         await a.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:plain", "messenger:pin" });
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:plain", "messenger:pin"])),
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:plain", "messenger:pin"])),
             "A's pinned order on B's list");
         await a.State.WriteAsync(Profile, "preferences", "pinned-order", new[] { "messenger:pin", "messenger:plain" });
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin", "messenger:plain"])
-            && window.List.PinnedOrderIds.SequenceEqual(["messenger:pin", "messenger:plain"])), "A's reorder on B's list");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.PinnedChats.Select(chat => chat.Id).SequenceEqual(["messenger:pin", "messenger:plain"])
+            && window.List.Inbox.PinnedOrderIds.SequenceEqual(["messenger:pin", "messenger:plain"])), "A's reorder on B's list");
 
         // Ends: unpin, unmute, snooze over, name taken off (the provider's title back, on the row and in the header),
         // archive lifted.
@@ -224,7 +224,7 @@ internal static class ProtocolSharedListChecks
         await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, false);
         await Until(async () =>
         {
-            var rows = await window.Ui.ReadAsync(() => window.List.AllLoadedChats.ToDictionary(chat => chat.Id));
+            var rows = await window.Ui.ReadAsync(() => window.List.Inbox.AllLoadedChats.ToDictionary(chat => chat.Id));
             return !rows["messenger:pin"].IsPinned && !rows["messenger:timed"].IsMuted && rows["messenger:timed"].MutedUntil is null && rows["messenger:snoozed"].SnoozedUntil is null
                 && rows["messenger:named"].Title == "Chat messenger:named" && !rows["instagram:archived"].IsArchived;
         }, "A's ends on B's list");
@@ -259,7 +259,7 @@ internal static class ProtocolSharedListChecks
         var pinned = JsonSerializer.Deserialize<JsonElement>("{\"Version\":1,\"Value\":true}");
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [.. chats.Select(chat => new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, chat.Id, nameof(ChatSetting.Pinned)), pinned))]));
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Count) == count, "the burst on B's list");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.PinnedChats.Count) == count, "the burst on B's list");
         // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 1 && b.Lines.Has($"^shared list applied rows={count} chats={count} ms=\\d+$"),
@@ -272,7 +272,7 @@ internal static class ProtocolSharedListChecks
         await host.Store.PutAsync(new StatePutParams(ProtocolClient.NewOperationId(),
             [new SharedWrite(SharedCategories.ChatPreferenceKey(Profile, chats[7].Id, nameof(ChatSetting.Pinned)), pinned)]));
         host.Sever();
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.PinnedChats.Select(chat => chat.Id).SequenceEqual([chats[7].Id])), "the snapshot on B's list");
         // Fixed: no signal says the code under test went quiet; the wait is real time.
         await Task.Delay(Quiet * 10);
         Check(b.Lines.Count(AppliedLine) == 2 && b.Lines.Has("^shared sync reset=true"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared", StringComparison.Ordinal))));
@@ -375,8 +375,8 @@ internal static class ProtocolSharedListChecks
         // Meanwhile the provider renames the conversation and an event batch reads it and lands: the list is idle
         // again, with the newer row.
         window.Source.Replace(List[6] with { Title = "Renamed by the provider" });
-        await window.List.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.ChatChanged, ChatId: "messenger:plain")], full: false, CancellationToken.None);
-        Check(!window.List.IsBusy && window.List.AllLoadedChats.Single(chat => chat.Id == "messenger:plain").Title == "Renamed by the provider");
+        await window.List.Inbox.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.ChatChanged, ChatId: "messenger:plain")], full: false, CancellationToken.None);
+        Check(!window.List.IsBusy && window.List.Inbox.AllLoadedChats.Single(chat => chat.Id == "messenger:plain").Title == "Renamed by the provider");
         window.Ui.Release();
         // The copy taken before the read is not put over it: that row is left, and the burst is applied again from the
         // newer copy.
@@ -432,7 +432,7 @@ internal static class ProtocolSharedListChecks
         window.Attach();
         window.Source.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.AllLoadedChats.Count) == List.Count, "the saved list drawn");
         Check(window.Reader.CopyVersion("messenger:pin") == 0, "the reader has a copy of a row it never read");
         // A's pin reaches the saved row itself; A's name waits for the row's read (its provider title is not on it to
         // put back).
@@ -537,14 +537,14 @@ internal static class ProtocolSharedListChecks
         // Meanwhile the provider renames the conversation and an event batch reads it and lands (the copy the apply was
         // made from is now older).
         window.Source.Replace(List[6] with { Title = "Renamed during the order's read" });
-        await window.List.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.ChatChanged, ChatId: "messenger:plain")], full: false, CancellationToken.None);
-        Check(!window.List.IsBusy && window.List.AllLoadedChats.Single(chat => chat.Id == "messenger:plain").Title == "Renamed during the order's read");
+        await window.List.Inbox.ApplyEventsAsync([new RealtimeEvent(RealtimeKind.ChatChanged, ChatId: "messenger:plain")], full: false, CancellationToken.None);
+        Check(!window.List.IsBusy && window.List.Inbox.AllLoadedChats.Single(chat => chat.Id == "messenger:plain").Title == "Renamed during the order's read");
         order.Hold.SetResult();
         await Until(() => b.Lines.Count(AppliedLine) > 0, "the held apply");
         // Fixed: nothing signals that the code under test decided to do nothing.
         await Task.Delay(TimeSpan.FromMilliseconds(500));
         Check(await window.RowAsync("messenger:plain") is { IsPinned: true, Title: "Renamed during the order's read" }, "the older copy's title went over the read that landed during the order's read");
-        Check(await window.Ui.ReadAsync(() => window.List.PinnedOrderIds.SequenceEqual(["messenger:plain"])));
+        Check(await window.Ui.ReadAsync(() => window.List.Inbox.PinnedOrderIds.SequenceEqual(["messenger:plain"])));
         Check(b.Lines.Has("^shared list applied .* stale=1 ms=\\d+$"), string.Join(" | ", b.Lines.All.Where(line => line.StartsWith("shared list", StringComparison.Ordinal))));
         Console.WriteLine("PASS A provider read that lands while the list reads the pinned order is kept: the rows are checked after that read, and the older copy is applied again from the newer one");
     }
@@ -568,7 +568,7 @@ internal static class ProtocolSharedListChecks
         window.Attach();
         window.Source.Hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var refresh = Task.Run(() => window.List.RefreshCommand.ExecuteAsync(null));
-        await Until(async () => await window.Ui.ReadAsync(() => window.List.AllLoadedChats.Count) == List.Count, "the saved list drawn");
+        await Until(async () => await window.Ui.ReadAsync(() => window.List.Inbox.AllLoadedChats.Count) == List.Count, "the saved list drawn");
         Check((await window.RowAsync("instagram:archived")).IsArchived && window.Reader.CopyVersion("instagram:archived") == 0);
         // A lifts it: B's saved row comes back to the inbox at once, not at the provider's read.
         await a.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, false);
@@ -655,7 +655,7 @@ internal static class ProtocolSharedListChecks
         var preferences = new NotificationPreferences { RequireUnreadSnapshot = false };
         var records = new Records();
         var windows = new Scheduled();
-        var loaded = window.List.AllLoadedChats.ToDictionary(chat => chat.Id);
+        var loaded = window.List.Inbox.AllLoadedChats.ToDictionary(chat => chat.Id);
         var service = new NotificationSnoozeService(observed, window.Reader, new NotificationObserver(null!, null!, null!, b.Tokens, records, new Shown(), preferences),
             b.Tokens, null, new ReminderSchedule(windows, records, preferences), localChat: id => loaded.GetValueOrDefault(id));
         using var stop = new CancellationTokenSource();

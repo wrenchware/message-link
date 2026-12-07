@@ -87,7 +87,7 @@ public sealed partial class MainWindow
     private async Task<ChatSummary?> ChooseForwardTargetAsync(XamlRoot root, string title = "Forward to", string? detail = null)
     {
         await Merges.EnsureLoadedAsync();
-        var choices = Merges.Project(Chats.AllLoadedChats)
+        var choices = Merges.Project(Chats.Inbox.AllLoadedChats)
             .Where(chat => !chat.IsSpam && chat.MergedIntoChatId is null && !chat.IsReadOnly && !chat.IsCallHistory &&
                 !Services.GoogleVoice.GoogleVoiceModels.CallHistoryOnly(chat) && MessageLink.Presentation.Services.ForwardContent.IsTarget(chat))
             .OrderByDescending(chat => chat.LastActivity)

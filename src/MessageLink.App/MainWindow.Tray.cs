@@ -40,8 +40,8 @@ public sealed partial class MainWindow
             if (tray is not { Added: true }) WatchForTray();
         }
         Notifications.PauseChanged += NotificationPause_Changed;
-        Chats.UnreadChatsChanged += UnreadChats_Changed; Chats.MarkedUnreadCleared += MarkedUnread_Cleared;
-        Chats.SnoozeCleared += Snooze_Cleared;
+        Chats.Inbox.UnreadChatsChanged += UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared += MarkedUnread_Cleared;
+        Chats.Inbox.SnoozeCleared += Snooze_Cleared;
         // The reminder loop outlives this window, so its notice that a snooze is spent has to be unhooked with it.
         var snoozes = App.Ports.SnoozeService;
         snoozes.Cleared += Snooze_Expired;
@@ -50,8 +50,8 @@ public sealed partial class MainWindow
         actions.Muted += Mute_FromNotification;
         Closed += (_, _) =>
         {
-            Chats.UnreadChatsChanged -= UnreadChats_Changed; Chats.MarkedUnreadCleared -= MarkedUnread_Cleared;
-            Chats.SnoozeCleared -= Snooze_Cleared; snoozes.Cleared -= Snooze_Expired; actions.Snoozed -= Snooze_FromNotification;
+            Chats.Inbox.UnreadChatsChanged -= UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared -= MarkedUnread_Cleared;
+            Chats.Inbox.SnoozeCleared -= Snooze_Cleared; snoozes.Cleared -= Snooze_Expired; actions.Snoozed -= Snooze_FromNotification;
             actions.Muted -= Mute_FromNotification; Notifications.PauseChanged -= NotificationPause_Changed;
             trayWatch?.Stop(); trayWatch = null;
             tray?.Dispose(); tray = null;
@@ -83,20 +83,20 @@ public sealed partial class MainWindow
     }
 
     private void Mute_FromNotification(object? sender, string chatId)
-        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.ApplyLocalSetting(chatId, MessageLink.Core.Services.ChatSetting.Muted, true); });
+        => DispatcherQueue.TryEnqueue(() => { if (!closed) Chats.Inbox.ApplyLocalSetting(chatId, MessageLink.Core.Services.ChatSetting.Muted, true); });
 
     private void UnreadChats_Changed(object? sender, EventArgs args)
     {
         if (closed) return;
-        tray?.SetState(Chats.UnreadChatCount, Notifications.IsPaused);
-        TaskbarBadge.Set(WinRT.Interop.WindowNative.GetWindowHandle(this), Chats.UnreadChatCount);
+        tray?.SetState(Chats.Inbox.UnreadChatCount, Notifications.IsPaused);
+        TaskbarBadge.Set(WinRT.Interop.WindowNative.GetWindowHandle(this), Chats.Inbox.UnreadChatCount);
     }
 
     // The tooltip says while notifications are paused. The pause's own timer raises this on the UI thread.
     private void NotificationPause_Changed(object? sender, EventArgs args)
     {
         if (closed) return;
-        tray?.SetState(Chats.UnreadChatCount, Notifications.IsPaused);
+        tray?.SetState(Chats.Inbox.UnreadChatCount, Notifications.IsPaused);
     }
 
     private void WatchForTray()
@@ -132,14 +132,14 @@ public sealed partial class MainWindow
     private IReadOnlyList<TrayMenuItem> BuildTrayMenu()
     {
         if (closed) return TrayMenuModel.FallbackFor(ProtocolMode.Current.OwnServer);
-        var unread = Chats.UnreadChats
+        var unread = Chats.Inbox.UnreadChats
             .Select(chat => (chat.Id, chat.Title, MergedConversations.IsMerged(chat.Id) ? "Linked" : chat.Network))
             .ToArray();
         var paused = Notifications.Pause.Until;
         var console = ConsoleOpener is not null;
-        var items = TrayMenuModel.Build(unread, Chats.UnreadChatCount, Notifications.CanPause, paused, console, DateTimeOffset.Now, ProtocolMode.Current.OwnServer);
+        var items = TrayMenuModel.Build(unread, Chats.Inbox.UnreadChatCount, Notifications.CanPause, paused, console, DateTimeOffset.Now, ProtocolMode.Current.OwnServer);
         var listed = Math.Min(unread.Length, TrayMenuModel.UnreadShown);
-        AppLog.Write($"tray menu opened unread={listed} more={TrayMenuModel.MoreCount(unread.Length, Chats.UnreadChatCount)} " +
+        AppLog.Write($"tray menu opened unread={listed} more={TrayMenuModel.MoreCount(unread.Length, Chats.Inbox.UnreadChatCount)} " +
             $"paused={paused is not null} console={console}");
         return items;
     }

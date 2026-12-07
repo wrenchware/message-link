@@ -67,7 +67,7 @@ internal sealed partial class HistoryLayoutProbe
             .AddSingleton<IMediaReader>(await StaleMedia.CreateAsync()).AddSingleton<ITypingService>(backend).BuildServiceProvider();
         syntheticProviders.Add(provider); SetSyntheticServices(provider);
         using var history = new ConversationViewModel(backend, new ConversationCache()) { LinkPreviewsEnabled = false };
-        using var chats = new ChatListViewModel(backend);
+        using var chats = new ChatListViewModel(new InboxState(backend));
         var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(backend), chats, tokens) { Width = 580, Height = 540 };
         var caught = new List<MessageBubble>();
         var largest = 0.0;

@@ -141,11 +141,11 @@ internal static class GoogleResetChecks
         var state = new PrivateState(store, new Tokens());
         var profile = (await state.ProfileAsync())!;
         await state.WriteAsync(profile, "preferences", "pinned-order", new[] { "messenger:1", "google-direct:4", "merged:abc", "google-direct:9", "instagram:2" });
-        using var list = new ChatListViewModel(new NoReader(), state);
-        Check(await list.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat) == 2);
-        Check(list.PinnedOrderIds.SequenceEqual(["messenger:1", "merged:abc", "instagram:2"]));
+        using var list = new ChatListViewModel(new InboxState(new NoReader(), state));
+        Check(await list.Inbox.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat) == 2);
+        Check(list.Inbox.PinnedOrderIds.SequenceEqual(["messenger:1", "merged:abc", "instagram:2"]));
         Check((await state.ReadAsync<string[]>(profile, "preferences", "pinned-order"))!.SequenceEqual(["messenger:1", "merged:abc", "instagram:2"]));
-        Check(await list.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat) == 0);
+        Check(await list.Inbox.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat) == 0);
         Console.WriteLine("PASS Google reset: the saved pin order loses Google ids and keeps the others in their order");
     }
 

@@ -172,7 +172,7 @@ internal static class ClientPortRegistrations
         collection.AddSingleton(sp => Of(sp).Scheduled!);
         // The server's repeats, which the window's conversation view reads and changes (App.RepeatRows).
         collection.AddSingleton(sp => Of(sp).Repeats!);
-        // The server's list as this client follows it, which the window's list takes its rows from (ChatListViewModel); the sample's list has none.
+        // The server's list as this client follows it, which the window's list takes its rows from (InboxState); the sample's list has none.
         collection.AddSingleton<MessageLink.Presentation.Services.IListFollower>(sp => Of(sp).ListFollower!);
         return client;
     }

@@ -1129,9 +1129,9 @@ internal static partial class ChatConsoleChecks
             // Retain the synthetic UI context: the callback promises to append on that thread too.
             worker = Stream.RunAsync(action => { action(); return Task.CompletedTask; }, stop.Token);
             Outbox = new Outbox(Sender, followUpDelays: [TimeSpan.FromMinutes(10)]);
-            Chats = new ChatListViewModel(Reader, State, Merges);
+            Chats = new ChatListViewModel(new InboxState(Reader, State, Merges), merges: Merges);
             Targets = new ConversationTargets(() => snapshot, Merges);
-            Explicit = new ExplicitRead(Reads, Chats, Merges);
+            Explicit = new ExplicitRead(Reads, Chats.Inbox, Merges);
             ConsoleSender = new ConsoleSender(Sender, Outbox, Targets, Merges, Clock, Log, Replies);
         }
 

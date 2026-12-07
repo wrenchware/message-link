@@ -21,7 +21,7 @@ public sealed record ReadCounts(int Complete, int NothingUnread, int Unavailable
 /// resumes on the context it started on.</remarks>
 /// <param name="mergedSnoozeCleared">Told a merged conversation's id when reading it ends its snooze, so the saved
 /// reminder can be cleared as reading it in its window does. Optional; the merge's own snooze is cleared either way.</param>
-public sealed class ExplicitRead(IReadStateWriter reads, ChatListViewModel chats, MergedConversations merges,
+public sealed class ExplicitRead(IReadStateWriter reads, InboxState chats, MergedConversations merges,
     Func<string, Task>? mergedSnoozeCleared = null)
 {
     public async Task<ReadOutcome> MarkAsync(ChatTarget target, Func<string, ChatMessage?> newestIncoming, CancellationToken ct = default)

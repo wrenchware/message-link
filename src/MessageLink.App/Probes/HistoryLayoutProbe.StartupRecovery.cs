@@ -48,7 +48,7 @@ internal sealed partial class HistoryLayoutProbe
             using var history = new ConversationViewModel(reader, cache, _ => TimeSpan.FromMilliseconds(120), merges, copies: held)
                 { ProgressDelay = TimeSpan.FromMilliseconds(150), StartupQuiet = TimeSpan.Zero, CachedRecoveryGrace = TimeSpan.FromMilliseconds(persistent ? 750 : 5000),
                     LinkPreviewsEnabled = false };
-            using var chats = new ChatListViewModel(reader);
+            using var chats = new ChatListViewModel(new InboxState(reader));
             var view = new ConversationView(history, composer, transfers, new ConnectionViewModel(operations), chats, tokens)
                 { Width = 620, Height = 560, RequestedTheme = ElementTheme.Dark,
                     Background = new SolidColorBrush(Windows.UI.Color.FromArgb(255, 25, 25, 25)) };

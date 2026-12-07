@@ -157,11 +157,11 @@ public sealed partial class MainWindow
         var seen = new HashSet<string>(StringComparer.Ordinal);
         void See(string? id) { if (GoogleRenumbering.IsGoogleChat(id)) seen.Add(id!); }
         foreach (var chat in known) See(GoogleModels.Qualify(chat.Id));
-        foreach (var chat in Chats.AllLoadedChats) { See(chat.Id); foreach (var member in chat.MemberChatIds) See(member); }
+        foreach (var chat in Chats.Inbox.AllLoadedChats) { See(chat.Id); foreach (var member in chat.MemberChatIds) See(member); }
         foreach (var groupId in Merges.GroupIds)
             if (Merges.Find(groupId) is { } group) { foreach (var member in group.Members) See(member.Id); See(group.SendingRoute?.ChatId); See(group.PinnedRoute?.ChatId); }
         foreach (var id in Labels.AssignedChatIds) See(id);
-        foreach (var id in Chats.PinnedOrderIds) See(id);
+        foreach (var id in Chats.Inbox.PinnedOrderIds) See(id);
         foreach (var snooze in snoozes) See(snooze.ChatId);
         foreach (var id in App.Ports.InterruptedSends.ChatIds) See(id);
         foreach (var record in records) See(record.ChatId);
@@ -175,7 +175,7 @@ public sealed partial class MainWindow
                 if (person.Id is { Length: > 0 }) members.Add("member:" + person.Id);
                 if (person.NativeId is { Length: > 0 }) faces.Add(chat.Id + "|" + person.NativeId);
             }
-        foreach (var chat in Chats.AllLoadedChats.Where(c => GoogleRenumbering.IsGoogleChat(c.Id) && c.Type == "group"))
+        foreach (var chat in Chats.Inbox.AllLoadedChats.Where(c => GoogleRenumbering.IsGoogleChat(c.Id) && c.Type == "group"))
             foreach (var person in chat.Participants.Where(p => p.IsSelf != true))
             {
                 if (person.Id is { Length: > 0 }) members.Add("member:" + person.Id);
@@ -188,9 +188,9 @@ public sealed partial class MainWindow
         // as unmerging by hand does.
         var merged = await Merges.ForgetMembersAsync(GoogleRenumbering.IsGoogleChat);
         foreach (var (groupId, rest) in merged.Removed) Labels.Unmerge(groupId, rest);
-        Chats.RebuildMerged();
+        Chats.Inbox.Publish();
         var labels = Labels.ForgetWhere(GoogleRenumbering.IsGoogleChat);
-        var pins = await Chats.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat);
+        var pins = await Chats.Inbox.ForgetPinnedAsync(GoogleRenumbering.IsGoogleChat);
         var prefs = App.Ports.LocalChatPreferences switch
         {
             LocalChatPreferenceStore preferences => await Task.Run(() => preferences.Forget(profile, sweep)),
@@ -199,7 +199,7 @@ public sealed partial class MainWindow
         };
         var drafts = await Composer.ForgetDraftsAsync(profile, sweep, GoogleRenumbering.IsGoogleChat)
             + await conversationWindows.ForgetDraftsAsync(profile, sweep, GoogleRenumbering.IsGoogleChat);
-        foreach (var snooze in snoozes) { await App.Ports.ChatSnoozes.SetAsync(profile, snooze.ChatId, null); Chats.ApplySnooze(snooze.ChatId, null); }
+        foreach (var snooze in snoozes) { await App.Ports.ChatSnoozes.SetAsync(profile, snooze.ChatId, null); Chats.Inbox.ApplySnooze(snooze.ChatId, null); }
         var rows = Chats.ForgetRows(GoogleRenumbering.IsGoogleChat);
         var names = App.Ports.ContactNames switch
         {
@@ -243,7 +243,7 @@ public sealed partial class MainWindow
         await google.ResetLocalAsync(profile);
         App.Ports.SearchCatalog.Invalidate(new RealtimeEvent(RealtimeKind.Disconnected, Scope: "google-direct:"));
 
-        await Chats.ReloadRestoredAsync();
+        await Chats.Inbox.ReloadRestoredAsync();
         LabelsChanged("reset");
         AppLog.Write($"google reset ids={seen.Count} sweep={(limit is { } last ? last.ToString(System.Globalization.CultureInfo.InvariantCulture) : "skipped")} " +
             $"prefs={prefs} pins={pins} merges={merged.Changed.Count} unmerged={merged.Removed.Count} labels={labels} drafts={drafts} " +

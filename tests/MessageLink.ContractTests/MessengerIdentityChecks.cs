@@ -97,7 +97,7 @@ internal static class MessengerIdentityChecks
         Check(chat.IsEncrypted == true && chat.Type == "group" && chat.AvatarUrl == "messenger-media:thread:7" &&
             chat.Preview?.IsOutgoing == true && chat.UnreadCount == 0);
         var reader = new Reader(chat, message);
-        using var list = new ChatListViewModel(reader, follower: new NamedRows());
+        using var list = new ChatListViewModel(new InboxState(reader, follower: new NamedRows()));
         await list.RefreshCommand.ExecuteAsync(null);
         using var history = new ConversationViewModel(reader, new ConversationCache());
         await history.OpenAsync(chat);
@@ -108,7 +108,7 @@ internal static class MessengerIdentityChecks
         reader.Chats = [chat with { Id = "messenger:555", Title = "Temporary" }];
         await list.RefreshCommand.ExecuteAsync(null);
         reader.Chats = [chat];
-        await list.ApplyEventsAsync([
+        await list.Inbox.ApplyEventsAsync([
             new(RealtimeKind.ChatChanged, null, [chat.Id]),
             new(RealtimeKind.ChatDeleted, "messenger:555")], false, default);
         Check(list.Chats.Count == 1 && list.Chats[0].Chat.Id == chat.Id && list.Chats[0].Title == chat.Title);
@@ -116,11 +116,11 @@ internal static class MessengerIdentityChecks
         // Deletion clears both displayed list and open history, then a fresh message restores the recovered identity.
         reader.Chats = [];
         var deletion = new RealtimeEvent(RealtimeKind.ChatDeleted, chat.Id);
-        await list.ApplyEventsAsync([deletion], false, default);
+        await list.Inbox.ApplyEventsAsync([deletion], false, default);
         await history.ApplyEventsAsync(reader, [deletion], false, default);
         Check(list.Chats.Count == 0 && !history.HasConversation);
         reader.Chats = [chat];
-        await list.ApplyEventsAsync([new(RealtimeKind.MessageChanged, chat.Id, [message.Id], true)], false, default);
+        await list.Inbox.ApplyEventsAsync([new(RealtimeKind.MessageChanged, chat.Id, [message.Id], true)], false, default);
         await history.OpenAsync(chat);
         Check(list.Chats.Single().Title == chat.Title && history.Title == chat.Title && history.Messages.Count == 1);
         Console.WriteLine("PASS Recovered Messenger identity reaches native list/history; pairing removes temporary rows and deletion starts fresh");

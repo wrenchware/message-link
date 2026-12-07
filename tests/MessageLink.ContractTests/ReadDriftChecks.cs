@@ -1,6 +1,7 @@
 using MessageLink.App.Services;
 using MessageLink.Core.Messaging;
 using MessageLink.Core.Services;
+using MessageLink.Presentation.Services;
 using MessageLink.Presentation.ViewModels;
 
 // A read a service took and then did not keep (one conversation on Messenger after the server's nightly restart): the
@@ -13,9 +14,9 @@ internal static class ReadDriftChecks
     public static async Task RunAsync()
     {
         var grace = ReadDrift.Grace;
-        var trust = ChatListViewModel.ReadTrustGrace;
+        var trust = InboxState.ReadTrustGrace;
         ReadDrift.Grace = TimeSpan.FromMilliseconds(150);
-        ChatListViewModel.ReadTrustGrace = TimeSpan.FromMilliseconds(150);
+        InboxState.ReadTrustGrace = TimeSpan.FromMilliseconds(150);
         try
         {
             await RevertedReadIsToldOnceAsync();
@@ -28,7 +29,7 @@ internal static class ReadDriftChecks
             // lists at once.
             using (var ui = new UiThread()) await ui.InvokeAsync(ListShowsServiceAfterGraceAsync);
         }
-        finally { ReadDrift.Grace = grace; ChatListViewModel.ReadTrustGrace = trust; }
+        finally { ReadDrift.Grace = grace; InboxState.ReadTrustGrace = trust; }
     }
 
     private static async Task RevertedReadIsToldOnceAsync()
@@ -237,26 +238,26 @@ internal static class ReadDriftChecks
         var messenger = Chat("messenger:6", 0, 2);
         var instagram = Chat("instagram:acct:chat:7", 0, 1);
         var reader = new Reader([messenger, instagram]);
-        using var chats = new ChatListViewModel(reader);
-        chats.ReadNotKept += (_, id) => notKept.Add(id);
+        using var chats = new ChatListViewModel(new InboxState(reader));
+        chats.Inbox.ReadNotKept += (_, id) => notKept.Add(id);
         await chats.RefreshCommand.ExecuteAsync(null);
-        Check(chats.UnreadChatCount == 2);
+        Check(chats.Inbox.UnreadChatCount == 2);
         foreach (var chat in new[] { messenger, instagram })
-            chats.ApplyAcknowledgedRead(chat.Id, chat.LastActivity, chats.ApplyPendingRead(chat.Id, chat.LastActivity));
+            chats.Inbox.ApplyAcknowledgedRead(chat.Id, chat.LastActivity, chats.Inbox.ApplyPendingRead(chat.Id, chat.LastActivity));
         // Read at once, whatever the service says next, within the grace.
-        Check(chats.UnreadChatCount == 0);
+        Check(chats.Inbox.UnreadChatCount == 0);
         await Until(() => notKept.Count == 2);
         // After it the service's answer shows: Messenger asked once more (it still says unread), Instagram judged on
         // what it said.
-        Check(chats.UnreadChatCount == 2 && reader.Asked.SequenceEqual([messenger.Id]) && notKept.Order().SequenceEqual([instagram.Id, messenger.Id]));
+        Check(chats.Inbox.UnreadChatCount == 2 && reader.Asked.SequenceEqual([messenger.Id]) && notKept.Order().SequenceEqual([instagram.Id, messenger.Id]));
         // A read the service kept stays read.
         reader.Chats = [messenger with { UnreadCount = 0 }, instagram];
         notKept.Clear();
         await chats.RefreshCommand.ExecuteAsync(null);
-        chats.ApplyAcknowledgedRead(messenger.Id, messenger.LastActivity, chats.ApplyPendingRead(messenger.Id, messenger.LastActivity));
+        chats.Inbox.ApplyAcknowledgedRead(messenger.Id, messenger.LastActivity, chats.Inbox.ApplyPendingRead(messenger.Id, messenger.LastActivity));
         // Fixed: the grace is real time since the read.
-        await Task.Delay(ChatListViewModel.ReadTrustGrace + TimeSpan.FromMilliseconds(150));
-        Check(notKept.Count == 0 && chats.UnreadChatCount == 1);
+        await Task.Delay(InboxState.ReadTrustGrace + TimeSpan.FromMilliseconds(150));
+        Check(notKept.Count == 0 && chats.Inbox.UnreadChatCount == 1);
         Console.WriteLine("PASS The list shows a read at once and the service's own answer once the read's grace is over");
     }
 

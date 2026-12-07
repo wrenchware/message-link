@@ -122,9 +122,9 @@ internal static class PrivateReadingChecks
         var state = new PrivateState(store, new Tokens());
         var merges = new MergedConversations(state);
         var reader = new Reader([Chat("messenger:2", "Messenger", 2, 1), Chat("instagram:acct:chat:2", "Instagram", 3, 2)]);
-        using var chats = new ChatListViewModel(reader, state, merges);
+        using var chats = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
         await chats.RefreshCommand.ExecuteAsync(null);
-        var read = new ExplicitRead(gate.Explicit, chats, merges);
+        var read = new ExplicitRead(gate.Explicit, chats.Inbox, merges);
         foreach (var chat in reader.Chats)
         {
             var target = new ChatTarget(chat.Id, chat.Title, chat.Title, false, [chat], [chat.Network], chat.LastActivity, true);
@@ -133,7 +133,7 @@ internal static class PrivateReadingChecks
         Check(router.Reads.SequenceEqual(["messenger:1", "messenger:2", "instagram:acct:chat:2"]) && reading.ExplicitReads == 3);
         // The same through the plain writer is withheld: /read built on it would have said "Marked read" and told
         // nobody.
-        var implicitRead = new ExplicitRead(gate, chats, merges);
+        var implicitRead = new ExplicitRead(gate, chats.Inbox, merges);
         reader.Chats = [Chat("messenger:3", "Messenger", 4, 1)];
         await chats.RefreshCommand.ExecuteAsync(null);
         var three = reader.Chats[0];
@@ -170,10 +170,10 @@ internal static class PrivateReadingChecks
     // The caller's side as ConversationView does it for an open conversation: pending read, the marker, acknowledged.
     private static async Task ReadAsViewDoesAsync(ChatListViewModel chats, IReadStateWriter reads, ChatSummary chat)
     {
-        var attempt = chats.ApplyPendingRead(chat.Id, chat.LastActivity);
+        var attempt = chats.Inbox.ApplyPendingRead(chat.Id, chat.LastActivity);
         var confirmed = false;
-        try { await reads.MarkReadAsync(chat.Id, chat.Preview!.Id); chats.ApplyAcknowledgedRead(chat.Id, chat.LastActivity, attempt); confirmed = true; }
-        finally { if (!confirmed) chats.CancelPendingRead(chat.Id, chat.LastActivity, attempt); }
+        try { await reads.MarkReadAsync(chat.Id, chat.Preview!.Id); chats.Inbox.ApplyAcknowledgedRead(chat.Id, chat.LastActivity, attempt); confirmed = true; }
+        finally { if (!confirmed) chats.Inbox.CancelPendingRead(chat.Id, chat.LastActivity, attempt); }
     }
 
     private static async Task LocalReadStateAsync()
@@ -187,45 +187,45 @@ internal static class PrivateReadingChecks
         var chat = Chat("messenger:7", "Messenger", 10, 3) with { ReadUpTo = watermark };
         var reader = new Reader([chat]);
         var marks = new ReadHereMarks(state, reading, TimeSpan.FromMilliseconds(10));
-        using (var chats = new ChatListViewModel(reader, state, readHere: marks))
+        using (var chats = new ChatListViewModel(new InboxState(reader, state, readHere: marks)))
         {
             await chats.RefreshCommand.ExecuteAsync(null);
-            Check(chats.UnreadChatCount == 1 && chats.Chats.Single().HasUnread && chats.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
+            Check(chats.Inbox.UnreadChatCount == 1 && chats.Chats.Single().HasUnread && chats.Inbox.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
             await ReadAsViewDoesAsync(chats, gate, chat);
             await Within(marks.Settled);
             // Read here: the row, the badge count and the tray's list; the service was told nothing.
             Check(router.Reads.Count == 0 && reading.WithheldReads == 1);
-            Check(!chats.Chats.Single().HasUnread && chats.UnreadChatCount == 0 && chats.UnreadChats.Count == 0);
+            Check(!chats.Chats.Single().HasUnread && chats.Inbox.UnreadChatCount == 0 && chats.Inbox.UnreadChats.Count == 0);
             var profile = await state.ProfileAsync();
             Check(marks.Through(chat.Id) == chat.LastActivity &&
                 (await state.ReadAsync<Dictionary<string, DateTimeOffset>>(profile!, "preferences", "read-here"))?[chat.Id] == chat.LastActivity);
             // The service still says three unread, on every refresh: the row stays read, and Send read receipt is
             // offered.
             await chats.RefreshCommand.ExecuteAsync(null);
-            Check(!chats.Chats.Single().HasUnread && chats.UnreadChatCount == 0);
-            Check(chats.ReadHereOnly(chats.Chats.Single().Chat).SequenceEqual([chat.Id]));
+            Check(!chats.Chats.Single().HasUnread && chats.Inbox.UnreadChatCount == 0);
+            Check(chats.Inbox.ReadHereOnly(chats.Chats.Single().Chat).SequenceEqual([chat.Id]));
             // "Still unread" repeats and "New messages" read the conversation the same way.
             Check(marks.Apply(chat).UnreadCount == 0 && UnreadDivider.AtOpen([marks.Apply(chat)]).Count == 0);
         }
         // After a restart, from what was saved.
         var restartedMarks = new ReadHereMarks(state, reading, TimeSpan.FromMilliseconds(10));
-        using (var chats = new ChatListViewModel(reader, state, readHere: restartedMarks))
+        using (var chats = new ChatListViewModel(new InboxState(reader, state, readHere: restartedMarks)))
         {
             await chats.RefreshCommand.ExecuteAsync(null);
-            Check(!chats.Chats.Single().HasUnread && chats.UnreadChatCount == 0 && restartedMarks.Through(chat.Id) == chat.LastActivity);
+            Check(!chats.Chats.Single().HasUnread && chats.Inbox.UnreadChatCount == 0 && restartedMarks.Through(chat.Id) == chat.LastActivity);
             // A new message is unread as usual, and "New messages" goes after what was read here, not the service's
             // watermark.
             var newer = chat with { LastActivity = Base.AddMinutes(11), UnreadCount = 4, Preview = Message("m-new", chat.Id, Base.AddMinutes(11)) };
             reader.Chats = [newer];
             await chats.RefreshCommand.ExecuteAsync(null);
-            Check(chats.Chats.Single().HasUnread && chats.UnreadChatCount == 1);
+            Check(chats.Chats.Single().HasUnread && chats.Inbox.UnreadChatCount == 1);
             var opened = UnreadDivider.AtOpen([restartedMarks.Apply(newer)]);
             Check(opened[chat.Id].ReadUpTo == chat.LastActivity && restartedMarks.Apply(newer).ReadUpTo == chat.LastActivity);
             // The service catches up (read on the phone): the mark has nothing left to cover and goes.
             reader.Chats = [newer with { UnreadCount = 0, ReadUpTo = newer.LastActivity }];
             await chats.RefreshCommand.ExecuteAsync(null);
             await Within(restartedMarks.Settled);
-            Check(restartedMarks.Through(chat.Id) is null && restartedMarks.Count == 0 && chats.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
+            Check(restartedMarks.Through(chat.Id) is null && restartedMarks.Count == 0 && chats.Inbox.ReadHereOnly(chats.Chats.Single().Chat).Count == 0);
         }
         Check((await state.ProfileAsync()) is { } saved && (await state.ReadAsync<Dictionary<string, DateTimeOffset>>(saved, "preferences", "read-here"))?.Count == 0);
 
@@ -235,7 +235,7 @@ internal static class PrivateReadingChecks
         var openGate = new PrivateReadingGate(openRouter, openRouter, open);
         var openMarks = new ReadHereMarks(new PrivateState(new Store(), new Tokens()), open);
         var plain = Chat("messenger:8", "Messenger", 10, 2);
-        using (var chats = new ChatListViewModel(new Reader([plain]), readHere: openMarks))
+        using (var chats = new ChatListViewModel(new InboxState(new Reader([plain]), readHere: openMarks)))
         {
             await chats.RefreshCommand.ExecuteAsync(null);
             await ReadAsViewDoesAsync(chats, openGate, plain);
@@ -256,10 +256,10 @@ internal static class PrivateReadingChecks
         var messenger = Chat("messenger:p", "Messenger", 6, 2);
         var marks = new ReadHereMarks(state, reading);
         var reader = new Reader([google, messenger]);
-        using var chats = new ChatListViewModel(reader, state, merges, readHere: marks);
+        using var chats = new ChatListViewModel(new InboxState(reader, state, merges, readHere: marks), merges: merges);
         await chats.RefreshCommand.ExecuteAsync(null);
         var id = await merges.MergeAsync("Pat", [google, messenger]);
-        chats.RebuildMerged();
+        chats.Inbox.Publish();
         Check(chats.Chats.Single(c => c.Chat.Id == id).HasUnread);
         // An open merged conversation reads member by member, each through the gate (ConversationView.ReadMergedAsync).
         foreach (var member in new[] { google, messenger })
@@ -274,7 +274,7 @@ internal static class PrivateReadingChecks
         Check(!chats.Chats.Single(c => c.Chat.Id == id).HasUnread);
         // Send read receipt on the merged row tells only the member kept private.
         var row = chats.Chats.Single(c => c.Chat.Id == id).Chat;
-        Check(chats.ReadHereOnly(row).SequenceEqual([messenger.Id]));
+        Check(chats.Inbox.ReadHereOnly(row).SequenceEqual([messenger.Id]));
         Console.WriteLine("PASS Each member of a merged conversation follows its own service's private reading");
     }
 

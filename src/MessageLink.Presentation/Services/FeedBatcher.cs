@@ -90,7 +90,7 @@ public sealed class FeedBatcher : IDisposable
     private const int MostPerPass = 128;
 
     private readonly IRealtimeFeed feed;
-    private readonly ChatListViewModel chats;
+    private readonly InboxState chats;
     private readonly IUiDispatcher loop;
     private readonly IProviderConnectionState? connections;
     private readonly Action<string> log;
@@ -113,7 +113,7 @@ public sealed class FeedBatcher : IDisposable
     /// <param name="log">Lines in the window's log words ("sync failed …"); mlink puts its own prefix on them.</param>
     /// <param name="resyncAtStart">Whether the first pass reads the list whole: mlink's, as what the server held before it started is in no event. The
     /// window reads its list itself.</param>
-    public FeedBatcher(IRealtimeFeed feed, ChatListViewModel chats, Outbox outbox, IUiDispatcher loop, IProviderConnectionState? connections,
+    public FeedBatcher(IRealtimeFeed feed, InboxState chats, Outbox outbox, IUiDispatcher loop, IProviderConnectionState? connections,
         Action<string> log, IFeedConversations? conversations = null, bool resyncAtStart = false)
     {
         this.feed = feed; this.chats = chats; Outbox = outbox; this.loop = loop; this.connections = connections; this.log = log;

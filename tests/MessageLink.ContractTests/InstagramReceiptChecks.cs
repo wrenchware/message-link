@@ -182,14 +182,14 @@ internal static class InstagramReceiptChecks
         var chat = identity.Map(new InstagramChat("t", "Ann", [new("1234", "You", true), new("456", "Ann")], null, 3000,
             false, false, false, false, "inbox"));
         var list = new ListReader(chat);
-        using var model = new ChatListViewModel(list);
+        using var model = new ChatListViewModel(new InboxState(list));
         await model.RefreshCommand.ExecuteAsync(null);
         var arrivals = 0;
         model.NewMessagesReceived += (_, _) => arrivals++;
         var reads = list.ChatReads;
         // What the poll publishes when a watermark moves: a change to existing messages that is not a new one.
         var receipt = new RealtimeEvent(RealtimeKind.MessageChanged, chat.Id, [identity.Message("a")], false, DateTimeOffset.UtcNow, ReceiptOnly: true);
-        await model.ApplyEventsAsync([receipt], false, default);
+        await model.Inbox.ApplyEventsAsync([receipt], false, default);
         Check(arrivals == 0 && list.ChatReads == reads);
         // Which Instagram changes are read back, and that a receipt is not, is the server list's follower's rule (ProtocolListFollowChecks).
         Console.WriteLine("PASS An Instagram receipt neither announces a message nor re-reads its conversation");

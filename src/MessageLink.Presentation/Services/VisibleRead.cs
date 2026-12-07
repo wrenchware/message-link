@@ -44,12 +44,12 @@ public sealed record VisibleReadPorts(
 /// When an open conversation tells its services it was read, and the list's pending and acknowledged bookkeeping around it,
 /// for a plain conversation and a merged one. The view says what it alone sees (<see cref="IVisibleReadScreen"/>) and calls
 /// <see cref="ScheduleAsync"/> on any viewing activity: a scroll ending, the window gaining focus, history changing or
-/// settling. Steps as <see cref="ExplicitRead"/> takes them: <see cref="ChatListViewModel.ApplyPendingRead"/>, the marker,
-/// then <see cref="ChatListViewModel.ApplyAcknowledgedRead"/> or <see cref="ChatListViewModel.CancelPendingRead"/>.
+/// settling. Steps as <see cref="ExplicitRead"/> takes them: <see cref="InboxState.ApplyPendingRead"/>, the marker,
+/// then <see cref="InboxState.ApplyAcknowledgedRead"/> or <see cref="InboxState.CancelPendingRead"/>.
 /// </summary>
 /// <remarks>Runs on the interface thread: the list's read bookkeeping is interface state, and every await here resumes on
 /// the context it started on.</remarks>
-public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel chats, IAccessTokenStore tokens, IVisibleReadScreen screen,
+public sealed class VisibleRead(ConversationViewModel history, InboxState chats, IAccessTokenStore tokens, IVisibleReadScreen screen,
     VisibleReadPorts ports, TimeProvider? clock = null)
 {
     private readonly TimeProvider clock = clock ?? TimeProvider.System;
@@ -74,7 +74,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
     public void Cancel() { current?.Cancel(); awaitingReturn?.Cancel(); uncovering?.Cancel(); }
 
     // A cover is often closed on the way elsewhere: choosing another conversation closes New chat before that one opens. A read
-    // scheduled then shows Google's read at once and undoes Mark unread and a snooze (ChatListViewModel.ApplyPendingRead), for
+    // scheduled then shows Google's read at once and undoes Mark unread and a snooze (InboxState.ApplyPendingRead), for
     // a conversation the person was leaving. So uncovering waits for the uncovering to settle, and only a
     // conversation still the one open is considered, by the same rule as any viewing activity.
     private CancellationTokenSource? uncovering;
@@ -223,7 +223,7 @@ public sealed class VisibleRead(ConversationViewModel history, ChatListViewModel
             // newest message) is told again, as the merged path does. Within the grace the list's copy can
             // still be the one from before the read.
             if (acknowledged == key && chat is { UnreadCount: > 0 } && chat.LastActivity == activityAtRead
-                && clock.GetElapsedTime(acknowledgedAt) >= ChatListViewModel.ReadTrustGrace)
+                && clock.GetElapsedTime(acknowledgedAt) >= InboxState.ReadTrustGrace)
                 acknowledged = null;
             if (acknowledged == key)
             {

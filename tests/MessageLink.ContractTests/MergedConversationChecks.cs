@@ -263,14 +263,14 @@ internal static partial class MergedConversationChecks
         var projected = f.Merges.Project([a, b]);
         Check(projected.Single(c => c.Id == id) is { IsArchived: true, IsMuted: true, IsPinned: true });
         Check(projected.Where(c => c.Id != id).All(c => !c.IsArchived && !c.IsMuted && !c.IsPinned));
-        using var list = new ChatListViewModel(f.Reader, f.State, f.Merges);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
         await list.RefreshCommand.ExecuteAsync(null);
         Check(list.Chats.Count == 0);
         list.Scope = InboxScope.Archived;
         Check(list.Chats.Count == 1 && list.Chats[0].Chat.Id == id);
         list.SelectedFilter = new("Messenger", Network: "Messenger");
         Check(list.Chats.Count == 1 && list.Chats[0].Chat.Id == id);
-        await f.Merges.UnmergeAsync(id); list.RebuildMerged(); list.Scope = InboxScope.Inbox; list.SelectedFilter = null;
+        await f.Merges.UnmergeAsync(id); list.Inbox.Publish(); list.Scope = InboxScope.Inbox; list.SelectedFilter = null;
         Check(list.Chats.Count == 2 && list.Chats.All(c => !c.Chat.IsMuted && !c.Chat.IsArchived));
         Console.WriteLine("PASS Group preferences and service filters use one row; unmerge restores unchanged source settings");
 
@@ -559,19 +559,19 @@ internal static partial class MergedConversationChecks
         var id = await f.Merges.MergeAsync("Saved", [text, old]);
         f.Backend.Chats = [text];
         f.Backend.Unlisted = [old with { UnreadCount = 0 }];
-        using var chats = new ChatListViewModel(f.Reader, f.State, f.Merges);
+        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
         await chats.RefreshCommand.ExecuteAsync(null);
-        Check(chats.UnreadChatCount == 0 && chats.Chats.Single(c => c.Chat.Id == id).Chat.UnreadCount == 0);
+        Check(chats.Inbox.UnreadChatCount == 0 && chats.Chats.Single(c => c.Chat.Id == id).Chat.UnreadCount == 0);
         Check(f.Merges.Members(id).All(m => m.UnreadCount == 0) && f.Merges.SavedOnly(id) == 1);
         f.Backend.Unlisted = [old with { UnreadCount = 2 }];
-        var (read, failed) = await chats.ReadBackAsync([old.Id]);
-        Check(read == 1 && failed == 0 && f.Merges.SavedOnly(id) == 0 && chats.UnreadChatCount == 1 &&
-            chats.AllLoadedChats.Any(c => c.Id == old.Id) && chats.Chats.All(c => c.Chat.Id != old.Id));
+        var (read, failed) = await chats.Inbox.ReadBackAsync([old.Id]);
+        Check(read == 1 && failed == 0 && f.Merges.SavedOnly(id) == 0 && chats.Inbox.UnreadChatCount == 1 &&
+            chats.Inbox.AllLoadedChats.Any(c => c.Id == old.Id) && chats.Chats.All(c => c.Chat.Id != old.Id));
         // One the list holds already (a change event brought it, maybe newer) is kept as it is.
         f.Backend.Unlisted = [old with { UnreadCount = 5 }];
-        Check(await chats.ReadBackAsync([old.Id]) == (1, 0) && chats.AllLoadedChats.Single(c => c.Id == old.Id).UnreadCount == 2);
+        Check(await chats.Inbox.ReadBackAsync([old.Id]) == (1, 0) && chats.Inbox.AllLoadedChats.Single(c => c.Id == old.Id).UnreadCount == 2);
         f.Backend.DetailFail.Add("messenger:gone");
-        Check(await chats.ReadBackAsync(["messenger:gone"]) == (0, 1));
+        Check(await chats.Inbox.ReadBackAsync(["messenger:gone"]) == (0, 1));
         // A saved copy says nothing about its being read either: a listed missed call older than it still counts.
         var g = new Fixture();
         var saved = Chat("google-direct:saved-later", "Google Messages") with { LastActivity = At.AddMinutes(5) };
@@ -811,22 +811,22 @@ internal static partial class MergedConversationChecks
         f.Backend.Chats = [g, i];
         f.Backend.Rows[g.Id] = [Message(g.Id, "g1", 1)]; f.Backend.Rows[i.Id] = [Message(i.Id, "i1", 2)];
         var id = await f.Merges.MergeAsync("Unmerged", [g, i]);
-        using var list = new ChatListViewModel(f.Backend, f.State, f.Merges);
+        using var list = new ChatListViewModel(new InboxState(f.Backend, f.State, f.Merges), merges: f.Merges);
         await list.RefreshCommand.ExecuteAsync(null);
         using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(list.Chats.Single(row => row.Chat.Id == id).Chat);
         Check(history.ActiveChatId == id && history.SendChatId == i.Id && !list.Chats.Any(row => row.Chat.Id == i.Id));
-        var loaded = list.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        var loaded = list.Inbox.AllLoadedChats.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
         var target = MergedConversations.UnmergeTarget(history.SendChatId, f.Merges.Members(id), loaded);
         Check(!loaded.Contains(id) && target == i.Id);
         history.Deselect();
         await f.Merges.UnmergeAsync(id);
-        list.RebuildMerged();
+        list.Inbox.Publish();
         f.Backend.DetailFail.Add(i.Id); f.Backend.Fail.Add(i.Id);
         var detailsFailed = false;
         try { await f.Reader.GetChatAsync(i.Id); } catch (BackendException) { detailsFailed = true; }
         Check(detailsFailed);
-        var row = list.AllLoadedChats.Single(c => c.Id == target);
+        var row = list.Inbox.AllLoadedChats.Single(c => c.Id == target);
         await history.OpenAsync(row);
         Check(row.MergedIntoChatId is null && history.ActiveChatId == i.Id);
         Check(list.Chats.Any(item => item.Chat.Id == i.Id) && list.Chats.Any(item => item.Chat.Id == g.Id) && !list.Chats.Any(item => item.Chat.Id == id));

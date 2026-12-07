@@ -42,7 +42,7 @@ public sealed partial class MainWindow
 
     // Names the account a service is signed in as, from the conversations already loaded (ChatListViewModel.SelfOn, AccountIdentity). With none, its row says what kind of account it is.
     internal string? ServiceIdentity(string network, bool preferNumber = false) =>
-        Chats.SelfOn(network) is { } self ? MessageLink.Core.Messaging.AccountIdentity.Of([(self.Id, self.DisplayName)], preferNumber) : null;
+        Chats.Inbox.SelfOn(network) is { } self ? MessageLink.Core.Messaging.AccountIdentity.Of([(self.Id, self.DisplayName)], preferNumber) : null;
 
     private void UpdateSettingsStatus()
     {

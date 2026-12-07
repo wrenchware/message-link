@@ -26,7 +26,7 @@ public sealed partial class MainWindow
         {
             // How many conversations wait there, by the badge's own test, at the row's end where a shortcut would sit.
             // The menu is built as it opens, so the number is already final when it is first shown.
-            var count = Chats.UnreadCountFor(filter);
+            var count = Chats.Inbox.UnreadCountFor(filter.AccountId, filter.Network);
             if (filter.AccountId is not null || filter.Network is not null) { services++; if (count > 0) unreadServices++; }
             if (filter.AccountId is not null && !accountSection)
             {

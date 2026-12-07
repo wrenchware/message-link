@@ -43,14 +43,14 @@ internal static class InboxViewChecks
         var a = Chat("google-direct:a", at);
         var old = Chat("google-direct:old", at.AddYears(-2)) with { IsArchived = true };
         var reader = new Reader(a, old);
-        using var model = new ChatListViewModel(reader);
+        using var model = new ChatListViewModel(new InboxState(reader));
         await model.RefreshCommand.ExecuteAsync(null);
         string Shown() => string.Join(", ", model.Chats.Select(item => item.Chat.Id));
         Check(Shown() == "google-direct:a", $"the list showed {Shown()}");
         model.PromoteChat(old);
         Check(Shown() == "google-direct:old, google-direct:a", $"after New chat the list showed {Shown()}");
-        model.ApplyLocalSetting(old.Id, ChatSetting.Archived, false);
-        model.ApplyLocalSetting(old.Id, ChatSetting.Archived, true);
+        model.Inbox.ApplyLocalSetting(old.Id, ChatSetting.Archived, false);
+        model.Inbox.ApplyLocalSetting(old.Id, ChatSetting.Archived, true);
         Check(Shown() == "google-direct:a", $"after bringing it back and archiving it again the list showed {Shown()}");
         model.Scope = InboxScope.Archived;
         Check(Shown() == "google-direct:old", $"Archived showed {Shown()}");

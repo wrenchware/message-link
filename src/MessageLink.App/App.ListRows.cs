@@ -10,7 +10,7 @@ public partial class App
     // DraftOwners and ComposerDrafts are the client composition's (ClientPortRegistrations.AddClient), made once for every client it composes, so
     // AddListRowServices has nothing to add and is not implemented.
 
-    // Nothing to start: the index is read by the list as it first loads (ChatListViewModel.LoadAsync), and the typing
+    // Nothing to start: the index is read by the list as it first loads (InboxState.RefreshAsync), and the typing
     // line is watched by the main window once its list has rows (MainWindow.ListRows).
     partial void StartListRowServices(ServiceProvider provider) { }
 }

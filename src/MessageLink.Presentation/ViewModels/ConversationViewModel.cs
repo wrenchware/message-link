@@ -309,7 +309,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                 if (!going) DropReads();
             }
             if (!going) return;
-            if (waiting.Shared is { } shared) chat = ChatListViewModel.WithShared(chat, shared.Chat, shared.Names);
+            if (waiting.Shared is { } shared) chat = InboxState.WithShared(chat, shared.Chat, shared.Names);
             if (waiting.Stale)
             {
                 DropReads();
@@ -549,9 +549,9 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
 
     // The details a copy drawn before its read shows: the list's, which can be newer than the copy's. A merge keeps its copy's, whose
-    // identities come from its members' rows, with the name and settings the list shows (ChatListViewModel.WithShared).
+    // identities come from its members' rows, with the name and settings the list shows (InboxState.WithShared).
     private static ChatSummary Opened(ChatSummary copy, ChatSummary listed) =>
-        MergedConversations.IsMerged(listed.Id) ? ChatListViewModel.WithShared(copy, listed) : listed;
+        MergedConversations.IsMerged(listed.Id) ? InboxState.WithShared(copy, listed) : listed;
     // A copy whose details were read at stamp, carrying the open conversation's details as they now stand (OpenChatDetails.Took).
     private HistorySnapshot Took(HistorySnapshot read, long stamp)
     {

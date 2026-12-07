@@ -1,13 +1,10 @@
 package com.wrenchware.messages.live
 
 import com.wrenchware.messages.model.Chat
-import com.wrenchware.messages.model.Label
-import com.wrenchware.messages.model.LabelColour
 import com.wrenchware.messages.model.Member
 import com.wrenchware.messages.model.Message
 import com.wrenchware.messages.model.Picture
 import com.wrenchware.messages.model.Service
-import com.wrenchware.messages.model.Scheduled
 import com.wrenchware.messages.model.Status
 import com.wrenchware.messages.model.NotSent
 import com.wrenchware.messages.model.SendNote
@@ -38,9 +35,6 @@ import kotlinx.serialization.builtins.ListSerializer
 import com.wrenchware.messages.protocol.ScheduledCommandParams
 import com.wrenchware.messages.protocol.RefusedDismissParams
 import com.wrenchware.messages.protocol.ScheduledCreateParams
-import com.wrenchware.messages.protocol.ScheduledFile
-import java.time.LocalDateTime
-import java.time.ZoneId
 import com.wrenchware.messages.protocol.ChatIdParams
 import com.wrenchware.messages.protocol.ChatMessage
 import com.wrenchware.messages.protocol.ChatSetParams
@@ -1505,11 +1499,6 @@ class LiveInbox(
 
     private fun newLocal() = "local:" + UUID.randomUUID().toString().replace("-", "")
 
-    private fun outgoingOf(f: OutgoingFile, key: String) = MessageAttachment(
-        f.name, if (f.isPicture) "img" else if (f.isVideo) "video" else if (f.isVoiceNote) "audio" else "file",
-        f.mimeType, f.length.takeIf { it > 0 }, isVoiceNote = f.isVoiceNote, id = key, width = f.width?.toDouble(), height = f.height?.toDouble(), durationSeconds = f.voiceSeconds,
-    )
-
     // The rows of one waiting message, as mergedMessages draws a pending send: without the conversation's row, which only its own thread reads.
     private fun aheadOf(local: String, chatId: String, via: Member, text: String, replyTo: String?, files: List<Pair<String, OutgoingFile>>, at: Instant): List<Message> {
         val message = ChatMessage(local, chatId, "", null, at, "", text.ifEmpty { null }, "text", isOutgoing = true, replyToId = replyTo,
@@ -1734,16 +1723,6 @@ class LiveInbox(
             delay(java.time.Duration.between(Instant.now(), until).toMillis().coerceIn(0, 60_000) + 50)
             publish(listOf(update.chatId), "typing")
         }
-    }
-
-    // The person typing, wearing the face their messages wear: a typing frame carries none, and the bubble would otherwise show an initial where the
-    // person's own messages show their picture. What they are doing instead, where the service says, is typingLine's (Hermes: "Using terminal").
-    private fun personOf(typer: Typing.Typer): com.wrenchware.messages.model.Person {
-        val chat = typer.chat
-        val who = typer.who
-        val face = chat.participants.firstOrNull { it.id == who.userId }?.let { faceOf(chat.id, it.id, it.avatarUrl) }
-            ?: peopleOf(chat).let { people -> people.firstOrNull { it.id == who.userId } ?: people.singleOrNull()?.takeIf { !chat.isGroup } }?.face
-        return com.wrenchware.messages.model.Person(who.userId, who.displayName, tintOf(who.userId), face)
     }
 
     /** The composer of what the list shows as [id] changed, sending through [via] (Typing.composing). */
@@ -2086,29 +2065,6 @@ class LiveInbox(
         }
     }
 
-    // The kept messages of the conversations [ids], from the server's rows and the stand-ins still waiting for theirs.
-    private fun keptMessages(ids: List<String>, byId: Map<String, ChatSummary>, view: SharedView): List<Message> {
-        val rows = view.scheduled.map { it.second }.filter { it.chatId in ids }
-        // What is left to go: a message sent part of the way shows only the files and words that did not.
-        val drawn = rows.mapNotNull { row -> kept(row.id, row.chatId, row.textLeft, row.due, row.replyToId, row.status, byId[row.chatId], row.filesLeft) }
-        val asked = sendLater.drawn(ids, rows).mapNotNull { s -> kept(s.rowId, s.chatId, s.text, s.due, s.replyTo, s.shown, byId[s.chatId], s.drawnFiles) }
-        return (drawn + asked).sortedBy { it.scheduledFor }
-    }
-
-    private fun kept(
-        id: String, chatId: String, text: String, due: Instant, replyTo: String?, state: Scheduled, chat: ChatSummary?, files: List<Pair<Int, ScheduledFile>>,
-    ): Message? {
-        chat ?: return null
-        val message = messageOf(ChatMessage(id, chatId, chat.accountId, null, due, "", text, "text", isOutgoing = true, replyToId = replyTo,
-            transport = chat.expectedTransport), chat) ?: return null
-        // Each file as a sending message's is drawn: a photo's tile, a clip, a recording or a file's card, under an id of its own.
-        val parts = files.mapNotNull { (place, file) ->
-            messageOf(ChatMessage(id + SCHEDULED_PART + place, chatId, chat.accountId, null, due, "", null, "text", isOutgoing = true,
-                attachments = listOf(scheduledAttachment(id, place, file)), transport = chat.expectedTransport), chat)?.copy(status = null)
-        }
-        return message.copy(scheduledFor = LocalDateTime.ofInstant(due, ZoneId.systemDefault()), scheduled = state, status = null, scheduledFiles = parts)
-    }
-
     /**
      * The service's own words for why [via] takes no [file] (attachments.filePermission), or null when it does. A server that cannot be asked is a
      * refusal too: unknown is unavailable.
@@ -2231,16 +2187,7 @@ class LiveInbox(
     private val offered = java.util.concurrent.ConcurrentHashMap<String, MessageActionOptions>()
 
     /** A reaction asked for and not yet in the service's copy, drawn over it until that copy's reactions change (or it fails, or [REACTING_MS] pass). */
-    private class Reacting(val emoji: String, val remove: Boolean, val before: List<String>)
     private val reacting = java.util.concurrent.ConcurrentHashMap<String, Reacting>()
-
-    private fun reactionsOf(message: ChatMessage): List<String>? {
-        val asked = reacting[message.id] ?: return null
-        val now = message.reactions.map { it.key }
-        // The service's copy has moved since: it says what is there now.
-        if (now != asked.before) { reacting.remove(message.id, asked); return null }
-        return if (asked.remove) now - asked.emoji else now + asked.emoji
-    }
 
     /**
      * Adds or takes away the person's own [emoji] on a message: shown at once, as the service's own copy will show it. [removeOnly] (the Reactions sheet's
@@ -2689,22 +2636,45 @@ class LiveInbox(
     /** Unread as the list shows it (ListState.unread), with this phone's reads not yet told. */
     private fun effectiveUnread(chat: ChatSummary?, view: SharedView? = null): Int = chat?.let { reads.unread(it, view) } ?: 0
 
-    /** The unread count alone, read here or not, without a mark as unread. */
-    private fun unreadCountOf(chat: ChatSummary, view: SharedView?): Int = reads.unreadCount(chat, view)
+    private val rowDrawing = RowDrawing()
 
-    // What one publishing draws every row from: the shared rows as they are now, and what follows from them for the whole list.
-    private inner class Drawing(val view: SharedView) {
-        val now: Instant = Instant.now()
-        val merges = view.merges.map { it.copy(members = MergeEdits.displayMembers(it, summaries)) }
-        val merged = merges.flatMap { m -> m.members.map { it.id } }.toSet()
-        private val labelsById = view.labels.labels.associateBy { it.id }
-        val order = view.pinnedOrder
-        fun labelsOf(id: String) = view.labels.assignments[id].orEmpty().mapNotNull { labelsById[it] }.map { Label(it.name, colourOf(it.color)) }
-        // [chat] is drawn through NameRows.named, so a name given to it is already its title; customName says so.
-        fun memberFor(chat: ChatSummary) = memberOf(chat)?.copy(blocked = blocked[chat.id] ?: if (chat.isReadOnly || MergeEdits.isCall(chat)) CANNOT_REPLY else null,
-            customName = view.name(AvatarRows.idOf(chat)) != null)
-        /** The id the list shows a provider conversation (or a merge) under. */
-        fun listIdOf(id: String) = if (id in merged) merges.first { m -> m.members.any { it.id == id } }.id else id
+    // What the rows are drawn from beside the snapshot: the modules that hold the thread copies, the sends, the drafts, typing and reads.
+    private val rowParts = object : RowDrawing.Parts {
+        override fun copy(chats: List<ChatSummary>, merge: Boolean): RowDrawing.Copy {
+            val drawn = threadCopy.draw(chats, merge, connected, ::callPreview)
+            return RowDrawing.Copy(drawn, lifecycle.take(drawn.messages, aliases, MATCH_WINDOW))
+        }
+        override fun pending() = pending
+        override fun readBackTo(ids: List<String>) = threadCopy.readBackTo(ids, { callPreview(it) != null }, { summaries[it]?.preview })
+        override fun dressed(message: ChatMessage) = pixels.dressed(message)
+        override fun route(merge: MergeRow, routes: List<ChatSummary>) = routeOf(merge, routes)
+        override fun routeWait(mergeId: String, route: MergedRoute?, members: List<String>) = routeLooks.wait(mergeId, route, readBackTo(members), canLook = reachable)
+        override fun draft(id: String, view: SharedView, members: List<String>) = drafts.shown(id, view, members)
+        override fun typers(chats: List<ChatSummary>, now: Instant) = typingNotes.shown(chats, now)
+        override fun shown(chat: ChatSummary, view: SharedView) = reads.shown(chat, view)
+        override fun notes(ids: List<String>, view: SharedView) = lifecycle.notesOf(ids, view)
+        override fun notSent(send: PendingSend) = lifecycle.notSentOf(send)
+        override fun scheduled(ids: List<String>, rows: List<ScheduledRow>) = sendLater.drawn(ids, rows)
+    }
+
+    /**
+     * What one publishing draws every row from, once what the shared rows settle is settled: reads the services have caught up with, archives an
+     * arrival lifted, replies to take back, and Send later's stand-ins the server's rows now hold.
+     */
+    private fun frame(): RowDrawing.Frame {
+        val view = shared()
+        reads.settle(view, profile)
+        settleArchives(view)
+        if (repliesWaiting) { repliesWaiting = false; scope.launch { returnReplies() } }
+        sendLater.settleByRows { view.scheduled }
+        return rowDrawing.frame(RowDrawing.Snapshot(view, summaries, aliases, blocked, started, reacting, Instant.now()), rowParts)
+    }
+
+    // What the drawing leaves for the inbox to keep: the ids its messages are shown under, and the reactions whose copies have caught up.
+    private fun keep(effects: RowDrawing.Effects) {
+        shownAs.putAll(effects.shownAs)
+        for ((id, asked) in effects.reactionsMoved) reacting.remove(id, asked)
+        for (kind in effects.repeated) log("live row repeated dropped kind=$kind")
     }
 
     /**
@@ -2719,22 +2689,14 @@ class LiveInbox(
         val began = System.nanoTime()
         // Every row is drawn now, those owed to a live event's coming publish too.
         catchUp.drewAll()
-        val drawing = Drawing(shared())
-        reads.settle(drawing.view, profile)
-        settleArchives(drawing.view)
-        if (repliesWaiting) { repliesWaiting = false; scope.launch { returnReplies() } }
-        sendLater.settleByRows { drawing.view.scheduled }
+        val frame = frame()
         val before = published.value.associateBy { it.id }
         val noting = Noting()
-        val chats = ArrayList<Chat>()
-        for (merge in drawing.merges) drawMerge(merge, drawing)?.let { chats += noting.row(before[it.id], it) }
-        for (chat in summaries.values) {
-            if (chat.id in drawing.merged) continue
-            drawChat(chat, drawing)?.let { chats += noting.row(before[it.id], it) }
-        }
+        val chats = frame.all().mapTo(ArrayList()) { noting.row(before[it.id], it) }
+        keep(frame.effects)
         buildOpenRows(chats)
         published.value = chats
-        publishSaved(drawing.view)
+        publishSaved(frame.view)
         noteNewest()
         // Timed before the diary's lines, whose comparing and writing are no part of publishing.
         val took = System.nanoTime() - began
@@ -2751,29 +2713,25 @@ class LiveInbox(
         if (before.isEmpty() || changed.isEmpty()) return publish(why)
         if (!summaries.hasList) return
         val began = System.nanoTime()
-        val drawing = Drawing(shared())
-        reads.settle(drawing.view, profile)
-        settleArchives(drawing.view)
-        if (repliesWaiting) { repliesWaiting = false; scope.launch { returnReplies() } }
-        sendLater.settleByRows { drawing.view.scheduled }
+        val frame = frame()
         // An inferred Voice member can join or leave a merge as its row arrives, changes person, becomes spam or is deleted.
         // Rebuild both sides when its display owner changed, rather than leaving a duplicate standalone row or a stale merged preview.
         for (source in changed) {
             val oldOwner = before.firstOrNull { it.id == source || source in it.sourceChatIds || it.members.any { member -> member.chatId == source } }?.id
-            if (oldOwner != null && oldOwner != drawing.listIdOf(source)) return publish(why)
+            if (oldOwner != null && oldOwner != frame.listIdOf(source)) return publish(why)
         }
         val next = ArrayList(before)
         val noting = Noting()
-        for (listId in changed.mapTo(LinkedHashSet()) { drawing.listIdOf(it) }) {
+        for (listId in changed.mapTo(LinkedHashSet()) { frame.listIdOf(it) }) {
             val index = next.indexOfFirst { it.id == listId }
-            val merge = drawing.merges.firstOrNull { it.id == listId }
-            val drawn = if (merge != null) drawMerge(merge, drawing) else summaries[listId]?.takeIf { listId !in drawing.merged }?.let { drawChat(it, drawing) }
-            if ((index < 0) != (drawn == null)) return publish(why)
+            val drawn = frame.row(listId)
+            if ((index < 0) != (drawn == null)) { keep(frame.effects); return publish(why) }
             if (index >= 0) next[index] = noting.row(next[index], drawn!!)
         }
+        keep(frame.effects)
         buildOpenRows(next)
         published.value = next
-        publishSaved(drawing.view)
+        publishSaved(frame.view)
         noteNewest()
         // Timed before the diary's lines, as publish() is. No row comes or goes here.
         val took = System.nanoTime() - began
@@ -2922,142 +2880,6 @@ class LiveInbox(
         return if (unchanged) old else out
     }
 
-    private fun drawMerge(merge: MergeRow, drawing: Drawing): Chat? = with(drawing) {
-        val members = merge.members.map { NameRows.named(it, view) }
-        val copy = threadCopy.draw(members, merge = true, connected, ::callPreview)
-        val messages = mergedMessages(members.map { it.id }, members, view, copy.messages, lifecycle.take(copy.messages, aliases, MATCH_WINDOW))
-        if (messages.isEmpty()) return null
-        // Call records and read-only conversations are never a route; with nothing else, the members are listed and none takes a message.
-        val routing = members.filter { !MergeEdits.isCall(it) && !it.isReadOnly }
-        // In the services' own order, as the PC's picker lists them: which one a message goes by is the answer's (MergedRoute), not the first's.
-        val routes = routing.mapNotNull { memberFor(it) }.sortedBy { it.service.ordinal }
-        val route = routeOf(merge, routing)
-        // Call records older than what the texts are read through are not counted, nor answered calls (ShownUnread.quietCall), as on the PC.
-        val through = MergeEdits.readThrough(members, { it in summaries }) { unreadCountOf(it, view) }
-        val draft = drafts.shown(merge.id, view, members.map { it.id })
-        val typers = typingNotes.shown(members, now)
-        val photoId = AvatarRows.conversationId(merge.id)
-        val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
-        val shown = ConversationPreferences.ofMerge(merge, members.filter { it.id in summaries }, view, now)
-        Chat(
-            id = merge.id,
-            title = merge.title,
-            // The merge wears the first face any member has: a member with none (a folded-in Google Voice call record) would otherwise leave
-            // the merge showing an initial.
-            people = members.flatMap { peopleOf(it) }.let { all -> listOfNotNull(all.firstOrNull { it.face != null } ?: all.firstOrNull()) }
-                .let { if (photo != null) withPhoto(it, photoId, photo) else it },
-            photoId = photoId,
-            customPhoto = photo != null,
-            members = routes.ifEmpty { members.mapNotNull { memberFor(it)?.copy(blocked = CANNOT_REPLY) } },
-            // Only beside routes: with none, every member is already in the list above. A person's many call records are one number.
-            callOnly = if (routes.isEmpty()) emptyList() else {
-                val routed = routes.mapNotNull { it.chatId }.toSet()
-                val numbers = routes.map { MergeSuggestions.phoneKey(it.phone) ?: it.phone }.toSet()
-                members.filter { it.id !in routed }.mapNotNull { memberFor(it)?.copy(blocked = null) }
-                    .filter { !it.phone.isNullOrBlank() && (MergeSuggestions.phoneKey(it.phone) ?: it.phone) !in numbers }
-                    .distinctBy { MergeSuggestions.phoneKey(it.phone) ?: it.phone }
-            },
-            labels = labelsOf(merge.id),
-            pinned = shown.pinned,
-            snoozed = shown.snoozed,
-            snoozedUntil = shown.snoozedUntil,
-            muted = shown.muted,
-            mutedUntil = shown.mutedUntil,
-            archived = shown.archived,
-            unread = members.filter { !it.isSpam && !ShownUnread.quietCall(it) && !MergeEdits.settled(it, through) }.sumOf { effectiveUnread(it, view) } + if (merge.markedUnread) 1 else 0,
-            markedUnread = shown.markedUnread,
-            draft = draft.text,
-            draftReply = draft.reply,
-            messages = messages,
-            sendNotes = lifecycle.notesOf(members.map { it.id }, view),
-            pinRank = order.indexOf(merge.id).takeIf { it >= 0 } ?: Int.MAX_VALUE,
-            canArchive = true,
-            threadLeavesOut = copy.leftOut,
-            loaded = copy.loaded,
-            fresh = copy.fresh,
-            loadFailed = copy.failed,
-            olderAvailable = copy.olderAvailable,
-            pinnedRoute = merge.pinnedRoute?.chatId,
-            route = route,
-            routeWait = routeLooks.wait(merge.id, route, threadCopy.readBackTo(members.map { it.id }, { callPreview(it) != null }, { summaries[it]?.preview }),
-                canLook = reachable),
-            pinnedAt = merge.pinnedRoute?.pinnedAt,
-            sourceChatIds = members.map { it.id },
-            searchNames = members.flatMap { listOf(it.title) + MergeSuggestions.others(it).flatMap { p -> listOfNotNull(p.displayName, p.username) } }.distinct(),
-            searchPhones = members.flatMap { MergeSuggestions.others(it).mapNotNull { p -> p.phone } }.distinct(),
-            typing = typers.map(::personOf),
-            typingStatus = typers.firstOrNull()?.let { typingLine(it.who) },
-            lastActivity = MergeEdits.lastActivity(members) { unreadCountOf(it, view) },
-        )
-    }
-
-    // The first face as [photo], the one it had kept behind it for when the photo cannot be read.
-    private fun withPhoto(people: List<com.wrenchware.messages.model.Person>, id: String, photo: AvatarRows.Choice.Photo) =
-        people.mapIndexed { i, person -> if (i == 0) person.copy(face = AvatarRows.faceOf(id, photo, person.face)) else person }
-
-    private fun drawChat(source: ChatSummary, drawing: Drawing): Chat? = with(drawing) {
-        // Named on any device (NameRows): the title, and the people's names above what they write.
-        val chat = NameRows.named(source, view)
-        val member = memberFor(chat) ?: return null
-        val copy = threadCopy.draw(listOf(chat), merge = false, connected, ::callPreview)
-        val messages = mergedMessages(listOf(chat.id), listOf(chat), view, copy.messages, lifecycle.take(copy.messages, aliases, MATCH_WINDOW))
-        // A Hermes profile's thread is listed before anything is said in it: it is where the person starts.
-        if (messages.isEmpty() && chat.id !in started && !isHermes(chat.id)) return null
-        // A photo chosen on any device (AvatarRows): a group drawn from its members' faces wears it as its own picture, anything else as its face.
-        val draft = drafts.shown(chat.id, view, listOf(chat.id))
-        val typers = typingNotes.shown(listOf(chat), now)
-        val photoId = AvatarRows.idOf(chat)
-        val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
-        val people = peopleOf(chat)
-        val asGroup = chat.isGroup && people.size > 1
-        val picture = groupPictureOf(chat)
-        val shown = ConversationPreferences.of(chat, view, now)
-        Chat(
-            id = chat.id,
-            title = chat.title,
-            people = if (photo != null && !asGroup) withPhoto(people, photoId, photo) else people,
-            memberNames = memberNamesOf(chat),
-            members = listOf(member),
-            group = chat.isGroup,
-            picture = if (photo != null && asGroup) AvatarRows.faceOf(photoId, photo, picture) else picture,
-            photoId = photoId,
-            customPhoto = photo != null,
-            nameId = photoId,
-            customName = view.name(photoId) != null,
-            labels = labelsOf(chat.id),
-            pinned = shown.pinned,
-            snoozed = shown.snoozed,
-            snoozedUntil = shown.snoozedUntil,
-            muted = shown.muted,
-            mutedUntil = shown.mutedUntil,
-            archived = shown.archived,
-            unread = effectiveUnread(chat, view),
-            markedUnread = shown.markedUnread,
-            draft = draft.text,
-            draftReply = draft.reply,
-            messages = messages,
-            sendNotes = lifecycle.notesOf(listOf(chat.id), view),
-            spam = chat.isSpam,
-            pinRank = order.indexOf(chat.id).takeIf { it >= 0 } ?: Int.MAX_VALUE,
-            // Instagram archives on the person's devices' shared row; Hermes is never archived.
-            canArchive = ConversationPreferences.canArchive(chat.id),
-            // Worked out here, on the inbox's thread, once for the whole list (a merge picker asking for each row would be seconds of work).
-            canMerge = MergeEdits.canMerge(chat),
-            searchNames = MergeSuggestions.others(chat).flatMap { listOfNotNull(it.displayName, it.username) },
-            searchPhones = MergeSuggestions.others(chat).mapNotNull { it.phone },
-            threadLeavesOut = copy.leftOut,
-            loaded = copy.loaded,
-            fresh = copy.fresh,
-            loadFailed = copy.failed,
-            olderAvailable = copy.olderAvailable,
-            typing = typers.map(::personOf),
-            typingStatus = typers.firstOrNull()?.let { typingLine(it.who) },
-            lastActivity = chat.lastActivity,
-            repeats = if (isHermes(chat.id)) view.repeats.map { it.second }.filter { it.chatId == chat.id }.sortedBy { it.minute } else emptyList(),
-            quietCall = ShownUnread.quietCall(chat),
-        )
-    }
-
     // The saved messages of the accounts signed in now, as the PC's Saved Messages lists them; a message is also known by the id its row is shown under.
     private val savedReader = SavedRows.Reader()
 
@@ -3116,8 +2938,6 @@ class LiveInbox(
         log(Opening.line("newest"))
     }
 
-    // The messages of one or more provider conversations in reading order (time, then sort key, then id, as MergedChatReader merges them), the
-    // newest known one standing in for a conversation not opened yet, and the sends still on their way after them.
     // A merge's route (MergedRoute) over what its screen shows: the messages read for each of [routes], or for a member not opened yet the list's
     // preview standing in for it (a sent one there is the last sent on a cold open), and this phone's sends not settled. A pin whose
     // service waits on sign-in is passed over (AccountHealths).
@@ -3188,74 +3008,6 @@ class LiveInbox(
     private fun filingRoute(mergeId: String): String? = shared().merges.firstOrNull { it.id == mergeId }?.let { m ->
         routeOf(m, textRoutesOf(m))?.chatId ?: m.members.firstOrNull()?.id
     }
-
-    // [server]: what the thread copy draws of [chats] (ThreadCopy.draw), whose copies the sends have taken in already ([matched], Sends.take): building the
-    // rows changes nothing of the sends.
-    private fun mergedMessages(ids: List<String>, chats: List<ChatSummary>, view: SharedView, server: List<ChatMessage>, matched: OutboxMatches): List<Message> {
-        val byId = chats.associateBy { it.id }
-        val readers = readFacesOf(server, byId)
-        // The photos of an album still waiting for its others, which its collage stands for.
-        // After the last lookup (120 s), show what did arrive. Only the missing tiles stay Not confirmed yet; hiding the confirmed photos forever
-        // would leave their actions unavailable and make a partial album look as though none of it had reached the service.
-        val behind = matched.behind
-        // A merge shows only as far back as every member is read (readBackTo); the older rows come as paging reaches them.
-        val edge = threadCopy.readBackTo(ids, { callPreview(it) != null }, { summaries[it]?.preview })
-        val shown = server.filter { it.id !in behind && it.pendingId !in behind && (edge == null || !it.timestamp.isBefore(edge)) }.sortedWith(order).flatMap { message ->
-            val shownId = aliases[message.id] ?: message.pendingId?.let { aliases[it] } ?: message.id
-            if (shownId != message.id) shownAs[shownId] = message.id
-            val shaped = pixels.dressed(message)
-            val one = messageOf(shaped, byId[message.chatId], displayId = shownId)
-                ?.let { shown -> if (shown.outgoing && !message.isDeleted) shown.copy(status = steady(shownId, shown.status)) else shown }
-                ?.let { shown -> readers[message.id]?.let { shown.copy(readBy = it) } ?: shown }
-                ?.let { shown -> reactionsOf(message)?.let { shown.copy(reactions = it) } ?: shown }
-                ?.let { shown -> shown.copy(replyTo = shown.replyTo?.let { aliases[it] ?: it }) }
-                ?: return@flatMap emptyList()
-            // An album's photos each drawn as a tile of one collage; anything asked of a tile (a reaction, a reply) goes to the album's message.
-            albumOf(shaped, one).also { parts -> parts.drop(1).forEach { shownAs[it.id] = message.id } }
-        }
-        val waiting = pending.filter { it.chatId in ids }.flatMap { send ->
-            val chat = byId[send.chatId] ?: return@flatMap emptyList()
-            val message = ChatMessage(send.localId, send.chatId, chat.accountId, null, send.at, "", send.text.ifEmpty { null }, "text", isOutgoing = true, replyToId = send.replyTo,
-                transport = chat.expectedTransport,
-                // A file on its way, drawn from the phone's bytes under its own key; an album's photos each under theirs.
-                attachments = send.album?.map { (key, f) -> outgoingOf(f, key) } ?: send.file?.let { f -> listOf(outgoingOf(f, send.localId)) }.orEmpty())
-            val one = messageOf(message, chat, status = steady(send.localId, send.status))?.let {
-                it.copy(route = send.route ?: it.route, replyTo = send.replyTo?.let { real -> aliases[real] ?: real }, notSent = lifecycle.notSentOf(send))
-            } ?: return@flatMap emptyList()
-            val parts = albumOf(message, one)
-            if (send.status != Status.Unconfirmed || send.receiptIds == null) parts
-            else {
-                val copies = albumCopies(send.chatId, send.receiptIds!!, server, emptySet())
-                albumWaiting(parts, copies, unconfirmed = true)
-            }
-        }
-        // Never two rows under one id, whatever a service hands back: the thread's list takes each id once, and a second one ends the app (an album's
-        // copies drawn beside the collage that stands for them, for one). The first is kept: the server's own copy before a send's.
-        val used = HashSet<String>()
-        return (shown + waiting + keptMessages(ids, byId, view)).filter { message ->
-            used.add(message.id).also { if (!it) log("live row repeated dropped kind=${if (message.id.startsWith("local:")) "send" else "server"}") }
-        }
-    }
-
-    // The furthest a sent message has been shown to get (Sending, Sent, Delivered, Read), by the id it is shown under. The same message comes from four
-    // places (its event, the lookups, a page read again at every connection, the list's preview), and a staler copy must never take its words back a step.
-    // Not sent and the uncertain words come only before it went, and are shown as they come.
-    private val furthest = object : LinkedHashMap<String, Status>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Status>?) = size > 4000
-    }
-
-    private fun steady(id: String, status: Status?): Status? {
-        fun rank(of: Status?) = when (of) { Status.Sending -> 0; Status.Sent -> 1; Status.Delivered -> 2; Status.Read -> 3; else -> -1 }
-        val was = furthest[id]
-        if (status == Status.Failed || status == Status.Unknown || status == Status.Unconfirmed) return status
-        // Held from Sent on: a copy that says nothing after Sending… shows nothing rather than Sending… for good.
-        if (was != null && rank(was) >= 1 && rank(was) > rank(status)) return was
-        if (status != null) furthest[id] = status
-        return status
-    }
-
-    // An unknown colour reads as red, as on the PC (LabelColors).
-    private fun colourOf(word: String) = LabelColour.entries.firstOrNull { it.name.equals(word, ignoreCase = true) } ?: LabelColour.Red
 
     companion object {
         /** Between one old call record's read and the next (markCallRecordsRead): a few hundred go over a minute or so, not in a burst at Voice. */

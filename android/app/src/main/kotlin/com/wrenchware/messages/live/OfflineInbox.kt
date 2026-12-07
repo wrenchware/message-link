@@ -60,6 +60,13 @@ class OfflineInbox(private val head: Remembered) {
      */
     fun markedUnread(merge: MergeRow): Boolean = ConversationPreferences.ofMerge(merge, membersOf(merge), view, Instant.now()).markedUnread
 
+    /**
+     * [merge]'s row over [members] (MergedRow), each read with [readHere]'s marks; a member the head does not keep is its saved copy, read
+     * (MergeEdits.displayMembers), and says nothing of how far the merge is read.
+     */
+    fun mergedRow(merge: MergeRow, members: List<ChatSummary>, readHere: Map<String, Instant> = emptyMap()): MergedRow =
+        MergedRow.of(members.map { MergedRow.Member(it, ListState.shown(it, view, readHere), it.id in byId) }, merge.markedUnread, markedUnread(merge))
+
     /** Archived as the list shows a conversation (ConversationPreferences). */
     fun archived(chat: ChatSummary): Boolean = ConversationPreferences.archived(chat, view)
 

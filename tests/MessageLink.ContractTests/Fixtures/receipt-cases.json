@@ -1,0 +1,52 @@
+{
+  "about": "What a conversation claims of its messages from what the service says: each message's status (sending, failed, read, delivered, sent, or null for none) and whose faces sit under it in a group (readBy, by participant id). Held by the PC's ReceiptRules and MessageRow (ReceiptChecks) and the phone's Receipts (ReceiptsTest), so the two never claim differently. A case's messages are oldest first, a second apart; one is this account's (from me) unless from says otherwise, and its type is text unless it says system. sendState, delivered (how many it reached), seen, seenBy and readMark are what the service gave. In crew-partial the service says five people are in the group but names three; voice and crew-voice say outright they have no receipts.",
+  "chats": {
+    "direct": { "type": "single", "participants": [ { "id": "me", "name": "Me", "self": true }, { "id": "dad", "name": "Dad" } ] },
+    "crew": { "type": "group", "participants": [ { "id": "me", "name": "Me", "self": true }, { "id": "dad", "name": "Dad" }, { "id": "kim", "name": "Kim" } ] },
+    "crew-partial": { "type": "group", "participantCount": 5, "participants": [ { "id": "me", "name": "Me", "self": true }, { "id": "dad", "name": "Dad" }, { "id": "kim", "name": "Kim" } ] },
+    "voice": { "type": "single", "readReceipts": false, "participants": [ { "id": "me", "name": "Me", "self": true }, { "id": "dad", "name": "Dad" } ] },
+    "crew-voice": { "type": "group", "readReceipts": false, "participants": [ { "id": "me", "name": "Me", "self": true }, { "id": "dad", "name": "Dad" }, { "id": "kim", "name": "Kim" } ] }
+  },
+  "cases": [
+    { "name": "still sending", "chat": "direct", "messages": [ { "id": "m1", "sendState": "PENDING" } ], "expect": { "m1": { "status": "sending", "readBy": [] } } },
+    { "name": "still sending comes before a read", "chat": "direct", "messages": [ { "id": "m1", "sendState": "PENDING", "seen": true } ], "expect": { "m1": { "status": "sending", "readBy": [] } } },
+    { "name": "failed for good", "chat": "direct", "messages": [ { "id": "m1", "sendState": "FAIL_PERMANENT" } ], "expect": { "m1": { "status": "failed", "readBy": [] } } },
+    { "name": "failed, may go again", "chat": "direct", "messages": [ { "id": "m1", "sendState": "FAIL_RETRIABLE", "delivered": 1 } ], "expect": { "m1": { "status": "failed", "readBy": [] } } },
+    { "name": "sent", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS" } ], "expect": { "m1": { "status": "sent", "readBy": [] } } },
+    { "name": "delivered", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS", "delivered": 1 } ], "expect": { "m1": { "status": "delivered", "readBy": [] } } },
+    { "name": "read", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seen": true } ], "expect": { "m1": { "status": "read", "readBy": [] } } },
+    { "name": "read with no state given", "chat": "direct", "messages": [ { "id": "m1", "seen": true } ], "expect": { "m1": { "status": "read", "readBy": [] } } },
+    { "name": "no state given", "chat": "direct", "messages": [ { "id": "m1" } ], "expect": { "m1": { "status": null, "readBy": [] } } },
+    { "name": "read by the other person by name", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "dad": true } } ], "expect": { "m1": { "status": "read", "readBy": [] } } },
+    { "name": "this account is no reader", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "me": true } } ], "expect": { "m1": { "status": "sent", "readBy": [] } } },
+    { "name": "a message taken back says nothing", "chat": "direct", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seen": true, "deleted": true } ], "expect": { "m1": { "status": null, "readBy": [] } } },
+    { "name": "someone else's message has no status", "chat": "direct", "messages": [ { "id": "m1", "from": "dad", "sendState": "SUCCESS", "seen": true } ], "expect": { "m1": { "status": null, "readBy": [] } } },
+    { "name": "a group read by some is delivered", "chat": "crew", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "dad": true } } ], "expect": { "m1": { "status": "delivered", "readBy": [ "dad" ] } } },
+    { "name": "a group read by everyone else", "chat": "crew", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "dad": true, "kim": true } } ], "expect": { "m1": { "status": "read", "readBy": [ "dad", "kim" ] } } },
+    { "name": "a group's seen flag alone says delivered", "chat": "crew", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seen": true } ], "expect": { "m1": { "status": "delivered", "readBy": [] } } },
+    { "name": "a group read by this account alone", "chat": "crew", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "me": true } } ], "expect": { "m1": { "status": "sent", "readBy": [] } } },
+    { "name": "a group not named in full is never read by everyone", "chat": "crew-partial", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seenBy": { "dad": true, "kim": true } } ], "expect": { "m1": { "status": "delivered", "readBy": [ "dad", "kim" ] } } },
+    { "name": "no receipts: seen says nothing", "chat": "voice", "messages": [ { "id": "m1", "sendState": "SUCCESS", "seen": true } ], "expect": { "m1": { "status": "sent", "readBy": [] } } },
+    { "name": "no receipts: delivered still shows", "chat": "voice", "messages": [ { "id": "m1", "sendState": "SUCCESS", "delivered": 1, "seen": true } ], "expect": { "m1": { "status": "delivered", "readBy": [] } } },
+    { "name": "no receipts and no state", "chat": "voice", "messages": [ { "id": "m1", "seen": true } ], "expect": { "m1": { "status": null, "readBy": [] } } },
+    { "name": "each reader sits on the newest message naming them", "chat": "crew", "messages": [
+        { "id": "m1", "seenBy": { "dad": true, "kim": true } }, { "id": "m2", "seenBy": { "dad": true, "kim": true, "me": true } } ],
+      "expect": { "m1": { "status": "read", "readBy": [] }, "m2": { "status": "read", "readBy": [ "dad", "kim" ] } } },
+    { "name": "a reader never sits on their own message", "chat": "crew", "messages": [
+        { "id": "m1", "seenBy": { "dad": true, "kim": true } }, { "id": "m2", "seenBy": { "dad": true, "kim": false } }, { "id": "m3", "from": "kim", "seenBy": { "kim": true } } ],
+      "expect": { "m1": { "status": "read", "readBy": [ "kim" ] }, "m2": { "status": "delivered", "readBy": [ "dad" ] }, "m3": { "status": null, "readBy": [] } } },
+    { "name": "a service's own marks are kept, the newest of each, even on the reader's own message", "chat": "crew", "messages": [
+        { "id": "m1", "seenBy": { "kim": true }, "readMark": [ "kim", "dad" ] }, { "id": "m2", "readMark": [ "kim" ] }, { "id": "m3", "from": "dad", "readMark": [ "dad" ] },
+        { "id": "m4", "seenBy": { "kim": true } } ],
+      "expect": { "m1": { "status": "delivered", "readBy": [] }, "m2": { "status": null, "readBy": [ "kim" ] }, "m3": { "status": null, "readBy": [ "dad" ] },
+        "m4": { "status": "delivered", "readBy": [] } } },
+    { "name": "someone the group no longer lists still read it", "chat": "crew", "messages": [ { "id": "m1", "seenBy": { "lee": true } } ],
+      "expect": { "m1": { "status": "delivered", "readBy": [ "lee" ] } } },
+    { "name": "a deleted message places no reader", "chat": "crew", "messages": [ { "id": "m1", "seenBy": { "dad": true } }, { "id": "m2", "seenBy": { "dad": true }, "deleted": true } ],
+      "expect": { "m1": { "status": "delivered", "readBy": [ "dad" ] }, "m2": { "status": null, "readBy": [] } } },
+    { "name": "a system line places no reader", "chat": "crew", "messages": [ { "id": "m1", "seenBy": { "dad": true } }, { "id": "m2", "from": "dad", "type": "system", "seenBy": { "kim": true } } ],
+      "expect": { "m1": { "status": "delivered", "readBy": [ "dad" ] }, "m2": { "status": null, "readBy": [] } } },
+    { "name": "one to one has no faces", "chat": "direct", "messages": [ { "id": "m1", "seenBy": { "dad": true } } ], "expect": { "m1": { "status": "read", "readBy": [] } } },
+    { "name": "a group with no receipts has no faces", "chat": "crew-voice", "messages": [ { "id": "m1", "seenBy": { "dad": true } } ], "expect": { "m1": { "status": null, "readBy": [] } } }
+  ]
+}

@@ -210,7 +210,7 @@ fun messageOf(message: ChatMessage, chat: ChatSummary?, displayId: String = mess
         reactions = message.reactions.map { it.key },
         reactedBy = message.reactions.map { reactionBy(it, message, chat) },
         replyTo = message.replyToId,
-        status = status ?: if (message.isOutgoing) statusOf(message, chat) else null,
+        status = status ?: if (message.isOutgoing) Receipts.statusOf(message, chat) else null,
         edited = message.editedAt != null,
         note = message.isDeleted || message.type == "system" || hermesLine != null,
         deleted = message.isDeleted,
@@ -248,22 +248,6 @@ fun albumOf(message: ChatMessage, shown: Message): List<Message> {
 private fun aspectOf(attachment: MessageAttachment) =
     if ((attachment.width ?: 0.0) > 0 && (attachment.height ?: 0.0) > 0) (attachment.width!! / attachment.height!!).toFloat() else 4f / 3f
 
-/**
- * What the conversation claims of a sent message, by the PC's ReceiptRules and their order (MessageItemViewModel.Stage): still sending and failed first;
- * then Read (one to one, the other person has; a group, every other member has, by name, and only with the member list complete), Delivered, and Sent once
- * the service says it went. A service that says it has no receipts (Google Voice) never shows Read. A state the service did not give shows nothing.
- */
-fun statusOf(message: ChatMessage, chat: ChatSummary?): Status? {
-    // A message taken back says nothing of how far it got, as on the PC.
-    if (message.isDeleted) return null
-    val state = message.delivery.sendState?.uppercase() ?: ""
-    if (state == "PENDING" || state == "SENDING" || state.startsWith("LOCAL_SENDING") || state == "LOCAL_PENDING") return Status.Sending
-    if (state.startsWith("FAIL") || "REJECT" in state) return Status.Failed
-    if (isRead(message, chat)) return Status.Read
-    if (isDelivered(message, chat)) return Status.Delivered
-    return if (state == "SUCCESS") Status.Sent else null
-}
-
 // Who made a reaction, as the PC names them (MessageItemViewModel.ReactionChips): this account, someone the conversation lists, whoever wrote the
 // message, the one other person of a one-to-one, else Someone.
 private fun reactionBy(reaction: com.wrenchware.messages.protocol.MessageReaction, message: ChatMessage, chat: ChatSummary?): com.wrenchware.messages.model.ReactionBy {
@@ -274,68 +258,6 @@ private fun reactionBy(reaction: com.wrenchware.messages.protocol.MessageReactio
         ?: chat?.takeIf { it.type != "group" }?.title?.ifBlank { null } ?: "Someone"
     return com.wrenchware.messages.model.ReactionBy(reaction.key, Person(id, name, tintOf(id), person?.let { faceOf(chat.id, it.id, it.avatarUrl) }))
 }
-
-private fun hasReceipts(chat: ChatSummary?) = chat?.capabilities?.readReceipts != false
-
-// Neither whoever sent it nor this account counts as a reader.
-private fun isOther(id: String, message: ChatMessage, chat: ChatSummary?) =
-    id != message.senderId && chat?.participants?.none { it.isSelf == true && it.id == id } != false
-
-private fun hasReader(message: ChatMessage, chat: ChatSummary?) = message.delivery.seenBy.any { (id, seen) -> seen == true && isOther(id, message, chat) }
-
-private fun isRead(message: ChatMessage, chat: ChatSummary?): Boolean {
-    if (!message.isOutgoing || message.isDeleted || !hasReceipts(chat)) return false
-    if (chat?.type != "group") return message.delivery.seen == true || hasReader(message, chat)
-    val people = chat.participants
-    if (people.isEmpty() || chat.participantCount > people.size) return false
-    var others = 0
-    for (person in people) {
-        if (person.isSelf == true || person.id == message.senderId) continue
-        others++
-        if (message.delivery.seenBy[person.id] != true) return false
-    }
-    return others > 0
-}
-
-// Delivered to somebody; in a group a reader, or the service's own "seen", says at least that much.
-private fun isDelivered(message: ChatMessage, chat: ChatSummary?): Boolean {
-    if (!message.isOutgoing || message.isDeleted) return false
-    if ((message.delivery.deliveredParticipantCount ?: 0) > 0) return true
-    return hasReceipts(chat) && (message.delivery.seen == true || hasReader(message, chat))
-}
-
-/**
- * Where each reader's face sits in a group, by the server's message id, as the PC places them (MessageItemViewModel.ReadFaces with
- * ReceiptRules.DeriveReadMarks): a conversation whose service marks where each person stopped (Messenger's readMark) keeps those marks, each reader on
- * the newest loaded message marking them, which may be their own; one whose service only says who has read each message puts each reader on the
- * newest loaded message naming them, never their own. This account is no reader; one the conversation no longer lists still read it, as "Someone".
- */
-fun readFacesOf(messages: List<ChatMessage>, chats: Map<String, ChatSummary>): Map<String, List<Person>> {
-    val faces = HashMap<String, MutableList<Person>>()
-    for ((chatId, inChat) in messages.groupBy { it.chatId }) {
-        val chat = chats[chatId]?.takeIf { it.type == "group" && hasReceipts(it) } ?: continue
-        val marked = inChat.any { it.delivery.readMark != null }
-        val newest = HashMap<String, ChatMessage>()
-        for (message in inChat) {
-            if (message.isDeleted || message.isHidden) continue
-            val readers = when {
-                marked -> message.delivery.readMark.orEmpty()
-                message.type == "system" -> emptyList()
-                else -> message.delivery.seenBy.filter { (id, seen) -> seen == true && id != message.senderId }.keys
-            }
-            for (id in readers) if (newest[id]?.let { newer(message, it) } != false) newest[id] = message
-        }
-        for ((id, message) in newest.toSortedMap()) {
-            val person = chat.participants.firstOrNull { it.id == id }
-            if (person?.isSelf == true || id == chat.accountId) continue
-            faces.getOrPut(message.id) { mutableListOf() } +=
-                Person(id, person?.displayName?.ifBlank { null } ?: "Someone", tintOf(id), person?.let { faceOf(chat.id, it.id, it.avatarUrl) })
-        }
-    }
-    return faces
-}
-
-private fun newer(a: ChatMessage, b: ChatMessage) = a.timestamp.isAfter(b.timestamp) || a.timestamp == b.timestamp && a.id > b.id
 
 // The one participant (not this account) [name] belongs to, by their whole name or its first word; null when nobody, or more than one, has it.
 private fun named(chat: ChatSummary?, name: String): String? =

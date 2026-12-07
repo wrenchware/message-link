@@ -83,6 +83,9 @@ class ReadState(
     /** Unread as the list shows it (ListState.unread) with this phone's marks. */
     fun unread(chat: ChatSummary, view: SharedView?): Int = ListState.unread(chat, view, readHere)
 
+    /** The whole verdict as the list shows it (ListState.shown) with this phone's marks. */
+    fun shown(chat: ChatSummary, view: SharedView?): ShownUnread = ListState.shown(chat, view, readHere)
+
     /** Opened in front: [members]' rows show read at once, before the service is told once the page has come. True when one changed. */
     fun openedEarly(members: List<ChatSummary>): Boolean {
         var shown = false

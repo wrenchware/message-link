@@ -13,8 +13,11 @@ object ListState {
     fun unreadCount(chat: ChatSummary, view: SharedView?, readHere: Map<String, Instant>): Int = ShownUnread.of(chat, false, read(chat, view, readHere)).count
 
     /** Unread as the list shows it: the count, and one for a conversation marked unread with nothing else unread. */
-    fun unread(chat: ChatSummary, view: SharedView?, readHere: Map<String, Instant>): Int =
-        ShownUnread.of(chat, ConversationPreferences.markedUnread(chat, view), read(chat, view, readHere)).count
+    fun unread(chat: ChatSummary, view: SharedView?, readHere: Map<String, Instant>): Int = shown(chat, view, readHere).count
+
+    /** The whole verdict (ShownUnread): the count as the list shows it, and whether it is marked unread. */
+    fun shown(chat: ChatSummary, view: SharedView?, readHere: Map<String, Instant>): ShownUnread =
+        ShownUnread.of(chat, ConversationPreferences.markedUnread(chat, view), read(chat, view, readHere))
 
     // The latest read the service was not told of: this caller's own, or a read-here mark from any device.
     private fun read(chat: ChatSummary, view: SharedView?, readHere: Map<String, Instant>): Instant? =

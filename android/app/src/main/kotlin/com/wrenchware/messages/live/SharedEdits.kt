@@ -70,53 +70,19 @@ object MergeEdits {
     fun isCall(chat: ChatSummary) = chat.isCallHistory || chat.network == VOICE && chat.preview?.callKind != null
 
     /**
-     * The PC's MergedConversations.ReadThrough: the newest activity of a text member that has nothing unread ([unread], the count without a mark as
-     * unread), among those the list has ([listed]; a member kept only in the merge row says nothing about being read).
-     */
-    fun readThrough(members: List<ChatSummary>, listed: (String) -> Boolean, unread: (ChatSummary) -> Int): Instant? =
-        members.filter { !isCall(it) && !it.isSpam && unread(it) <= 0 && listed(it.id) }.mapNotNull { it.lastActivity }.maxOrNull()
-
-    /**
-     * A merged row's time (Chat.lastActivity), as the PC's MergedConversations.Summary gives it: the newest member's with something to show, else the
-     * newest member's. Messenger dates a thread with no messages by its activity and gives it no snippet, so a newer empty member would date a Voice
-     * member's last text. [unread]: a member's count as this device shows it, read here or not (the PC presents its members so before this rule).
-     */
-    fun lastActivity(members: List<ChatSummary>, unread: (ChatSummary) -> Int): Instant? =
-        members.filter { shows(it, unread(it)) }.ifEmpty { members }.mapNotNull { it.lastActivity }.maxOrNull()
-
-    // The PC's MergedConversations.Shows: a preview the row can draw (Meta AI's reply with no words draws as its notice), or unread a service gave no
-    // snippet for.
-    private fun shows(member: ChatSummary, unread: Int): Boolean {
-        if (unread > 0) return true
-        val message = member.preview ?: return false
-        return message.isDeleted || message.isHidden || !message.text.isNullOrBlank() || message.attachments.isNotEmpty() || message.callKind != null ||
-            message.approval != null || DraftRows.metaAiReply(message)
-    }
-
-    /**
-     * The PC's MergedConversations.Counts: a call record (a missed call, a voicemail) no newer than what the person has
-     * read or answered through is not counted in its merge. The merged history shows only its newest page, so a call from
-     * weeks back is never on screen to be read; counted, it would hold the row bold under newer messages that were.
-     */
-    fun settled(member: ChatSummary, through: Instant?): Boolean {
-        val at = member.lastActivity ?: return false
-        return isCall(member) && through != null && !at.isAfter(through)
-    }
-
-    /**
      * The members opening a merge marks read on their services: never one its service files as spam (as the PC), and no call record that this read
-     * settles. Once the text members are read through their newest, an older call record is not counted anywhere, and marking each on Google Voice one
-     * by one (hundreds, with the folded records) would change nothing the person sees.
+     * settles (MergedRow.settled). Once the text members are read through their newest, an older call record is not counted anywhere, and marking each
+     * on Google Voice one by one (hundreds, with the folded records) would change nothing the person sees.
      */
     fun toMarkRead(members: List<ChatSummary>): List<ChatSummary> {
-        val through = readThrough(members, { true }) { 0 }
-        return members.filter { !it.isSpam && !settled(it, through) }
+        val through = MergedRow.readThrough(members.map { it to 0 })
+        return members.filter { !it.isSpam && !MergedRow.settled(it, through) }
     }
 
     /** The PC's MergedConversations.Members: current explicit members, plus every known one-to-one Voice conversation of those same people.
      * These are display/history members only: never write the inferred call records into the shared merge's explicit eight-member row. */
     fun displayMembers(merge: MergeRow, chats: Map<String, ChatSummary>): List<ChatSummary> {
-        val direct = merge.members.map { chats[it.id] ?: it.copy(unreadCount = 0, isMarkedUnread = false) }
+        val direct = namedMembers(merge, chats)
         val voice = direct.filter { it.network == VOICE }
         if (voice.isEmpty()) return direct.distinctBy { it.id }
         val all = LinkedHashMap<String, ChatSummary>()
@@ -124,6 +90,13 @@ object MergeEdits {
         for (candidate in chats.values) if (voice.any { sameVoicePerson(it, candidate) }) all.putIfAbsent(candidate.id, candidate)
         return all.values.toList()
     }
+
+    /**
+     * The conversations [merge] names, each as [chats] holds it. One not held is its copy saved with the merge, read: that copy says who is in it, not
+     * what is unread now, so an old call record no longer listed never holds the merge bold.
+     */
+    fun namedMembers(merge: MergeRow, chats: Map<String, ChatSummary>): List<ChatSummary> =
+        merge.members.map { chats[it.id] ?: it.copy(unreadCount = 0, isMarkedUnread = false) }
 
     private fun sameOthers(member: List<ChatParticipant>, candidate: List<ChatParticipant>): Boolean {
         // Called for every known Voice conversation when resolving a merge: preserve multiplicity without allocating sorted ids or maps per pair.

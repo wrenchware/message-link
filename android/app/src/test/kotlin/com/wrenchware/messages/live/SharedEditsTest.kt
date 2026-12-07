@@ -61,47 +61,6 @@ class SharedEditsTest {
         assertEquals(emptySet<String>(), MergeEdits.mergedVoiceHistories(emptyList(), listOf(grandmaCalls)))
     }
 
-    /**
-     * The PC's merged row takes its time from the newest member with something to show: Messenger dates a thread with no messages by its activity and
-     * gives it no snippet, so a newer empty member does not move the time of a Voice member's last text.
-     */
-    @Test
-    fun aMergesTimeIsItsNewestMemberWithSomethingToShow() {
-        val text = grandmaTexts.copy(lastActivity = now.minusSeconds(60), preview = ChatMessage(id = "t", chatId = grandmaTexts.id, text = "See you"))
-        val empty = grandmaGoogle.copy(lastActivity = now)
-        val counts = { member: ChatSummary -> member.unreadCount }
-        assertEquals(now.minusSeconds(60), MergeEdits.lastActivity(listOf(empty, text), counts))
-        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(unreadCount = 1), text), counts))
-        // Unread the service still counts but this device read privately shows nothing, as the PC presents it.
-        assertEquals(now.minusSeconds(60), MergeEdits.lastActivity(listOf(empty.copy(unreadCount = 1), text)) { 0 })
-        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(preview = ChatMessage(id = "p", chatId = empty.id, isDeleted = true)), text), counts))
-        val metaAi = ChatMessage(id = "m", chatId = "messenger:me:t", senderId = "fb:156025504001094")
-        assertEquals(now, MergeEdits.lastActivity(listOf(empty.copy(preview = metaAi), text), counts))
-        assertEquals(now, MergeEdits.lastActivity(listOf(empty, text.copy(preview = null)), counts))
-        assertEquals(null, MergeEdits.lastActivity(listOf(empty.copy(lastActivity = null), text.copy(preview = null, lastActivity = null)), counts))
-    }
-
-    /** The PC's ReadThrough and Counts: an old call record does not hold a merged person bold, and opening the merge does not mark each one read. */
-    @Test
-    fun oldCallRecordsAreSettledByWhatTheTextsAreReadThrough() {
-        val read = grandmaGoogle.copy(lastActivity = now)
-        val unreadText = grandmaTexts.copy(unreadCount = 1, lastActivity = now.minusSeconds(60))
-        val oldCall = grandmaCalls.copy(unreadCount = 2, isCallHistory = true, lastActivity = now.minusSeconds(3600))
-        val sameMoment = grandmaCalls.copy(id = "gvoice:me:c2.grandma", unreadCount = 1, isCallHistory = true, lastActivity = now)
-        val newCall = grandmaCalls.copy(id = "gvoice:me:c3.grandma", unreadCount = 1, isCallHistory = true, lastActivity = now.plusSeconds(60))
-        val spam = grandmaTexts.copy(id = "gvoice:me:spam", unreadCount = 1, isSpam = true, lastActivity = now.plusSeconds(120))
-        val members = listOf(read, unreadText, oldCall, sameMoment, newCall, spam)
-        // Read through Google's newest: the unread Voice text and spam say nothing about it, and a member only the merge row holds says nothing either.
-        assertEquals(now, MergeEdits.readThrough(members, { true }) { it.unreadCount })
-        assertEquals(null, MergeEdits.readThrough(members, { it != read.id }) { it.unreadCount })
-        val through = MergeEdits.readThrough(members, { true }) { it.unreadCount }
-        assertEquals(listOf(oldCall.id, sameMoment.id), members.filter { MergeEdits.settled(it, through) }.map { it.id })
-        assertEquals(false, MergeEdits.settled(unreadText, through))
-        assertEquals(false, MergeEdits.settled(oldCall, null))
-        // Opening it reads the texts, so only the call newer than all of them is marked on Google Voice; spam is never marked from a merge.
-        assertEquals(listOf(read.id, unreadText.id, newCall.id), MergeEdits.toMarkRead(members).map { it.id })
-    }
-
     @Test
     fun displayMembersIncludeVoiceHistoryOnlyForTheSameAccountAndPeople() {
         val current = grandmaTexts.copy(unreadCount = 1)

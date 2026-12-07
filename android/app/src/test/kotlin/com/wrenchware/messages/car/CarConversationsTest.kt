@@ -123,4 +123,26 @@ class CarConversationsTest {
         assertEquals(2, OfflineInbox(kept).mergeRows.size)
         assertEquals(emptyList<String>(), CarConversations.pick(OfflineInbox(kept)).map { it.chat.id })
     }
+
+    /** The car shows a merge as the PC counts it (merged-row-cases.json), on the member that stands for it. */
+    @Test fun aMergesUnreadFollowsTheMergedRowTable() {
+        for (case in com.wrenchware.messages.live.MergedRowCases.load()) {
+            val shown = CarConversations.pick(OfflineInbox(case.kept)).single()
+            assertEquals(case.name, case.counted, shown.unread)
+        }
+    }
+
+    /** An older member still unread holds its merge unread, and the car's own Mark as read covers the whole merge until something newer arrives. */
+    @Test fun theCarsReadOfAMergeCoversEveryMember() {
+        val older = chat("gmessages:a", 1, unread = 2)
+        val newest = chat("instagram:a", 3).copy(network = "Instagram")
+        val merge = MergeEdits.create(null, "merged:a", "A", listOf(older, newest).map(MergeEdits::snapshot))
+        val kept = Remembered(listOf(older, newest), shared = mapOf(SharedKeys.Merges.keyOf(profile) to merge), profile = profile)
+        val shown = CarConversations.pick(OfflineInbox(kept)).single()
+        assertEquals(newest.id, shown.chat.id)
+        assertTrue(shown.unread)
+        assertFalse(CarConversations.pick(OfflineInbox(kept), readHere = mapOf(newest.id to at(3))).single().unread)
+        val newer = kept.copy(chats = listOf(older.copy(lastActivity = at(4)), newest))
+        assertTrue(CarConversations.pick(OfflineInbox(newer), readHere = mapOf(newest.id to at(3))).single().unread)
+    }
 }

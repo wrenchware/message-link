@@ -21,11 +21,15 @@ data class ShownUnread(val count: Int, val marked: Boolean, val counted: Boolean
         fun of(chat: ChatSummary, marked: Boolean, read: Instant?, countsSpam: Boolean = false): ShownUnread {
             val unread = if (covers(chat.lastActivity, read) || chat.preview?.isOutgoing == true) 0 else maxOf(0, chat.unreadCount)
             val count = if (marked) maxOf(1, unread) else unread
-            return ShownUnread(count, marked, counted(count, chat.isSpam, quietCall(chat), countsSpam))
+            return ShownUnread(count, marked, countsShown(count, marked, chat.isSpam, quietCall(chat), countsSpam))
         }
 
-        /** Counted, for a row whose shown count is already known (a merged row's is its members' together). */
-        fun counted(count: Int, spam: Boolean, quietCall: Boolean, countsSpam: Boolean = false): Boolean = count > 0 && !quietCall && (countsSpam || !spam)
+        /**
+         * Counted, for a row whose shown [count] is already known (a merged row's is its members' together, and can be none while the row is [marked]
+         * unread): the PC's CountsShown.
+         */
+        fun countsShown(count: Int, marked: Boolean, spam: Boolean, quietCall: Boolean, countsSpam: Boolean = false): Boolean =
+            maxOf(count, if (marked) 1 else 0) > 0 && !quietCall && (countsSpam || !spam)
 
         /** Whether a read made at [through] covers a conversation whose newest activity is [activity]: an activity not known is not covered. */
         fun covers(activity: Instant?, through: Instant?): Boolean = activity != null && through != null && !activity.isAfter(through)

@@ -6,6 +6,7 @@ import com.wrenchware.messages.live.OfflineInbox
 import com.wrenchware.messages.live.PreferenceRows
 import com.wrenchware.messages.live.Remembered
 import com.wrenchware.messages.protocol.ChatMessage
+import com.wrenchware.messages.protocol.ChatParticipant
 import com.wrenchware.messages.protocol.ChatSummary
 import com.wrenchware.messages.protocol.SharedKeys
 import kotlinx.serialization.json.JsonPrimitive
@@ -144,5 +145,19 @@ class CarConversationsTest {
         assertFalse(CarConversations.pick(OfflineInbox(kept), readHere = mapOf(newest.id to at(3))).single().unread)
         val newer = kept.copy(chats = listOf(older.copy(lastActivity = at(4)), newest))
         assertTrue(CarConversations.pick(OfflineInbox(newer), readHere = mapOf(newest.id to at(3))).single().unread)
+    }
+
+    /** A missed call on Google Voice after the texts holds the merge unread, as the list folds it in, though the car lists no call record. */
+    @Test fun aMissedCallTheListFoldsInHoldsTheMergeUnread() {
+        val people = listOf(ChatParticipant("me", "Me", isSelf = true), ChatParticipant("p", "Person"))
+        fun voice(id: String, minute: Long) = chat(id, minute).copy(network = "Google Voice", accountId = "me", type = "single", participants = people)
+        val texts = chat("gmessages:a", 1)
+        val voiceTexts = voice("gvoice:me:t.a", 2)
+        val call = voice("gvoice:me:c.a", 5).let { it.copy(isCallHistory = true, unreadCount = 1, preview = it.preview!!.copy(callKind = "missed")) }
+        val merge = MergeEdits.create(null, "merged:a", "A", listOf(texts, voiceTexts).map(MergeEdits::snapshot))
+        val kept = Remembered(listOf(texts, voiceTexts, call), shared = mapOf(SharedKeys.Merges.keyOf(profile) to merge), profile = profile)
+        val shown = CarConversations.pick(OfflineInbox(kept)).single()
+        assertEquals(voiceTexts.id, shown.chat.id)
+        assertTrue(shown.unread)
     }
 }

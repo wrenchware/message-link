@@ -54,10 +54,10 @@ object CarConversations {
         return activity.isAfter(mark)
     }
 
-    // A merge as every list shows it (MergedRow), over the conversations it names: the Voice conversations the list folds into it are listed apart here.
-    // The car's Mark as read goes to the member that stands for the merge, so in the car it covers the whole merge until something newer arrives.
+    // A merge as every list shows it (MergedRow), over its members as the list folds them (a call record the car leaves out counts too). The car's Mark
+    // as read goes to the member that stands for the merge, so in the car it covers the whole merge until something newer arrives.
     private fun mergeUnread(chat: ChatSummary, merge: MergeRow, inbox: OfflineInbox, readHere: Map<String, Instant>): Boolean {
-        val row = inbox.mergedRow(merge, MergeEdits.namedMembers(merge, inbox.byId), readHere)
+        val row = inbox.mergedRow(merge, inbox.membersOf(merge), readHere)
         if (!row.counted) return false
         val mark = readHere[chat.id] ?: return true
         return row.lastActivity?.isAfter(mark) ?: false

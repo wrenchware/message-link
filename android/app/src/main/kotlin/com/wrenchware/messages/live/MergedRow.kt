@@ -21,7 +21,7 @@ data class MergedRow(val count: Int, val counted: Boolean, val lastActivity: Ins
             val count = maxOf(if (own) 1 else 0, unread)
             // Messenger dates a thread with no messages by its activity and gives it no snippet, so a newer empty member does not date the row.
             val newest = members.sortedWith(compareByDescending<Member> { shows(it) }.thenByDescending { it.chat.lastActivity }.thenBy { it.chat.id }).firstOrNull()
-            return MergedRow(count, count > 0 || marked, newest?.chat?.lastActivity)
+            return MergedRow(count, ShownUnread.countsShown(count, marked, spam = false, quietCall = false), newest?.chat?.lastActivity)
         }
 
         /**

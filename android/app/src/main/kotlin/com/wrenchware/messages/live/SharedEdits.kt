@@ -82,7 +82,7 @@ object MergeEdits {
     /** The PC's MergedConversations.Members: current explicit members, plus every known one-to-one Voice conversation of those same people.
      * These are display/history members only: never write the inferred call records into the shared merge's explicit eight-member row. */
     fun displayMembers(merge: MergeRow, chats: Map<String, ChatSummary>): List<ChatSummary> {
-        val direct = namedMembers(merge, chats)
+        val direct = merge.members.map { chats[it.id] ?: it.copy(unreadCount = 0, isMarkedUnread = false) }
         val voice = direct.filter { it.network == VOICE }
         if (voice.isEmpty()) return direct.distinctBy { it.id }
         val all = LinkedHashMap<String, ChatSummary>()
@@ -90,13 +90,6 @@ object MergeEdits {
         for (candidate in chats.values) if (voice.any { sameVoicePerson(it, candidate) }) all.putIfAbsent(candidate.id, candidate)
         return all.values.toList()
     }
-
-    /**
-     * The conversations [merge] names, each as [chats] holds it. One not held is its copy saved with the merge, read: that copy says who is in it, not
-     * what is unread now, so an old call record no longer listed never holds the merge bold.
-     */
-    fun namedMembers(merge: MergeRow, chats: Map<String, ChatSummary>): List<ChatSummary> =
-        merge.members.map { chats[it.id] ?: it.copy(unreadCount = 0, isMarkedUnread = false) }
 
     private fun sameOthers(member: List<ChatParticipant>, candidate: List<ChatParticipant>): Boolean {
         // Called for every known Voice conversation when resolving a merge: preserve multiplicity without allocating sorted ids or maps per pair.

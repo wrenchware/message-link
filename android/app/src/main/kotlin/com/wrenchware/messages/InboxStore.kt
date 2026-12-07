@@ -919,7 +919,7 @@ class InboxStore(application: Application) : AndroidViewModel(application), com.
 
     /** Counts for the views panel, worked out when the list changes rather than each time the panel is drawn. */
     // Muted and archived conversations count, spam does not (ShownUnread).
-    val unreadCount by derivedStateOf { chats.count { com.wrenchware.messages.live.ShownUnread.counted(it.unread, it.spam, it.quietCall) } }
+    val unreadCount by derivedStateOf { chats.count { com.wrenchware.messages.live.ShownUnread.countsShown(it.unread, it.markedUnread, it.spam, it.quietCall) } }
     // The conversations Drafts lists, a spam one with a draft left out as there.
     val draftCount by derivedStateOf { chats.count { com.wrenchware.messages.live.InboxViews.lists(it, InboxView.Drafts) } }
     val newVoicemails by derivedStateOf { voicemails().count { (chat, message) -> isNewVoicemail(chat, message) } }

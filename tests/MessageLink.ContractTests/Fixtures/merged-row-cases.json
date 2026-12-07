@@ -29,6 +29,8 @@
       "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:30:00Z" } },
     { "name": "an answered call marked unread", "members": [ { "name": "a" }, { "name": "b", "markedUnread": true, "call": "incoming", "at": "2026-11-29T12:30:00Z" } ],
       "expect": { "count": 0, "counted": false, "lastActivity": "2026-11-29T12:30:00Z" } },
+    { "name": "a voicemail marked unread that the texts are read through", "members": [ { "name": "a" }, { "name": "b", "markedUnread": true, "call": "voicemail", "at": "2026-11-29T11:00:00Z" } ],
+      "expect": { "count": 0, "counted": true, "lastActivity": "2026-11-29T12:00:00Z" } },
     { "name": "an older text still unread is never read through", "members": [ { "name": "a" }, { "name": "b", "unreadCount": 1, "at": "2026-11-29T11:00:00Z" } ],
       "expect": { "count": 1, "counted": true, "lastActivity": "2026-11-29T12:00:00Z" } },
     { "name": "a missed call with every text unread", "members": [ { "name": "a", "unreadCount": 1 }, { "name": "b", "unreadCount": 1, "call": "missed", "at": "2026-11-29T11:00:00Z" } ],

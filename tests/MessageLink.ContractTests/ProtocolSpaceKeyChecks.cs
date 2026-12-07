@@ -22,6 +22,7 @@ internal static class ProtocolSpaceKeyChecks
         await UnreadableAsync();
         await SecondPinAsync();
         await EarlierRowsAsync();
+        await PushedAsync();
         await ServerAsync();
         Wiring();
     }
@@ -145,10 +146,6 @@ internal static class ProtocolSpaceKeyChecks
         Check((await servedAgain.ReadAsync()).LocalKey == First && restartLines.Count("^space key loaded$") == 1);
         var rows = (await again.SyncAsync(new StateSyncParams())).Rows;
         Check(rows.Single().Key == KeyUnder(First) && rows.Single().Value?.GetRawText() == "[{\"Id\":\"b\"}]");
-
-        // Through the server's pushed state, as a client reads it (IdentityAccessTokens): the pinned key.
-        using (var rig = new ProtocolStateChecks.Rig(identity: servedAgain))
-            Check(rig.Publisher.Latest!.Value.State.Identity is { LocalKey: First, GooglePaired: true }, "the host's state does not carry the pinned key");
         NoKeyLogged(lines);
         NoKeyLogged(restartLines);
         Console.WriteLine("PASS A server's space key is pinned by its first kept row (not by a key served or a refused write) and is served as LocalKey from then on: a new Google pairing, nothing signed in and a restart all keep it, and it is never logged");
@@ -198,10 +195,6 @@ internal static class ProtocolSpaceKeyChecks
         var broken = new Lines();
         var (store2, served2) = Server(folder, live, broken, protector);
         Check(await Catch(() => served2.ReadAsync()) is SpaceUnavailableException, "an unreadable space served a key");
-        // The server's state carries no identity then, so a client keeps the one it last knew rather than taking
-        // another.
-        using (var rig = new ProtocolStateChecks.Rig(identity: served2))
-            Check(rig.Publisher.Latest!.Value.State.Identity is null, "an unreadable space put an identity in the state");
         // Every state.* call answers unavailable, over the wire too, so a client keeps its pending writes for later.
         Check(await Catch(() => store2.SyncAsync(new StateSyncParams())) is BackendException { Failure: BackendFailure.Unavailable });
         Check(await Catch(() => store2.GetAsync(new StateGetParams([KeyUnder(First)]))) is BackendException { Failure: BackendFailure.Unavailable });
@@ -228,7 +221,7 @@ internal static class ProtocolSpaceKeyChecks
         Check(await Catch(() => served3.ReadAsync()) is SpaceUnavailableException);
         NoKeyLogged(lines);
         NoKeyLogged(broken);
-        Console.WriteLine("PASS A space file that cannot be read refuses shared state (unavailable, here and over the wire), leaves the identity out of the state, is never written over, is said once, and serves the pinned key again once it reads");
+        Console.WriteLine("PASS A space file that cannot be read refuses shared state (unavailable, here and over the wire), serves no key, is never written over, is said once, and serves the pinned key again once it reads");
     }
 
     // ---- A second pin ----
@@ -305,6 +298,50 @@ internal static class ProtocolSpaceKeyChecks
         Check(await emptyStore.SyncAsync(new StateSyncParams()) is { Rows.Count: 0 } && File.Exists(empty.Store));
         Check((await emptyServed.ReadAsync()).LocalKey == First && !File.Exists(empty.Space));
         Console.WriteLine("PASS A shared.db from before the space key adopts the key its rows were made under when the host has it, and otherwise refuses (no key minted over its rows) until it does; an empty one waits for its first write");
+    }
+
+    // ---- The state a composed server pushes ----
+
+    private static async Task PushedAsync()
+    {
+        // The server is given its own identity unattached, as each server gives Compose; the real builder makes the state
+        // over the identity Compose hands it.
+        var live = new Live(First);
+        var host = new ProtocolStateChecks.StateHost();
+        using var server = new HarnessServer(new HarnessServerOptions
+        {
+            Identity = live, StateInterval = TimeSpan.FromHours(1),
+            State = parts => new ServerStateBuilder(new ServerStatePorts(host, host, host, host, host, host, host, host, new ProtocolStateChecks.MessengerFake(),
+                new ProtocolStateChecks.InstagramFake(), new ProtocolStateChecks.GoogleFake(), new ProtocolStateChecks.VoiceFake(), host, parts.Identity),
+                AttachmentBatchRules.ItemLimit).Build,
+        });
+        var space = Path.Combine(server.Folder, "Server", SharedSpace.FileName);
+
+        // A client's first row, written through the server, pins the key it was judged under.
+        using (var protocol = ProtocolRig.Start(server.Server.Services, HarnessServer.Version, journal: server.Journal))
+            Check((await Within(new SharedStateProxy(protocol.Client).PutAsync(Put("op-1", First, "[{\"Id\":\"a\"}]")))).Results.Single().Status == SharedWriteStatus.Written);
+        Check(File.Exists(space), "a row written through the server pinned nothing");
+
+        // Google is paired again and the server starts again on the same files: its clients are told the pinned key, so
+        // they keep reading the rows filed under it.
+        live.Key = Second;
+        server.Restart();
+        Check((await PushedState(server)).Identity is { LocalKey: First, GooglePaired: true }, "the server's state does not carry the pinned key");
+
+        // A space file it cannot read: the state carries no identity, so a client keeps the one it last knew rather than
+        // taking the pairing's.
+        server.Restart(whileDown: () => File.WriteAllBytes(space, [1, 2, 3]));
+        Check((await PushedState(server)).Identity is null, "an unreadable space put an identity in the state");
+        Console.WriteLine("PASS A composed server's pushed state carries its pinned space key after a new Google pairing and a restart, and no identity while its space cannot be read");
+    }
+
+    // The first state a client of the server is given, over the suite's transport.
+    private static async Task<ServerState> PushedState(HarnessServer server)
+    {
+        using var protocol = ProtocolRig.Start(server.Server.Services, HarnessServer.Version, journal: server.Journal);
+        var events = await Within(protocol.Client.SubscribeEventsAsync(null, null));
+        Check((await Within(events.ReadAsync()))!.IsResync, "the first event was not a resync");
+        return (await Within(events.ReadAsync()))!.State ?? throw new Exception("Assertion failed: the server pushed no state");
     }
 
     // ---- The Linux server as it composes itself ----

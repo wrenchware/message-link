@@ -56,10 +56,15 @@ object CarConversations {
 
     // The members opening the merge on the phone reads (MergeEdits.toMarkRead, over the members as the list folds them whose rows the phone keeps, as
     // LiveInbox's read takes them) that have something to tell. The car's own marks are left out: they stand for the merge in the car alone, and the
-    // service still has the member unread. A member kept only as the merge's snapshot has no newest message the phone knows.
+    // service still has the member unread. A member kept only as the merge's snapshot has no newest message the phone knows. One the phone keeps no copy
+    // of is read up to its list line, a stand-in included, as LiveInbox reads it: the service knows the message a stand-in names (Instagram's read marker).
     private fun mergeReads(merge: MergeRow, inbox: OfflineInbox, keptOf: (String) -> KeptConversation?): List<ReadState.Ask> =
         MergeEdits.toMarkRead(inbox.membersOf(merge).filter { inbox.chat(it.id) != null })
-            .filter { !ReadState.isRead(it, inbox.unread(it)) }.mapNotNull { askOf(it, keptOf(it.id)) }
+            .filter { !ReadState.isRead(it, inbox.unread(it)) }
+            .mapNotNull { member ->
+                val kept = keptOf(member.id)?.takeIf { it.messages.isNotEmpty() }
+                if (kept != null) askOf(member, kept) else member.preview?.takeIf { !it.id.startsWith("local:") }?.let { ReadState.Ask(member.id, it.id) }
+            }
 
     // Unread as the phone's list counts it (ListState). The car cannot take a mark as unread off (only the app writes shared rows), so its own Mark as
     // read sets one aside in the car alone, until something newer arrives.

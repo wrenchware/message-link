@@ -275,11 +275,20 @@ class ReadState(
         /**
          * Mark as read from a notification or the car: the person's own ask, so it tells the service even where reading is private, as the PC's
          * notification does, and leaves the server's own check that the service can take it to the server (admitted, explicit). Once, never asked again
-         * later: a late read could take in what arrived since. [asks] in turn; one not taken throws and the rest are not told, so the read is not taken.
-         * What reading clears (ReadClears) follows on the same connection, by its caller.
+         * later: a late read could take in what arrived since. [asks] in turn: one the server refuses leaves the rest told, as [read] goes on past it, and
+         * is thrown once they are, so the read is not taken; a connection that fails stops it. What reading clears (ReadClears) follows on the same
+         * connection, by its caller.
          */
         suspend fun readAsked(service: ReadService, asks: List<Ask>) {
-            for (ask in asks) service.markRead(ask.chatId, ask.messageId, explicit = true) { true }
+            var refused: ServerRefused? = null
+            for (ask in asks) {
+                try {
+                    service.markRead(ask.chatId, ask.messageId, explicit = true) { true }
+                } catch (e: ServerRefused) {
+                    refused = refused ?: e
+                }
+            }
+            refused?.let { throw it }
         }
     }
 }

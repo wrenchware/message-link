@@ -183,6 +183,9 @@ class CarConversationsTest {
         // Nothing unread is told nothing; the merge's own mark is cleared by the read's clearing (ReadClears).
         val allRead = kept.copy(chats = listOf(older.copy(unreadCount = 0), read, spam.copy(unreadCount = 0), newest))
         assertEquals(emptyList<ReadState.Ask>(), CarConversations.pick(OfflineInbox(allRead)).single().reads)
+        // A member the phone keeps no copy of is read up to its list line, a stand-in included, as the phone reads it: the service knows the message it names.
+        val standIn = kept.copy(chats = listOf(older.copy(preview = message(older.id, "instagram:preview:a", 1)), read, spam, newest))
+        assertEquals(listOf(ReadState.Ask(older.id, "instagram:preview:a")), CarConversations.pick(OfflineInbox(standIn)).single().reads)
     }
 
     /** A conversation not merged reads itself up to its newest incoming message, read or not, as before. */

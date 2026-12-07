@@ -222,6 +222,22 @@ class ReadStateTest {
         val calls = Calls()
         ReadState.readAsked(calls, listOf(ReadState.Ask("messenger:sam", "m-1"), ReadState.Ask("gmessages:sam", "m-2")))
         assertEquals(listOf(Triple("messenger:sam", "m-1", true), Triple("gmessages:sam", "m-2", true)), calls.told)
+        // One the server refuses leaves the others told, as the phone's read goes on past it, and the read is still not taken.
+        val picky = object : ReadService {
+            val told = ArrayList<String>()
+            override suspend fun canMarkRead(chatId: String) = true
+            override suspend fun markRead(chatId: String, messageId: String, explicit: Boolean, wanted: () -> Boolean): Boolean {
+                if (chatId.startsWith("instagram:")) throw com.wrenchware.messages.protocol.ServerRefused(com.wrenchware.messages.protocol.ProtocolError(code = "refused"))
+                told += chatId
+                return true
+            }
+        }
+        val refused = runCatching {
+            ReadState.readAsked(picky, listOf(ReadState.Ask("messenger:sam", "m-1"), ReadState.Ask("instagram:sam", "m-2"), ReadState.Ask("gmessages:sam", "m-3")))
+        }.exceptionOrNull()
+        assertTrue(refused is com.wrenchware.messages.protocol.ServerRefused)
+        assertEquals(listOf("messenger:sam", "gmessages:sam"), picky.told)
+        // A connection that fails stops it: nothing after it could go.
         calls.refuse = java.io.IOException("not taken")
         assertTrue(runCatching { ReadState.readAsked(calls, listOf(ReadState.Ask("instagram:sam", "m-3"))) }.exceptionOrNull() is java.io.IOException)
     }

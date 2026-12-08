@@ -76,7 +76,9 @@ by the same entry the server does.
 
 View models and mlink's console logic, plus the in-app guide `Help/guide.md`. It has no WinUI types, so mlink and the
 contract harness use the same view models as the window. The conversation list's rows and rules live in `InboxState`,
-which services and mlink change; the window's `ChatListViewModel` only filters and draws the snapshots it publishes.
+which services and mlink change; the window's `ChatListViewModel` only filters and draws the snapshots it publishes. What a
+shown row stands for (a merged row's members, its filters and its draft line) is `InboxState`'s too, so the list holds no
+merge rule.
 
 **Invariant:** every shortcut and mlink command appears in the in-app guide. Enforced by `HelpGuideChecks`.
 

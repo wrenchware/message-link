@@ -263,7 +263,7 @@ internal static partial class MergedConversationChecks
         var projected = f.Merges.Project([a, b]);
         Check(projected.Single(c => c.Id == id) is { IsArchived: true, IsMuted: true, IsPinned: true });
         Check(projected.Where(c => c.Id != id).All(c => !c.IsArchived && !c.IsMuted && !c.IsPinned));
-        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
+        using var list = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges));
         await list.RefreshCommand.ExecuteAsync(null);
         Check(list.Chats.Count == 0);
         list.Scope = InboxScope.Archived;
@@ -559,7 +559,7 @@ internal static partial class MergedConversationChecks
         var id = await f.Merges.MergeAsync("Saved", [text, old]);
         f.Backend.Chats = [text];
         f.Backend.Unlisted = [old with { UnreadCount = 0 }];
-        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
+        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges));
         await chats.RefreshCommand.ExecuteAsync(null);
         Check(chats.Inbox.UnreadChatCount == 0 && chats.Chats.Single(c => c.Chat.Id == id).Chat.UnreadCount == 0);
         Check(f.Merges.Members(id).All(m => m.UnreadCount == 0) && f.Merges.SavedOnly(id) == 1);
@@ -811,7 +811,7 @@ internal static partial class MergedConversationChecks
         f.Backend.Chats = [g, i];
         f.Backend.Rows[g.Id] = [Message(g.Id, "g1", 1)]; f.Backend.Rows[i.Id] = [Message(i.Id, "i1", 2)];
         var id = await f.Merges.MergeAsync("Unmerged", [g, i]);
-        using var list = new ChatListViewModel(new InboxState(f.Backend, f.State, f.Merges), merges: f.Merges);
+        using var list = new ChatListViewModel(new InboxState(f.Backend, f.State, f.Merges));
         await list.RefreshCommand.ExecuteAsync(null);
         using var history = new ConversationViewModel(f.Reader, new ConversationCache(), merges: f.Merges);
         await history.OpenAsync(list.Chats.Single(row => row.Chat.Id == id).Chat);

@@ -267,7 +267,7 @@ internal static class VisibleReadChecks
             Reader.Chats = rows;
             var state = new PrivateState(new Store(), new Tokens());
             Merges = new(state);
-            Chats = new(new InboxState(Reader, state, Merges), Merges);
+            Chats = new(new InboxState(Reader, state, Merges));
             History = new(new MergedChatReader(Reader, Merges), new(), merges: Merges);
             Read = new(History, Chats.Inbox, new Tokens(), Screen, new VisibleReadPorts(
                 Reads: () => Reads,

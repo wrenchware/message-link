@@ -1019,7 +1019,7 @@ internal static class MlinkTerminalChecks
             Stream.Offer(new AppliedBatch([new RealtimeEvent(RealtimeKind.Connected)], true, new Dictionary<string, ChatSummary>()));
             worker = Stream.RunAsync(action => { action(); return Task.CompletedTask; }, stop.Token);
             Outbox = new Outbox(Sender, followUpDelays: [TimeSpan.FromMinutes(10)]);
-            Chats = new ChatListViewModel(new InboxState(Reader, State, Merges), merges: Merges);
+            Chats = new ChatListViewModel(new InboxState(Reader, State, Merges));
             Targets = new ConversationTargets(() => snapshot, Merges);
             Explicit = new ExplicitRead(Reads, Chats.Inbox, Merges);
             ConsoleSender = new ConsoleSender(Sender, Outbox, Targets, Merges, Clock, Log, Replies);

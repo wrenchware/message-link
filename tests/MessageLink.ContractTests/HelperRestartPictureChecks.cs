@@ -280,7 +280,7 @@ internal static class HelperRestartPictureChecks
                     List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
                 });
             // The list reads the server's conversations as they stand: this server keeps no whole history for a replica to follow.
-            list = new ChatListViewModel(new InboxState(messaging, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks), merges: composed.Merges, labels: composed.Labels, drafts: composed.ComposerDrafts);
+            list = new ChatListViewModel(new InboxState(messaging, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks), labels: composed.Labels);
             // The window's feed passes its media news, then connection health (App's IRealtimeFeed); applied batches wake
             // the waiting pictures (App.IncomingPhotos).
             batcher = new FeedBatcher(new ConnectionHealthFeed(new Counted(News.Watching(ports.Events), this), Health), list.Inbox, composed.Outbox, loop, messaging, Note) { ResyncDelay = TimeSpan.FromMilliseconds(20) };

@@ -23,19 +23,18 @@ public sealed record EmptyListState(string Text, EmptyListReason Reason, bool Of
 /// <summary>
 /// The conversation list: the window's view of its <see cref="InboxState"/>. It reconciles each snapshot the inbox publishes into
 /// <see cref="Chats"/>, narrowed by the view, services, kind and labels chosen here, and adds what only the window's rows show: the draft and
-/// typing lines, a row's working swirl, the conversation New chat opened and the row held while it is read.
+/// typing lines, a row's working swirl, the conversation New chat opened and the row held while it is read. What a row stands for, a merged one's
+/// members among it, is the inbox's to answer (InboxState.Rows.cs).
 /// </summary>
-/// <param name="merges">The merges a service filter looks through, to list a merged row when one of its members matches.</param>
 /// <param name="labels">The labels the list is narrowed to and each row shows.</param>
-/// <param name="drafts">The saved drafts behind each row's draft line and the Drafts view.</param>
 public sealed partial class ChatListViewModel : ObservableObject, IDisposable, INoticeSource
 {
-    private readonly MergedConversations? merges;
     private readonly LabelStore? labels;
+    // The inbox's, so a row's draft line and the changes that redraw it come from the same drafts.
     private readonly ComposerDrafts? drafts;
-    public ChatListViewModel(InboxState inbox, MergedConversations? merges = null, LabelStore? labels = null, ComposerDrafts? drafts = null)
+    public ChatListViewModel(InboxState inbox, LabelStore? labels = null)
     {
-        Inbox = inbox; this.merges = merges; this.labels = labels; this.drafts = drafts;
+        Inbox = inbox; this.labels = labels; drafts = inbox.Drafts;
         inbox.Published += Reconcile;
         inbox.RowChanged += RowChanged;
         inbox.RowWorkChanged += RowWorkChanged;
@@ -87,7 +86,7 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
     // Events name the provider's conversation, and a merged one is listed under its own row, so a member's id counts.
     private void NewMessagesArrived(object? sender, IReadOnlyList<string> ids)
     {
-        if (ids.Any(id => Chats.Any(c => c.Chat.Id == id || c.Chat.MemberChatIds.Contains(id)))) NewMessagesReceived?.Invoke(this, EventArgs.Empty);
+        if (ids.Any(id => Chats.Any(c => InboxState.StandsFor(c.Chat, id)))) NewMessagesReceived?.Invoke(this, EventArgs.Empty);
     }
 
     public ObservableCollection<ChatFilter> Filters { get; } = [new("All services")];
@@ -256,24 +255,20 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
         if (newChatDraft is not null) desired.Add(newChatDraft);
         var presented = snapshot.Rows;
         SettlePromotion(presented);
-        var filtered = HasAccountFilter || Kind != ChatKind.All || HasLabelFilter;
         var held = Scope switch { InboxScope.Unread => heldUnreadChatId, InboxScope.Drafts => heldDraftChatId, _ => null };
         var visible = new List<ChatSummary>(presented.Count);
         for (var i = 0; i < presented.Count; i++)
         {
             var c = presented[i];
-            if (!MergedConversations.IsMerged(c.Id) &&
-                (MergedConversations.IsMerged(c.MergedIntoChatId) || (filtered ? c.MemberChatIds.Count != 0 : snapshot.ShownThroughParent(c))))
-                continue;
-            if (!MatchesFilters(c) || !Listed(c)) continue;
-            if (InboxViews.Lists(c, Scope, HasDraft(c), MatchesLabel(c), promotion?.Id, held)) visible.Add(c);
+            if (snapshot.ShownThroughParent(c) || !MatchesFilters(c) || !Listed(c)) continue;
+            if (InboxViews.Lists(c, Scope, Inbox.HasDraft(c), MatchesLabel(c), promotion?.Id, held)) visible.Add(c);
         }
         foreach (var chat in InboxOrder.Of(visible, snapshot.PinnedRank, promotion?.Id))
         {
             if (existing.TryGetValue(chat.Id, out var item)) UpdateItem(item, chat);
             else item = new(chat);
             // Before a new row is added, so it is first drawn with its draft line and typing as they are.
-            item.SetDraft(DraftFor(chat));
+            item.SetDraft(Inbox.DraftLine(chat));
             item.SetTyping(TypingFor(chat));
             item.SetLoading(rowWorkShown.Contains(chat.Id));
             item.SetLabels(LabelsOf(chat));
@@ -314,13 +309,13 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
         if (Chats.Count == 0) summary = HasMore ? "No matches in loaded chats. Load more conversations." : "No conversations in this view.";
         Advisory(summary);
     }
-    // The service and kind filters; the labels are the view's (InboxViews).
+    // The service and kind filters, matched by any conversation the row stands for; the labels are the view's (InboxViews).
     private bool MatchesFilters(ChatSummary chat)
     {
         bool Match(ChatSummary source) => (!HasAccountFilter || selectedFilters.Any(filter =>
             (filter.AccountId is not { } account || source.AccountId == account) &&
             (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
-        return MergedConversations.IsMerged(chat.Id) && merges is not null ? merges.Members(chat.Id).Any(Match) : Match(chat);
+        return Inbox.Sources(chat).Any(Match);
     }
 
     // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
@@ -387,26 +382,6 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
     // sending the draft does not pull the row out from under the reader.
     private string? heldDraftChatId;
 
-    // What a row's draft line shows: nothing for a conversation open in any composer, whose text belongs to whoever is
-    // writing it; a merged row shows a member's draft, and nothing while any member (or the row itself) is open.
-    private string? DraftFor(ChatSummary chat)
-    {
-        if (drafts is null) return null;
-        if (drafts.IsOpen(chat.Id) || chat.MergedIntoChatId is { } parent && drafts.IsOpen(parent)) return null;
-        if (chat.MemberChatIds.Count == 0) return drafts.For(chat.Id);
-        string? found = null;
-        foreach (var member in chat.MemberChatIds)
-        {
-            if (drafts.IsOpen(member)) return null;
-            found ??= drafts.For(member);
-        }
-        return found ?? drafts.For(chat.Id);
-    }
-
-    // Whether the Drafts view lists a conversation: it has a saved draft, open or not.
-    private bool HasDraft(ChatSummary chat) =>
-        drafts is not null && (drafts.For(chat.Id) is not null || chat.MemberChatIds.Any(member => drafts.For(member) is not null));
-
     // The interface thread this list was made on, which a draft change made elsewhere comes back to.
     private readonly SynchronizationContext? home = SynchronizationContext.Current;
     // A draft saved, sent, cleared, or a conversation opened or left in a composer. Only the rows it names change, and each
@@ -417,8 +392,8 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
         if (disposed) return;
         if (Scope == InboxScope.Drafts) { Rebuild(); return; }
         foreach (var item in Chats)
-            if (chatId.Length == 0 || item.Chat.Id == chatId || item.Chat.MergedIntoChatId == chatId || item.Chat.MemberChatIds.Contains(chatId))
-                item.SetDraft(DraftFor(item.Chat));
+            if (chatId.Length == 0 || InboxState.StandsFor(item.Chat, chatId))
+                item.SetDraft(Inbox.DraftLine(item.Chat));
     }
 
     // The main window's open conversation, as a holder in the draft index (see FollowOpenConversation).

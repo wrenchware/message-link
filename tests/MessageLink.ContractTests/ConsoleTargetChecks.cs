@@ -265,7 +265,7 @@ internal static class ConsoleTargetChecks
         var patM = Chat("messenger:pat", "Messenger", "Pat", 14) with { UnreadCount = 3 };
         var patId = await f.Merges.MergeAsync("Pat", [patG, patM]);
         f.Reader.Chats = [lauren, quiet, locked, broken, patG, patM];
-        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges), merges: f.Merges);
+        using var chats = new ChatListViewModel(new InboxState(f.Reader, f.State, f.Merges));
         await chats.RefreshCommand.ExecuteAsync(null);
         var targets = new ConversationTargets(() => chats.Inbox.AllLoadedChats, f.Merges);
         var reads = new Reads { Unavailable = { locked.Id } };

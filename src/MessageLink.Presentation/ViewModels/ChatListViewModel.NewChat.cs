@@ -17,7 +17,7 @@ public sealed partial class ChatListViewModel
     // until a different chat is opened. It then returns to its place by activity.
     public void PromoteChat(ChatSummary chat)
     {
-        SetPromotion(new(merges?.DisplayId(chat.Id) ?? chat.Id));
+        SetPromotion(new(Inbox.ShownAs(chat.Id)));
         Inbox.Include(chat);
     }
     // Each reconcile reads the promoted row again (InboxViews.Promotion). The presented row is read because a merge's

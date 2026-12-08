@@ -14,6 +14,47 @@ internal static class InboxStateChecks
         await MergedMuteLapseAsync();
         await UnreadAsync();
         await PinnedAsync();
+        await MergedRowsAsync();
+    }
+
+    // What a shown row stands for, as the window's list asks it once per row: a merge's members are shown only through its row, a filter matches the
+    // row by any member, an event naming a member is about the row, and the row's draft line is a member's draft unless any of it is open.
+    private static async Task MergedRowsAsync()
+    {
+        var state = new PrivateState(new MemoryState(), new Tokens());
+        var merges = new MergedConversations(state);
+        var a = Person("gm:a", "Google Messages"); var b = Person("ms:b", "Messenger");
+        var plain = Chat("plain", 5);
+        var reader = new Reader([a, b, plain]);
+        var merged = await merges.MergeAsync("Synthetic person", [a, b]);
+        var drafts = new ComposerDrafts();
+        using var inbox = new InboxState(reader, state, merges, drafts: drafts);
+        await inbox.RefreshAsync(announce: false);
+        var snapshot = inbox.Snapshot;
+        var row = Row(inbox, merged);
+        Check(snapshot.ShownThroughParent(Row(inbox, "gm:a")) && snapshot.ShownThroughParent(Row(inbox, "ms:b")), "a merge's members are shown through its row");
+        Check(!snapshot.ShownThroughParent(row) && !snapshot.ShownThroughParent(Row(inbox, "plain")), "the merged row and a plain one are listed on their own");
+        Check(Ids(inbox.Sources(row)).SequenceEqual(["gm:a", "ms:b"]) && Ids(inbox.Sources(Row(inbox, "plain"))).SequenceEqual(["plain"]),
+            "a merged row stands for its members, any other row for itself");
+        Check(inbox.ShownAs("ms:b") == merged && inbox.ShownAs("plain") == "plain", "a member is shown as its merge");
+        Check(InboxState.StandsFor(row, "ms:b") && InboxState.StandsFor(row, merged) && !InboxState.StandsFor(row, "plain") &&
+            InboxState.StandsFor(Row(inbox, "plain"), "plain"), "an event naming a member is about its merged row");
+
+        var profile = (await state.ProfileAsync())!;
+        await state.WriteAsync(profile, "draft", "ms:b", new Draft("Draft in B", null, null));
+        await state.WriteAsync(profile, "draft", "plain", new Draft("Draft in plain", null, null));
+        // Read again: the inbox's refresh read none.
+        await drafts.LoadAsync(state, profile, again: true);
+        Check(inbox.DraftLine(row) == "Draft in B" && inbox.HasDraft(row), "a merged row shows its member's draft");
+        Check(inbox.DraftLine(Row(inbox, "plain")) == "Draft in plain" && inbox.HasDraft(Row(inbox, "plain")), "a plain row shows its own");
+        var holder = new object();
+        drafts.Holding(holder, "gm:a");
+        Check(inbox.DraftLine(row) is null && inbox.HasDraft(row), "no draft line while any member is open, and the Drafts view still lists it");
+        drafts.Holding(holder, merged);
+        Check(inbox.DraftLine(row) is null && inbox.DraftLine(Row(inbox, "plain")) == "Draft in plain", "nor while the merged row itself is open");
+        drafts.Holding(holder, null);
+        Check(inbox.DraftLine(row) == "Draft in B", "let go, it shows again");
+        Console.WriteLine("PASS Inbox state: a merged row stands for its members, which show only through it, match its filters and carry its draft line");
     }
 
     private static async Task MuteClockAsync()
@@ -165,6 +206,8 @@ internal static class InboxStateChecks
     }
     private static void Check(bool value, string what) { if (!value) throw new Exception("Inbox state assertion failed: " + what); }
 
+    // A saved draft row as ComposerDrafts reads it.
+    private sealed record Draft(string Text, string? ReplyId, string? ReplyPreview);
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now = now;

@@ -150,7 +150,7 @@ internal static class LocalPreferenceExtraChecks
         var merged = await merges.MergeAsync("Synthetic person", source.Chats);
         var until = now.AddHours(1);
         await merges.SetMutedAsync(merged, true, until);
-        using var model = new ChatListViewModel(new InboxState(source, state, merges), merges: merges);
+        using var model = new ChatListViewModel(new InboxState(source, state, merges));
         var lapsed = new List<string>();
         model.Inbox.MergedMutesLapsed += (_, ids) => lapsed.AddRange(ids);
         await model.RefreshCommand.ExecuteAsync(null);
@@ -178,7 +178,7 @@ internal static class LocalPreferenceExtraChecks
         await merges.SetMutedAsync(merged, true, until.AddHours(-1));
         clock.Now = until.AddSeconds(1);
         Check(merges.Find(merged) is { Muted: true, MutedUntil: not null });
-        using var restarted = new ChatListViewModel(new InboxState(source, state, merges), merges: merges);
+        using var restarted = new ChatListViewModel(new InboxState(source, state, merges));
         var reported = new List<string>();
         restarted.Inbox.MergedMutesLapsed += (_, ids) => reported.AddRange(ids);
         await restarted.RefreshCommand.ExecuteAsync(null);

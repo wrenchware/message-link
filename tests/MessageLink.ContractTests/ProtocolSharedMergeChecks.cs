@@ -220,7 +220,7 @@ internal static class ProtocolSharedMergeChecks
         {
             Source = new Counted(chats);
             peer.Conversations.Inner = Source;
-            List = new ChatListViewModel(new InboxState(peer.Reader, peer.State, peer.Merges, peer.Labels), merges: peer.Merges, labels: peer.Labels);
+            List = new ChatListViewModel(new InboxState(peer.Reader, peer.State, peer.Merges, peer.Labels), labels: peer.Labels);
             History = new ConversationViewModel(peer.Reader, new ConversationCache());
             Shared = peer.Followers;
             Shared.Quiet = quiet;
@@ -1246,7 +1246,7 @@ internal static class ProtocolSharedMergeChecks
             Check(Volatile.Read(ref notified) == 1 && merges.Find(kept) is not null, $"{notified} notifications after the save landed");
 
             // A pin as the menu and mlink make it: shown at once, done only once its write has landed.
-            using var list = new ChatListViewModel(new InboxState(new Counted([]), state, merges), merges: merges);
+            using var list = new ChatListViewModel(new InboxState(new Counted([]), state, merges));
             var preferences = new ConversationPreferences(a.Preferences, a.Snoozes, merges, list.Inbox, a.Tokens, _ => { });
             var pinReached = adapter.HoldNextWrite(MergesKey, pinRelease.Task);
             var pinning = preferences.SetAsync(merges.Summary(kept), ChatSetting.Pinned, true);
@@ -1478,7 +1478,7 @@ internal static class ProtocolSharedMergeChecks
         Check(MergedConversations.FailureWords(new InvalidOperationException(MergedConversations.Refused), "Could not merge these conversations.") == MergedConversations.Refused
             && MergedConversations.FailureWords(new IOException("disk"), "Could not merge these conversations.") == "Could not merge these conversations.", "the window's words");
         // The menu's and mlink's pin, mute and reminder say it too.
-        using var list = new ChatListViewModel(new InboxState(new Counted([]), state, merges), merges: merges);
+        using var list = new ChatListViewModel(new InboxState(new Counted([]), state, merges));
         var preferences = new ConversationPreferences(b.Preferences, b.Snoozes, merges, list.Inbox, b.Tokens, _ => { });
         var summary = merges.Summary(mine);
         var refused = new ConsoleActionResult(ConsoleActionOutcome.Refused, MergedConversations.Refused);

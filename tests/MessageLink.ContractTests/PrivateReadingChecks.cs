@@ -122,7 +122,7 @@ internal static class PrivateReadingChecks
         var state = new PrivateState(store, new Tokens());
         var merges = new MergedConversations(state);
         var reader = new Reader([Chat("messenger:2", "Messenger", 2, 1), Chat("instagram:acct:chat:2", "Instagram", 3, 2)]);
-        using var chats = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
+        using var chats = new ChatListViewModel(new InboxState(reader, state, merges));
         await chats.RefreshCommand.ExecuteAsync(null);
         var read = new ExplicitRead(gate.Explicit, chats.Inbox, merges);
         foreach (var chat in reader.Chats)
@@ -256,7 +256,7 @@ internal static class PrivateReadingChecks
         var messenger = Chat("messenger:p", "Messenger", 6, 2);
         var marks = new ReadHereMarks(state, reading);
         var reader = new Reader([google, messenger]);
-        using var chats = new ChatListViewModel(new InboxState(reader, state, merges, readHere: marks), merges: merges);
+        using var chats = new ChatListViewModel(new InboxState(reader, state, merges, readHere: marks));
         await chats.RefreshCommand.ExecuteAsync(null);
         var id = await merges.MergeAsync("Pat", [google, messenger]);
         chats.Inbox.Publish();

@@ -321,7 +321,7 @@ internal static class ViewModelFixChecks
         var state = new PrivateState(new MemoryStore(), new Tokens());
         var merges = new MergedConversations(state);
         await merges.MergeAsync("Combined", [reader.Chats["google-direct:a"], reader.Chats["google-direct:b"]]);
-        var model = new ChatListViewModel(new InboxState(reader, state, merges, follower: new NamedRows()), merges: merges);
+        var model = new ChatListViewModel(new InboxState(reader, state, merges, follower: new NamedRows()));
         await model.RefreshCommand.ExecuteAsync(null);
         return (model, merges, reader);
     }

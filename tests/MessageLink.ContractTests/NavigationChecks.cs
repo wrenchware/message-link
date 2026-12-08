@@ -172,7 +172,7 @@ internal static class NavigationChecks
             ],
         };
         var merged = await merges.MergeAsync("Linked person", [reader.Chats[6], reader.Chats[7]]);
-        using var model = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
+        using var model = new ChatListViewModel(new InboxState(reader, state, merges));
         model.SetAccounts([new("m", "Messenger", "Me", "connected", "b", "cloud"), new("i", "Instagram", "Me", "connected", "b", "cloud"),
             new("v1", "Google Voice", "First", "connected", "v", "local"), new("v2", "Google Voice", "Second", "connected", "v", "local"),
             new("g", "Google Messages", "Phone", "connected", "b", "cloud")]);

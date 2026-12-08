@@ -266,7 +266,7 @@ internal static class ConversationPreferencesChecks
             var reader = new Reader { Chats = [Chat(Single), Chat(Other), Chat("gvoice:synthetic:t.1") with { Network = "Google Voice" }, Chat("ms:b") with { Network = "Messenger" },
                 Chat(Instagram) with { Network = "Instagram" }] };
             var merged = await merges.MergeAsync("Synthetic person", [reader.Chats[2], reader.Chats[3]]);
-            var chats = new ChatListViewModel(new InboxState(reader, state, merges), merges: merges);
+            var chats = new ChatListViewModel(new InboxState(reader, state, merges));
             await chats.RefreshCommand.ExecuteAsync(null);
             // As the window and mlink do: a merges row that changes redraws the list, while the client is open.
             Fixture? fixture = null;

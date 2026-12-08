@@ -325,7 +325,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
         var opened = Details.BeginRead();
         openedAt = DateTimeOffset.UtcNow;
         // A conversation read here privately still has the service's older watermark; the line goes after what was read here.
-        IEnumerable<ChatSummary> sources = merges is not null && MergedConversations.IsMerged(chat.Id) ? merges.Members(chat.Id) : [chat];
+        IEnumerable<ChatSummary> sources = merges?.Sources(chat) ?? [chat];
         unreadAtOpen = UnreadDivider.AtOpen(readHere is null ? sources : sources.Select(readHere.Apply));
         AvatarUrl = chat.AvatarUrl;
         AvatarChatId = chat.Id;
@@ -752,10 +752,9 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     private void UpdateHeaderBadge()
     {
         if (CurrentChat is not { } chat) { SubtitleService = null; LinkedCount = 0; return; }
-        var merged = merges is not null && MergedConversations.IsMerged(chat.Id);
-        var sources = merged ? merges!.Members(chat.Id) : [chat];
+        var sources = merges?.Sources(chat) ?? [chat];
         SubtitleService = ConversationHeaderText.OnlyService(sources);
-        LinkedCount = merged ? ConversationHeaderText.LinkedCount(sources) : 0;
+        LinkedCount = merges is not null && MergedConversations.IsMerged(chat.Id) ? ConversationHeaderText.LinkedCount(sources) : 0;
     }
 
     // Sent messages whose receipt a click put on show, by MessageIdentity.Key: a row is drawn afresh on every render and its

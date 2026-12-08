@@ -88,7 +88,7 @@ internal static class ShownUnreadChecks
         var marks = new ReadHereMarks();
         await marks.EnsureLoadedAsync();
         var reader = new Reader(away, staying);
-        using var model = new ChatListViewModel(new InboxState(reader, merges: merges, readHere: marks), merges: merges);
+        using var model = new ChatListViewModel(new InboxState(reader, merges: merges, readHere: marks));
         await model.RefreshCommand.ExecuteAsync(null);
         using var targets = new ConversationTargets(() => model.Inbox.AllShownChats, merges, present: model.Inbox.Present);
         bool MlinkUnread() => targets.Entries().Single(t => t.DisplayId == id).Unread();

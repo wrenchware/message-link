@@ -361,7 +361,7 @@ internal static class ProtocolListFollowChecks
                     List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
                 });
             List = new ChatListViewModel(new InboxState(composed.Reader, composed.PrivateState, composed.Merges, composed.Labels, composed.ComposerDrafts, composed.ReadHereMarks,
-                composed.ListFollower), merges: composed.Merges, labels: composed.Labels, drafts: composed.ComposerDrafts);
+                composed.ListFollower), labels: composed.Labels);
             batcher = new FeedBatcher(ports.Events, List.Inbox, composed.Outbox, loop, messaging, Lines.Add) { ResyncDelay = TimeSpan.FromMilliseconds(20) };
             // No hook of its own for a reconnect, as the window has none: its follower catches up when the connection comes back.
             link.State.StateChanged += (_, _) => batcher.ConnectionChanged();

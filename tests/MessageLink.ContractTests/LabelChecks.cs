@@ -381,7 +381,7 @@ internal static class LabelChecks
             ],
         };
         var merged = await merges.MergeAsync("Merged person", [reader.Chats[1], reader.Chats[2]]);
-        var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), merges: merges, labels: labels);
+        var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), labels: labels);
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("m", "Messenger", "Two", "connected", "b", "cloud"), new("v", "Google Voice", "Three", "connected", "v", "local")]);
         await model.RefreshCommand.ExecuteAsync(null);
         Check(Ids(model).SequenceEqual(["gm:one", "gv:call", merged]) && labels.IsAvailable && labels.Count == 0);
@@ -505,7 +505,7 @@ internal static class LabelChecks
         var merges = new MergedConversations(state);
         var labels = new LabelStore(state);
         var reader = new Reader { Chats = [Chat("gm:one", "a", "Google Messages"), Chat("gm:two", "a", "Google Messages"), Chat("ms:three", "m", "Messenger")] };
-        using var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), merges: merges, labels: labels);
+        using var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), labels: labels);
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("m", "Messenger", "Two", "connected", "b", "cloud")]);
         await model.RefreshCommand.ExecuteAsync(null);
         Check(labels.IsAvailable && labels.Count == 0 && Ids(model).SequenceEqual(["gm:one", "gm:two", "ms:three"]));

@@ -106,6 +106,13 @@ class HermesMarkdownTest {
         )
     }
 
+    @Test fun aRowOnlyJustBegunShowsNothing() {
+        // A reply streaming in stops at a new row's first pipe: read on its own it is a paragraph, a taller line than the row it becomes.
+        val table = words("| Name |\n|:--|\n| a |\n|")
+        assertEquals(MarkdownBlock.Kind.Table, table.kind)
+        assertEquals("Name\n----\na", table.text.text)
+    }
+
     @Test fun lengthCountsShownCharacters() {
         val parts = blocks("# Hi\n\n- a\n- bc\n\n---\n\n> d")
         assertEquals(2 + 1 + 2 + 1, HermesMarkdown.lengthOf(parts))

@@ -101,7 +101,9 @@ object HermesMarkdown {
     }
 
     private fun block(node: Node, inks: Inks, depth: Int): MarkdownBlock? = when (node) {
-        is Paragraph -> MarkdownBlock.Words(inline(node, inks))
+        // A lone pipe under a table is a row only just begun (a reply streaming in stopped at it), read on its own as a paragraph: a taller line, with a
+        // gap above it, than the row it becomes, so the bubble would shrink when the row's words come. It shows nothing until then.
+        is Paragraph -> inline(node, inks).takeUnless { node.previous is TableBlock && it.text.trim() == "|" }?.let { MarkdownBlock.Words(it) }
         // Bold at the body's size: a reply's "## Summary" is a line of it, not a title over the bubble.
         is Heading -> MarkdownBlock.Words(AnnotatedString.Builder().apply { withStyle(SpanStyle(fontWeight = FontWeight.Bold)) { append(inline(node, inks)) } }.toAnnotatedString())
         is FencedCodeBlock -> MarkdownBlock.Words(AnnotatedString(node.literal.orEmpty().removeSuffix("\n")), MarkdownBlock.Kind.Code)

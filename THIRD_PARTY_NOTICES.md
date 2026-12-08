@@ -278,10 +278,10 @@ Build-time packages (marked as development dependencies) and packages used only 
 | Package | Version | Licence | Copyright | Projects |
 | --- | --- | --- | --- | --- |
 | Microsoft.Windows.SDK.BuildTools.MSIX | 1.7.251221100 | See sdk_license.txt (MICROSOFT SOFTWARE LICENSE TERMS) | © Microsoft Corporation. All rights reserved. | MessageLink.App (build time) |
-| SkiaSharp | 4.158.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
-| SkiaSharp.NativeAssets.Linux.NoDependencies | 4.158.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.Server.Linux |
-| SkiaSharp.NativeAssets.macOS | 4.158.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
-| SkiaSharp.NativeAssets.Win32 | 4.158.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
+| SkiaSharp | 4.159.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
+| SkiaSharp.NativeAssets.Linux.NoDependencies | 4.159.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.Server.Linux |
+| SkiaSharp.NativeAssets.macOS | 4.159.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
+| SkiaSharp.NativeAssets.Win32 | 4.159.0 | MIT | © Microsoft Corporation. All rights reserved. | MessageLink.ContractTests, MessageLink.Server.Linux |
 | ZXing.Net | 0.16.11 | Apache-2.0 |  | MessageLink.ContractTests |
 
 ## Licence texts

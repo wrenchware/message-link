@@ -295,7 +295,7 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     }
 
     public bool CanSave(MessageAttachment attachment) => HermesBackend.OwnsMedia(attachment) ? Hermes?.CanSave(attachment) == true :
-        attachment.Id is { } id && (sent.ContainsKey(id) || SampleWorld.Picture(id) is not null || SampleAudio.Of(id) is not null);
+        attachment.Id is { } id && (sent.ContainsKey(id) || SampleWorld.Picture(id) is not null || SampleWorld.Photo(id) is not null || SampleAudio.Of(id) is not null);
 
     // A voicemail or voice message is its chime; anything else is the picture itself.
     public async Task CopyToAsync(MessageAttachment attachment, Stream destination, CancellationToken cancellationToken = default) =>
@@ -310,6 +310,8 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
         if (attachment.SourceUrl is { } source && source.StartsWith(SampleWorld.FaceSource, StringComparison.Ordinal))
             return SamplePictures.Face(source[SampleWorld.FaceSource.Length..]) is { } face ? Task.FromResult(face)
                 : throw new BackendException(BackendFailure.Unavailable, $"That picture isn't in the sample.");
+        // A photo sent in a conversation, whole: a small one already, so a conversation draws the same bytes.
+        if (SampleWorld.Photo(attachment.Id) is { } photo) return Task.FromResult(photo);
         if (SampleWorld.Picture(attachment.Id) is not { } picture) throw new BackendException(BackendFailure.Unavailable, $"That picture isn't in the sample.");
         // The smaller copy a conversation draws, as a provider's preview is: the longer side 480.
         var (width, height) = inline ? Fit(picture.Width, picture.Height, 480) : (picture.Width, picture.Height);

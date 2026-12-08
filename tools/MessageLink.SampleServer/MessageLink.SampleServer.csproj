@@ -15,8 +15,9 @@
     <InternalsVisibleTo Include="MessageLink.ContractTests" />
   </ItemGroup>
   <ItemGroup>
-    <!-- The sample people's faces, the phone's own copies (SamplePictures.Face). -->
+    <!-- The sample people's faces and photos, the phone's own copies (SamplePictures). -->
     <EmbeddedResource Include="../../android/app/src/main/resources/sample-faces/*.jpg" LogicalName="sample-faces/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../android/app/src/main/resources/sample-photos/*.jpg" LogicalName="sample-photos/%(Filename)%(Extension)" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/MessageLink.Core/MessageLink.Core.csproj" />

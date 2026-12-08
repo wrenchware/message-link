@@ -85,8 +85,8 @@ internal class SampleWorld(val now: Instant) {
             chat.messages += message(chat, person, at, text, attachments, replyTo, id, delivery, type, callKind, reactions)
         }
 
-        fun photo(art: Int, width: Int, height: Int, caption: String? = null) = MessageAttachment(type = "img", mimeType = "image/png",
-            id = SampleMedia.pictureId(art, width, height), width = width.toDouble(), height = height.toDouble(), caption = caption)
+        fun photo(name: String, width: Int, height: Int, caption: String? = null) = MessageAttachment(type = "img", mimeType = "image/jpeg",
+            id = SampleMedia.PHOTO + name, width = width.toDouble(), height = height.toDouble(), caption = caption)
 
         // A shared link's card: its title, the page's words about itself, its picture in its own shape (none given: the page gave no size, as many do).
         fun link(title: String, site: String, art: Int, url: String? = null, description: String? = null, picture: Pair<Int, Int>? = null, play: Boolean = false,
@@ -112,7 +112,7 @@ internal class SampleWorld(val now: Instant) {
         say(beccaChat, "Becca", ago(hours = 14, minutes = -1, days = 1), "RCS chat with Becca", type = "system")
         say(beccaChat, null, ago(hours = 14, minutes = -2, days = 1), "Wouldn't miss it")
         say(beccaChat, null, ago(hours = 14, minutes = -2, days = 1).plusSeconds(5), "Should I bring anything?")
-        say(beccaChat, "Becca", ago(minutes = 97), "Mom's garden is going wild", listOf(photo(1, 1600, 1200, "Mom's garden is going wild")))
+        say(beccaChat, "Becca", ago(minutes = 97), "Mom's garden is going wild", listOf(photo("garden", 800, 600, "Mom's garden is going wild")))
         say(beccaChat, "Becca", ago(minutes = 96), "She wants you to take the tomatoes home", reactions = listOf("😂"))
         say(beccaChat, "Becca", ago(minutes = 3), "You're the best")
         say(beccaChat, "Becca", ago(minutes = 2), "Can you pick up Grandma on the way?")
@@ -127,16 +127,16 @@ internal class SampleWorld(val now: Instant) {
             messengerPerson, group = true, encrypted = true)
         // Photos sent together, as a phone sends a set: one message each, seconds apart, which the thread draws as one block with "+2" on its last tile.
         val crag = ago(hours = 20, days = 1)
-        val shots = listOf(1600 to 1200, 1080 to 1440, 1200 to 1200, 1440 to 1080, 1080 to 1350, 1600 to 900)
+        val shots = listOf(800 to 600, 540 to 720, 600 to 600, 720 to 540, 540 to 675, 800 to 450)
         shots.forEachIndexed { i, (width, height) ->
-            say(crew, "Marco", crag.plusSeconds(i * 3L), null, listOf(photo(i, width, height)), reactions = when (i) { 1 -> listOf("🔥"); 3 -> listOf("😮", "🔥"); else -> emptyList() })
+            say(crew, "Marco", crag.plusSeconds(i * 3L), null, listOf(photo("crag-${i + 1}", width, height)), reactions = when (i) { 1 -> listOf("🔥"); 3 -> listOf("😮", "🔥"); else -> emptyList() })
         }
         say(crew, "Shauna", crag.plus(Duration.ofMinutes(4)), "That last pitch!!")
         say(crew, "Shauna", ago(minutes = 41), "Gym at 6 or the crag Saturday?")
         say(crew, "Marco", ago(minutes = 39), "Crag!! Weather looks perfect")
         say(crew, "Marco", ago(minutes = 38), "I can bring the rope")
         say(crew, null, ago(minutes = 35), "Crag. I'll drive, 3 seats", reactions = listOf("👍", "🔥"), state = "delivered")
-        say(crew, "Pete", ago(minutes = 12), "New shoes, who dis", listOf(photo(3, 1080, 1080, "New shoes, who dis")))
+        say(crew, "Pete", ago(minutes = 12), "New shoes, who dis", listOf(photo("shoes", 540, 540, "New shoes, who dis")))
         crew.muted = true
 
         val dad = make(google("dad"), GOOGLE_ACCOUNT, GOOGLE_NETWORK, "Dad", listOf("dad" to "Dad"), googlePerson, "SMS")
@@ -145,16 +145,14 @@ internal class SampleWorld(val now: Instant) {
 
         val pharmacy = make(google("pharmacy"), GOOGLE_ACCOUNT, GOOGLE_NETWORK, "Corner Pharmacy", listOf("pharmacy" to "Corner Pharmacy"), googlePerson, "SMS")
         say(pharmacy, "Corner Pharmacy", ago(minutes = 58), "Your sign-in code is 482913. It expires in 10 minutes.")
-        pharmacy.unread = 1
 
         val jess = make(instagram("jess"), INSTAGRAM_ACCOUNT, INSTAGRAM_NETWORK, "Jess", listOf("jess" to "Jess"), instagramPerson)
         say(jess, null, ago(hours = 3, days = 1), "ok you have to see my new desk")
-        say(jess, null, ago(hours = 3, days = 1).plusSeconds(20), null, listOf(photo(4, 1080, 1350)))
-        say(jess, null, ago(hours = 3, days = 1).plusSeconds(24), null, listOf(photo(1, 1080, 1350)))
+        say(jess, null, ago(hours = 3, days = 1).plusSeconds(20), null, listOf(photo("desk-1", 540, 675)))
+        say(jess, null, ago(hours = 3, days = 1).plusSeconds(24), null, listOf(photo("desk-2", 540, 675)))
         say(jess, "Jess", ago(hours = 2, days = 1), null, listOf(link("Reel by @sample.studio", "instagram.com", 3, "https://www.instagram.com/reel/SampleReel1/",
             "desk tour part 2 ✨", 1080 to 1920, play = true)))
         say(jess, "Jess", ago(minutes = 104), "this is so you", listOf(link("Minimal desk setups", "instagram.com", 4)))
-        jess.unread = 1
 
         val kyle = make(voice("t.+15550123"), VOICE_ACCOUNT, VOICE_NETWORK, "Kyle Brennan", listOf("kyle" to "Kyle Brennan"), voicePerson)
         say(kyle, "Kyle Brennan", ago(hours = 17, days = 1), "Missed call", type = "system", callKind = "missed")
@@ -224,9 +222,9 @@ internal class SampleWorld(val now: Instant) {
         say(courtney, null, ago(days = 8, minutes = -20), "haha same")
         // Three sent together and read, the newest thing in the conversation: the block carries the receipt in its corner.
         val trip = ago(hours = 2, days = 2)
-        say(courtney, null, trip, null, listOf(photo(2, 1440, 1080)))
-        say(courtney, null, trip.plusSeconds(4), null, listOf(photo(3, 1080, 1440)))
-        say(courtney, null, trip.plusSeconds(8), null, listOf(photo(5, 1200, 1200)))
+        say(courtney, null, trip, null, listOf(photo("trip-1", 720, 540)))
+        say(courtney, null, trip.plusSeconds(4), null, listOf(photo("trip-2", 540, 720)))
+        say(courtney, null, trip.plusSeconds(8), null, listOf(photo("trip-3", 600, 600)))
 
         val landlord = make(google("landlord"), GOOGLE_ACCOUNT, GOOGLE_NETWORK, "Old landlord", listOf("landlord" to "Old landlord"), googlePerson, "SMS")
         say(landlord, "Old landlord", ago(days = 40), "Deposit is on its way back to you.")

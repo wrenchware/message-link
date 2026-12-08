@@ -7,13 +7,15 @@ import java.util.zip.CRC32
 import java.util.zip.DeflaterOutputStream
 
 /**
- * The demo's pictures and recordings (the PC's sample server has the same, SamplePictures.cs and SampleAudio.cs): its people's faces, photos carried in
- * resources/sample-faces (Unsplash License); the photographs in its conversations, soft two-color gradients made here as PNGs; and a two-note chime a
- * second as a WAV, so a voicemail plays something real without a recording of anybody.
+ * The demo's pictures and recordings (the PC's sample server has the same, SamplePictures.cs and SampleAudio.cs): its people's faces and the photos sent
+ * in its conversations, carried in resources/sample-faces and sample-photos (Unsplash License); link cards' pictures, soft two-color gradients made here
+ * as PNGs; and a two-note chime a second as a WAV, so a voicemail plays something real without a recording of anybody.
  */
 object SampleMedia {
     /** A picture's attachment id: `sample-media:<art>:<width>x<height>`. */
     const val PICTURE = "sample-media:"
+    /** A photo in a conversation: `sample-photo:<name>`, carried in resources/sample-photos (Unsplash License). */
+    const val PHOTO = "sample-photo:"
     /** A recording's: `sample-audio:<seconds>`. */
     const val AUDIO = "sample-audio:"
     /** Where a face is read from (a participant's avatar): `sample-face:<person>`. */
@@ -26,6 +28,8 @@ object SampleMedia {
 
     private fun face(key: String) = SampleMedia::class.java.getResourceAsStream(facePath(key))?.use { it.readBytes() }
 
+    private fun photo(name: String) = SampleMedia::class.java.getResourceAsStream("/sample-photos/$name.jpg")?.use { it.readBytes() }
+
     // The phone's sample art, a few warm and cool pairs (ui/conversation/Bubbles.kt's PhotoArt).
     private val art = longArrayOf(0xFF8EC5FC, 0xFFE0C3FC, 0xFF9BE15D, 0xFF00C9A7, 0xFFFAD961, 0xFFF76B1C, 0xFF4FACFE, 0xFF00F2FE, 0xFFF093FB, 0xFFF5576C, 0xFF43E97B, 0xFF38F9D7)
 
@@ -35,6 +39,7 @@ object SampleMedia {
     fun bytesOf(id: String?, source: String?, inline: Boolean): ByteArray? {
         if (source != null && source.startsWith(FACE)) return face(source.removePrefix(FACE))
         if (id == null) return null
+        if (id.startsWith(PHOTO)) return photo(id.removePrefix(PHOTO))
         if (id.startsWith(AUDIO)) return id.removePrefix(AUDIO).toIntOrNull()?.takeIf { it in 1..600 }?.let(::wav)
         if (!id.startsWith(PICTURE)) return null
         val parts = id.removePrefix(PICTURE).split(':', 'x')

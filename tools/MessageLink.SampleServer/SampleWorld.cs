@@ -22,6 +22,8 @@ internal sealed class SampleWorld
 
     /// <summary>A picture's attachment id: <c>sample-media:&lt;art&gt;:&lt;width&gt;x&lt;height&gt;</c>, which <see cref="SamplePictures"/> draws.</summary>
     public const string MediaPrefix = "sample-media:";
+    /// <summary>A photo sent in a conversation, by name (SamplePictures.Photo).</summary>
+    public const string PhotoPrefix = "sample-photo:";
 
     private readonly object gate = new();
     private readonly Dictionary<string, Chat> chats = new(StringComparer.Ordinal);
@@ -243,6 +245,10 @@ internal sealed class SampleWorld
 
     public static string SortKey(DateTimeOffset at) => at.UtcTicks.ToString("D19");
 
+    /// <summary>The bytes of the sample photo <paramref name="id"/> names, or null for any other id.</summary>
+    public static byte[]? Photo(string? id) =>
+        id is not null && id.StartsWith(PhotoPrefix, StringComparison.Ordinal) ? SamplePictures.Photo(id[PhotoPrefix.Length..]) : null;
+
     public static (int Art, int Width, int Height)? Picture(string? id)
     {
         if (id is null || !id.StartsWith(MediaPrefix, StringComparison.Ordinal)) return null;
@@ -353,8 +359,8 @@ internal sealed class SampleWorld
                 delivery, chat.Transport, CallKind: callKind));
         }
 
-        MessageAttachment Photo(int art, double width, double height, string? caption = null) =>
-            new(null, "img", "image/png", null, false, false, false, $"{MediaPrefix}{art}:{(int)width}x{(int)height}", Width: width, Height: height, Caption: caption);
+        MessageAttachment Photo(string name, double width, double height, string? caption = null) =>
+            new(null, "img", "image/jpeg", null, false, false, false, PhotoPrefix + name, Width: width, Height: height, Caption: caption);
 
         // A shared link's card: its title, the page's words about itself, its picture in its own shape (null size: the page gave none, as many do) and
         // whether it plays. The kinds people share most, so the phone's card is reviewed against each.
@@ -377,7 +383,7 @@ internal sealed class SampleWorld
         Say(becca, Becca, Ago(hours: 14, minutes: -1, days: 1), "RCS chat with Becca", type: "system");
         Say(becca, null, Ago(hours: 14, minutes: -2, days: 1), "Wouldn't miss it");
         Say(becca, null, Ago(hours: 14, minutes: -2, days: 1).AddSeconds(5), "Should I bring anything?");
-        Say(becca, Becca, Ago(minutes: 97), "Mom's garden is going wild", [Photo(1, 1600, 1200, "Mom's garden is going wild")]);
+        Say(becca, Becca, Ago(minutes: 97), "Mom's garden is going wild", [Photo("garden", 800, 600, "Mom's garden is going wild")]);
         Say(becca, Becca, Ago(minutes: 96), "She wants you to take the tomatoes home", reactions: ["😂"]);
         Say(becca, Becca, Ago(minutes: 3), "You're the best");
         Say(becca, Becca, Ago(minutes: 2), "Can you pick up Grandma on the way?");
@@ -392,15 +398,15 @@ internal sealed class SampleWorld
         var crew = Make(Messenger("crew"), MessengerAccount, MessengerNetwork, "Climbing crew", [Shauna, Pete, Marco], k => Messenger("person:" + k), group: true, encrypted: true);
         // Photos sent together, as a phone sends a set: one message each, seconds apart, which the phone draws as one block with "+2" on its last tile.
         var crag = Ago(hours: 20, days: 1);
-        (int Width, int Height)[] cragShots = [(1600, 1200), (1080, 1440), (1200, 1200), (1440, 1080), (1080, 1350), (1600, 900)];
+        (int Width, int Height)[] cragShots = [(800, 600), (540, 720), (600, 600), (720, 540), (540, 675), (800, 450)];
         for (var i = 0; i < cragShots.Length; i++)
-            Say(crew, Marco, crag.AddSeconds(i * 3), null, [Photo(i, cragShots[i].Width, cragShots[i].Height)], reactions: i switch { 1 => ["🔥"], 3 => ["😮", "🔥"], _ => null });
+            Say(crew, Marco, crag.AddSeconds(i * 3), null, [Photo($"crag-{i + 1}", cragShots[i].Width, cragShots[i].Height)], reactions: i switch { 1 => ["🔥"], 3 => ["😮", "🔥"], _ => null });
         Say(crew, Shauna, crag.AddMinutes(4), "That last pitch!!");
         Say(crew, Shauna, Ago(minutes: 41), "Gym at 6 or the crag Saturday?");
         Say(crew, Marco, Ago(minutes: 39), "Crag!! Weather looks perfect");
         Say(crew, Marco, Ago(minutes: 38), "I can bring the rope");
         Say(crew, null, Ago(minutes: 35), "Crag. I'll drive, 3 seats", reactions: ["👍", "🔥"], state: "delivered");
-        Say(crew, Pete, Ago(minutes: 12), "New shoes, who dis", [Photo(3, 1080, 1080, "New shoes, who dis")]);
+        Say(crew, Pete, Ago(minutes: 12), "New shoes, who dis", [Photo("shoes", 540, 540, "New shoes, who dis")]);
         crew.Muted = true;
 
         var dad = Make(Google("dad"), GoogleAccount, GoogleNetwork, Dad.Name, [Dad], k => Google("person:" + k), "SMS");
@@ -409,16 +415,14 @@ internal sealed class SampleWorld
 
         var pharmacy = Make(Google("pharmacy"), GoogleAccount, GoogleNetwork, Pharmacy.Name, [Pharmacy], k => Google("person:" + k), "SMS");
         Say(pharmacy, Pharmacy, Ago(minutes: 58), "Your sign-in code is 482913. It expires in 10 minutes.");
-        pharmacy.Unread = 1;
 
         var jess = Make(Instagram("jess"), InstagramAccount, InstagramNetwork, Jess.Name, [Jess], k => "instagram:" + InstagramKey + ":user:" + k);
         Say(jess, null, Ago(hours: 3, days: 1), "ok you have to see my new desk");
-        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(20), null, [Photo(4, 1080, 1350)]);
-        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(24), null, [Photo(1, 1080, 1350)]);
+        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(20), null, [Photo("desk-1", 540, 675)]);
+        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(24), null, [Photo("desk-2", 540, 675)]);
         Say(jess, Jess, Ago(hours: 2, days: 1), null, [Link("Reel by @sample.studio", "instagram.com", 3, "https://www.instagram.com/reel/SampleReel1/",
             "desk tour part 2 ✨", (1080, 1920), play: true)]);
         Say(jess, Jess, Ago(minutes: 104), "this is so you", [Link("Minimal desk setups", "instagram.com", 4)]);
-        jess.Unread = 1;
 
         var kyle = Make(Voice("t.+15550123"), VoiceAccount, GoogleVoiceIds.Network, Kyle.Name, [Kyle], k => Voice("person:" + k));
         Say(kyle, Kyle, Ago(hours: 17, days: 1), "Missed call", type: "system", callKind: "missed");
@@ -486,9 +490,9 @@ internal sealed class SampleWorld
         Say(courtney, null, Ago(days: 8, minutes: -20), "haha same");
         // Three sent together and read, the newest thing in the conversation: the block carries the receipt in its corner.
         var trip = Ago(hours: 2, days: 2);
-        Say(courtney, null, trip, null, [Photo(2, 1440, 1080)]);
-        Say(courtney, null, trip.AddSeconds(4), null, [Photo(3, 1080, 1440)]);
-        Say(courtney, null, trip.AddSeconds(8), null, [Photo(5, 1200, 1200)]);
+        Say(courtney, null, trip, null, [Photo("trip-1", 720, 540)]);
+        Say(courtney, null, trip.AddSeconds(4), null, [Photo("trip-2", 540, 720)]);
+        Say(courtney, null, trip.AddSeconds(8), null, [Photo("trip-3", 600, 600)]);
 
         var landlord = Make(Google("landlord"), GoogleAccount, GoogleNetwork, Landlord.Name, [Landlord], k => Google("person:" + k), "SMS");
         Say(landlord, Landlord, Ago(days: 40), "Deposit is on its way back to you.");

@@ -126,13 +126,13 @@ class SampleServerTest {
                 cursor = messages.oldestCursor
             } while (messages.hasMore)
             assertEquals(123, seen.map { it.id }.distinct().size)
-            // A photograph, a chunk at a time.
+            // A photograph, a chunk at a time: the photo's own JPEG.
             val photo = connection.call(Methods.MessagesPage, paramsOf(MessagesPageParams("google-direct:becca")), Page.serializer(ChatMessage.serializer()))
                 .items.flatMap { it.attachments }.first { it.type == "img" }
             val chunk = connection.call(Methods.MediaRead, paramsOf(MediaReadParams(photo, 0, 1 shl 20, inline = true)), MediaChunk.serializer())
             val bytes = java.util.Base64.getDecoder().decode(chunk.data)
             assertEquals(chunk.total, bytes.size.toLong())
-            assertArrayEquals(byteArrayOf(0x89.toByte(), 0x50, 0x4E, 0x47), bytes.copyOf(4))
+            assertArrayEquals(byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte()), bytes.copyOf(3))
         } finally {
             connection.close()
         }

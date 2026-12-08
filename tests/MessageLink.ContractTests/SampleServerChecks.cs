@@ -325,13 +325,12 @@ internal static class SampleServerChecks
             } while (bytes.Count < total);
             return [.. bytes];
         }
-        static (int Width, int Height) Size(byte[] png) =>
-            (System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
         var full = await Read(false);
+        // A sample photo is small already, so the conversation's copy is the photo itself.
         var small = await Read(true);
-        Check(full.AsSpan(0, 8).SequenceEqual(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A }) && Size(full) == (1600, 1200), "the photograph itself");
-        Check(Size(small) == (480, 360) && small.Length < full.Length, "the smaller copy a conversation draws");
-        Console.WriteLine("PASS The sample server's photographs come down in chunks as PNGs, the conversation's copy smaller than the photograph");
+        Check(full.Length > 64 * 1024 && full.AsSpan(0, 3).SequenceEqual(new byte[] { 0xFF, 0xD8, 0xFF }) && full.SequenceEqual(SamplePictures.Photo("garden")!), "the photograph itself");
+        Check(small.SequenceEqual(full), "the conversation's copy");
+        Console.WriteLine("PASS The sample server's photographs come down in chunks as the photo's own JPEG");
     }
 
     private static async Task ScheduledAsync(Run run)

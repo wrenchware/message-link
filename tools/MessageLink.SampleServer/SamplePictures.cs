@@ -9,14 +9,20 @@ namespace MessageLink.SampleServer;
 /// </summary>
 internal static class SamplePictures
 {
-    // The sample people's faces: the phone's own (android/app/src/main/resources/sample-faces, Unsplash License), embedded under
-    // "sample-faces/<key>.jpg", so the two samples show the same people. A person without one is drawn with initials.
+    // The sample people's faces and the photos they send: the phone's own (android/app/src/main/resources/sample-faces and
+    // sample-photos, Unsplash License), embedded under those folders' names, so the two samples show the same. A person without a face
+    // is drawn with initials.
     private static readonly System.Reflection.Assembly Here = typeof(SamplePictures).Assembly;
 
     /// <summary>The face of the sample person <paramref name="key"/>, or null for someone without one.</summary>
-    public static byte[]? Face(string key)
+    public static byte[]? Face(string key) => Read("sample-faces/" + key + ".jpg");
+
+    /// <summary>The photo <paramref name="name"/> sent in a sample conversation, or null.</summary>
+    public static byte[]? Photo(string name) => Read("sample-photos/" + name + ".jpg");
+
+    private static byte[]? Read(string resource)
     {
-        using var stream = Here.GetManifestResourceStream("sample-faces/" + key + ".jpg");
+        using var stream = Here.GetManifestResourceStream(resource);
         if (stream is null) return null;
         using var copy = new MemoryStream();
         stream.CopyTo(copy);

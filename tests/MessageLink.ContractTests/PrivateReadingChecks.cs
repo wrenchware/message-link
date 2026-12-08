@@ -121,7 +121,7 @@ internal static class PrivateReadingChecks
         var store = new MemoryState();
         var state = new PrivateState(store, new FakeTokens("synthetic-private-reading-profile"));
         var merges = new MergedConversations(state);
-        var reader = new Reader([Chat("messenger:2", "Messenger", 2, 1), Chat("instagram:acct:chat:2", "Instagram", 3, 2)]);
+        var reader = new ListedChats([Chat("messenger:2", "Messenger", 2, 1), Chat("instagram:acct:chat:2", "Instagram", 3, 2)]);
         using var chats = new ChatListViewModel(new InboxState(reader, state, merges));
         await chats.RefreshCommand.ExecuteAsync(null);
         var read = new ExplicitRead(gate.Explicit, chats.Inbox, merges);
@@ -185,7 +185,7 @@ internal static class PrivateReadingChecks
         var state = new PrivateState(store, new FakeTokens("synthetic-private-reading-profile"));
         var watermark = Base.AddMinutes(-5);
         var chat = Chat("messenger:7", "Messenger", 10, 3) with { ReadUpTo = watermark };
-        var reader = new Reader([chat]);
+        var reader = new ListedChats([chat]);
         var marks = new ReadHereMarks(state, reading, TimeSpan.FromMilliseconds(10));
         using (var chats = new ChatListViewModel(new InboxState(reader, state, readHere: marks)))
         {
@@ -235,7 +235,7 @@ internal static class PrivateReadingChecks
         var openGate = new PrivateReadingGate(openRouter, openRouter, open);
         var openMarks = new ReadHereMarks(new PrivateState(new MemoryState(), new FakeTokens("synthetic-private-reading-profile")), open);
         var plain = Chat("messenger:8", "Messenger", 10, 2);
-        using (var chats = new ChatListViewModel(new InboxState(new Reader([plain]), readHere: openMarks)))
+        using (var chats = new ChatListViewModel(new InboxState(new ListedChats([plain]), readHere: openMarks)))
         {
             await chats.RefreshCommand.ExecuteAsync(null);
             await ReadAsViewDoesAsync(chats, openGate, plain);
@@ -255,7 +255,7 @@ internal static class PrivateReadingChecks
         var google = Chat("google-direct:p", "Google Messages", 5, 1);
         var messenger = Chat("messenger:p", "Messenger", 6, 2);
         var marks = new ReadHereMarks(state, reading);
-        var reader = new Reader([google, messenger]);
+        var reader = new ListedChats([google, messenger]);
         using var chats = new ChatListViewModel(new InboxState(reader, state, merges, readHere: marks));
         await chats.RefreshCommand.ExecuteAsync(null);
         var id = await merges.MergeAsync("Pat", [google, messenger]);
@@ -409,16 +409,6 @@ internal static class PrivateReadingChecks
             Typing.Add((chatId, isTyping));
             return Task.CompletedTask;
         }
-    }
-
-    private sealed class Reader(ChatSummary[] chats) : IChatReader
-    {
-        public ChatSummary[] Chats = chats;
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatMessage>([], false, null, null));
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

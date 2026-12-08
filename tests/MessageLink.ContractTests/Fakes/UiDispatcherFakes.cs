@@ -9,8 +9,8 @@ internal sealed class AtOnceDispatcher : IUiDispatcher
     public Task InvokeAsync(Func<Task> action) => action();
 }
 
-/// <summary>Runs one action at a time, in the order they come, as the interface thread does, on the caller's
-/// thread.</summary>
+/// <summary>Runs one action at a time, in the order they come, as the interface thread does. An action that waited
+/// for its turn may continue on another thread.</summary>
 internal sealed class OneAtATimeDispatcher : IUiDispatcher
 {
     private readonly SemaphoreSlim turn = new(1, 1);

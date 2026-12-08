@@ -162,7 +162,7 @@ internal static class ChatFilterChecks
     // row out from under the pointer, so the opened row holds its place until the user moves on.
     private static async Task UnreadHoldAsync()
     {
-        using var model = new ChatListViewModel(new InboxState(new Reader(
+        using var model = new ChatListViewModel(new InboxState(new ListedChats(
             Row("newer", "a", "Google Messages") with { UnreadCount = 1, LastActivity = NewerActivity },
             Row("older", "a", "Google Messages") with { UnreadCount = 2, LastActivity = OlderActivity })));
         await model.RefreshCommand.ExecuteAsync(null);
@@ -198,16 +198,9 @@ internal static class ChatFilterChecks
     private static void Check(bool value) { if (!value) throw new Exception("Filter assertion failed"); }
     private static readonly DateTimeOffset NewerActivity = new(2026, 9, 17, 12, 0, 0, TimeSpan.Zero);
     private static readonly DateTimeOffset OlderActivity = new(2026, 9, 17, 11, 0, 0, TimeSpan.Zero);
-    private static Reader Inbox() => new(
+    private static ListedChats Inbox() => new(
         Row("one", "a", "Google Messages") with { UnreadCount = 1 }, Row("two", "b", "Google Messages"), Row("three", "c", "Voice"),
         Row("archived", "a", "Google Messages") with { IsArchived = true });
     private static ChatSummary Row(string id, string account, string network) =>
         new(id, account, "Untitled conversation", network, "unknown", null, 0, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
-    private sealed class Reader(params ChatSummary[] chats) : IChatReader
-    {
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatSummary>(chats, false, null, null));
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(chats.Single(chat => chat.Id == chatId));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
 }

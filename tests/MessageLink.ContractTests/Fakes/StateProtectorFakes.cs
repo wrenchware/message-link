@@ -21,7 +21,8 @@ internal sealed class UnmarkedXorProtector : IStateProtector
     public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
 }
 
-/// <summary>Seals nothing: the same bytes out, as a copy.</summary>
+/// <summary>Seals nothing: the same bytes out, as a copy, as a real protector hands back (the snooze and photo stores
+/// clear the bytes they were given once sealed).</summary>
 internal sealed class CopyingProtector : IStateProtector
 {
     public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());

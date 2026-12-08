@@ -156,6 +156,10 @@ internal static class HermesAddChecks
             Check((refused.Refused || refused.Status == HttpStatusCode.BadRequest) && Agents() == "mltest" && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting,
                 what + ": " + refused);
         }
+        // profiles that isn't a list: a bad request, like any other malformed body.
+        var notList = await door.SendAsync(HttpMethod.Post, NetworkServer.SetupRedeemPath, issued.Code,
+            new ByteArrayContent("{\"address\":\"192.168.1.20:8787\",\"profiles\":\"fresh\"}"u8.ToArray()) { Headers = { ContentType = MediaTypeHeaderValue.Parse("application/json") } });
+        Check(notList.Status == HttpStatusCode.BadRequest && Agents() == "mltest" && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting, "profiles not a list: " + notList);
         Check(rig.Hermes.Requests.Count == asked, "Hermes never asked");
         // More than fit: nothing changes.
         await rig.Backend.ConfigureAsync("http://hermes.test:8642", [.. Enumerable.Range(0, MaxProfiles - 1).Select(i => new HermesProfileInput("p" + i, "key-" + i + "-0123456789abcdef"))]);

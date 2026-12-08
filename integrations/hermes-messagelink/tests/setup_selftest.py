@@ -352,6 +352,27 @@ class Profiles(unittest.TestCase):
             self.listen("A=1\n", container=True)
         self.assertIn("API_SERVER_HOST=0.0.0.0 in the container's settings", str(stop.exception))
         self.assertEqual(setup.read_text(os.path.join(self.home, ".env")), "A=1\n")
+        # Hermes's .env sets it, and wins over the container's settings: that's the file to change.
+        with self.assertRaises(setup.Stop) as stop:
+            self.listen("API_SERVER_HOST=127.0.0.1\n", container=True)
+        self.assertIn("API_SERVER_HOST=0.0.0.0 in Hermes's .env (%s" % os.path.join(self.home, ".env"), str(stop.exception))
+        self.assertEqual(setup.read_text(os.path.join(self.home, ".env")), "API_SERVER_HOST=127.0.0.1\n")
+
+    def test_the_numbers_mean_the_list_install_sh_showed(self):
+        offered = ["a", "b", "c"]
+        self.assertEqual(setup.pick(["b", "c"], "3 2", False, offered), ["b", "c"])
+        for choice in ("1", "all"):
+            with self.subTest(choice=choice), self.assertRaises(setup.Stop) as stop:
+                setup.pick(["b", "c"], choice, False, offered)
+            self.assertIn("The profiles changed while you chose", str(stop.exception))
+        # One left still takes the person's answer when they chose from a longer list.
+        with self.assertRaises(setup.Stop):
+            setup.pick(["c"], "1", False, offered)
+
+    def test_the_list_goes_to_install_sh_on_standard_error(self):
+        with mock.patch.object(setup, "say"), mock.patch("sys.stderr") as stderr, self.assertRaises(setup.Stop):
+            setup.pick(["a", "b"], None, False)
+        stderr.write.assert_called_once_with("ML_OFFER a,b\n")
 
 
 class Shells(unittest.TestCase):

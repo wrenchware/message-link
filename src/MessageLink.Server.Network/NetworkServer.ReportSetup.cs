@@ -120,8 +120,11 @@ internal sealed partial class NetworkServer
                     if (root.TryGetProperty("profiles", out var ps))
                     {
                         shaped &= ps.ValueKind == JsonValueKind.Array && ps.GetArrayLength() is > 0 and <= MessageLink.App.Services.Hermes.HermesBackend.MaxProfiles;
-                        if (shaped) chosen = [.. ps.EnumerateArray().Select(ChosenProfile).TakeWhile(p => p is not null).Select(p => p!)];
-                        shaped &= chosen?.Count == ps.GetArrayLength();
+                        if (shaped)
+                        {
+                            chosen = [.. ps.EnumerateArray().Select(ChosenProfile).TakeWhile(p => p is not null).Select(p => p!)];
+                            shaped &= chosen.Count == ps.GetArrayLength();
+                        }
                     }
                     if (root.TryGetProperty("hermes", out var h))
                     {

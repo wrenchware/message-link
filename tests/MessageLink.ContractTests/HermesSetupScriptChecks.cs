@@ -609,13 +609,38 @@ sys.exit(code)
                 await using var api = Serve(piped);
                 var issued = rig.Backend.IssueAddCode();
                 var asked = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true);
-                Check(asked.Exit == 3 && asked.Out.TrimEnd().EndsWith("  1. first\n  2. second", StringComparison.Ordinal) && piped.Read(".env", "first") == "" && piped.Calls.Length == 0,
-                    $"asks through install.sh: {asked.Exit} {asked.Out}");
-                var chosen = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true, extra: ["--choice", "2"]);
+                Check(asked.Exit == 3 && asked.Out.TrimEnd().EndsWith("  1. first\n  2. second", StringComparison.Ordinal) && asked.Err.TrimEnd() == "ML_OFFER first,second"
+                    && piped.Read(".env", "first") == "" && piped.Calls.Length == 0, $"asks through install.sh: {asked.Exit} {asked.Out}");
+                // The numbers mean the list install.sh was shown: one naming a profile no longer left changes nothing.
+                var stale = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true, extra: ["--choice", "1", "--offered", "gone,first,second"]);
+                Check(stale.Exit == 2 && stale.Out.Contains("The profiles changed while you chose. Run the command again. Nothing changed.", StringComparison.Ordinal)
+                    && piped.Read(".env", "first") == "" && piped.Calls.Length == 0, $"a list that changed: {stale.Exit} {stale.Out}");
+                var chosen = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true, extra: ["--choice", "3", "--offered", "gone,first,second"]);
                 Check(chosen.Exit == 0 && chosen.Out.Contains("Done. second is ready", StringComparison.Ordinal) && Agents().Contains("second") && !Agents().Contains("first"),
                     $"the answer from install.sh: {chosen.Exit} {chosen.Out}");
             }
-            Console.WriteLine("PASS Hermes add installer: run from standard input it lists the profiles and exits 3 with nothing changed, then adds those --choice names");
+            Console.WriteLine("PASS Hermes add installer: run from standard input it lists the profiles and exits 3 with nothing changed, then adds those --choice names from the list shown; a choice no longer left changes nothing");
+
+            // The server adds the profile but can't save its token (503): the tokens stay where Hermes runs, and the same
+            // command finishes the same profile.
+            using (var unsaved = new Scratch(python))
+            {
+                MakeProfile(unsaved, "unsaved", "");
+                await using var api = Serve(unsaved);
+                var issued = rig.Backend.IssueAddCode();
+                var blocker = Path.Combine(rig.Root, "reports.protected.tmp");
+                Directory.CreateDirectory(blocker);
+                Ran failed;
+                try { failed = await AddRunAsync(python, unsaved, door, issued.Code, api.Port); }
+                finally { Directory.Delete(blocker); }
+                Check(failed.Exit == 1 && failed.Out.Contains("The server isn't ready", StringComparison.Ordinal) && unsaved.Has(".messagelink-setup", "unsaved"),
+                    $"a token the server couldn't save: {failed.Exit} {failed.Out}");
+                var again = await AddRunAsync(python, unsaved, door, issued.Code, api.Port);
+                Check(again.Exit == 0 && again.Out.Contains("Finishing this command's earlier run for unsaved.", StringComparison.Ordinal)
+                    && again.Out.TrimEnd().EndsWith("Done. unsaved is ready in Message Link and can message you first.", StringComparison.Ordinal)
+                    && rig.Backend.ReportsState.Single(s => s.Profile == "unsaved").On, $"finished by the same command: {again.Exit} {again.Out}");
+            }
+            Console.WriteLine("PASS Hermes add installer: when the server can't save the tokens, they stay, and the same command finishes the same profiles");
 
             // A quoted key with a comment after a tab is read as Hermes reads it, and kept.
             using (var commented = new Scratch(python))
@@ -923,7 +948,7 @@ sys.exit(code)
         // asks in its terminal, and without one says so, with nothing changed.
         var (several, severalCalls, _) = await AddInDocker(shared: true, "pickone", another: "picktwo");
         Check(several.Exit == 2 && several.Out.Replace("\r\n", "\n", StringComparison.Ordinal).Contains("  1. pickone\n  2. picktwo", StringComparison.Ordinal)
-            && several.Err.Contains("Run the command in a terminal to choose the profiles. Nothing changed.", StringComparison.Ordinal)
+            && several.Err.Contains("Run the command in a terminal to choose the profiles. Nothing changed.", StringComparison.Ordinal) && !several.Err.Contains("ML_OFFER", StringComparison.Ordinal)
             && !severalCalls.Contains("--choice", StringComparison.Ordinal) && !rig.Backend.State.Agents.Any(a => a.Name is "pickone" or "picktwo"),
             $"several left, no terminal: {several.Exit} {several.Out} {several.Err} {severalCalls}");
         Console.WriteLine("PASS Hermes setup command (sh, Docker): Add an assistant with two profiles left and no terminal to ask in says to run it in one, and changes nothing");

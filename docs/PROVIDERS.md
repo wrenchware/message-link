@@ -873,8 +873,9 @@ Reports let Hermes post to its thread outside a turn.
   installer lists Hermes's home (the profile `default`) and each valid folder under `profiles/`, inside the container
   when Hermes runs in Docker, and leaves out those already added. One left is added without asking. Several are listed
   by number, and the person enters numbers or `all`. In sh and in Docker the installer's standard input is the script,
-  so it exits 3 after listing them, and install.sh asks on `/dev/tty` and runs it again with `--choice`. None left
-  changes nothing.
+  so it exits 3 after listing them, and install.sh asks on `/dev/tty` and runs it again with `--choice` and the list it
+  showed (`--offered`, from an `ML_OFFER` line on standard error). A number naming a profile no longer left changes
+  nothing. None left changes nothing.
 - On the computer where Hermes runs, the installer reads each chosen profile's key. For the default profile, it uses
   the environment's key when `.env` has none. It keeps the key when Hermes can use it, so the profile's other clients
   keep working. Otherwise it writes a new 64-hex key to the profile's `.env`. Nothing is written until every key is one
@@ -905,9 +906,9 @@ Reports let Hermes post to its thread outside a turn.
   - `hermes_unreachable`: nothing answered anywhere.
 - On success, the profiles are added together, with no name of their own (renaming is under Change assistants), and
   their reports are turned on, as in Setup in one command. The 200 answer carries `hermes`, the address used. The
-  profiles are saved under the settings' lock, built on the settings as they are at that moment. A definite refusal
-  clears the installer's pending tokens, so its next run asks again; a lost answer keeps them, and the next run
-  finishes the same profiles. The code then stays valid until reports are on, even past its 10 minutes.
+  profiles are saved under the settings' lock, built on the settings as they are at that moment. A 422 clears
+  the installer's pending tokens, so its next run asks again. Any other failure keeps them, a 503 after the profiles
+  were saved included, and the next run finishes the same profiles. The code then stays valid until reports are on, even past its 10 minutes.
 
 #### Approval cards
 

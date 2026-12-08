@@ -105,6 +105,10 @@ class Unsure(Stop):
     """The server's answer was lost: the setup may or may not have been taken, and the same command finishes it."""
 
 
+class Refused(Stop):
+    """The server answered that it added nothing (422): the next run of the command asks again."""
+
+
 CHOOSE = 3
 PROMPT = "Enter one or more numbers, or all: "
 
@@ -539,6 +543,11 @@ def open_listen(local_server, container):
     if not loopback or local_server:
         return False
     if container:
+        # Hermes's own .env wins over the container's settings, so the fix goes where the setting is.
+        if env_value(read_text(os.path.join(hermes_home(), ".env")), HOST_ENV) is not None:
+            raise Stop("Hermes's API server only listens inside its container, so Message Link can't reach it. Set "
+                       "API_SERVER_HOST=0.0.0.0 in Hermes's .env (%s in the container), restart the container, then run "
+                       "the command again." % os.path.join(hermes_home(), ".env"), 2)
         raise Stop("Hermes's API server only listens inside its container, so Message Link can't reach it. Set "
                    "API_SERVER_HOST=0.0.0.0 in the container's settings, restart the container, then run the command "
                    "again.", 2)
@@ -949,13 +958,14 @@ class Options:
     """--add and where Message Link's server might reach Hermes's API server: --reach host:port (Hermes's container name
     on a Docker network both share), --published <port> (the port Docker publishes it on, at the address the server sees
     the setup come from; 0 for none). --container: this runs in Hermes's container. --choice: the profiles chosen, as
-    the person typed them in install.sh's terminal. ``asks``: whether this run can ask itself (run from a file, so
-    standard input is the person's)."""
+    the person typed them in install.sh's terminal, and --offered: the profiles that list showed, in its order.
+    ``asks``: whether this run can ask itself (run from a file, so standard input is the person's)."""
     add = False
     reach = ()
     published = None
     container = False
     choice = None
+    offered = None
     asks = False
 
 
@@ -988,6 +998,12 @@ def parse(argv):
             index += 1
         elif arg == "--choice" and index + 1 < len(argv):
             options.choice = argv[index + 1]
+            index += 1
+        elif arg == "--offered" and index + 1 < len(argv):
+            offered = [name for name in argv[index + 1].split(",") if name]
+            if not all(_PROFILE.fullmatch(name) for name in offered):
+                raise Stop("Run the command the Message Link server's page shows.", 2)
+            options.offered = offered or None
             index += 1
         elif arg.startswith("-"):
             raise Stop("Unknown option %s." % arg, 2)
@@ -1122,7 +1138,7 @@ def redeem(address, pin, setup, fields, add=None):
             except (ValueError, AttributeError):
                 return None
         if status == 422 and add:
-            raise Stop(hermes_refused(answer, add), 2)
+            raise Refused(hermes_refused(answer, add), 2)
         if status == 409:
             raise Stop("This command was already used. Make a new one on the server's page, which shows where it was "
                        "used.")
@@ -1260,28 +1276,37 @@ def together(names):
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-def pick(left, choice, asks):
-    """The profiles to add, of those left: the one there is, or those the person chose by number, or all."""
-    if len(left) == 1:
+def pick(left, choice, asks, offered=None):
+    """The profiles to add, of those left: the one there is, or those the person chose by number, or all. ``offered``:
+    the list the numbers were chosen from, when another run showed it (install.sh asks between the two runs); a profile
+    chosen there that is no longer left changes nothing."""
+    if len(left) == 1 and choice is None:
         return list(left)
-    say("Hermes has these profiles that aren't in Message Link yet:")
-    for number, name in enumerate(left, 1):
-        say("  %d. %s" % (number, name))
     if choice is None:
+        say("Hermes has these profiles that aren't in Message Link yet:")
+        for number, name in enumerate(left, 1):
+            say("  %d. %s" % (number, name))
         if not asks:
-            # Standard input is this installer: install.sh asks in the terminal, then runs it again with --choice.
+            # Standard input is this installer: install.sh asks in the terminal, then runs it again with --choice and
+            # this list as --offered.
+            sys.stderr.write("ML_OFFER %s\n" % ",".join(left))
+            sys.stderr.flush()
             raise Stop("", CHOOSE)
         sys.stdout.write(PROMPT)
         sys.stdout.flush()
         choice = sys.stdin.readline()
         if not choice:
             raise Stop("Run the command in a terminal to choose the profiles. Nothing changed.", 2)
+    shown = offered or left
     words = [word for word in re.split(r"[\s,]+", choice.strip()) if word]
     if [word.lower() for word in words] == ["all"]:
-        return list(left)
-    if not words or not all(word.isdigit() and 1 <= int(word) <= len(left) for word in words):
+        chosen = list(shown)
+    elif words and all(word.isdigit() and 1 <= int(word) <= len(shown) for word in words):
+        chosen = [shown[int(word) - 1] for word in words]
+    else:
         raise Stop("That isn't one of the numbers. Nothing changed.", 2)
-    chosen = {left[int(word) - 1] for word in words}
+    if any(name not in left for name in chosen):
+        raise Stop("The profiles changed while you chose. Run the command again. Nothing changed.", 2)
     return [name for name in left if name in chosen]
 
 
@@ -1422,7 +1447,7 @@ def add_profiles(setup, pin, addresses, hermes, shared_network, options):
         if room <= 0:
             raise Stop("Message Link has as many assistants as it can take. Remove one on the server's page first. "
                        "Nothing changed.", 2)
-        chosen = pick(left, options.choice, options.asks)
+        chosen = pick(left, options.choice, options.asks, options.offered)
         if len(chosen) > room:
             raise Stop("Message Link can add %d more assistant%s. Run the command again and choose fewer. Nothing changed."
                        % (room, "" if room == 1 else "s"), 2)
@@ -1455,10 +1480,9 @@ def add_profiles(setup, pin, addresses, hermes, shared_network, options):
                                for profile in chosen]}
         try:
             reached = redeem(address, pin, setup, fields, (options.reach, peer))
-        except Unsure:
-            raise
-        except Stop:
-            # The server took nothing: the next run of this command asks again.
+        except Refused:
+            # The server took nothing: the next run of this command asks again. Any other failure keeps the tokens, so
+            # the next run finishes these profiles: the server may have added them already.
             for _, pending in tokens.values():
                 try:
                     os.unlink(pending)

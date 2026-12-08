@@ -86,17 +86,22 @@ pick_python() {
 eval "$pick_python"
 
 # Runs the installer given by "$@". When it lists profiles to choose from (exit 3), its standard input was the installer
-# itself, so the answer is read here, from the terminal, and it runs again with it.
+# itself, so the answer is read here, from the terminal, and it runs again with it and the list it showed (from its
+# ML_OFFER line on standard error), so the numbers keep meaning the profiles the person saw.
 with_choice() {
-    "$@"
+    errors=$(mktemp 2>/dev/null) || errors=${TMPDIR:-/tmp}/ml-setup-$$.err
+    "$@" 2>"$errors"
     status=$?
+    offered=$(sed -n 's/^ML_OFFER //p' "$errors")
+    sed '/^ML_OFFER /d' "$errors" >&2
+    rm -f "$errors"
     [ "$status" -eq 3 ] || return "$status"
     if ! has_tty; then
         fail "Run the command in a terminal to choose the profiles. Nothing changed." 2
     fi
     printf 'Enter one or more numbers, or all: ' >/dev/tty
     read -r pick </dev/tty || pick=
-    "$@" --choice "$pick"
+    "$@" --choice "$pick" --offered "$offered"
 }
 
 # ---- Hermes in Docker ----

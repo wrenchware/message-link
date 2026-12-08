@@ -100,7 +100,6 @@ internal sealed partial class GoogleMessagesBackend
     {
         if (!signIn.LosePairing()) return;
         authenticationRequired = true; Helper.MarkDown();
-        Typing.Forget();
         GoogleMessagesLog.Write($"pairing lost reason={reason}");
         Publish(new(RealtimeKind.AuthenticationRequired));
         NoteSignInState();
@@ -118,7 +117,6 @@ internal sealed partial class GoogleMessagesBackend
         if (qrSession) { MarkPairingLost("qr_" + GoogleReconnect.Code(reason)); return; }
         if (!signIn.Expire(DateTimeOffset.UtcNow, SignInRefused is not null, out var held, presumed)) return;
         authenticationRequired = true; Helper.MarkDown();
-        Typing.Forget();
         var age = Files.Clock.AgeMinutes(DateTimeOffset.UtcNow);
         GoogleMessagesLog.Write($"sign_in expired reason={reason} notice={(held ? "held" : "shown")} age_min={age?.ToString() ?? "unknown"}");
         if (!held) Publish(new(RealtimeKind.AuthenticationRequired, SignInOnly: signIn.SignInExpired));

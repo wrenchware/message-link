@@ -24,7 +24,6 @@ internal static class HelperSlotChecks
         await AttemptRulesAsync();
         await EventsWhileCurrentAsync();
         await StatesAsync();
-        RefusalOrder();
         Health();
         await RestartHoldsTheLockAsync();
         await SealsAsync();
@@ -228,7 +227,7 @@ internal static class HelperSlotChecks
     }
 
     // One state at a time: down until the backend marks the current helper ready, down again when it is let go or goes
-    // quiet, and never ready for a helper that is not the current one. Closing is a latch beside it: a closing service
+    // quiet (each a change of the slot's), and never ready for a helper that is not the current one. Closing is a latch beside it: a closing service
     // still answers on its ready helper until its close lets the helper go, a start somebody asked for opens it again,
     // and for good is for good.
     private static async Task StatesAsync()
@@ -241,13 +240,17 @@ internal static class HelperSlotChecks
         var other = await helpers.StartAsync("messenger-helper", null, null, None);
         Check(!slot.MarkReady(other) && slot.State == HelperState.Down);
         Check(slot.MarkReady(started) && slot.IsReady);
+        // Gone quiet and kept: it stops taking calls, which is a change of it; another helper is never marked down for it.
         slot.MarkDown();
-        Check(slot.State == HelperState.Down && slot.MarkReady(started));
+        Check(slot.State == HelperState.Down && changed == 2 && !slot.MarkDown(other) && changed == 2 && slot.MarkReady(started));
         slot.BeginClosing();
         Check(slot.IsClosing && !slot.IsClosed && slot.IsReady, "closing put a ready helper down before its close");
         Check(slot.Reopen() && !slot.IsClosing);
-        Check(changed == 1 && slot.Release() == started && slot.State == HelperState.Down && slot.Current is null && changed == 2);
-        Check(slot.Release() is null && changed == 2);
+        Check(slot.Release() == started && slot.State == HelperState.Down && slot.Current is null && changed == 3);
+        Check(slot.Release() is null && changed == 3);
+        // With no helper, nothing went.
+        slot.MarkDown();
+        Check(changed == 3);
         Check(slot.CloseForGood() && !slot.CloseForGood() && slot.IsClosed && slot.IsClosing && !slot.Reopen() && slot.IsClosed);
         await started.DisposeAsync();
         await other.DisposeAsync();
@@ -258,26 +261,6 @@ internal static class HelperSlotChecks
         locked.Leave();
         Check(!locked.Entered);
         Console.WriteLine("PASS A helper slot is down until its current helper is marked ready, down again once it is let go, never ready for another helper, and closing is a latch beside that state");
-    }
-
-    // Why a restart may not run, in the order the services share: nothing saved, the slot closing, the service's own
-    // sign-in step, a start under way (the start lock, or the service's own word for one), then its recovery.
-    private static void RefusalOrder()
-    {
-        var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
-        Check(slot.RefuseRestart(signedIn: true) is null);
-        Check(slot.RefuseRestart(signedIn: true, recovering: true) == HelperSlot.Reconnecting);
-        Check(slot.TryEnter());
-        Check(slot.RefuseRestart(signedIn: true, recovering: true) == HelperSlot.Busy);
-        // A service that says itself whether a start is under way is answered by its word, not the lock's.
-        Check(slot.RefuseRestart(signedIn: true, starting: false) is null);
-        Check(slot.RefuseRestart(signedIn: true, signIn: "signing_in") == "signing_in");
-        slot.BeginClosing();
-        Check(slot.RefuseRestart(signedIn: true, signIn: "signing_in") == HelperSlot.Closing);
-        Check(slot.RefuseRestart(signedIn: false, signIn: "signing_in", recovering: true) == HelperSlot.NotSignedIn);
-        slot.Leave();
-        Check(slot.Reopen() && slot.RefuseRestart(signedIn: true, starting: true) == HelperSlot.Busy);
-        Console.WriteLine("PASS A restart is refused as not signed in, closing, the service's sign-in, busy and reconnecting, in that order");
     }
 
     // An account's health beside its helper, asked in the order the services share; a later question is not asked once
@@ -301,17 +284,16 @@ internal static class HelperSlotChecks
         var slot = Messenger(new FakeHelper(Hello(new { protocol = 4 })));
         var ran = 0;
         Task<string?> Run(HelperSlot.StartLease _) { ran++; Check(slot.Entered); return Task.FromResult<string?>(null); }
-        Check(await slot.RestartHoldingAsync(() => HelperSlot.Closing, Run) == HelperSlot.Closing && ran == 0 && !slot.Entered);
-        Check(await slot.RestartHoldingAsync(() => null, Run) is null && ran == 1 && !slot.Entered);
+        Check(await slot.RestartHoldingAsync(Run) is null && ran == 1 && !slot.Entered);
         Check(slot.TryEnter());
-        Check(await slot.RestartHoldingAsync(() => null, Run) == HelperSlot.Busy && ran == 1);
-        var waiting = slot.RestartHoldingAsync(() => null, Run, TimeSpan.FromSeconds(5));
+        Check(await slot.RestartHoldingAsync(Run) == HelperSlot.Busy && ran == 1);
+        var waiting = slot.RestartHoldingAsync(Run, TimeSpan.FromSeconds(5));
         await Task.Delay(30);
         Check(!waiting.IsCompleted && ran == 1);
         slot.Leave();
         Check(await waiting is null && ran == 2 && !slot.Entered);
         // A restart whose connect takes the lock its own way lets it go early, and only once.
-        Check(await slot.RestartHoldingAsync(() => null, async lease =>
+        Check(await slot.RestartHoldingAsync(async lease =>
         {
             lease.Leave();
             lease.Leave();
@@ -323,7 +305,7 @@ internal static class HelperSlotChecks
         // A restart that throws lets it go too.
         try
         {
-            await slot.RestartHoldingAsync(() => null, _ => throw new InvalidOperationException("synthetic"));
+            await slot.RestartHoldingAsync(_ => throw new InvalidOperationException("synthetic"));
             Check(false, "the failure was swallowed");
         }
         catch (InvalidOperationException) { }
@@ -350,6 +332,8 @@ internal static class HelperSlotChecks
         var replaced = 0;
         var refused = 0;
         Task<string?> Replace(HelperConnection? _) { replaced++; return Task.FromResult<string?>(null); }
+        var went = new List<HelperConnection?>();
+        slot.Changed += gone => { lock (went) went.Add(gone); };
 
         var first = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
         await Until(() => target.MutationsInFlight != 0);
@@ -364,6 +348,7 @@ internal static class HelperSlotChecks
         var second = helper.CallAsync("ui.sendText", new { text = "synthetic" }, None);
         await Until(() => target.MutationsInFlight >= 2);
         Check(target.Mark != mark && await slot.ReplaceAsync(true, mark, Replace, refused: () => refused++) == HelperSlot.Busy && replaced == 0 && refused == 2 && slot.IsReady);
+        lock (went) Check(went.Count == 0, "a refused seal said the helper went");
         // Under the mark of exactly the sends in flight: sealed, and replaced.
         var asked = 0;
         Check(await slot.ReplaceAsync(true, target.Mark, sealedHelper =>
@@ -371,6 +356,8 @@ internal static class HelperSlotChecks
             asked = helpers.Started.Single().Asked.Count;
             // Closed off while it is replaced: not ready, and refusing a call before it is written.
             Check(slot.State == HelperState.Restarting && !slot.IsReady && sealedHelper == helper);
+            // Sealed, it stops taking calls: a change, though it is still current (who it said was typing goes).
+            lock (went) Check(went.SequenceEqual([helper]), "the seal raised no change");
             return Replace(sealedHelper);
         }) is null && replaced == 1);
         try { await helper.CallAsync("ui.chats", null, None); Check(false, "a sealed helper took a call"); }
@@ -410,25 +397,22 @@ internal static class HelperSlotChecks
         Check(await slot.ReplaceAsync(false, null, Replace, refused: () => slot.Release()) == HelperSlot.Busy);
         Check(slot.State == HelperState.Down && slot.Current is null && !slot.IsReady, "a helper let go during a refused seal left the slot ready");
 
-        // Prepared for another helper than the current one: nothing sealed, nothing replaced, nothing taken, so nothing
-        // handed back.
+        // Asked under the slot's lock with the current helper before anything is sealed: an answer ends it with nothing
+        // sealed, closed, replaced or handed back.
         var other = await slot.StandInAsync("messenger:", default, None);
         Check(slot.MarkReady(other));
         var handedBack = 0;
-        var taken = 0;
-        Check(await slot.ReplaceAsync(false, null, Replace, _ => { Check(false, "a helper this restart never prepared for was closed"); return Task.CompletedTask; },
-            () => handedBack++, new HelperPreparedFor(helper), () => { taken++; return null; }) == HelperSlot.Busy);
-        Check(replaced == 0 && handedBack == 0 && taken == 0 && slot.IsReady && slot.IsCurrent(other));
+        var asked = new List<HelperConnection?>();
+        Check(await slot.ReplaceAsync(false, null, Replace, _ => { Check(false, "a helper this restart never sealed was closed"); return Task.CompletedTask; },
+            () => handedBack++, current => { asked.Add(current); return "budget_spent"; }) == "budget_spent");
+        Check(replaced == 0 && handedBack == 0 && asked.SequenceEqual([other]) && slot.IsReady && slot.IsCurrent(other));
         await other.CallAsync("ui.chats", null, None);
-        // What it takes may refuse it, with nothing sealed or handed back.
-        Check(await slot.ReplaceAsync(false, null, Replace, refused: () => handedBack++, preparedFor: new HelperPreparedFor(other), take: () => "budget_spent") == "budget_spent"
-            && replaced == 0 && handedBack == 0 && slot.IsReady && slot.IsCurrent(other));
-        // Prepared for it, the same restart goes ahead, having taken what it spends.
-        Check(await slot.ReplaceAsync(false, null, Replace, preparedFor: new HelperPreparedFor(other), take: () => { taken++; return null; }) is null && replaced == 1 && taken == 1);
+        // With no answer, the same restart goes ahead.
+        Check(await slot.ReplaceAsync(false, null, Replace, ready: current => { asked.Add(current); return null; }) is null && replaced == 1 && asked.Count == 2);
         await helper.DisposeAsync();
         await other.DisposeAsync();
         try { await send; } catch (Exception) { }
-        Console.WriteLine("PASS A refused seal puts back only what the restart changed, and a restart prepared for another helper seals and closes nothing");
+        Console.WriteLine("PASS A refused seal puts back only what the restart changed, and one answered before the seal seals and closes nothing");
     }
 
     // The replacement: a new helper made ready ends the restart; one that failed with the sealed helper still current
@@ -468,12 +452,10 @@ internal static class HelperSlotChecks
         await sealedOne.DisposeAsync();
         await meanwhile!.DisposeAsync();
 
-        // Connection health's Restart is the slot, answered with the backend's own words.
-        var restarts = new List<(bool, string?)>();
-        slot.Serve(() => "signing_in", (force, through) => { restarts.Add((force, through)); return Task.FromResult<string?>(null); });
-        IHelperRestartTarget target = slot;
-        Check(target.Name == "messenger" && target.Refusal() == "signing_in" && await target.RestartAsync(true, "7") is null && restarts.SequenceEqual([(true, (string?)"7")]));
-        Console.WriteLine("PASS A restart's replacement ends it once a new helper is ready; a failure closes the sealed helper only while it is still current and the service closes it, and the slot answers Restart with the backend's own refusal and restart");
+        // A slot no service serves restarts nothing.
+        IHelperRestartTarget target = Messenger(helpers);
+        Check(target.Name == "messenger" && target.Refusal() == "not_started" && await target.RestartAsync(false) == "not_started");
+        Console.WriteLine("PASS A restart's replacement ends it once a new helper is ready; a failure closes the sealed helper only while it is still current and the restart closes it, and an unserved slot restarts nothing");
     }
 
     // A whole Voice account start through its slot, as a restore makes it: the account's scope before login, the hello

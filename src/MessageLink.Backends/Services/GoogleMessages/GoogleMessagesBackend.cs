@@ -255,7 +255,6 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
                 // helper that said it is still in place: a reconnect made meanwhile has its own listener.
                 else if (state=="listen_failed" && !signIn.SignInExpired && !signIn.PairingLost && Helper.MarkDown(reporter))
                 {
-                    Typing.Forget(reporter);
                     GoogleMessagesLog.Write("listen failed action=reconnect");
                     Publish(new(RealtimeKind.Disconnected));
                 }
@@ -502,12 +501,13 @@ internal sealed partial class GoogleMessagesBackend(GoogleArchive archive, [Micr
             await Task.Delay(NextAttemptDelay(),cancellationToken);
         }
     }
-    // A pass of the realtime loop failed on the helper its connect put in place: that helper stops taking calls and what
-    // it reported is forgotten. A failed connect made no helper ready, so it takes nothing down. A reconnect another
-    // caller made before the loop got here keeps its helper and the typing that helper reported.
+    // A pass of the realtime loop failed on the helper its connect put in place: that helper stops taking calls, and what
+    // it reported goes with it (TypingChannel hears the slot's change). A failed connect made no helper ready, so it
+    // takes nothing down. A reconnect another caller made before the loop got here keeps its helper and the typing that
+    // helper reported.
     private void ConnectionLost(HelperConnection? on)
     {
-        if (on is not null && Helper.MarkDown(on)) Typing.Forget(on);
+        if (on is not null) Helper.MarkDown(on);
     }
     public async Task StopAsync()
     {

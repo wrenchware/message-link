@@ -73,7 +73,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 InstagramLog.Write($"instagram connect start_failed {fields}");
                 return new HelperStartException(code);
             }, "--app");
-        Helper.Serve(RestartRefusal, RestartAsync);
         Helper.Recovery.Serve(HelperRecoveryPolicy.Instagram, new Recoverable(this));
         Typing = new(Helper, () => IsConnected, TypistName, TypingHeardEnds.WithItsHelper, sends: new(TypingIdle, SendTypingAsync));
         // The limits kept from earlier runs first: a session held after an account check is not reconnected by anything
@@ -845,6 +844,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             return backend.refused ?? (InstagramConnectionFailure.NeedsUser(state) ? state : null);
         }
 
+        public HelperRestartFacts RestartFacts() => backend.RestartFacts();
+        public Task<string?> ProbeSessionAsync(HelperConnection? current) => backend.ProbeSessionAsync(current);
+
         // The one resume of every run: the launch restore, a restart, a recovery. Automatic, so a close somebody asked
         // for (signing out, quitting) still wins over it.
         public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
@@ -887,7 +889,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 case HelperRecoveryNote.StoodAside { Run.Kind: HelperResumeKind.Restore }:
                     InstagramLog.Write("instagram resume stood_aside");
                     break;
-                // The reconnect is expected from the seal on (RestartAsync ends it).
+                // The reconnect is expected from the seal on (Restarted ends it).
                 case HelperRecoveryNote.Began { Run.Kind: HelperResumeKind.Restart } began:
                     began.Run.State = backend.ExpectReconnect();
                     InstagramLog.Write($"instagram helper restart by=user attempt={backend.Helper.Recovery.Used} forced={began.Run.Forced}");
@@ -897,6 +899,18 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                     break;
                 case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restart } failed:
                     InstagramLog.Write($"instagram helper restart failed code={failed.Code}");
+                    break;
+                // A resume that failed before its start closed anything (the helper file gone, an account check, a held
+                // refusal): the closed-off helper is closed rather than left refusing every call while Settings says
+                // reconnecting.
+                case HelperRecoveryNote.LetGo:
+                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
+                    break;
+                // Once the start lock is let go, so a handler that reads the list is not held behind it; and the reconnect
+                // it expected ends unless it connected.
+                case HelperRecoveryNote.Restarted restarted:
+                    if (restarted.Code is null) backend.ShownAfterResume(backend.ShownCount);
+                    if (restarted.Run.State is ReconnectExpected ours && !backend.IsConnected) backend.ReconnectEnded(ours);
                     break;
                 case { Kind: not HelperResumeKind.Recovery }:
                     break;

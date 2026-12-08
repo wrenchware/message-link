@@ -24,6 +24,10 @@ internal static class HelperRecoveryChecks
         await ClosedDuringPauseAsync();
         await RestartBudgetAsync();
         await ResumeKindsAsync();
+        await RefusalOrderAsync();
+        await RestartOrderAsync();
+        await RestartLetsGoAsync();
+        await RestartBesideAStartOrStopAsync();
     }
 
     // The four services side by side, as they were before recovery moved onto the slot: Instagram and Messenger three
@@ -187,11 +191,16 @@ internal static class HelperRecoveryChecks
     {
         await using var rig = new Rig(HelperRecoveryPolicy.GoogleMessages);
         var stopped = await rig.ReadyAsync();
+        var went = new List<HelperConnection?>();
+        rig.Slot.Changed += helper => { lock (went) went.Add(helper); };
         rig.Kill();
         Check((await rig.NoteAsync<Note.NotBegun>()).Word == HelperRecovery.NextRead);
         Check(rig.Slot.IsCurrent(stopped) && rig.Slot.State == HelperState.Down && !rig.Slot.Recovery.IsRunning && rig.Clock.Pending == 0);
         Check(rig.Recorded.Notes.Count == 2 && rig.Recorded.Notes[0] is Note.Stopped { Declined: HelperRecovery.NextRead });
-        Console.WriteLine("PASS Google Messages' stopped helper is held for the next read to replace, with no recovery of its own");
+        // Held, it is still the current one, and its stop is a change all the same: what it reported (who was typing)
+        // goes with it.
+        lock (went) Check(went.SequenceEqual([stopped]), "the held helper's stop raised no change");
+        Console.WriteLine("PASS Google Messages' stopped helper is held for the next read to replace, with no recovery of its own, and its stop is a change of the slot's");
     }
 
     // A recovery never replaces a helper put in place after the one it recovers: one a start put in place during the
@@ -250,10 +259,10 @@ internal static class HelperRecoveryChecks
         var recovery = rig.Slot.Recovery;
         await rig.ReadyAsync();
         rig.Clock.Advance(TimeSpan.FromSeconds(30));
-        for (var used = 1; used <= 3; used++) Check(recovery.RestartRefusal() is null && recovery.TakeForRestart(out _) is null && recovery.Used == used);
-        Check(recovery.RestartRefusal() == HelperRecovery.Spent && recovery.TakeForRestart(out _) == HelperRecovery.Spent && recovery.Used == 3);
+        for (var used = 1; used <= 3; used++) Check(recovery.BudgetRefusal() is null && recovery.TakeForRestart(out _) is null && recovery.Used == used);
+        Check(recovery.BudgetRefusal() == HelperRecovery.Spent && recovery.TakeForRestart(out _) == HelperRecovery.Spent && recovery.Used == 3);
         rig.Clock.Advance(TimeSpan.FromMinutes(2));
-        Check(recovery.RestartRefusal() is null);
+        Check(recovery.BudgetRefusal() is null);
         Check(recovery.TakeForRestart(out var taken) is null && recovery.Used == 1);
         recovery.Refund(taken);
         Check(recovery.Used == 0);
@@ -288,7 +297,7 @@ internal static class HelperRecoveryChecks
             return connect.Entry == HelperEntry.Entered ? new HelperResumed.Connected("1") : HelperResumed.StoodAside;
         };
         var before = await rig.ReadyAsync();
-        Check(await rig.Slot.Recovery.RestartAsync(new(new(HelperRecovery.ByUser, HelperResumeKind.Restart), Force: false, Through: null)) is null);
+        Check(await rig.Slot.RestartAsync(force: false) is null);
         Check(attempts is [{ Run.Kind: HelperResumeKind.Restart, HoldsStart: true } restart] && ReferenceEquals(restart.Sealed, before), "the restart's attempt");
         Check(!rig.Slot.Entered && rig.Slot.IsReady && !rig.Slot.IsCurrent(before), "the restart's replacement");
 
@@ -305,6 +314,200 @@ internal static class HelperRecoveryChecks
     }
 
     // One slot over stand-in helpers, a clock the check moves, and the service's side recorded.
+    // Why a restart may not run, in the order every service shares: nothing saved, the slot closing, the service's own
+    // sign-in step, a start under way (the start lock, or the service's own word for one), its own recovery, anything
+    // else it refuses for, another replacement owning a one-at-a-time account's recovery, then the budget spent. The
+    // restart asking about itself holds the start lock and the account's recovery, which then refuse nothing, and needs
+    // its helper installed.
+    private static async Task RefusalOrderAsync()
+    {
+        await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
+        {
+            var recovery = rig.Slot.Recovery;
+            var facts = new HelperRestartFacts(Saved: true);
+            rig.Recorded.Facts = () => facts;
+            Check(rig.Slot.RestartRefusal() is null && recovery.RestartRefusal(self: true) is null, "nothing refuses");
+            facts = facts with { Refused = "own_word" };
+            Check(rig.Slot.RestartRefusal() == "own_word", "the service's own word");
+            facts = facts with { Recovering = true };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting, "its recovery");
+            Check(rig.Slot.TryEnter());
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Busy, "the start lock");
+            Check(recovery.RestartRefusal(self: true) == HelperSlot.Reconnecting, "the restart's own lock refused it");
+            // A service that says itself whether a start is under way is answered by its word, not the lock's.
+            facts = facts with { Starting = false };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting, "a start the service says is not under way");
+            rig.Slot.Leave();
+            facts = facts with { Starting = true };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Busy && recovery.RestartRefusal(self: true) == HelperSlot.Reconnecting, "the service's own start");
+            facts = facts with { SignIn = "signing_in" };
+            Check(rig.Slot.RestartRefusal() == "signing_in", "the sign-in step");
+            rig.Slot.BeginClosing();
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Closing, "closing");
+            facts = facts with { Saved = false };
+            Check(rig.Slot.RestartRefusal() == HelperSlot.NotSignedIn && recovery.RestartRefusal(self: true) == HelperSlot.NotSignedIn, "nothing saved");
+            Check(rig.Slot.Reopen());
+            // The restart would close a helper that runs and start none.
+            facts = new(Saved: true);
+            rig.Helpers.IsInstalled = false;
+            Check(rig.Slot.RestartRefusal() is null && recovery.RestartRefusal(self: true) == MessageLink.App.Services.HelperStartFailure.Missing, "the helper not installed");
+        }
+        await using (var rig = new Rig(HelperRecoveryPolicy.GoogleVoice))
+        {
+            Check(rig.Slot.Recovery.TryOwn());
+            Check(rig.Slot.RestartRefusal() == HelperSlot.Reconnecting && rig.Slot.Recovery.RestartRefusal(self: true) is null, "another replacement owns the account");
+            rig.Recorded.Facts = () => new(Saved: true) { Refused = "needs_sign_in" };
+            Check(rig.Slot.RestartRefusal() == "needs_sign_in", "the service's word before the owner");
+            rig.Slot.Recovery.Disown();
+        }
+        await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
+        {
+            for (var used = 0; used < 3; used++) Check(rig.Slot.RestartRefusal() is null && rig.Slot.Recovery.TakeForRestart(out _) is null);
+            Check(rig.Slot.RestartRefusal() == HelperRecovery.Spent && rig.Slot.Recovery.RestartRefusal(self: true) == HelperRecovery.Spent, "the budget");
+            rig.Recorded.Facts = () => new(Saved: true) { Refused = "account_check" };
+            Check(rig.Slot.RestartRefusal() == "account_check", "the service's word before the budget");
+        }
+        Console.WriteLine("PASS A restart is refused as not signed in, closing, the service's sign-in, busy, reconnecting, the service's own word, owned elsewhere and the budget spent, in that order; the restart's own holds refuse it nothing, and a missing helper does");
+    }
+
+    // A restart in the order the slot runs it, with a scripted service: refused as anyone is asked, then under the start
+    // lock asked again, the session probed for the current helper, asked once more, and once again just before an attempt
+    // is taken as the helper is sealed, the service's resume in its place, and the end heard once the lock is let go.
+    private static async Task RestartOrderAsync()
+    {
+        await using var rig = new Rig(HelperRecoveryPolicy.Instagram);
+        var before = await rig.ReadyAsync();
+        var steps = new List<string>();
+        void Step(string step) { lock (steps) steps.Add(step); }
+        string Held() => rig.Slot.Entered ? "held" : "free";
+        string Which(HelperConnection? helper) => ReferenceEquals(helper, before) ? "before" : helper is null ? "none" : "other";
+        rig.Recorded.Facts = () => { Step("refusal " + Held()); return new(Saved: true); };
+        rig.Recorded.Probe = current =>
+        {
+            Step($"probe {Held()} for={Which(current)} used={rig.Slot.Recovery.Used} {rig.Slot.State}");
+            return Task.FromResult<string?>(null);
+        };
+        rig.Recorded.OnNote = note => Step(note switch
+        {
+            Note.Began => $"began {Held()} used={rig.Slot.Recovery.Used} {rig.Slot.State}",
+            Note.Restarted restarted => $"restarted {Held()} code={restarted.Code}",
+            _ => note.GetType().Name,
+        });
+        rig.Recorded.Resume = attempt =>
+        {
+            Step($"resume holds={attempt.HoldsStart} sealed={Which(attempt.Sealed)}");
+            return rig.ConnectAsync(attempt);
+        };
+        Check(await rig.Slot.RestartAsync(force: false) is null);
+        string[] expected = ["refusal free", "refusal held", "probe held for=before used=0 Ready", "refusal held", "refusal held", "began held used=1 Restarting",
+            "resume holds=True sealed=before", "Recovered", "restarted free code="];
+        lock (steps) Check(steps.SequenceEqual(expected), string.Join(" | ", steps));
+        Check(rig.Slot.IsReady && !rig.Slot.IsCurrent(before) && !rig.Slot.Entered && rig.Slot.Recovery.Used == 1, "the restart's end");
+        Console.WriteLine("PASS A restart is refused, asked again under its start lock, probes the session for the current helper, is asked once more and again as it takes its attempt and seals, resumes, and ends once it lets go");
+    }
+
+    // A resume that failed with the sealed helper still current: a service that holds a stopped helper keeps it, down,
+    // for its next connect; any other has it let go and closed, and hears so, rather than left refusing every call.
+    private static async Task RestartLetsGoAsync()
+    {
+        foreach (var policy in new[] { HelperRecoveryPolicy.Messenger, HelperRecoveryPolicy.GoogleMessages })
+        {
+            await using var rig = new Rig(policy);
+            var before = await rig.ReadyAsync();
+            rig.Recorded.Resume = _ => Task.FromResult<HelperResumed>(new HelperResumed.Failed("synthetic"));
+            Check(await rig.Slot.RestartAsync(force: false) == "synthetic");
+            var letGo = rig.Recorded.Of<Note.LetGo>();
+            if (policy.HoldsStopped) Check(letGo.Length == 0 && rig.Slot.IsCurrent(before) && rig.Slot.State == HelperState.Down && !rig.Helpers.Started[0].HasExited, "kept");
+            else
+            {
+                Check(letGo is [{ } gone] && ReferenceEquals(gone.Helper, before) && rig.Slot.Current is null && rig.Slot.State == HelperState.Down, "let go");
+                await Until(() => rig.Helpers.Started[0].HasExited);
+            }
+            Check(rig.Recorded.Of<Note.Restarted>() is [{ Code: "synthetic" }], "the end heard");
+        }
+        Console.WriteLine("PASS A restart that failed keeps its sealed helper for a service that holds a stopped one, and otherwise lets it go and closes it");
+    }
+
+    // Whatever comes in while the service probes the session, under the restart's start lock. A helper a start put in
+    // place, or the current helper stopping by itself, makes the restart answer busy with nothing sealed, closed or
+    // spent, and the stop's recovery resumes once on the attempt it took itself, from an unspent budget and from one with
+    // a single attempt left. A refusal that comes meanwhile is asked again. A service's own restart of one helper stands
+    // aside once another is current.
+    private static async Task RestartBesideAStartOrStopAsync()
+    {
+        await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
+        {
+            await rig.ReadyAsync();
+            HelperConnection? meanwhile = null;
+            rig.Recorded.Probe = async _ => { meanwhile = await rig.ReadyAsync(); return null; };
+            Check(await rig.Slot.RestartAsync(force: false) == HelperSlot.Busy);
+            Check(rig.Slot.IsCurrent(meanwhile!) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0 && rig.Resumes == 0, "a start's helper");
+            Check(!rig.Helpers.Started[0].HasExited && !rig.Helpers.Started[1].HasExited && rig.Recorded.Of<Note.Began>().Length == 0, "nothing closed or sealed");
+        }
+        // A start that asks for the lock while the restart holds it waits for the restart to end, failed here, and its
+        // helper is then put in place and left alone.
+        await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
+        {
+            await rig.ReadyAsync();
+            Task<HelperConnect<HelperConnection>>? start = null;
+            rig.Recorded.Probe = _ =>
+            {
+                start = rig.Slot.ConnectAsync(automatic: false, null, rig.ReadyAsync, None);
+                return Task.FromResult<string?>(null);
+            };
+            rig.Recorded.Resume = _ => Task.FromResult<HelperResumed>(new HelperResumed.Failed("synthetic"));
+            Check(await rig.Slot.RestartAsync(force: false) == "synthetic");
+            var started = (await start!).Value!;
+            Check(rig.Slot.IsCurrent(started) && rig.Slot.IsReady && rig.Helpers.Started.Count == 2 && !rig.Helpers.Started[1].HasExited, "the waiting start's helper");
+        }
+        foreach (var spentBefore in new[] { 0, 2 })
+        {
+            await using var rig = new Rig(HelperRecoveryPolicy.Instagram);
+            for (var i = 0; i < spentBefore; i++) Check(rig.Slot.Recovery.TakeForRestart(out _) is null);
+            await rig.ReadyAsync();
+            rig.Recorded.Resume = rig.ConnectAsync;
+            Note.Waiting? waiting = null;
+            rig.Recorded.Probe = async _ =>
+            {
+                rig.Kill();
+                waiting = await rig.NoteAsync<Note.Waiting>();
+                return null;
+            };
+            Check(await rig.Slot.RestartAsync(force: false) == HelperSlot.Busy && rig.Slot.Recovery.IsRunning && rig.Slot.Recovery.Used == spentBefore + 1, "the stop's recovery");
+            rig.Clock.Advance(waiting!.Pause);
+            await Until(() => !rig.Slot.Recovery.IsRunning);
+            Check(rig.Resumes == 1 && rig.Slot.IsReady && rig.Slot.Recovery.Used == spentBefore + 1 && rig.Recorded.Of<Note.Began>() is [{ Run.Kind: HelperResumeKind.Recovery }], "recovered once");
+        }
+        await using (var rig = new Rig(HelperRecoveryPolicy.Instagram))
+        {
+            var before = await rig.ReadyAsync();
+            var signing = false;
+            rig.Recorded.Facts = () => new(Saved: true) { SignIn = signing ? "signing_in" : null };
+            rig.Recorded.Probe = _ => { signing = true; return Task.FromResult<string?>(null); };
+            Check(await rig.Slot.RestartAsync(force: false) == "signing_in" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0, "a sign-in meanwhile");
+            // What the probe answers ends it the same way.
+            rig.Recorded.Facts = () => new(Saved: true);
+            rig.Recorded.Probe = _ => Task.FromResult<string?>("saved_session_unreadable");
+            Check(await rig.Slot.RestartAsync(force: false) == "saved_session_unreadable" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0, "the probe's answer");
+            // A refusal of the account (a checkpoint) that lands after the last ask before the seal: asked once more
+            // where the attempt is taken, it still spends and seals nothing.
+            var asks = 0;
+            rig.Recorded.Facts = () => new(Saved: true) { Refused = ++asks > 3 ? "account_check" : null };
+            rig.Recorded.Probe = _ => Task.FromResult<string?>(null);
+            Check(await rig.Slot.RestartAsync(force: false) == "account_check" && rig.Slot.IsCurrent(before) && rig.Slot.IsReady && rig.Slot.Recovery.Used == 0
+                && rig.Recorded.Of<Note.Began>().Length == 0, "a refusal at the seal");
+        }
+        await using (var rig = new Rig(HelperRecoveryPolicy.Messenger))
+        {
+            var named = await rig.ReadyAsync();
+            var other = await rig.ReadyAsync();
+            Check(await rig.Slot.Recovery.RestartAsync("history_stalled", force: false, of: named) == HelperSlot.Superseded && rig.Slot.IsCurrent(other), "named another");
+            rig.Recorded.Probe = async _ => { await rig.ReadyAsync(); return null; };
+            Check(await rig.Slot.Recovery.RestartAsync("history_stalled", force: false, of: other) == HelperSlot.Superseded && rig.Resumes == 0, "replaced while probed");
+        }
+        Console.WriteLine("PASS A restart seals and spends nothing when a start's helper, a stop, a refusal or the probe's answer comes while it probes the session; the stop is recovered once, and a restart of one helper stands aside for another");
+    }
+
     private sealed class Rig : IAsyncDisposable
     {
         private int resumes;
@@ -381,12 +584,16 @@ internal static class HelperRecoveryChecks
         private readonly List<Note> notes = [];
         public Func<HelperRecoveryAttempt, Task<HelperResumed>> Resume { get; set; } = _ => Task.FromResult(HelperResumed.Gone);
         public string? Refusal { get; set; }
+        public Func<HelperRestartFacts> Facts { get; set; } = () => new(Saved: true);
+        public Func<HelperConnection?, Task<string?>> Probe { get; set; } = _ => Task.FromResult<string?>(null);
         public Action<Note>? OnNote { get; set; }
         public Action? Counted { get; set; }
         public IReadOnlyList<Note> Notes { get { lock (notes) return [.. notes]; } }
         public T[] Of<T>() => [.. Notes.OfType<T>()];
 
         public string? NeedsUser() => Refusal;
+        public HelperRestartFacts RestartFacts() => Facts();
+        public Task<string?> ProbeSessionAsync(HelperConnection? current) => Probe(current);
 
         public Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
         {

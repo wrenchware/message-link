@@ -113,19 +113,11 @@ internal sealed class TypingChannel
         lock (sync) heard.Ended(chatId, personId);
     }
 
-    /// <summary>The account's connection went, whichever helper it was on: nobody is typing on it. The watchers then say
-    /// so for every conversation that had somebody. For a service that keeps a stopped helper in place until a connect
-    /// replaces it (Google Messages).</summary>
-    public void Forget()
-    {
-        lock (sync) heard.Clear();
-    }
-
-    /// <summary>The connection <paramref name="went"/> served went: what it reported is forgotten. News of it can come
-    /// after a later helper was put in place and reported (the slot raises a change outside its lock, and a backend can
-    /// handle a failure late), by when that helper's report has already forgotten this one's, so typing reported on
-    /// another helper is kept.</summary>
-    public void Forget(HelperConnection went)
+    /// <summary>The connection <paramref name="went"/> served went (let go, replaced, or kept but down or sealed): what
+    /// it reported is forgotten, and the watchers then say so for every conversation that had somebody. News of it can
+    /// come after a later helper was put in place and reported (the slot raises a change outside its lock), by when that
+    /// helper's report has already forgotten this one's, so typing reported on another helper is kept.</summary>
+    private void Forget(HelperConnection went)
     {
         lock (sync)
         {
@@ -135,7 +127,7 @@ internal sealed class TypingChannel
         }
     }
 
-    // The slot's news that a helper stopped being current.
+    // The slot's news that a helper stopped being current or taking calls.
     private void HelperWent(HelperConnection? departed)
     {
         if (departed is not null) Forget(departed);

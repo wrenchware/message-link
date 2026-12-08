@@ -38,15 +38,16 @@ internal enum HelperClosing
 /// (<see cref="HelperClosing"/>), one connect attempt (<see cref="ConnectAsync{T}"/> and <see cref="AttemptAsync{T}"/>:
 /// the account gate, standing aside, the helper started with its scope, its events adopted and greeted, the backend's
 /// sign-in, then ready or closed), and a restart's seal-then-replace. It owns the rules the services' restarts share:
-/// the order a restart is refused in (<see cref="RefuseRestart"/>), the start lock a restart holds
-/// (<see cref="RestartHoldingAsync"/>), and the order an account's health is asked in (<see cref="Health"/>), and every
-/// resume of the saved session, the launch's restore, a restart and a recovery, as one run (<see cref="Recovery"/>). The
-/// backend supplies what only it knows: its sign-in steps and failure words, its own refusal steps, its restart's
-/// preparation, its one resume, and its account's facts.
+/// the start lock a restart holds (<see cref="RestartHoldingAsync"/>) and the order an account's health is asked in
+/// (<see cref="Health"/>), and every resume of the saved session, the launch's restore, a restart and a recovery, as one
+/// run (<see cref="Recovery"/>), which also owns the order a restart is refused and run in. The backend supplies what
+/// only it knows: its sign-in steps and failure words, the facts its restart is refused by, its read of the session a
+/// restart resumes from, its one resume, and its account's facts.
 /// </summary>
 /// <remarks>
 /// Connection health's Restart is this slot (<see cref="IHelperRestartTarget"/>): the sends in flight and the mark are
-/// read from whichever helper is current. Each Voice account has a slot of its own (GoogleVoiceAccount).
+/// read from whichever helper is current, and the refusal and the restart are its recovery's. Each Voice account has a
+/// slot of its own (GoogleVoiceAccount), whose Restart is asked by the account's key.
 /// </remarks>
 /// <param name="outOfDate">What a hello naming another protocol, or none, is refused with.</param>
 /// <param name="startFailed">What a start the system refused is said as, from its code (HelperStartFailure) and the fields
@@ -59,6 +60,8 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public const string Closing = "closing";
     public const string Busy = HelperRestarts.Busy;
     public const string Reconnecting = "reconnecting";
+    /// <summary>A service's own restart of one helper found another, or none, current: nothing changed.</summary>
+    public const string Superseded = "superseded";
 
     private readonly object sync = new();
     private readonly SemaphoreSlim startLock = new(1, 1);
@@ -72,9 +75,6 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     // recovers.
     private long adoptions;
     private HelperRecovery? recovery;
-    // A slot no backend serves (a Voice account's: its restart is the key's) restarts nothing.
-    private Func<string?> refusal = () => "not_started";
-    private Func<bool, string?, Task<string?>> restart = (_, _) => Task.FromResult<string?>("not_started");
 
     /// <summary>Where its helpers come from: the executable beside the application, or the harness's
     /// stand-in.</summary>
@@ -105,46 +105,23 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     public bool IsCurrent(HelperConnection helper) => ReferenceEquals(current, helper);
 
     /// <summary>
-    /// Raised after the current helper changed: one put in place, or the one there let go (closed, stopped, replaced),
-    /// with the helper that stopped being current, or null when there was none. Raised on the thread that made the
-    /// change, outside the slot's lock, so it can arrive after a later change: a listener compares helpers rather than
-    /// taking it as news of now.
+    /// Raised after the current helper changed or stopped taking calls: one put in place, or the one there let go
+    /// (closed, stopped, replaced), marked down (it stopped, or stopped answering, and is kept) or sealed for a restart,
+    /// with the helper that went, or null when there was none. Raised on the thread that made the change, outside the
+    /// slot's lock, so it can arrive after a later change: a listener compares helpers rather than taking it as news of
+    /// now.
     /// </summary>
     public event Action<HelperConnection?>? Changed;
 
-    /// <summary>The backend's part of Connection health's Restart: why it may not run now, and the restart itself.
-    /// Given once, as the backend is built.</summary>
-    public void Serve(Func<string?> refusal, Func<bool, string?, Task<string?>> restart)
-    {
-        this.refusal = refusal;
-        this.restart = restart;
-    }
-
     /// <summary>
-    /// Why a restart may not run now, in the order the services share: nothing saved to connect from
-    /// (<see cref="NotSignedIn"/>), the service being put down (<see cref="Closing"/>), the service's own sign-in step
-    /// (<paramref name="signIn"/>, its word), a start under way (<see cref="Busy"/>: the start lock held, or
-    /// <paramref name="starting"/> for a service that says so itself), then a recovery of its own under way
-    /// (<see cref="Reconnecting"/>). Null when it may run.
+    /// A restart under the start lock: the lock taken before anything is sealed and held until <paramref name="restart"/>
+    /// ends. Taken only at its connect instead, a start already holding it could finish first and put in a helper that
+    /// the restart then closed, under a send begun on it after the seal. <see cref="Busy"/>, with nothing run, while a
+    /// start holds it beyond <paramref name="patience"/>. A restart whose connect takes the lock its own way lets it go
+    /// early through the lease it is given.
     /// </summary>
-    public string? RefuseRestart(bool signedIn, string? signIn = null, bool? starting = null, bool recovering = false) =>
-        !signedIn ? NotSignedIn
-        : IsClosing ? Closing
-        : signIn is not null ? signIn
-        : (starting ?? Entered) ? Busy
-        : recovering ? Reconnecting
-        : null;
-
-    /// <summary>
-    /// A restart under the start lock: refused as <paramref name="refusal"/> answers, then the lock taken before anything
-    /// is sealed and held until <paramref name="restart"/> ends. Taken only at its connect instead, a start already
-    /// holding it could finish first and put in a helper that the restart then closed, under a send begun on it after
-    /// the seal. <see cref="Busy"/>, with nothing run, while a start holds it beyond <paramref name="patience"/>. A
-    /// restart whose connect takes the lock its own way lets it go early through the lease it is given.
-    /// </summary>
-    public async Task<string?> RestartHoldingAsync(Func<string?> refusal, Func<StartLease, Task<string?>> restart, TimeSpan patience = default)
+    public async Task<string?> RestartHoldingAsync(Func<StartLease, Task<string?>> restart, TimeSpan patience = default)
     {
-        if (refusal() is { } refused) return refused;
         if (!await startLock.WaitAsync(patience)) return Busy;
         var lease = new StartLease(this);
         try { return await restart(lease); }
@@ -363,15 +340,19 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         }
     }
 
-    /// <summary>The current helper stops taking calls (it stopped answering, the service refused it) while it is kept.
-    /// Only a ready helper goes down: a restart keeps its own state.</summary>
+    /// <summary>The current helper stops taking calls (it stopped answering, the service refused it) while it is kept,
+    /// which is a change of it (<see cref="Changed"/>). Only a ready helper goes down: a restart keeps its own
+    /// state.</summary>
     public void MarkDown()
     {
+        HelperConnection? down;
         lock (sync)
         {
             moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
+            down = current;
         }
+        if (down is not null) Changed?.Invoke(down);
     }
 
     /// <summary>As <see cref="MarkDown()"/>, only while <paramref name="expected"/> is the current helper, checked and
@@ -384,8 +365,9 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
             if (!ReferenceEquals(current, expected)) return false;
             moves++;
             if (state == HelperState.Ready) state = HelperState.Down;
-            return true;
         }
+        Changed?.Invoke(expected);
+        return true;
     }
 
     /// <summary>Lets the current helper go, for its owner to close: returns it, or null when there was none.</summary>
@@ -451,24 +433,20 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
     }
 
     /// <summary>
-    /// Seal-then-replace, a restart's middle. The current helper is closed off first
-    /// (<see cref="HelperState.Restarting"/>), then sealed. Unforced, only while no call someone else would see is
-    /// under way; forced with a mark, only while none has begun since the mark was read; forced alone, whatever is in
-    /// flight. When it may not be sealed everything goes back as it was, <paramref name="refused"/> hands back what the
-    /// caller took for the restart (in <paramref name="take"/>), and the answer is <see cref="Busy"/>. Otherwise <paramref name="replace"/> puts
-    /// another helper in place of the sealed one (or of none) and answers null once connected or a fixed code. When it
-    /// failed with the sealed helper still current, that helper is closed by <paramref name="closeSealed"/> rather than
-    /// left refusing every call; a service without one replaces it at its next connect. A caller that read or saved
-    /// something for one helper first (<paramref name="preparedFor"/>) gets <see cref="Busy"/>, with nothing sealed,
-    /// closed, taken or handed back, when another or none is current by then: a start came in meanwhile, or the helper
-    /// stopped. <paramref name="take"/> is asked under the slot's lock once the helper is the one prepared for, before
-    /// anything is sealed: what the restart spends is taken where no stop of that helper can come between, so a stop
-    /// either finds it not yet taken or finds the helper already being restarted. A code it answers ends the restart
-    /// with nothing changed.
+    /// Seal-then-replace, a restart's middle (HelperRecovery.RestartAsync runs it). <paramref name="ready"/> is asked
+    /// first, under the slot's lock, with the current helper: a code it answers ends the restart with nothing changed,
+    /// and what the restart spends is taken there, where no stop of that helper can come between, so a stop either finds
+    /// it not yet taken or finds the helper already being restarted. The current helper is then closed off
+    /// (<see cref="HelperState.Restarting"/>) and sealed. Unforced, only while no call someone else would see is under
+    /// way; forced with a mark, only while none has begun since the mark was read; forced alone, whatever is in flight.
+    /// When it may not be sealed everything goes back as it was, <paramref name="refused"/> hands back what
+    /// <paramref name="ready"/> took, and the answer is <see cref="Busy"/>. Otherwise the sealed helper stops taking calls
+    /// (<see cref="Changed"/>) and <paramref name="replace"/> puts another helper in place of it (or of none), answering
+    /// null once connected or a fixed code. When it failed with the sealed helper still current, that helper goes to
+    /// <paramref name="closeSealed"/>; without one it is kept, down, for the next connect to replace.
     /// </summary>
     public async Task<string?> ReplaceAsync(bool force, string? through, Func<HelperConnection?, Task<string?>> replace,
-        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null, HelperPreparedFor? preparedFor = null,
-        Func<string?>? take = null)
+        Func<HelperConnection, Task>? closeSealed = null, Action? refused = null, Func<HelperConnection?, string?>? ready = null)
     {
         HelperConnection? sealedHelper;
         HelperState was;
@@ -476,8 +454,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         lock (sync)
         {
             sealedHelper = current;
-            if (preparedFor is { } prepared && !ReferenceEquals(sealedHelper, prepared.Helper)) return Busy;
-            if (take?.Invoke() is { } spent) return spent;
+            if (ready?.Invoke(sealedHelper) is { } stop) return stop;
             was = state;
             state = HelperState.Restarting;
             movesBefore = ++moves;
@@ -492,6 +469,7 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
                     state = moves == movesBefore && ReferenceEquals(current, sealedHelper) ? was : HelperState.Down;
             return Busy;
         }
+        if (sealedHelper is not null) Changed?.Invoke(sealedHelper);
         string? code;
         try { code = await replace(sealedHelper); }
         finally
@@ -503,13 +481,16 @@ internal sealed class HelperSlot(string name, string executable, int protocol, F
         return code;
     }
 
-    string? IHelperRestartTarget.Refusal() => refusal();
+    /// <summary>Why Connection health's Restart may not run now (HelperRecovery.RestartRefusal), or null.</summary>
+    public string? RestartRefusal() => Recovery.RestartRefusal();
+    string? IHelperRestartTarget.Refusal() => RestartRefusal();
     /// <summary>Contact-visible calls on the current helper still waiting for their answer.</summary>
     public int MutationsInFlight => current?.OwnMutationsInFlight ?? 0;
     /// <summary>Which helper is current and how many contact-visible calls have begun on it
     /// (HelperConnection.OwnMutationMark).</summary>
     public string? Mark => current?.OwnMutationMark;
-    public Task<string?> RestartAsync(bool force, string? through = null) => restart(force, through);
+    /// <summary>Connection health's Restart (HelperRecovery.RestartAsync): somebody asked for it.</summary>
+    public Task<string?> RestartAsync(bool force, string? through = null) => Recovery.RestartAsync(HelperRecovery.ByUser, force, through);
 }
 
 /// <summary>How far a <see cref="HelperSlot.ConnectAsync{T}"/> got: its locked part ran, or it stood aside for another
@@ -540,10 +521,6 @@ internal sealed record HelperAttempt<T>(Func<HelperConnection, CancellationToken
 /// <summary>What a backend hears from its current helper: its events, with the helper they came from, only while it is
 /// current. Its end goes to the slot's recovery.</summary>
 internal readonly record struct HelperEvents(Action<HelperConnection, string, JsonElement>? Received = null, Action<HelperConnection, JsonElement>? Typing = null);
-
-/// <summary>The helper a restart's caller prepared for (its session saved from it, its successor's session read), or
-/// none when there was no helper.</summary>
-internal readonly record struct HelperPreparedFor(HelperConnection? Helper);
 
 /// <summary>Where a helper's process comes from: the executable beside the application, or a stand-in.</summary>
 internal interface IHelperLauncher

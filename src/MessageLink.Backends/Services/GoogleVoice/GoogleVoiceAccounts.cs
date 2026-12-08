@@ -900,6 +900,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     {
         // An account signed out or replaced is gone.
         public string? NeedsUser() => owner.Accounts.Contains(account) ? null : "gone";
+        public HelperRestartFacts RestartFacts() => GoogleVoiceAccounts.RestartFacts(account);
         public Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt) => owner.ResumeAsync(account, attempt);
 
         public void Heard(HelperRecoveryNote note)
@@ -958,7 +959,7 @@ internal sealed class GoogleVoiceAccount : IAsyncDisposable
     }
 
 
-    // For a restart somebody asked for, once its helper is sealed (GoogleVoiceAccounts.RestartAsync): the helper is let
+    // For a restart somebody asked for, once its helper is sealed (HelperRecovery.RestartAsync): the helper is let
     // go as one that stopped by itself would leave the account — detached, so its events and its end are ignored as a
     // replaced helper's are, and marked stopped, so the replacement is listed under this account from the start.
     internal async Task LetGoForRestartAsync(HelperConnection sealedHelper)

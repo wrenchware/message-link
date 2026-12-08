@@ -342,7 +342,7 @@ internal static class RestartCaseChecks
 
         clock.Advance(TimeSpan.FromSeconds(15));
         await Within(refreshing, "the early renewal");
-        Check(keeper.Recovering && rig.Google.RestartRefusal() is null, "the backend already refuses a restart during the early renewal");
+        Check(keeper.Recovering && rig.Google.Helper.RestartRefusal() is null, "the backend already refuses a restart during the early renewal");
         var during = await Within(server.RestartAsync("google-direct:", signingIn: false, force: false, settle: true));
         Check(during is { Outcome: "refused", Code: "signing_in" }, $"during the keeper's renewal: {during.Outcome}/{during.Code}");
         answer.SetResult(GoogleAccountRig.StandInBrowser.Renewed("saved"));

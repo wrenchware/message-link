@@ -160,7 +160,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         }, cancellationToken);
         if (connected.Entry == HelperEntry.Closing) return HelperResumed.Gone;
         if (connected.Entry == HelperEntry.StoodAside) return HelperResumed.StoodAside;
-        // A restart still holds the start lock here, and announces once it has let it go (RestartSavedAsync).
+        // A restart still holds the start lock here, and announces once it has let it go (HelperRecoveryNote.Restarted).
         if (recovery?.Run.Kind != HelperResumeKind.Restart) AnnounceConnected();
         return new HelperResumed.Connected(chats.Length.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
@@ -521,6 +521,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // The same resume serves the launch restore and a restart (HelperResumeKind), each in its own log words.
     private sealed class Recoverable(MessengerBackend backend) : IHelperRecoverable
     {
+        public HelperRestartFacts RestartFacts() => backend.RestartFacts();
+        public Task<string?> ProbeSessionAsync(HelperConnection? current) => backend.ProbeSessionAsync();
+
         public async Task<HelperResumed> ResumeAsync(HelperRecoveryAttempt attempt)
         {
             try
@@ -564,6 +567,16 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
                     break;
                 case HelperRecoveryNote.Failed { Run.Kind: HelperResumeKind.Restart } failed:
                     MessengerLog.Write($"helper restart failed: {failed.Code}");
+                    break;
+                // One that failed before the connect closed the old helper: that helper is closed rather than left
+                // refusing every call, as a lost connection.
+                case HelperRecoveryNote.LetGo:
+                    backend.realtime.Writer.TryWrite(new(RealtimeKind.Disconnected));
+                    break;
+                // The new helper must be asked for the open page again; announcing only Connected would leave the old
+                // rows.
+                case HelperRecoveryNote.Restarted { Code: null }:
+                    backend.AnnounceConnected();
                     break;
                 case { Kind: not HelperResumeKind.Recovery }:
                     break;

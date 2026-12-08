@@ -19,9 +19,11 @@ internal enum HelperRecoveryTries
 /// null for no limit. <c>GivenBackAfter</c> is how long a helper stays ready before its stop gives the budget back
 /// whole. <c>Pause</c> is the wait before each attempt, by the attempt's number, which is the budget's count for a
 /// bounded budget and the run's own count for an unbounded one. <c>RecoversUnready</c> says whether a helper that never
-/// became ready is recovered, <c>HoldsStopped</c> whether a stopped helper is held until something replaces it, and
-/// <c>OneAtATime</c> whether only one recovery runs at a time. These values protect the accounts and are never tuned.
-/// Each is what the service did before recovery moved onto the slot.
+/// became ready is recovered, <c>HoldsStopped</c> whether a stopped helper is held until something replaces it (and a
+/// restart that failed keeps the helper it sealed rather than closing it), and <c>OneAtATime</c> whether only one
+/// recovery runs at a time. A restart waits <c>RestartPatience</c> for the start lock, or takes none when null (its
+/// resume's start takes it), and takes an attempt from the budget when <c>RestartSpends</c>. These values protect the
+/// accounts and are never tuned. Each is what the service did before recovery moved onto the slot.
 /// </summary>
 internal sealed record HelperRecoveryPolicy(HelperRecoveryTries Tries, int? Attempts, TimeSpan? GivenBackAfter, Func<int, TimeSpan> Pause,
     bool RecoversUnready, bool HoldsStopped, bool OneAtATime)
@@ -29,22 +31,27 @@ internal sealed record HelperRecoveryPolicy(HelperRecoveryTries Tries, int? Atte
     private static readonly TimeSpan TwoMinutes = TimeSpan.FromMinutes(2);
     private static TimeSpan ThreeSecondSteps(int attempt) => TimeSpan.FromSeconds(3 * attempt);
 
+    public TimeSpan? RestartPatience { get; init; } = TimeSpan.Zero;
+    public bool RestartSpends { get; init; }
+
     /// <summary>Held until the next read connects again, paced as every failed connect is (GoogleReconnect.Pause, which
-    /// the connect applies).</summary>
+    /// the connect applies). A restart waits two seconds for the start lock: anything holding it longer is a connect,
+    /// and the restart stands aside for it.</summary>
     public static readonly HelperRecoveryPolicy GoogleMessages = new(HelperRecoveryTries.OnNextRead, null, null, GoogleReconnect.Pause,
-        RecoversUnready: true, HoldsStopped: true, OneAtATime: false);
+        RecoversUnready: true, HoldsStopped: true, OneAtATime: false) { RestartPatience = TimeSpan.FromSeconds(2) };
     /// <summary>One attempt per stop, three in all, given back by a stop after two minutes ready; a helper that died
     /// while connecting is recovered too, and spends from the same three.</summary>
     public static readonly HelperRecoveryPolicy Messenger = new(HelperRecoveryTries.OncePerStop, 3, TwoMinutes, ThreeSecondSteps,
         RecoversUnready: true, HoldsStopped: false, OneAtATime: false);
     /// <summary>Unbounded, paced as Google Messages' connects; one recovery per account at a time, shared with the browser
-    /// renewal and a restart somebody asked for.</summary>
+    /// renewal and a restart somebody asked for, whose start takes the start lock itself.</summary>
     public static readonly HelperRecoveryPolicy GoogleVoice = new(HelperRecoveryTries.UntilConnected, null, null, GoogleReconnect.Pause,
-        RecoversUnready: true, HoldsStopped: true, OneAtATime: true);
+        RecoversUnready: true, HoldsStopped: true, OneAtATime: true) { RestartPatience = null };
     /// <summary>Three attempts, given back by a stop after two minutes ready, and only for a helper that connected: one
-    /// that dies while starting belongs to whoever was starting it, which has its own attempts.</summary>
+    /// that dies while starting belongs to whoever was starting it, which has its own attempts. A restart is a sign-in
+    /// like any recovery, so it spends from the same three.</summary>
     public static readonly HelperRecoveryPolicy Instagram = new(HelperRecoveryTries.UntilConnected, 3, TwoMinutes, ThreeSecondSteps,
-        RecoversUnready: false, HoldsStopped: false, OneAtATime: false);
+        RecoversUnready: false, HoldsStopped: false, OneAtATime: false) { RestartSpends = true };
 }
 
 /// <summary>What a resume run is for. Every one resumes the saved session through the service's one resume
@@ -118,20 +125,17 @@ internal enum HelperRestoredEnd
 internal readonly record struct HelperRestored(HelperRestoredEnd End, HelperResumed.Failed? Last = null);
 
 /// <summary>
-/// One restart's own parts for <see cref="HelperRecovery.RestartAsync"/>: why it may not run now; whether it holds the
-/// start lock, and how long it waits for it; what it checks or saves under that lock before anything is sealed (a code
-/// there ends it with nothing changed); and what the seal hands on (HelperSlot.ReplaceAsync).
+/// What only the service knows of whether its helper may be restarted now. The slot asks them in the order every service
+/// shares (<see cref="HelperRecovery.RestartRefusal"/>): whether anything is saved to resume from, its sign-in step (a
+/// word), whether a start is under way when it says so itself rather than by the start lock, whether it is bringing the
+/// account back by itself, and anything else only it refuses a restart for (a word).
 /// </summary>
-internal sealed record HelperRestart(HelperRecoveryRun Run, bool Force, string? Through)
+internal readonly record struct HelperRestartFacts(bool Saved)
 {
-    public Func<string?> Refusal { get; init; } = () => null;
-    public bool HoldsStart { get; init; } = true;
-    public TimeSpan Patience { get; init; }
-    public Func<Task<string?>>? Prepare { get; init; }
-    public Func<HelperPreparedFor?>? PreparedFor { get; init; }
-    public Func<string?>? Take { get; init; }
-    public Action? Refused { get; init; }
-    public Func<HelperConnection, Task>? CloseSealed { get; init; }
+    public string? SignIn { get; init; }
+    public bool? Starting { get; init; }
+    public bool Recovering { get; init; }
+    public string? Refused { get; init; }
 }
 
 /// <summary>What one attempt's resume came to.</summary>
@@ -178,14 +182,31 @@ internal abstract record HelperRecoveryNote
     public sealed record Failed(HelperRecoveryRun Run, int Attempt, string Code) : OfRun(Run);
     public sealed record GaveUp(HelperRecoveryRun Run, int Attempts, string Code) : OfRun(Run);
     public sealed record Gone(HelperRecoveryRun Run, int Attempt) : OfRun(Run);
+    /// <summary>A restart's resume failed with the helper it sealed still current, and it was let go to be closed, as a
+    /// stop lets it go: only for a service that does not hold a stopped helper.</summary>
+    public sealed record LetGo(HelperRecoveryRun Run, HelperConnection Helper) : OfRun(Run);
+    /// <summary>A restart ended, having let go of the start lock and the account's recovery: <paramref name="Code"/> is
+    /// null once it reconnected. Heard only for a restart that got past its first refusal.</summary>
+    public sealed record Restarted(HelperRecoveryRun Run, string? Code) : OfRun(Run);
 }
 
-/// <summary>What a service gives its slot's resume runs: why only the user can bring the account back now, its one
-/// resume from the saved session, and what it says and does at each step (its log words, by the run's kind).</summary>
+/// <summary>What a service gives its slot's resume runs: why only the user can bring the account back now, why it refuses
+/// a restart, its read of the session a restart resumes from, its one resume from the saved session, and what it says and
+/// does at each step (its log words, by the run's kind).</summary>
 internal interface IHelperRecoverable
 {
     /// <summary>Why only the user can help now (a refusal, an account gone), or null when recovery may try.</summary>
     string? NeedsUser() => null;
+    /// <summary>What only the service knows of whether a restart may run now. Asked whenever the restart's refusal is,
+    /// including by the restart itself under its start lock.</summary>
+    HelperRestartFacts RestartFacts();
+    /// <summary>
+    /// A restart's last step before it seals anything, under its start lock: the service reads (and, where its helper
+    /// holds the newest copy, saves first) the session the restart resumes from, for <paramref name="current"/>, the
+    /// helper the restart is for, or none. A code ends the restart with nothing sealed or spent, and the running helper
+    /// left running. Never throws: a failure is answered.
+    /// </summary>
+    Task<string?> ProbeSessionAsync(HelperConnection? current) => Task.FromResult<string?>(null);
     /// <summary>One attempt, from the saved session, as launch connects, for every kind of run
     /// (<see cref="HelperRecoveryAttempt.Run"/>). Automatic: it stands aside for a helper the attempt says is
     /// <see cref="HelperRecoveryAttempt.Superseded"/>, and answers <see cref="HelperResumed.Gone"/> for a close somebody
@@ -282,9 +303,36 @@ internal sealed class HelperRecovery
         return true;
     }
 
+    /// <summary>
+    /// Why a restart may not run now, in the order every service shares: nothing saved to resume from
+    /// (<see cref="HelperSlot.NotSignedIn"/>), the service being put down (<see cref="HelperSlot.Closing"/>), the
+    /// service's own sign-in step, a start under way (<see cref="HelperSlot.Busy"/>: the start lock held, or the
+    /// service's own word for one), the service bringing the account back by itself
+    /// (<see cref="HelperSlot.Reconnecting"/>), anything else only the service refuses for, another replacement owning
+    /// the account's recovery (a policy of one at a time), then the budget spent, for a restart that spends it. Null when
+    /// it may run. <paramref name="self"/>: asked by the restart itself, holding the start lock and the account's
+    /// recovery, which are then no refusal; a helper that is not installed is, since the restart would close one that
+    /// runs and start none.
+    /// </summary>
+    public string? RestartRefusal(bool self = false)
+    {
+        if (service is not { } heard || policy is not { } rules) return "not_started";
+        var facts = heard.RestartFacts();
+        return !facts.Saved ? HelperSlot.NotSignedIn
+            : slot.IsClosing ? HelperSlot.Closing
+            : facts.SignIn is { } signIn ? signIn
+            : !self && (facts.Starting ?? slot.Entered) ? HelperSlot.Busy
+            : facts.Recovering ? HelperSlot.Reconnecting
+            : facts.Refused is { } refused ? refused
+            : !self && rules.OneAtATime && IsOwned ? HelperSlot.Reconnecting
+            : rules.RestartSpends && BudgetRefusal() is { } spent ? spent
+            : self && !slot.Installed ? HelperStartFailure.Missing
+            : null;
+    }
+
     /// <summary>Why a restart somebody asked for may not take an attempt now (<see cref="Spent"/>), taking nothing. A
     /// current helper ready past the policy's time counts the budget as given back, as its stop would.</summary>
-    public string? RestartRefusal()
+    public string? BudgetRefusal()
     {
         var earned = CurrentEarned();
         lock (budget) return policy?.Attempts is { } attempts && (earned ? 0 : used) >= attempts ? Spent : null;
@@ -368,36 +416,58 @@ internal sealed class HelperRecovery
     }
 
     /// <summary>
-    /// A restart as one run of one attempt with no pause: refused as <see cref="HelperRestart.Refusal"/> answers; for a
-    /// policy of <see cref="HelperRecoveryPolicy.OneAtATime"/>, refused while anything else owns the account's recovery and
-    /// owning it until the restart ends; under the start lock when it holds one (HelperSlot.RestartHoldingAsync); its
-    /// preparation; then the current helper sealed (HelperSlot.ReplaceAsync) and the service's resume run in its place.
-    /// Null once connected, otherwise the fixed code it ended with. What a failure hands on
-    /// (<see cref="HelperResumed.Failed.Then"/>) runs once the run has let the account go.
+    /// A restart as one run of one attempt with no pause, in this order. Refused as <see cref="RestartRefusal"/> answers;
+    /// for a policy of <see cref="HelperRecoveryPolicy.OneAtATime"/>, refused while anything else owns the account's
+    /// recovery and owning it until the restart ends; then under the start lock, waited for as long as the policy's
+    /// patience (HelperSlot.RestartHoldingAsync), unless the policy takes none. There the refusal is asked again, the
+    /// service probes the session it resumes from (<see cref="IHelperRecoverable.ProbeSessionAsync"/>) for the helper
+    /// current then (or <paramref name="of"/>, which must still be), and the refusal is asked once more. Under the
+    /// slot's lock, with that helper still the current one and the service refusing nothing of its own, an attempt is
+    /// taken from the budget for a policy that spends it; then the helper is sealed (HelperSlot.ReplaceAsync), and a seal refused under a send hands that attempt back.
+    /// The service's resume runs in its place. A resume that failed with the sealed helper still current lets it go to
+    /// be closed, unless the policy holds a stopped helper. What a failure hands on
+    /// (<see cref="HelperResumed.Failed.Then"/>) runs once the run has let the account go, and the service then hears
+    /// that the restart ended (<see cref="HelperRecoveryNote.Restarted"/>). Null once connected, otherwise the fixed
+    /// code it ended with.
     /// </summary>
-    public async Task<string?> RestartAsync(HelperRestart restart)
+    /// <param name="reason">What the run is named by: <see cref="ByUser"/>, or the service's own word.</param>
+    /// <param name="of">The helper a service's own restart is for: <see cref="HelperSlot.Superseded"/>, with nothing
+    /// changed, once another or none is current.</param>
+    public async Task<string?> RestartAsync(string reason, bool force, string? through = null, HelperConnection? of = null)
     {
         if (service is not { } heard || policy is not { } rules) return "not_started";
-        if (restart.Refusal() is { } refused) return refused;
+        if (RestartRefusal() is { } refused) return refused;
         if (rules.OneAtATime && !TryOwn()) return HelperSlot.Reconnecting;
+        var run = new HelperRecoveryRun(reason, HelperResumeKind.Restart) { Forced = force };
         Func<Task>? then = null;
         string? code;
         try
         {
-            code = restart.HoldsStart
-                ? await slot.RestartHoldingAsync(() => null, lease => ReplaceForRestartAsync(heard, restart, lease.Leave, next => then = next), restart.Patience)
-                : await ReplaceForRestartAsync(heard, restart, null, next => then = next);
+            code = rules.RestartPatience is { } patience
+                ? await slot.RestartHoldingAsync(lease => ReplaceForRestartAsync(heard, rules, run, through, of, lease.Leave, next => then = next), patience)
+                : await ReplaceForRestartAsync(heard, rules, run, through, of, null, next => then = next);
         }
         finally { if (rules.OneAtATime) Disown(); }
         if (then is { } handOn) await handOn();
+        heard.Heard(new HelperRecoveryNote.Restarted(run, code));
         return code;
     }
 
-    private async Task<string?> ReplaceForRestartAsync(IHelperRecoverable heard, HelperRestart restart, Action? leaveStart, Action<Func<Task>> handOn)
+    private async Task<string?> ReplaceForRestartAsync(IHelperRecoverable heard, HelperRecoveryPolicy rules, HelperRecoveryRun run, string? through,
+        HelperConnection? of, Action? leaveStart, Action<Func<Task>> handOn)
     {
-        if (restart.Prepare is { } prepare && await prepare() is { } stop) return stop;
-        var run = restart.Run;
-        return await slot.ReplaceAsync(restart.Force, restart.Through, async sealedHelper =>
+        if (RestartRefusal(self: true) is { } refused) return refused;
+        // The helper this restart is for: what the service probes is for it alone. A helper put in place or stopped since
+        // is not this restart's to seal, and comes first: what refuses the restart then (a recovery under way, the budget
+        // it took) is that change's.
+        var prepared = slot.Current;
+        string? Moved(HelperConnection? current) => ReferenceEquals(current, prepared) ? null : of is null ? HelperSlot.Busy : HelperSlot.Superseded;
+        if (of is not null && !ReferenceEquals(prepared, of)) return HelperSlot.Superseded;
+        if (await heard.ProbeSessionAsync(prepared) is { } unusable) return unusable;
+        // The probe can take a while (a save, a read): anything could have changed meanwhile.
+        if ((Moved(slot.Current) ?? RestartRefusal(self: true)) is { } later) return later;
+        HelperRecoveryTaken taken = default;
+        return await slot.ReplaceAsync(run.Forced, through, async sealedHelper =>
         {
             heard.Heard(new HelperRecoveryNote.Began(run));
             // Never superseded: a restart replaces whatever is in place, and nothing else starts while it holds the lock.
@@ -415,7 +485,20 @@ internal sealed class HelperRecovery
                     heard.Heard(new HelperRecoveryNote.Gone(run, 1));
                     return HelperSlot.Closing;
             }
-        }, restart.CloseSealed, restart.Refused, restart.PreparedFor?.Invoke(), restart.Take);
+        },
+        // Let go as a stop lets it go, rather than left refusing every call; a service that holds a stopped helper keeps
+        // it for its next connect to replace.
+        closeSealed: rules.HoldsStopped ? null : async sealedHelper =>
+        {
+            if (!slot.Release(sealedHelper)) return;
+            heard.Heard(new HelperRecoveryNote.LetGo(run, sealedHelper));
+            try { await sealedHelper.DisposeAsync(); } catch (Exception) { }
+        },
+        refused: () => { if (rules.RestartSpends) Refund(taken); },
+        // Taken where no stop of the helper can come between: a stop either finds the attempt not yet taken or the
+        // helper already being restarted. The service's own refusal is asked once more right there: one that lands
+        // after the last ask (an account check) would otherwise spend an attempt on a sign-in its resume then declines.
+        ready: current => Moved(current) ?? (rules.RestartSpends ? heard.RestartFacts().Refused ?? TakeForRestart(out taken) : null));
     }
 
     // The slot's: a helper became ready, measured from the first time it did.

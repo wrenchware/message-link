@@ -125,9 +125,9 @@ internal static class MessengerFixChecks
             sealedHelper = Silent();
             messenger.Adopt(sealedHelper);
             Check(messenger.Helper.MarkReady(sealedHelper));
-            var code = await Within(messenger.RestartAsync(force: false));
+            var code = await Within(messenger.Helper.RestartAsync(false));
             Check(code is not null && messenger.Helper.Current is null && messenger.Helper.State == HelperState.Down);
-            Check(HelperConnection.LiveCount == live && helpers.Started.Count == 0 && messenger.RestartRefusal() is null);
+            Check(HelperConnection.LiveCount == live && helpers.Started.Count == 0 && messenger.Helper.RestartRefusal() is null);
         }
         finally
         {

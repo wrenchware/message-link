@@ -5,7 +5,7 @@ go 1.27.4
 require (
 	github.com/coder/websocket v1.8.15
 	github.com/rs/zerolog v1.35.1
-	go.mau.fi/mautrix-meta v0.2611.1-0.20261206192035-351707456703
+	go.mau.fi/mautrix-meta v0.2611.1-0.20261208133313-8c7b1a015908
 	go.mau.fi/util v0.11.2-0.20261124193158-ca7820d78067
 )
 

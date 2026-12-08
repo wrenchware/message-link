@@ -1,7 +1,7 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261206192035-351707456703` (upstream `main` at 3517074,
-2026-12-06), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261208133313-8c7b1a015908` (upstream `main` at 8c7b1a0,
+2026-12-08), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
 directory so fresh clones build the same patched source.
@@ -41,6 +41,30 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-08, from 3517074 to 8c7b1a0: the local changes applied to upstream's tree without conflict, and `go.mod` is
+unchanged. Nineteen commits touch `pkg/messagix` or `pkg/instameow`, all taken; `e099b3d` and its revert `f010988`
+cancel out. What reaches the helpers:
+- Every change to what Instagram sees runs only with a native (Android app) session or in a sign-in neither helper
+  runs. The Instagram helper signs in with web cookies and never sets a native session (`readonly.go`), so its web
+  sockets send the same frames as before. That covers the Pando, push and native REST headers (`75c0ed8`, `4221af6`),
+  the DGW stream headers and parameters (`05dd182`), the vetted device nonces (`6ec8f12`), the web device cookies kept
+  across password sign-ins (`5dcfba2`), the native session saved after a fresh sign-in and its `rur` on uploads
+  (`67444f9`), the Bloks approval timers (`0c54a42`, `984476c`) and the Messenger Lite checkpoint (`917365e`).
+  `0722433` checks for a region hint at every connect, and `ensureRegionHint` asks only with an authorized native
+  session that has no saved hint. `75c0ed8` also rebuilds the Pando request of the group picture calls, which no helper
+  makes.
+- `8c7b1a0` tells a main stream Instagram closed with a parsing error apart from any other close
+  (`ErrMainStreamRejected`, which still wraps `ErrMainStreamClosed`). The resnapshot and sign-in request it adds are in
+  the bridge layer. The Instagram helper still reports the close as `connection_failed`.
+- `4145b90`, `6666d69` and `75ffe93` move `StringOrInt`, the ids in upload answers (`httpclient/mercury.go`), to
+  encoding/json v2's methods. Under Go 1.27, which builds the helpers, `encoding/json` calls them, and a quoted id and
+  a number decode as before. A null now reads as zero, which is what an upload answer without that id already gave. Upstream's module says go 1.26, so `go vet` on `pkg/messagix/types` itself reports
+  the `jsontext` names as newer than the file; the helpers' own vet passes.
+- `678c00f` stops `getClientPayload` from panicking after the encrypted device was logged out, which the Messenger
+  helper's encrypted connection could meet.
+- `a6e41c4` drops TLS settings that only `ignore_tls` builds applied, and `0941f0b` adds Facebook sticker queries no
+  helper calls.
 
 2026-12-06, from 39c2b27 to 3517074: upstream's diff applied without conflict, since it touches no local change, and
 `go.mod` is unchanged. Its one commit, `3517074`, keeps Messenger community chats selectively synced in the bridge
@@ -120,4 +144,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/35170745670342797ff91472b4aabcffbe8a2942
+Source: https://github.com/mautrix/meta/tree/8c7b1a0159081cee80b16e2dabdf6372c5ea6609

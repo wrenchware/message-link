@@ -60,6 +60,13 @@ type MetaClient struct {
 
 	editChannels *exsync.Map[string, chan *FBEditEvent]
 
+	stickerLock          sync.Mutex
+	stickerTray          []messagix.StickerPack
+	stickerTrayErr       error
+	stickerTrayFetchedAt time.Time
+	stickerPacks         *exsync.Map[string, cachedStickerPack]
+	stickerPackLock      exsync.KeyedMutex[string]
+
 	connectBackgroundEvt           chan connectBackgroundEvent
 	connectBackgroundWAOfflineSync *exsync.Event
 	connectBackgroundWAEventCount  atomic.Uint32
@@ -123,6 +130,7 @@ func (m *MetaConnector) LoadUserLogin(ctx context.Context, login *bridgev2.UserL
 		communitySync:       make(map[int64]communitySyncState),
 		requestedThreads:    exsync.NewSet[int64](),
 		requestedHybridKeys: exsync.NewSet[int64](),
+		stickerPacks:        exsync.NewMap[string, cachedStickerPack](),
 
 		connectBackgroundWAOfflineSync: exsync.NewEvent(),
 
@@ -332,10 +340,10 @@ func (m *MetaClient) connectWithRetry(retryCtx, ctx context.Context, attempts in
 			})
 			m.connectWithRetry(retryCtx, ctx, attempts+1)
 		} else if m.LoginMeta.Platform.IsMessengerLite() && errors.Is(err, httpclient.ErrPageInternalServerError) {
+			m.permanentErrored.Store(true)
 			m.UserLogin.BridgeState.Send(status.BridgeState{
-				StateEvent:         status.StateUnknownError,
-				Error:              MetaInboxLoadFailed,
-				BlockAutoReconnect: true,
+				StateEvent: status.StateBadCredentials,
+				Error:      MetaInboxLoadFailed,
 				Info: map[string]any{
 					"go_error": err.Error(),
 				},

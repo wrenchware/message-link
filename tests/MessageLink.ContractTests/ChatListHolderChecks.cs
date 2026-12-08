@@ -103,7 +103,9 @@ internal static class ChatListHolderChecks
         Console.WriteLine("PASS Every reader waits for the one read of the saved list");
     }
 
-    // Signed out while the saved list is read: the old account's list is not taken, and the next seed reads again.
+    // Signed out while the saved list is read: the old account's list is not taken. Nor is any saved list after it in
+    // this run: a save still writing as the sign-out deleted the file can put the old account's list back, and the next
+    // account's sign-in saves its session before its helper reads a list.
     private static async Task ForgottenDuringTheRead()
     {
         var reads = 0;
@@ -111,7 +113,7 @@ internal static class ChatListHolderChecks
         var holder = new ChatListHolder<Row>(async () =>
         {
             if (Interlocked.Increment(ref reads) == 1) { await release.Task; return Saved("old"); }
-            return Saved("next");
+            return Saved("left behind");
         }, _ => Task.CompletedTask, new());
         var seed = holder.SeedAsync();
         holder.Forget();
@@ -119,8 +121,14 @@ internal static class ChatListHolderChecks
         await Within(seed);
         Check(holder.Chats.Length == 0);
         await Within(holder.SeedAsync());
-        Check(reads == 2 && Ids(holder).SequenceEqual(["next"]));
-        Console.WriteLine("PASS A saved list read across a sign-out is not taken, and the next one is");
+        Check(reads == 1 && holder.Chats.Length == 0);
+        // The same after a sign-out that came once the saved list was taken.
+        var taken = new ChatListHolder<Row>(() => Task.FromResult<byte[]?>(Saved("old")), _ => Task.CompletedTask, new());
+        await Within(taken.SeedAsync());
+        taken.Forget();
+        await Within(taken.SeedAsync());
+        Check(taken.Chats.Length == 0);
+        Console.WriteLine("PASS After a sign-out no saved list stands in for the rest of the run");
     }
 
     // Saves run one at a time, each writing the list as it stands when its turn comes, as stored.

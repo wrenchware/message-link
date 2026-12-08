@@ -91,7 +91,7 @@ internal static class MessengerFixChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-list-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new Holding();
+            var protector = new TestKit.HoldingProtector(new TestKit.XorProtector());
             var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
             {
                 "hello" => new { protocol = 4 },
@@ -125,20 +125,6 @@ internal static class MessengerFixChecks
 
     private static string Row(string id, string title) =>
         $$"""[{"id":"{{id}}","title":"{{title}}","participants":[],"preview":"","at":"2026-01-01T00:00:00Z","unread":false,"group":false}]""";
-
-    // Seals as the test protector does, running Hold on what it has just unsealed before handing it back.
-    private sealed class Holding : MessageLink.Core.Services.IStateProtector
-    {
-        private readonly TestKit.XorProtector inner = new();
-        public Func<byte[], Task>? Hold { get; set; }
-        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
-        public async Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var plain = await inner.UnprotectAsync(value);
-            if (Hold is { } hold) await hold(plain);
-            return plain;
-        }
-    }
 
     // Typing is not available as soon as a helper is put in place, before its login: like Instagram's, it waits for
     // the connection. The helper is a stand-in that never answers.

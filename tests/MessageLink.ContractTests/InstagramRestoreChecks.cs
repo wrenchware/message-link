@@ -202,7 +202,7 @@ internal static class InstagramRestoreChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var protector = new Holding();
+            var protector = new TestKit.HoldingProtector(new Protector());
             var store = new InstagramSessionStore(directory, protector);
             await store.SaveSessionAsync(Envelope(Account));
             await store.SaveChatsAsync(Account, Encoding.UTF8.GetBytes(Row("thread-saved", "Saved row")));
@@ -254,20 +254,6 @@ internal static class InstagramRestoreChecks
         {
             var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
             aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
-    }
-
-    // The same, running Hold on what it has just unsealed before handing it back.
-    private sealed class Holding : IStateProtector
-    {
-        private readonly Protector inner = new();
-        public Func<byte[], Task>? Hold { get; set; }
-        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
-        public async Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var plain = await inner.UnprotectAsync(value);
-            if (Hold is { } hold) await hold(plain);
-            return plain;
         }
     }
 

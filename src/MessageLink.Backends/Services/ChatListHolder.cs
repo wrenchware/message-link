@@ -6,8 +6,8 @@ namespace MessageLink.App.Services;
 // A service's whole conversation list, for the services that read it whole from their helper (Instagram, Messenger):
 // the one place it is held, replaced, changed and saved. Until a helper's list arrives, the list saved last time stands
 // in for it, so the list stays steady through a launch instead of empty. A list a helper read always wins over the
-// saved one, whatever the order they arrive in: the saved one is taken only if no list was set since the holder was
-// made or last forgotten, judged in the same step that takes it.
+// saved one, whatever the order they arrive in: the saved one is taken only if no list was set and no account signed
+// out since the holder was made, judged in the same step that takes it.
 internal sealed class ChatListHolder<TChat>
 {
     private readonly Lock gate = new();
@@ -21,8 +21,8 @@ internal sealed class ChatListHolder<TChat>
     private TChat[] chats = [];
     // Bumped by every write and by Forget: a saved list read across a bump is older than what the holder has.
     private long version;
-    // Whether a list was set since the holder was made or forgotten. Once one was, the saved list never stands in.
-    private bool set;
+    // Whether the saved list may no longer stand in this run: a helper's list was set, or the account was signed out.
+    private bool seedOver;
     private Task? seed;
     private DateTimeOffset readAt;
 
@@ -46,7 +46,7 @@ internal sealed class ChatListHolder<TChat>
     // Something moved that the list held may not show yet: the next reader asks the helper again.
     public void MarkStale() { lock (gate) readAt = default; }
 
-    // Reads the saved list once, until the holder is forgotten, and takes it if nothing has set the list meanwhile.
+    // Reads the saved list once a run, and takes it if nothing has set the list or signed out meanwhile.
     // Every caller waits for that one read, so none sees the empty list while it is under way. A list that cannot be
     // read is not used.
     public async Task SeedAsync()
@@ -55,7 +55,7 @@ internal sealed class ChatListHolder<TChat>
         Task running;
         lock (gate)
         {
-            if (set && seed is null) return;
+            if (seedOver && seed is null) return;
             if (seed is null)
             {
                 mine = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -76,7 +76,7 @@ internal sealed class ChatListHolder<TChat>
         long before;
         lock (gate)
         {
-            if (set) return;
+            if (seedOver) return;
             before = version;
         }
         byte[]? stored;
@@ -108,7 +108,7 @@ internal sealed class ChatListHolder<TChat>
         lock (gate)
         {
             chats = list;
-            set = true;
+            seedOver = true;
             version++;
             readAt = DateTimeOffset.UtcNow;
         }
@@ -121,7 +121,7 @@ internal sealed class ChatListHolder<TChat>
         lock (gate)
         {
             chats = change(chats);
-            set = true;
+            seedOver = true;
             version++;
             return chats;
         }
@@ -141,15 +141,15 @@ internal sealed class ChatListHolder<TChat>
         finally { saves.Release(); }
     }
 
-    // Signed out: nothing is held, a saved list being read now is not taken, and the next account's saved list may
-    // stand in again.
+    // Signed out: nothing is held, and no saved list stands in for the rest of the run, a read under way now included.
+    // A save still writing as the sign-out deleted the saved list can put the old account's back, and the next sign-in
+    // saves its session before its helper has read a list, so a saved list read then could be the old account's.
     public void Forget()
     {
         lock (gate)
         {
             chats = [];
-            set = false;
-            seed = null;
+            seedOver = true;
             version++;
             readAt = default;
         }

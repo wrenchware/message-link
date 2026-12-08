@@ -17,6 +17,20 @@ internal static class TestKit
             value is not [0xEE, ..] ? throw new CryptographicException("Not sealed here.") : Task.FromResult(value[1..].Select(b => (byte)(b ^ 0x5A)).ToArray());
     }
 
+    // Seals as `inner` does, running Hold on what it has just unsealed before handing it back: a check's moment inside
+    // a read of something saved.
+    internal sealed class HoldingProtector(IStateProtector inner) : IStateProtector
+    {
+        public Func<byte[], Task>? Hold { get; set; }
+        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
+        public async Task<byte[]> UnprotectAsync(byte[] value)
+        {
+            var plain = await inner.UnprotectAsync(value);
+            if (Hold is { } hold) await hold(plain);
+            return plain;
+        }
+    }
+
     // A state.db stand-in that remembers every write.
     internal sealed class Rows : IPrivateStateStore
     {

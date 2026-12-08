@@ -45,18 +45,6 @@ public sealed partial class MainWindow
         File.WriteAllText(Path.Combine(Services.AppPaths.DataRoot, "preview-ready.txt"), $"conversations={conversations} filters={filters} labels=3 connection-warning=false\n");
     }
 
-    // Stock photos of faces for the Store screenshots' people (tools\StorePackage\Get-StorePictures.ps1), each set as the row's own
-    // chosen photo, the local store that never asks a service. A merged row is a conversation of its own, with its own chosen photo.
-    // The sample's loader sets them after merging and before anything is listed: a merged row's face set once the list is drawn, even
-    // seconds later, leaves its initials on one or two of the three merged rows, a different one each run.
-    private async Task SetStoreFacesAsync(IEnumerable<(string Name, string OverrideId, string ChatId)> faces)
-    {
-        if (SampleConversations.StorePictures is not { } folder || await Presentation.Services.ProfileEpochs.ReadAsync(accessTokens) is not { Profile: not null } at) return;
-        foreach (var (name, overrideId, chatId) in faces)
-            if (Path.Combine(folder, name + ".jpg") is var face && File.Exists(face))
-                await App.Ports.Avatars.SetAsync(at, overrideId, chatId, face);
-    }
-
     private async Task RunShellNavigationProbeAsync()
     {
         var report = new StringBuilder();

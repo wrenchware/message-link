@@ -2,8 +2,8 @@
 # its own single-instance identity and no Windows notifications. It can run beside the installed Message Link app without
 # touching that app's sessions, caches, archive or logs. Build first: dotnet build MessageLink.slnx -p:Platform=x64
 # -Colours (with -Preview) also opens the Debug text-colour picker beside it. -StoreShots (with -Preview) fills it with invented,
-# ordinary-looking people and conversations for the Microsoft Store screenshots (ShellNavigationProbe.StoreShots), with stock photos
-# of faces and photos in the conversations, downloaded to artifacts\store-pictures the first time (tools\StorePackage\Get-StorePictures.ps1).
+# ordinary-looking people and conversations for the Microsoft Store screenshots (ShellNavigationProbe.StoreShots), with the voice clips
+# the app doesn't carry, recorded to artifacts\store-clips the first time (tools\StorePackage\Get-StoreClips.ps1).
 # -ServerState (with -Preview) draws this copy as a client of a sample server that it can (connected) or can't (lost) reach, for Settings' server screen.
 # -Setup (with -Preview) opens the setup pages a new install sees after its first sign-in, a moment after the window shows.
 # With MESSAGELINK_SETUP_SHOTS naming a folder, it also saves each step there as a PNG, dark then light, drawn by the app itself.
@@ -46,9 +46,9 @@ $env:MESSAGELINK_PREVIEW_SERVER = $ServerState
 # -Theme (with -Preview) starts the preview in that theme: it needs an empty data folder and cannot restart into a new one.
 $env:MESSAGELINK_PREVIEW_THEME = $Theme
 if ($Preview -and $StoreShots) {
-    $pictures = Join-Path $root 'artifacts\store-pictures'
-    if (-not (Test-Path -LiteralPath (Join-Path $pictures 'audio-courtney.wav'))) { & (Join-Path $PSScriptRoot 'StorePackage\Get-StorePictures.ps1') -Out $pictures }
-    $env:MESSAGELINK_STORE_PICTURES = $pictures
+    $clips = Join-Path $root 'artifacts\store-clips'
+    if (-not (Test-Path -LiteralPath (Join-Path $clips 'audio-courtney.wav'))) { & (Join-Path $PSScriptRoot 'StorePackage\Get-StoreClips.ps1') -Out $clips }
+    $env:MESSAGELINK_STORE_CLIPS = $clips
 }
 if (-not $Preview -and $Protocol -ne 'remote') {
     $server = Join-Path $root 'src\MessageLink.Server.Windows\bin\Debug\net10.0-windows10.0.22621.0\win-x64\MessageLinkServer.exe'

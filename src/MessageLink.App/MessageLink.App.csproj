@@ -73,6 +73,11 @@
     <Content Include="Assets\EmptyConversation.png" CopyToOutputDirectory="PreserveNewest"/>
     <!-- The setup pages' made-up sender: the sample's "Becca" face (android\app\src\main\resources\sample-faces, Unsplash License), 144 px. -->
     <Content Include="Assets\SetupSamplePhoto.jpg" CopyToOutputDirectory="PreserveNewest"/>
+    <!-- The sample's pictures (SampleConversations.Pictures): its people's faces, kept once with the phone's, and the photos sent in its
+         conversations (1024 x 768). All are from Unsplash under the Unsplash License (https://unsplash.com/license): free for commercial use,
+         no permission or credit needed, and not to be sold as they are. The people pictured are real, so they carry invented names. -->
+    <Content Include="..\..\android\app\src\main\resources\sample-faces\*.jpg" Link="Assets\SampleFaces\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Assets\SamplePhotos\*.jpg" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\ServiceMessenger.png;Assets\ServiceGoogleMessages.png;Assets\ServiceGoogleVoice.png;Assets\ServiceInstagram.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\AvatarBadge*.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\AvatarHermes.png" CopyToOutputDirectory="PreserveNewest"/>

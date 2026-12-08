@@ -20,15 +20,15 @@ internal static partial class SampleConversations
     // screenshots (tools\Run-DevBuild.ps1 -Preview -StoreShots). Same rows, flags and ids as the plain preview, so its checks hold; the
     // composer reads as ready, as it would with a real account, though nothing can be sent.
     public static bool StoreShots { get; } = Arguments.Contains("--store-shots");
-    // The Store screenshots' pictures: faces named after the people, and the photos in their conversations
-    // (tools\StorePackage\Get-StorePictures.ps1, which tools\Run-DevBuild.ps1 -StoreShots runs and points this at).
-    public static string? StorePictures { get; } = StoreShots &&
-        Environment.GetEnvironmentVariable("MESSAGELINK_STORE_PICTURES") is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
+    // The Store screenshots' recordings, Dad's voicemail and Courtney's voice message, which the app doesn't carry
+    // (tools\StorePackage\Get-StoreClips.ps1, which tools\Run-DevBuild.ps1 -StoreShots runs and points this at).
+    public static string? StoreClips { get; } = StoreShots &&
+        Environment.GetEnvironmentVariable("MESSAGELINK_STORE_CLIPS") is { Length: > 0 } folder && Directory.Exists(folder) ? folder : null;
     public static bool DevelopmentPreview { get; } = StoreShots || Arguments.Contains("--shell-preview");
     public static bool Probe { get; } = Arguments.Contains("--shell-navigation-probe");
 #else
     public static bool StoreShots => false;
-    public static string? StorePictures => null;
+    public static string? StoreClips => null;
     public static bool DevelopmentPreview => false;
     public static bool Probe => false;
 #endif
@@ -267,8 +267,7 @@ internal static partial class SampleConversations
             var phone = chat.Network is "Google Messages" or "Google Voice" ? $"+1202555{100 + person:D4}" : null;
             IReadOnlyList<ChatParticipant> members = group
                 // A member's face is a provider's picture as far as the group's picture is concerned (ReadImageAsync).
-                ? [.. chat.Members.Select((member, index) => new ChatParticipant("store-member-" + i + "-" + index, member,
-                    StorePictures is null ? null : StoreFace + member))]
+                ? [.. chat.Members.Select((member, index) => new ChatParticipant("store-member-" + i + "-" + index, member, StoreFace + member))]
                 : [new("store-person-" + i, chat.Name, Phone: phone)];
             return new ChatSummary(id, "sample-account:" + Array.IndexOf(Networks, chat.Network), chat.Name, chat.Network,
                 group ? "group" : "single", DateTimeOffset.UtcNow.AddMinutes(-chat.MinutesAgo), chat.Unread, false, false, chat.Archived,
@@ -284,18 +283,17 @@ internal static partial class SampleConversations
             if (Storefront)
             {
                 var row = StorePeople[int.Parse(chatId[(chatId.LastIndexOf(':') + 1)..])];
-                // A photo with no words is left out where there are no pictures to show (the welcome's sample).
-                var lines = row.Lines.Where(line => line.Text.Length > 0 || StorePictures is not null).ToArray();
+                // A voice message with no words is left out where there is no recording to play (the welcome's sample).
+                var lines = row.Lines.Where(line => line.Text.Length > 0 || line.Photo is not null || StoreClips is not null).ToArray();
                 string Sender(Line line) => "sample-person-" + (line.From ?? (row.Members.Length > 0 ? row.Members[0] : row.Name));
                 return [.. lines.Select((line, i) => new ChatMessage(
                     chatId + ":message:" + i, chatId, line.Mine ? "sample-self" : Sender(line),
                     line.Mine ? "You" : line.From ?? row.Name, DateTimeOffset.UtcNow.AddMinutes(-row.MinutesAgo - (lines.Length - 1 - i) * 3), i.ToString(),
                     line.Text, "text", line.Mine, false, false, null, null,
-                    StorePictures is null ? []
-                    : line.Photo is { } photo ? [new MessageAttachment("Photo", "img", "image/jpeg", null, false, false, false, StorePhoto + photo, Width: 1200, Height: 900)]
+                    line.Photo is { } photo ? [new MessageAttachment("Photo", "img", "image/jpeg", null, false, false, false, StorePhoto + photo, Width: 1024, Height: 768)]
                     // A voice message or a voicemail's recording, as the services hand them over: only Google Voice marks a
                     // voicemail as a voice note, which waits for Play; a Messenger voice message is plain audio named as one.
-                    : line.Audio is { } audio ? [new MessageAttachment(line.Call is null ? "Voice message" : $"Voicemail from {row.Name}.wav", "audio", "audio/wav", null,
+                    : line.Audio is { } audio && StoreClips is not null ? [new MessageAttachment(line.Call is null ? "Voice message" : $"Voicemail from {row.Name}.wav", "audio", "audio/wav", null,
                         line.Call is not null, false, false, StoreAudio + audio, DurationSeconds: line.Seconds)] : [],
                     // A reaction on one of mine is theirs; on one of theirs, mine.
                     line.Reaction is { } reaction ? [new MessageReaction(reaction, line.Mine ? Sender(line) : Presentation.Services.ReactionPrediction.LocalSelf)] : [],
@@ -318,7 +316,7 @@ internal static partial class SampleConversations
             }, new("sent", 1, true, null, new Dictionary<string, bool?>())))];
         }
 
-        // Photo and Audio name a picture or a recording in StorePictures (Seconds long); Reaction is the other side's on this line;
+        // Photo names a picture in Assets\SamplePhotos, and Audio a recording in StoreClips (Seconds long); Reaction is the other side's on this line;
         // Call makes it a Voice call record ("voicemail").
         private sealed record Line(string Text, bool Mine = false, string? From = null, string? Photo = null, string? Reaction = null,
             string? Audio = null, int Seconds = 0, string? Call = null);
@@ -367,18 +365,21 @@ internal static partial class SampleConversations
         // The merged people, by their rows above; the first is opened first. Dad's takes in his voicemail (row 20).
         public static readonly (string Title, int[] Rows)[] StoreMerges = [("Becca", [0, 16, 17]), ("Kyle Brennan", [3, 18]), ("Dad", [6, 19, 20])];
 
-        // The Store screenshots' pictures (tools\StorePackage\Get-StorePictures.ps1): "photo-<name>.jpg" for a photo in a conversation,
-        // and "member-<name>.jpg" for a group member's face, which the app asks for as a provider's avatar (its source).
+        // The sample's pictures, which the app carries (MessageLink.App.csproj): a photo in a conversation, and a group member's face,
+        // which the app asks for as a provider's avatar (its source). The Store screenshots' recordings are StoreClips' "audio-<name>.wav".
         private const string StorePhoto = "store-photo:", StoreFace = "store-face:", StoreAudio = "store-audio:";
         public async Task<byte[]> ReadImageAsync(MessageAttachment attachment, CancellationToken cancellationToken = default, bool inline = false) =>
-            StorePictures is not { } folder ? throw new InvalidOperationException("No sample picture.")
-            : attachment.Id is { } id && id.StartsWith(StorePhoto, StringComparison.Ordinal)
-                ? await File.ReadAllBytesAsync(Path.Combine(folder, "photo-" + id[StorePhoto.Length..] + ".jpg"), cancellationToken)
-            : attachment.Id is { } clip && clip.StartsWith(StoreAudio, StringComparison.Ordinal)
+            attachment.Id is { } id && id.StartsWith(StorePhoto, StringComparison.Ordinal)
+                ? await File.ReadAllBytesAsync(Path.Combine(AppContext.BaseDirectory, "Assets", "SamplePhotos", id[StorePhoto.Length..] + ".jpg"), cancellationToken)
+            : attachment.Id is { } clip && clip.StartsWith(StoreAudio, StringComparison.Ordinal) && StoreClips is { } folder
                 ? await File.ReadAllBytesAsync(Path.Combine(folder, "audio-" + clip[StoreAudio.Length..] + ".wav"), cancellationToken)
-            : attachment.SourceUrl is { } source && source.StartsWith(StoreFace, StringComparison.Ordinal)
-                ? await File.ReadAllBytesAsync(Path.Combine(folder, "member-" + source[StoreFace.Length..] + ".jpg"), cancellationToken)
+            : attachment.SourceUrl is { } source && source.StartsWith(StoreFace, StringComparison.Ordinal) && Face(source[StoreFace.Length..]) is { } face
+                ? await File.ReadAllBytesAsync(face, cancellationToken)
             : throw new InvalidOperationException("No sample picture.");
+        // A person's face is the file named after their first name. Greg Ostrowski, Mike Dunbar and Amanda Pickett have none and show
+        // initials, as many contacts do; businesses keep the app's own.
+        public static string? Face(string name) =>
+            Path.Combine(AppContext.BaseDirectory, "Assets", "SampleFaces", name.Split(' ')[0].ToLowerInvariant() + ".jpg") is var path && File.Exists(path) ? path : null;
         public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-shell-navigation");
         // The composer says why it cannot send: the welcome's sample in plain words, the development preview and the probe in their own.
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) =>

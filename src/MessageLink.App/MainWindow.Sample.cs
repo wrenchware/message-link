@@ -71,12 +71,10 @@ public sealed partial class MainWindow
                 if (!Merges.MemberIds().Contains(rows[members[0]].Id)) await Merges.MergeAsync(title, [.. members.Select(index => rows[index])]);
                 plainMerged = true;
             }
-#if DEBUG
-        if (SampleConversations.StorePictures is not null)
-            await SetStoreFacesAsync([
+        if (SampleConversations.Storefront)
+            await SetSampleFacesAsync([
                 .. rows.Where(row => row.Type != "group").Select(row => (row.Title, Presentation.Services.AvatarOverrideIdentity.ForChat(row), row.Id)),
                 .. SampleConversations.Fixture.StoreMerges.Select(merge => (merge.Title, "chat:" + Merges.DisplayId(rows[merge.Rows[0]].Id), Merges.DisplayId(rows[merge.Rows[0]].Id)))]);
-#endif
         await Chats.RefreshChosenAsync();
         // The ordinary-looking people get labels that suit them (SampleConversations.Storefront).
         foreach (var (name, color, ids) in SampleConversations.Storefront ? new[]
@@ -99,6 +97,18 @@ public sealed partial class MainWindow
         }
         if (plainMerged) Chats.Inbox.Publish();
         return "synthetic:0";
+    }
+
+    // The sample people's faces (SampleConversations.Fixture.Face), each set as the row's own chosen photo, the local store that never asks a
+    // service. A merged row is a conversation of its own, with its own chosen photo. Set after merging and before anything is listed: a
+    // merged row's face set once the list is drawn, even seconds later, leaves its initials on one or two of the three merged rows, a
+    // different one each run.
+    private async Task SetSampleFacesAsync(IEnumerable<(string Name, string OverrideId, string ChatId)> faces)
+    {
+        if (await Presentation.Services.ProfileEpochs.ReadAsync(accessTokens) is not { Profile: not null } at) return;
+        foreach (var (name, overrideId, chatId) in faces)
+            if (SampleConversations.Fixture.Face(name) is { } face)
+                await App.Ports.Avatars.SetAsync(at, overrideId, chatId, face);
     }
 
     // Settings' sign-ins, server and restore in the sample: an account signed in there would be a real one, kept in a

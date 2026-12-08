@@ -244,8 +244,8 @@ internal sealed class SampleMessaging(SampleConversations.Fixture fixture) : ICh
 }
 
 /// <summary>
-/// The sample's pictures and files: a photo drafted in a composer (as any client's media port answers first), else the Store screenshots' pictures
-/// (SampleConversations.StorePictures), else nothing. Attachments are refused like any other send; nothing is warmed and no card is asked for.
+/// The sample's pictures and files: a photo drafted in a composer (as any client's media port answers first), else the sample's own pictures
+/// and recordings (SampleConversations.Fixture.ReadImageAsync), else nothing. Attachments are refused like any other send; nothing is warmed and no card is asked for.
 /// </summary>
 internal sealed class SampleMedia(SampleConversations.Fixture fixture) : IMediaReader, IAttachmentBackend, IMediaPreparer, IIncomingCards, ICaughtUpFeed
 {

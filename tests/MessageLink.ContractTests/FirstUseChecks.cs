@@ -516,6 +516,12 @@ internal static class FirstUseChecks
         Check(fixture.Contains("public static bool Storefront => StoreShots || SampleMode.Active;", StringComparison.Ordinal) &&
             fixture.Contains("Storefront ? [.. StorePeople.Select(StoreRow)]", StringComparison.Ordinal) && fixture.Contains(".. StoreShots ? HermesRows : Storefront ? Array.Empty<ChatSummary>() : [.. CallRows, .. HermesRows]]", StringComparison.Ordinal) &&
             fixture.Contains("StoreMerges = [(\"Becca\", [0, 16, 17]), (\"Kyle Brennan\", [3, 18]), (\"Dad\", [6, 19, 20])];", StringComparison.Ordinal));
+        // Every photo the sample's people send is one the app carries (MessageLink.App.csproj), and so is each group member's face.
+        var photos = System.Text.RegularExpressions.Regex.Matches(fixture, "Photo: \"([a-z]+)\"").Select(match => match.Groups[1].Value).ToArray();
+        var members = System.Text.RegularExpressions.Regex.Matches(fixture, "\\[\"([A-Z][a-z]+)\", \"([A-Z][a-z]+)\", \"([A-Z][a-z]+)\"\\]")
+            .SelectMany(match => match.Groups.Values.Skip(1).Select(group => group.Value.ToLowerInvariant())).ToArray();
+        Check(photos.Length == 6 && photos.All(photo => File.Exists(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Assets", "SamplePhotos", photo + ".jpg"))) &&
+            members.Length == 9 && members.All(member => File.Exists(Path.Combine(RepositoryRoot(), "android", "app", "src", "main", "resources", "sample-faces", member + ".jpg"))));
         var loader = Source("src/MessageLink.App/MainWindow.Sample.cs");
         Check(loader.Contains("foreach (var (name, color, ids) in SampleConversations.Storefront ?", StringComparison.Ordinal) &&
             loader.Contains("foreach (var (title, members) in SampleConversations.Fixture.StoreMerges)", StringComparison.Ordinal) &&

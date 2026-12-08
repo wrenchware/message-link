@@ -59,8 +59,8 @@ class ConversationPreferencesTest {
                 ) + merge.getValue("fields").jsonObject)))
                 val view = SharedView(rows, profile)
                 val row = view.merges.single()
-                val listed = chats.filterIndexed { i, _ -> members[i]["listed"]?.jsonPrimitive?.boolean != false }
-                ConversationPreferences.ofMerge(row, listed, view, now)
+                val listed = chats.filterIndexed { i, _ -> members[i]["listed"]?.jsonPrimitive?.boolean != false }.associateBy { it.id }
+                MergedConversation.of(row, listed).preferences(view, now)
             } ?: ConversationPreferences.of(chatOf(case.getValue("chat").jsonObject), SharedView(rows, profile), now)
             val expect = case.getValue("expect").jsonObject
             fun flag(name: String) = expect.getValue(name).jsonPrimitive.boolean

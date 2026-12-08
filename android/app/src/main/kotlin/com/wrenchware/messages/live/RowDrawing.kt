@@ -91,13 +91,13 @@ internal class RowDrawing {
         val view = snapshot.view
         private val summaries = snapshot.summaries
         val effects = Effects()
-        val merges = view.merges.map { it.copy(members = MergeEdits.displayMembers(it, summaries)) }
-        val merged = merges.flatMap { m -> m.members.map { it.id } }.toSet()
+        val merges = MergedConversation.all(view, summaries)
+        val merged = merges.flatMap { it.ids }.toSet()
         private val labelsById = view.labels.labels.associateBy { it.id }
         private val order = view.pinnedOrder
 
         /** The id the list shows a provider conversation (or a merge) under. */
-        fun listIdOf(id: String) = if (id in merged) merges.first { m -> m.members.any { it.id == id } }.id else id
+        fun listIdOf(id: String) = if (id in merged) merges.first { id in it.ids }.id else id
 
         /** Every row: the merges, then each conversation in no merge. */
         fun all(): List<Chat> = merges.mapNotNull(::merge) + summaries.values.filter { it.id !in merged }.mapNotNull(::chat)
@@ -115,8 +115,9 @@ internal class RowDrawing {
             blocked = snapshot.blocked[chat.id] ?: if (chat.isReadOnly || MergeEdits.isCall(chat)) LiveInbox.CANNOT_REPLY else null,
             customName = view.name(AvatarRows.idOf(chat)) != null)
 
-        private fun merge(merge: MergeRow): Chat? {
-            val members = merge.members.map { NameRows.named(it, view) }
+        private fun merge(merged: MergedConversation): Chat? {
+            val merge = merged.merge
+            val members = merged.members.map { NameRows.named(it, view) }
             val ids = members.map { it.id }
             val copy = parts.copy(members, merge = true)
             val messages = messages(ids, members, copy)
@@ -130,8 +131,8 @@ internal class RowDrawing {
             val typers = parts.typers(members, snapshot.now)
             val photoId = AvatarRows.conversationId(merge.id)
             val photo = view.avatar(photoId) as? AvatarRows.Choice.Photo
-            val shown = ConversationPreferences.ofMerge(merge, members.filter { it.id in summaries }, view, snapshot.now)
-            val row = MergedRow.of(members.map { MergedRow.Member(it, parts.shown(it, view), it.id in summaries) }, merge.markedUnread, shown.markedUnread)
+            val shown = merged.preferences(view, snapshot.now)
+            val row = merged.row(view, snapshot.now) { parts.shown(it, view) }
             return Chat(
                 id = merge.id,
                 title = merge.title,

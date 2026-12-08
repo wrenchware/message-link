@@ -34,16 +34,13 @@ class OfflineInbox(private val head: Remembered) {
     fun photo(id: String): ByteArray? = (view.avatar(id) as? AvatarRows.Choice.Photo)?.let { view.avatarBytes(it.key) }
 
     /** Which conversations each merge holds (ConversationNotifications), as the list holds its members. */
-    val merges: Merges by lazy { runCatching { Merges.of(view, byId) }.getOrDefault(Merges.none) }
+    val merges: Merges by lazy { runCatching { Merges.of(merged) }.getOrDefault(Merges.none) }
 
-    /** The merge holding [chatId]; null when it is in none. */
-    fun mergeOf(chatId: String): MergeRow? = view.merges.firstOrNull { merge -> merge.members.any { it.id == chatId } }
+    /** The merges over the rows the head keeps (MergedConversation): a member it does not keep may still be on the list the phone draws. */
+    val merged: List<MergedConversation> by lazy { MergedConversation.all(view, byId, MergedConversation.Rows.Newest) }
 
-    /** [merge]'s members as the list holds them: each its kept row where there is one. */
-    fun membersOf(merge: MergeRow): List<ChatSummary> = MergeEdits.displayMembers(merge, byId)
-
-    /** The merges as the shared row names them, each with its explicit members only (membersOf adds the Voice conversations the list folds in). */
-    val mergeRows: List<MergeRow> get() = view.merges
+    /** The merge naming [chatId] among its members; null when it is in none. */
+    fun mergeOf(chatId: String): MergedConversation? = merged.firstOrNull { merge -> merge.merge.members.any { it.id == chatId } }
 
     /** Unread as the list shows a conversation (ListState.unread), with [readHere]'s marks the caller holds in memory. */
     fun unread(chat: ChatSummary, readHere: Map<String, Instant> = emptyMap()): Int = ListState.unread(chat, view, readHere)
@@ -54,18 +51,12 @@ class OfflineInbox(private val head: Remembered) {
     /** Marked unread on a device (ConversationPreferences). */
     fun markedUnread(chat: ChatSummary): Boolean = ConversationPreferences.markedUnread(chat, view)
 
-    /**
-     * Whether [merge] shows as marked unread: its own mark, or a member's from before the merge (ConversationPreferences.ofMerge). Every member counts,
-     * not only those in the head: the head keeps only the newest rows, and a member older than them is still on the list the phone draws.
-     */
-    fun markedUnread(merge: MergeRow): Boolean = ConversationPreferences.ofMerge(merge, membersOf(merge), view, Instant.now()).markedUnread
+    /** Whether [merge] shows as marked unread (MergedConversation.preferences). */
+    fun markedUnread(merge: MergedConversation): Boolean = merge.preferences(view, Instant.now()).markedUnread
 
-    /**
-     * [merge]'s row over [members] (MergedRow), each read with [readHere]'s marks; a member the head does not keep is its saved copy, read
-     * (MergeEdits.displayMembers), and says nothing of how far the merge is read.
-     */
-    fun mergedRow(merge: MergeRow, members: List<ChatSummary>, readHere: Map<String, Instant> = emptyMap()): MergedRow =
-        MergedRow.of(members.map { MergedRow.Member(it, ListState.shown(it, view, readHere), it.id in byId) }, merge.markedUnread, markedUnread(merge))
+    /** [merge]'s row (MergedConversation.row), each member read with [readHere]'s marks. */
+    fun mergedRow(merge: MergedConversation, readHere: Map<String, Instant> = emptyMap()): MergedRow =
+        merge.row(view, Instant.now()) { ListState.shown(it, view, readHere) }
 
     /** Archived as the list shows a conversation (ConversationPreferences). */
     fun archived(chat: ChatSummary): Boolean = ConversationPreferences.archived(chat, view)

@@ -91,8 +91,7 @@ class Merges internal constructor(private val members: Map<String, List<String>>
 
     companion object {
         val none = Merges(emptyMap())
-        fun of(view: com.wrenchware.messages.live.SharedView, chats: Map<String, ChatSummary>) =
-            Merges(view.merges.associate { merge -> merge.id to com.wrenchware.messages.live.MergeEdits.displayMembers(merge, chats).map { it.id } })
+        fun of(merges: List<com.wrenchware.messages.live.MergedConversation>) = Merges(merges.associate { it.id to it.ids })
     }
 }
 

@@ -385,7 +385,7 @@ class LiveInbox(
             override suspend fun lookUp(chatId: String, ids: List<String>): Boolean {
                 val found = ids.mapNotNull { id -> if (threadCopy.messagesOf(chatId)?.any { it.id == id || it.pendingId == id } == true) null else resolve(chatId, id, "send") }
                 if (found.isEmpty() && ids.size == 1) return false
-                found.forEach { message -> threadCopy.edit(chatId) { Pages.with(it, message, order) } }
+                found.forEach { message -> threadCopy.edit(chatId) { Pages.with(it, message, WholeHistory.order) } }
                 refreshChat(chatId)
                 this@LiveInbox.publish(listOf(chatId), "send")
                 return true
@@ -1182,10 +1182,10 @@ class LiveInbox(
     }
 
     /** The provider conversations behind what the list shows as [id]: a merge's members, or the one conversation. */
-    private fun membersOf(id: String): List<String> {
-        val merge = shared().merges.firstOrNull { it.id == id }
-        return merge?.let { MergeEdits.displayMembers(it, summaries).map { member -> member.id } } ?: listOf(id)
-    }
+    private fun membersOf(id: String): List<String> = merged(id)?.ids ?: listOf(id)
+
+    /** The merge the list shows as [id], over the rows the phone holds; null when [id] is no merge. */
+    private fun merged(id: String): MergedConversation? = shared().merges.firstOrNull { it.id == id }?.let { MergedConversation.of(it, summaries) }
 
     // As MergedChatReader on the PC: a Voice call/voicemail preview is its complete single-message history, including the
     // media reference. Folding hundreds of records must not open hundreds of history requests (or download their audio).
@@ -1472,14 +1472,13 @@ class LiveInbox(
         // Only this conversation's row is drawn again, and only for what changed: the whole list two or three times a read, and once per conversation
         // in Mark all read, would be most of a read's cost.
         val cleared = clearOnRead(id, view)
-        val listed = membersOf(id).mapNotNull { summaries[it] }
-        val members = (if (isMerge(id)) MergeEdits.toMarkRead(listed) else listed).mapNotNull { chat ->
-            val service = serviceOf(chat.id) ?: return@mapNotNull null
-            // Asked for by name, the list's own newest line counts: one not read since the last connection is read up to it (ReadState.begin).
-            val listLine = listOfNotNull(chat.preview).filter { explicit && !StandIns.isStandIn(it.id) }
-            val newest = (callPreview(chat.id)?.let { listOf(it) } ?: threadCopy.messagesOf(chat.id)?.let { it + listLine } ?: listOfNotNull(chat.preview))
-                .filter { !it.id.startsWith("local:") }.maxWithOrNull(order)
-            ReadState.Member(chat, service, newest?.id, newest?.timestamp, threadCopy.holds(chat.id))
+        // Asked for by name, the list's own newest line counts: one not read since the last connection is read up to it (ReadState.begin).
+        val reader = if (explicit) MergedConversation.Reader.MarkAsRead else MergedConversation.Reader.Opening
+        val reached = merged(id)?.reads(reader, threadCopy::messagesOf)
+            ?: listOfNotNull(summaries[id]).map { MergedConversation.Read(it, MergedConversation.upTo(it, threadCopy.messagesOf(it.id), reader)) }
+        val members = reached.mapNotNull { read ->
+            val service = serviceOf(read.chat.id) ?: return@mapNotNull null
+            ReadState.Member(read.chat, service, read.upTo?.id, read.upTo?.timestamp, threadCopy.holds(read.chat.id))
         }
         val told = reads.read(members, view, profile, explicit, wanted)
         if (told.left) return
@@ -2144,7 +2143,7 @@ class LiveInbox(
         }
         fun undo() {
             val was = before ?: return
-            threadCopy.edit(chatId) { messages -> Pages.with(messages.filter { it.id != real }, was, order) }
+            threadCopy.edit(chatId) { messages -> Pages.with(messages.filter { it.id != real }, was, WholeHistory.order) }
             publish("delete_undone")
         }
         try {
@@ -2565,7 +2564,7 @@ class LiveInbox(
     suspend fun mergeOptions(id: String): MergeChoices = withContext(confined) {
         val saved = savedGoogleRows()
         val view = shared()
-        val anchor = view.merges.firstOrNull { it.id == id }?.let { MergeEdits.displayMembers(it, summaries) }
+        val anchor = view.merges.firstOrNull { it.id == id }?.let { MergedConversation.of(it, summaries).members }
             ?: listOfNotNull(summaries[id])
         val merged = view.merges.flatMap { it.members }.map { it.id }.toSet() + MergeEdits.mergedVoiceHistories(view.merges, summaries.values)
         val candidates = MergeSuggestions.candidates(anchor, summaries.values, merged, saved)
@@ -3001,7 +3000,7 @@ class LiveInbox(
     // The messages read for each of [listed], or for a member not opened yet its preview standing in.
     private fun loadedOf(listed: List<ChatSummary>) = listed.flatMap { threadCopy.messagesOf(it.id) ?: listOfNotNull(it.preview) }
     // The members of [merge] a text can go through: no call record, nothing read-only.
-    private fun textRoutesOf(merge: MergeRow) = MergeEdits.displayMembers(merge, summaries).filter { !MergeEdits.isCall(it) && !it.isReadOnly }
+    private fun textRoutesOf(merge: MergeRow) = MergedConversation.of(merge, summaries).members.filter { !MergeEdits.isCall(it) && !it.isReadOnly }
 
     // The member a merge's draft is filed under when its composer gives none: its route as the list knows it, and with no member that takes one, the
     // merge's first.
@@ -3104,7 +3103,6 @@ class LiveInbox(
         const val CANNOT_REPLY = "This conversation can't be replied to."
         internal val MATCH_WINDOW: Duration = Duration.ofMinutes(2)
 
-        private val order = compareBy<ChatMessage>({ it.timestamp }, { it.sortKey }, { it.id })
         // A row's newest message from a conversation held (rowSource).
         private const val HELD = "held"
     }

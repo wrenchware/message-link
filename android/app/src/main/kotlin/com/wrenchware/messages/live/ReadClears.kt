@@ -70,7 +70,7 @@ object ReadClears {
 
     /**
      * Clears what reading [chatId] clears, from the server's rows as they are now, after a Mark as read from a notification or the car that the server took.
-     * [chats]: the list kept on the phone, which says which conversations a merge holds (MergeEdits.displayMembers). Preference and reminder rows are written
+     * [chats]: the list kept on the phone, which says which conversations a merge holds (MergedConversation). Preference and reminder rows are written
      * whatever the server holds. The merges row only over the row read, and again over another device's that came first, up to [SharedWriter.REPLAYS] times
      * as the inbox's writer does; then it is let go, and so is anything the caller's time runs out on: never sent later, where it could take off a mark as
      * unread made after the read.
@@ -78,10 +78,10 @@ object ReadClears {
     suspend fun clear(call: Call, profile: String, chats: Map<String, ChatSummary>, chatId: String, now: Instant): Outcome {
         val mergesKey = SharedKeys.Merges.keyOf(profile)
         var mergesRow = get(call, listOf(mergesKey))[mergesKey]
-        val merges = SharedView(mergesRow?.value?.let { mapOf(mergesKey to it) }.orEmpty(), profile).merges
         // A notification names the member a message came to; the list (and the car) shows its merge.
-        val merge = merges.firstOrNull { it.id == chatId } ?: merges.firstOrNull { m -> MergeEdits.displayMembers(m, chats).any { it.id == chatId } }
-        val members = merge?.let { MergeEdits.displayMembers(it, chats).map { member -> member.id } } ?: listOf(chatId)
+        val merged = MergedConversation.holding(chatId, SharedView(mergesRow?.value?.let { mapOf(mergesKey to it) }.orEmpty(), profile), chats)
+        val merge = merged?.merge
+        val members = merged?.ids ?: listOf(chatId)
         val keys = members.flatMap { listOf(PreferenceRows.key(profile, it, MARKED_UNREAD), SharedKeys.Snooze.keyOf(profile, it)) } +
             listOfNotNull(merge?.let { SharedKeys.Snooze.keyOf(profile, it.id) })
         val rows = get(call, keys).mapValues { it.value.value!! }

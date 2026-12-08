@@ -34,26 +34,9 @@ class MergedRowTest {
         assertTrue("the table is there", cases.size >= 20)
         for (case in cases) {
             val inbox = OfflineInbox(case.kept)
-            val merge = inbox.mergeRows.single()
-            val row = inbox.mergedRow(merge, MergeEdits.displayMembers(merge, inbox.byId))
+            val row = inbox.mergedRow(inbox.merged.single())
             assertEquals(case.name, MergedRow(case.count, case.counted, case.lastActivity), row)
         }
-    }
-
-    /** Opening a merge marks its texts read, so a call record older than all of them is not marked on Google Voice, and spam never is. */
-    @Test
-    fun openingAMergeMarksNoCallItsTextsReadThrough() {
-        val now = Instant.parse("2026-11-29T12:00:00Z")
-        fun chat(id: String, minutes: Long, call: Boolean = false, spam: Boolean = false) =
-            ChatSummary(id = id, network = if (call) "Google Voice" else "Google Messages", unreadCount = 1, lastActivity = now.plusSeconds(minutes * 60),
-                isCallHistory = call, isSpam = spam)
-        val read = chat("google-direct:read", 0)
-        val unreadText = chat("gvoice:me:t.text", -1)
-        val oldCall = chat("gvoice:me:c1", -60, call = true)
-        val sameMoment = chat("gvoice:me:c2", 0, call = true)
-        val newCall = chat("gvoice:me:c3", 1, call = true)
-        val spam = chat("gvoice:me:spam", 2, spam = true)
-        assertEquals(listOf(read.id, unreadText.id, newCall.id), MergeEdits.toMarkRead(listOf(read, unreadText, oldCall, sameMoment, newCall, spam)).map { it.id })
     }
 }
 

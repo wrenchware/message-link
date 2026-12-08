@@ -69,28 +69,6 @@ object MergeEdits {
 
     fun isCall(chat: ChatSummary) = chat.isCallHistory || chat.network == VOICE && chat.preview?.callKind != null
 
-    /**
-     * The members opening a merge marks read on their services: never one its service files as spam (as the PC), and no call record that this read
-     * settles (MergedRow.settled). Once the text members are read through their newest, an older call record is not counted anywhere, and marking each
-     * on Google Voice one by one (hundreds, with the folded records) would change nothing the person sees.
-     */
-    fun toMarkRead(members: List<ChatSummary>): List<ChatSummary> {
-        val through = MergedRow.readThrough(members.map { it to 0 })
-        return members.filter { !it.isSpam && !MergedRow.settled(it, through) }
-    }
-
-    /** The PC's MergedConversations.Members: current explicit members, plus every known one-to-one Voice conversation of those same people.
-     * These are display/history members only: never write the inferred call records into the shared merge's explicit eight-member row. */
-    fun displayMembers(merge: MergeRow, chats: Map<String, ChatSummary>): List<ChatSummary> {
-        val direct = merge.members.map { chats[it.id] ?: it.copy(unreadCount = 0, isMarkedUnread = false) }
-        val voice = direct.filter { it.network == VOICE }
-        if (voice.isEmpty()) return direct.distinctBy { it.id }
-        val all = LinkedHashMap<String, ChatSummary>()
-        direct.forEach { all[it.id] = it }
-        for (candidate in chats.values) if (voice.any { sameVoicePerson(it, candidate) }) all.putIfAbsent(candidate.id, candidate)
-        return all.values.toList()
-    }
-
     private fun sameOthers(member: List<ChatParticipant>, candidate: List<ChatParticipant>): Boolean {
         // Called for every known Voice conversation when resolving a merge: preserve multiplicity without allocating sorted ids or maps per pair.
         val count = member.count { it.isSelf != true }

@@ -486,7 +486,7 @@ class LiveInboxTest {
         val first = row("google-direct:first", "Google Messages")
         val second = row("messenger:second", "Messenger", unread = 3)
         val voice = row("gvoice:sample:t.voice", "Google Voice", account = "gvoice:sample", person = "voice-person")
-        // Not named in the merge row: the list folds a Voice conversation of a member's person into its merge (MergeEdits.displayMembers).
+        // Not named in the merge row: the list folds a Voice conversation of a member's person into its merge (MergedConversation).
         val call = row("gvoice:sample:call", "Google Voice", unread = 1, account = "gvoice:sample", person = "voice-person", call = true)
         val chats = listOf(named, group, archivedHere, markedHere, markedThere, folded, first, second, voice, call)
         val profile = com.wrenchware.messages.protocol.SharedKeys.profileOf("synthetic-offline-space")!!
@@ -509,11 +509,11 @@ class LiveInboxTest {
         inbox.close()
         val offline = OfflineInbox(head)
 
-        val merge = offline.mergeRows.single()
-        val members = offline.membersOf(merge).map { it.id }
+        val merge = offline.merged.single()
+        val members = merge.ids
         val drawn = live.getValue(merge.id)
-        assertEquals(drawn.title, merge.title)
-        assertEquals(drawn.archived, merge.archived)
+        assertEquals(drawn.title, merge.merge.title)
+        assertEquals(drawn.archived, merge.merge.archived)
         assertTrue(drawn.markedUnread && offline.markedUnread(merge))
         assertEquals(drawn.sourceChatIds.toSet(), members.toSet())
         assertTrue(call.id in members)

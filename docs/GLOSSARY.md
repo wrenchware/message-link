@@ -74,6 +74,13 @@ order.
   at most 32 characters, and two names that differ only in case are the same label) and for a new label's color. The
   window's and mlink's labels (`LabelStore`) and the server's Marketplace label all change it through those rules.
   `LabelBook` also reads and writes its own saved form, which nothing else reads, and whose JSON never changes.
+- **Merged conversation** is one row that shows up to eight one-to-one conversations with the same person, on any
+  services, as one timeline. Its members are the conversations it names, plus every Google Voice conversation of the
+  same account and person, which it folds in. A member the device holds no row of is drawn from the copy the merge
+  saved when it was last seen. The merge is a shared row; its unread count, settings and reads are worked out on each
+  client. `MergedConversations` in Presentation owns it on the PC, and `MergedConversation` on Android, held to the same
+  tables of cases (`merged-row-cases.json`, `merge-read-cases.json`). Product rules are in
+  `research/merged-conversations.md`.
 - **Network door** is the server's HTTPS listener (`NetworkServer` in Server.Network). Devices, the server page,
   pairing, requests to join and Hermes reports all arrive there, and `DoorAdmission` decides where each request goes.
 - **Not yet and gone** describe a picture its service said was unavailable. The picture is *not yet* when the service

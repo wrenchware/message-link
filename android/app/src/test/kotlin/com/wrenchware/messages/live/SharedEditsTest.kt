@@ -62,7 +62,7 @@ class SharedEditsTest {
     }
 
     @Test
-    fun displayMembersIncludeVoiceHistoryOnlyForTheSameAccountAndPeople() {
+    fun aMergeFoldsInVoiceHistoryOnlyForTheSameAccountAndPeople() {
         val current = grandmaTexts.copy(unreadCount = 1)
         val call = grandmaCalls.copy(unreadCount = 2, isCallHistory = true)
         val otherAccount = call.copy(id = "gvoice:other:call", accountId = "gvoice:other")
@@ -71,14 +71,14 @@ class SharedEditsTest {
         val sameName = call.copy(id = "gvoice:me:other-person", participants = dadVoice.participants)
         val known = listOf(current, call, otherAccount, spam, group, sameName).associateBy { it.id }
         val merge = MergeRow(id = merge, members = listOf(grandmaGoogle.copy(unreadCount = 99, isMarkedUnread = true), grandmaTexts))
-        val shown = MergeEdits.displayMembers(merge, known)
+        val shown = MergedConversation.of(merge, known).members
         assertEquals(listOf(grandmaGoogle.id, grandmaTexts.id, grandmaCalls.id), shown.map { it.id })
         assertEquals(0, shown.first().unreadCount)
         assertEquals(false, shown.first().isMarkedUnread)
         assertEquals(3, shown.sumOf { it.unreadCount })
         // Rendering does not add the inferred call to the row that editing writes back.
         assertEquals(2, merge.members.size)
-        val onlyCallChosen = MergeEdits.displayMembers(MergeRow(members = listOf(grandmaGoogle, call)), known)
+        val onlyCallChosen = MergedConversation.of(MergeRow(members = listOf(grandmaGoogle, call)), known).members
         assertEquals(setOf(grandmaGoogle.id, grandmaTexts.id, grandmaCalls.id), onlyCallChosen.map { it.id }.toSet())
     }
 

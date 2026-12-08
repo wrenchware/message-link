@@ -343,7 +343,7 @@ private fun mergeFace(context: Context, inbox: com.wrenchware.messages.live.Offl
     val merge = inbox.mergeOf(chatId) ?: return null
     chosenPhoto(inbox, com.wrenchware.messages.live.AvatarRows.conversationId(merge.id))?.let { return it }
     // Each member as the list holds it: the merge row's own copies of its members carry no pictures.
-    inbox.membersOf(merge)
+    merge.members
         .flatMap { com.wrenchware.messages.live.peopleOf(it) }.firstNotNullOfOrNull { keptBitmap(context, it.face) }
 }.getOrNull()
 

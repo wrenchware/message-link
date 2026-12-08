@@ -416,15 +416,22 @@ public sealed partial class MergedConversations
     // read on the phone's own app or not, and scrolling up to it reads it.
     // Nor an answered call (ShownUnread.IsQuietCall), which leaves nothing to do and is never counted alone either.
     private static bool Counts(ChatSummary member, DateTimeOffset? readThrough) =>
-        member.UnreadCount > 0 && !member.IsSpam && !ShownUnread.IsQuietCall(member) && !(member.IsCallHistory && member.LastActivity <= readThrough);
-    // A call record a read has put behind it (or spam), which Voice is told of below. Answered ones too, which Counts leaves out anyway: only a
-    // read through them settles one, never their not counting.
-    private static bool PutBehind(ChatSummary call, DateTimeOffset? readThrough) => call.IsSpam || call.LastActivity <= readThrough;
+        member.UnreadCount > 0 && !ShownUnread.IsQuietCall(member) && !LeftByRead(member, readThrough);
+    /// <summary>
+    /// A member a read of its merged conversation leaves alone: spam, or a call record no newer than <paramref name="readThrough"/>, which a read has
+    /// put behind it (Voice is told of those apart, <see cref="CallRecordsSettled"/>). Answered calls too, which Counts leaves out anyway: only a read
+    /// through them settles one, never their not counting. The phone keeps the same rule (<c>live/MergedConversation.kt</c>), held to the same table
+    /// of cases (<c>Fixtures/merge-read-cases.json</c>).
+    /// </summary>
+    internal static bool LeftByRead(ChatSummary member, DateTimeOffset? readThrough) =>
+        member.IsSpam || member.IsCallHistory && member.LastActivity <= readThrough;
     // The newest activity of a text member its service says has nothing unread (read, or answered from any device). Only
     // one the list has shown: a saved copy's unread is never counted (Saved), which says nothing about its being read.
     private DateTimeOffset? ReadThrough(IEnumerable<ChatSummary> members, IReadOnlyDictionary<string, ChatSummary>? current = null) =>
-        members.Where(m => !m.IsCallHistory && !m.IsSpam && m.UnreadCount <= 0 && (current?.ContainsKey(m.Id) == true || known.ContainsKey(m.Id)))
-            .Max(m => m.LastActivity);
+        TextsReadThrough(members.Where(m => current?.ContainsKey(m.Id) == true || known.ContainsKey(m.Id)));
+    /// <summary>The newest activity of a text member of <paramref name="listed"/>, the members the list has shown, with nothing unread.</summary>
+    internal static DateTimeOffset? TextsReadThrough(IEnumerable<ChatSummary> listed) =>
+        listed.Where(m => !m.IsCallHistory && !m.IsSpam && m.UnreadCount <= 0).Max(m => m.LastActivity);
 
     /// <summary>
     /// Raised with the call records a merged row has stopped counting (<see cref="Counts"/>) that Voice still lists unread, each once
@@ -471,7 +478,7 @@ public sealed partial class MergedConversations
             var through = ReadThrough(listed, byId);
             // Only a call on this page is told: one a refresh left out has no row here to announce (it is told when a page holds it again).
             foreach (var member in listed)
-                if (member.IsCallHistory && member.UnreadCount > 0 && byId.ContainsKey(member.Id) && PutBehind(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
+                if (member.IsCallHistory && member.UnreadCount > 0 && byId.ContainsKey(member.Id) && LeftByRead(member, through)) (settled ??= new(StringComparer.Ordinal)).Add(member.Id);
         }
         // Voice is told only once the merges shown are saved: a merge still on its way is undone if its write fails, and Voice would keep the call read.
         // The rebuild that follows the save (the window's, after the change's task) tells it then. A save that failed meanwhile completes too, but the merge it

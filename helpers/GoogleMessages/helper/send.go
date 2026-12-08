@@ -125,7 +125,12 @@ func (a *adapter) sendCall(ctx context.Context, r request) (any, string) {
 	if _, held := a.heldSends.Load(p.ChatID); held {
 		return answer(map[string]any{"outcome": "rejected", "reason": "This conversation isn't in your list any more. Open the one you want from the list."})
 	}
-	result, code := submitText(ctx, req, a.client.SendMessage)
+	// Counted toward a lost pairing like any answer; the send itself is never asked again (submitText).
+	result, code := submitText(ctx, req, func(ctx context.Context, req *gmproto.SendMessageRequest) (*gmproto.SendMessageResponse, error) {
+		resp, err := a.client.SendMessage(ctx, req)
+		a.noteAnswer(err)
+		return resp, err
+	})
 	if code != "" {
 		return nil, code
 	}

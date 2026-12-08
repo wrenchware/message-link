@@ -15,7 +15,7 @@ figures were measured on 0.1.514.
   server and the harness's shared fixtures.
 - **Sample server** (`tools/MessageLink.SampleServer`): the real network door over made-up people on four made-up
   accounts. A fixture for the Android tests, `mlink` and the server page, not a suite of its own.
-- **Go helper tests**: 763 test functions (Messenger 423, Google Messages 147, Instagram 105, Google Voice 59,
+- **Go helper tests**: 766 test functions (Messenger 423, Google Messages 150, Instagram 105, Google Voice 59,
   the tailnet door and PC node 29), run by each helper's `Build.ps1`.
 - **Hooks** (`.githooks`): pre-commit and commit-msg refuse dashes, private words and malformed messages; pre-push
   refuses a push to `main` without a harness pass for its tree.

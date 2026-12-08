@@ -12,8 +12,8 @@ at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12
 some QR-paired phones answer every request so) now gets `ErrResponseWasAccountChange` (`2ab2378`) instead of an empty
 answer of the expected type. In the helper that answer used to read as an empty list, an `unknown_chat` lookup, no
 photo, or a send with status 0 left pending; each is now a failure: `history_failed`, a failed photo the app backs off
-from, a send reported `unknown`. Such a pairing now fails the connect check, so the app reconnects on its usual
-schedule (15 s up to every 5 minutes) where it used to stay connected with an empty list. `GET_FULL_SIZE_IMAGE`'s answer now carries the message (`c1e8f69`); the
+from, a send reported `unknown`. Three such answers in a row now say the pairing is lost (the helper's
+`connection_state.go`), where it used to stay connected with an empty list. `GET_FULL_SIZE_IMAGE`'s answer now carries the message (`c1e8f69`); the
 helper still discards it and waits for the message update. Google-account pairing's newer-phone fallback now takes only
 a phone registered after the current pairing (`452e224`), from `DestPairedAt`, which `FinishGaiaPairing` sets and the
 saved session keeps as `dest_paired_at`. The helper pairs from a fresh `AuthData`, where it is zero, so its choice of

@@ -34,6 +34,29 @@ type connectionState struct {
 
 const pairingLost = "pairing_lost"
 
+// Since upstream 2ab2378 the library says so when the phone answers a request with only an account change
+// (ErrResponseWasAccountChange). Some QR-paired phones answer every request so (mautrix/gmessages#159, #193), and every
+// reconnect meets it again; upstream asks for a re-link. Here it is a lost pairing at the third such answer in a row,
+// as the library counts refused relay posts (permission_denied), so a stray one never asks the person to pair again. A
+// real answer starts the count again; a request that failed any other way says nothing about it.
+const accountChangesLost = 3
+
+// Counts the phone's answer to one request toward accountChangesLost.
+func (a *adapter) noteAnswer(err error) {
+	a.inflightMu.Lock()
+	switch {
+	case err == nil:
+		a.accountChanges = 0
+	case errors.Is(err, libgm.ErrResponseWasAccountChange):
+		a.accountChanges++
+	}
+	lost := a.accountChanges >= accountChangesLost
+	a.inflightMu.Unlock()
+	if lost {
+		a.noteConnection(connectionState{pairingLost, "account_change"})
+	}
+}
+
 // The Google-account sign-in this computer uses stopped being accepted; the pairing stands. Requests are refused with
 // the code the app already reads as "sign in again".
 const signedOut, signInRefused = "signed_out", "authentication_required"

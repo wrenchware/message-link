@@ -26,6 +26,15 @@ type answeringPhone struct {
 	chats map[string]*gmproto.Conversation
 	// A conversation's newest page, when a test gives one (send_budget_test.go).
 	messages map[string][]*gmproto.Message
+	// How many of the requests it answers still get only an account change, as some QR-paired phones answer
+	// (connection_state_test.go).
+	accountChanges int
+}
+
+func (p *answeringPhone) answersAccountChange(requests int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.accountChanges = requests
 }
 
 func (p *answeringPhone) describes(c *gmproto.Conversation) {
@@ -64,6 +73,11 @@ func (p *answeringPhone) answer(t *testing.T, client *libgm.Client) func(relayPo
 		default:
 			return
 		}
+		changed := p.accountChanges > 0
+		if changed {
+			p.accountChanges--
+			answer = &gmproto.EncryptedData2Container{AccountChange: &gmproto.AccountChangeOrSomethingEvent{}}
+		}
 		plain, err := proto.Marshal(answer)
 		if err != nil {
 			t.Error(err)
@@ -74,7 +88,11 @@ func (p *answeringPhone) answer(t *testing.T, client *libgm.Client) func(relayPo
 			t.Error(err)
 			return
 		}
-		data, err := proto.Marshal(&gmproto.RPCMessageData{SessionID: post.requestID, Action: post.action, EncryptedData: sealed})
+		message := &gmproto.RPCMessageData{SessionID: post.requestID, Action: post.action, EncryptedData: sealed}
+		if changed {
+			message.EncryptedData, message.EncryptedData2 = nil, sealed
+		}
+		data, err := proto.Marshal(message)
 		if err != nil {
 			t.Error(err)
 			return

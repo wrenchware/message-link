@@ -298,3 +298,67 @@ func TestRefusedSignInIsNotALostPairing(t *testing.T) {
 		t.Fatalf("events %s", written.String())
 	}
 }
+
+// A phone that answers only with an account change (some QR-paired phones answer every request so) has lost the
+// pairing at the third such answer in a row, and not before. The list read asks again, so the connect's one check
+// finds it; a stray answer still gets its list, and a real answer starts the count again.
+func TestAccountChangeAnswersLoseThePairingAtTheThird(t *testing.T) {
+	a, relay, phone, _ := sendingAdapter(t, true)
+	var written bytes.Buffer
+	a.out = &output{encoder: json.NewEncoder(&written)}
+	phone.describes(rcsChat("chat", "sim-a"))
+	list := func(step string, changes, asks int) (any, string) {
+		t.Helper()
+		phone.answersAccountChange(changes)
+		chats, code := a.serveCall(shortCall(t), request{Method: "ui.chatList", Params: json.RawMessage(`{"count":1}`)})
+		if got := relay.take(); len(got) != asks {
+			t.Fatalf("%s asked the phone %d times", step, len(got))
+		}
+		return chats, code
+	}
+	for _, step := range []string{"two account changes, then the list", "two more after a real answer"} {
+		if chats, code := list(step, 2, 3); code != "" || len(chats.([]viewChat)) != 1 || written.Len() != 0 || a.refused() != "" {
+			t.Fatalf("%s: %v %q, events %s", step, chats, code, written.String())
+		}
+	}
+	if _, code := list("three in a row", 3, 3); code != pairingLost || a.refused() != pairingLost {
+		t.Fatalf("three account changes in a row: %q", code)
+	}
+	if _, code := list("a read after the pairing was lost", 0, 0); code != pairingLost {
+		t.Fatalf("after the loss: %q", code)
+	}
+	if got := strings.TrimSpace(written.String()); got != `{"event":"connection","result":{"state":"pairing_lost","reason":"account_change"}}` {
+		t.Fatalf("events %s", got)
+	}
+}
+
+// A send the phone answers with only an account change may have gone, so it is unknown and never posted again, and it
+// counts toward the lost pairing like any other answer. The send that makes it the third stays unknown.
+func TestSendAnsweredWithAnAccountChangeIsUnknown(t *testing.T) {
+	a, relay, phone, _ := sendingAdapter(t, true)
+	var written bytes.Buffer
+	a.out = &output{encoder: json.NewEncoder(&written)}
+	phone.describes(rcsChat("chat", "sim-a"))
+	if _, code := a.serveCall(shortCall(t), request{Method: "ui.chatList", Params: json.RawMessage(`{"count":1}`)}); code != "" {
+		t.Fatalf("list %q", code)
+	}
+	relay.take()
+	phone.answersAccountChange(3)
+	for i := 1; i <= 3; i++ {
+		params, _ := json.Marshal(map[string]string{"chatId": "chat", "text": "hello"})
+		result, code := a.serveCall(shortCall(t), request{Method: "ui.sendText", Params: params})
+		if got := relay.take(); len(got) != 1 || got[0] != gmproto.ActionType_SEND_MESSAGE {
+			t.Fatalf("send %d asked the phone for %v", i, got)
+		}
+		if answer, _ := result.(map[string]any); code != "" || answer["outcome"] != "unknown" {
+			t.Fatalf("send %d answered %v %q", i, result, code)
+		}
+		if lost := strings.Contains(written.String(), `"reason":"account_change"`); lost != (i == 3) {
+			t.Fatalf("after send %d the pairing lost is %v", i, lost)
+		}
+	}
+	params, _ := json.Marshal(map[string]string{"chatId": "chat", "text": "hello"})
+	if _, code := a.serveCall(shortCall(t), request{Method: "ui.sendText", Params: params}); code != pairingLost || len(relay.take()) != 0 {
+		t.Fatalf("a send after the loss: %q", code)
+	}
+}

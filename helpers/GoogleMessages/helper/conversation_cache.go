@@ -86,6 +86,7 @@ func (a *adapter) trustedConversation(ctx context.Context, chatID string) (*gmpr
 // The phone's answer to a conversation lookup, kept as the conversation's description from now on.
 func (a *adapter) fetchedConversation(ctx context.Context, chatID string) (*gmproto.Conversation, string, error) {
 	c, err := a.client.GetConversation(ctx, chatID)
+	a.noteAnswer(err)
 	if err == nil && c.GetConversationID() == chatID {
 		a.conversations.note(c)
 	}

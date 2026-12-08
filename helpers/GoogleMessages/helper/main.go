@@ -105,6 +105,8 @@ type adapter struct {
 	nextCall   int
 	refusal    string
 	active     bool
+	// The phone's account-change answers in a row (connection_state.go noteAnswer). Held with inflightMu.
+	accountChanges int
 	// Ends the background connection a Google pairing keeps while waiting for the phone.
 	pairingStop context.CancelFunc
 	// What the library merges into the session's cookies, watched and saved (cookie_watch.go).
@@ -334,6 +336,7 @@ func (a *adapter) callContext(ctx context.Context, r request) (any, string) {
 			return nil, "invalid_input"
 		}
 		result, err := a.client.FetchMessages(ctx, p.ChatID, pageCount(p.Count), p.Cursor)
+		a.noteAnswer(err)
 		if err != nil {
 			return nil, historyReadFailure(err)
 		}

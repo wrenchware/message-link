@@ -34,7 +34,7 @@ internal static class StorageUsageChecks
     private static async Task HeaderAsync(string root)
     {
         var path = Path.Combine(root, "header", "state.db");
-        var store = new SqlitePrivateStateStore(path, new Protector());
+        var store = new SqlitePrivateStateStore(path, new UnmarkedXorProtector());
         await store.WriteAsync("draft:one", "a draft"u8.ToArray());
         Check(SqliteFileHeader.TryRead(path, out var pageSize, out var pages, out var free) && pageSize == 4096 && pages > 0 && free == 0);
         Check(pages * pageSize == new FileInfo(path).Length && SqliteFileHeader.Reclaimable(path) == 0);
@@ -60,7 +60,7 @@ internal static class StorageUsageChecks
     private static async Task StateCompactAsync(string root)
     {
         var path = Path.Combine(root, "compact", "state.db");
-        var store = new SqlitePrivateStateStore(path, new Protector());
+        var store = new SqlitePrivateStateStore(path, new UnmarkedXorProtector());
         var kept = new Dictionary<string, byte[]>(StringComparer.Ordinal);
         for (var index = 0; index < 40; index++)
         {
@@ -83,7 +83,7 @@ internal static class StorageUsageChecks
         Check((await store.KeysAsync("draft:")).Count == kept.Count + 1 && (await store.KeysAsync("cache:")).Count == 0);
         // Compacting a store that was never written creates nothing.
         var never = Path.Combine(root, "compact", "never.db");
-        Check(await new SqlitePrivateStateStore(never, new Protector()).CompactAsync() == StoreCompaction.Nothing && !File.Exists(never));
+        Check(await new SqlitePrivateStateStore(never, new UnmarkedXorProtector()).CompactAsync() == StoreCompaction.Nothing && !File.Exists(never));
         Console.WriteLine("PASS Compacting local state keeps every row byte for byte, leaves no free pages, and a draft saved meanwhile lands after it");
     }
 
@@ -91,7 +91,7 @@ internal static class StorageUsageChecks
     private static async Task ArchiveCompactAsync(string root)
     {
         var path = Path.Combine(root, "archive", "archive.db");
-        var archive = new MessageArchive(path, new Protector());
+        var archive = new MessageArchive(path, new UnmarkedXorProtector());
         var entries = Enumerable.Range(0, 400).Select(index => new MessageArchive.Entry(MessageArchive.Kind.Message, "m" + index, RandomNumberGenerator.GetBytes(16 << 10))).ToArray();
         await archive.UpsertAsync(Profile, entries);
         await archive.ClearAsync(Profile);
@@ -108,7 +108,7 @@ internal static class StorageUsageChecks
     {
         var path = Path.Combine(root, "media", "media.db");
         var capacity = 3L << 20;
-        var cache = new MediaDiskCache(path, new Protector(), capacity) { TouchDelay = TimeSpan.FromMilliseconds(500) };
+        var cache = new MediaDiskCache(path, new UnmarkedXorProtector(), capacity) { TouchDelay = TimeSpan.FromMilliseconds(500) };
         for (var index = 0; index < 4; index++) await cache.WriteAsync(Profile, "picture:" + index, RandomNumberGenerator.GetBytes(512 << 10), TimeSpan.FromDays(1));
         Check(await cache.ReadAsync(Profile, "picture:0") is { Length: 512 << 10 } && Usage(path) >= 2 << 20);
         cache.Renew(Profile, "picture:1", TimeSpan.FromDays(30));
@@ -141,8 +141,8 @@ internal static class StorageUsageChecks
     {
         var mediaPath = Path.Combine(root, "pictures", "media.db");
         var stillsPath = Path.Combine(root, "pictures", "Server", ClientVideoStills.FileName);
-        var media = new MediaDiskCache(mediaPath, new Protector());
-        var stills = new MediaDiskCache(stillsPath, new Protector(), 64L << 20);
+        var media = new MediaDiskCache(mediaPath, new UnmarkedXorProtector());
+        var stills = new MediaDiskCache(stillsPath, new UnmarkedXorProtector(), 64L << 20);
         for (var index = 0; index < 3; index++) await media.WriteAsync(Profile, "picture:" + index, RandomNumberGenerator.GetBytes(256 << 10), TimeSpan.FromDays(1));
         for (var index = 0; index < 2; index++) await stills.WriteAsync("server-id", "still:" + index, RandomNumberGenerator.GetBytes(128 << 10), TimeSpan.FromDays(1));
         var cleared = await StorageUsage.ClearPicturesAsync(media, stills);
@@ -179,7 +179,7 @@ internal static class StorageUsageChecks
     // left.
     private static void ClearWiring()
     {
-        string Source(params string[] parts) => System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine([TestKit.AppSourceRoot(), .. parts])), "//[^\\r\\n]*", "");
+        string Source(params string[] parts) => System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])), "//[^\\r\\n]*", "");
         var dialog = Source("src", "MessageLink.App", "MainWindow.Storage.cs");
         Check(dialog.Contains("var cleared = await StorageUsage.ClearPicturesAsync(media, stills);", StringComparison.Ordinal) && !dialog.Contains("await media.ClearAsync()", StringComparison.Ordinal)
             && dialog.Contains("App.Ports.SavedPhotos, savedPhotos, App.Ports.VideoStillsCache, UsesRemoteServer, AskFromScreenAsync)", StringComparison.Ordinal)
@@ -302,20 +302,6 @@ internal static class StorageUsageChecks
     private static Entry[] Listing(string root) =>
         Directory.EnumerateFiles(root, "*", new EnumerationOptions { RecurseSubdirectories = true, AttributesToSkip = 0 }).Order(StringComparer.Ordinal)
             .Select(path => new Entry(path, new FileInfo(path).Length, File.GetLastWriteTimeUtc(path).Ticks)).ToArray();
-
-    // Seals by flipping bits, which is enough for a store that must hand back exactly what it was given.
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(Xor(value));
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(Xor(value));
-
-        private static byte[] Xor(byte[] value)
-        {
-            var copy = new byte[value.Length];
-            for (var index = 0; index < value.Length; index++) copy[index] = (byte)(value[index] ^ 0x5A);
-            return copy;
-        }
-    }
 
     private static void Check(bool value, [CallerLineNumber] int line = 0)
     {

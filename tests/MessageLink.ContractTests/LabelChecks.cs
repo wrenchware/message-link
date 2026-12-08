@@ -139,7 +139,7 @@ internal static class LabelChecks
 
     private static async Task StoreAsync()
     {
-        var store = new Store(); var tokens = new ProfileTokens();
+        var store = new Store(); var tokens = new FakeTokens("synthetic-profile");
         var state = new PrivateState(store, tokens);
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
@@ -173,13 +173,13 @@ internal static class LabelChecks
         await reopened.LastSave;
 
         // Another profile sees none of it, and with no profile labels are off rather than kept somewhere unowned.
-        tokens.Profile = "synthetic-other-profile";
+        tokens.Value = "synthetic-other-profile";
         await reopened.EnsureLoadedAsync();
         Check(reopened.IsAvailable && reopened.Count == 0);
-        tokens.Profile = null;
+        tokens.Value = null;
         await reopened.EnsureLoadedAsync();
         Check(!reopened.IsAvailable && reopened.Count == 0 && Throws<InvalidOperationException>(() => reopened.Create("Work", "blue")));
-        tokens.Profile = "synthetic-profile";
+        tokens.Value = "synthetic-profile";
         await reopened.EnsureLoadedAsync();
         Check(reopened.Labels.Select(l => l.Name).SequenceEqual(["Home"]));
 
@@ -199,7 +199,7 @@ internal static class LabelChecks
     // book would be written over it. The failure is told by type, once, and the book is back when it can be read.
     private static async Task UnreadableAsync()
     {
-        var store = new Store(); var state = new PrivateState(store, new ProfileTokens());
+        var store = new Store(); var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var first = new LabelStore(state);
         await first.EnsureLoadedAsync();
         var work = first.Create("Work", "blue", applyTo: "gm:one");
@@ -231,7 +231,7 @@ internal static class LabelChecks
     // made while a write is on its way ride the next one, which carries the book as it is then.
     private static async Task OrderedSavesAsync()
     {
-        var store = new Store(); var state = new PrivateState(store, new ProfileTokens());
+        var store = new Store(); var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
         store.Hold = new TaskCompletionSource();
@@ -255,7 +255,7 @@ internal static class LabelChecks
     // fires as each change shows and again when they are undone.
     private static async Task FailedSaveAsync()
     {
-        var store = new Store(); var state = new PrivateState(store, new ProfileTokens());
+        var store = new Store(); var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var labels = new LabelStore(state);
         List<LabelChange> told = [];
         labels.ChangedElsewhere += (_, changes) => { lock (told) told.AddRange(changes); };
@@ -294,7 +294,7 @@ internal static class LabelChecks
     // words for a write that fails, and with "Reconnect before changing labels." while there is no book to change.
     private static async Task CommandAsync()
     {
-        var store = new Store(); var tokens = new ProfileTokens(); var state = new PrivateState(store, tokens);
+        var store = new Store(); var tokens = new FakeTokens("synthetic-profile"); var state = new PrivateState(store, tokens);
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue");
@@ -313,7 +313,7 @@ internal static class LabelChecks
         Check(await Within(labels.SetAndSaveAsync("gm:two", work.Id, true, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise) && !labels.Has("gm:two", work.Id));
         // A label gone meanwhile (another device deleted it) is not done.
         Check(await Within(labels.SetAndSaveAsync("gm:one", "no-such-label", true, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, Otherwise));
-        tokens.Profile = null;
+        tokens.Value = null;
         await labels.EnsureLoadedAsync();
         Check(await Within(labels.SetAndSaveAsync("gm:one", work.Id, false, Otherwise)) == new ConsoleActionResult(ConsoleActionOutcome.Refused, LabelStore.Refused));
         Console.WriteLine("PASS Labels: mlink's label command is done only once its write lands, says the window's words when it fails, and is refused while there are no labels to change");
@@ -323,7 +323,7 @@ internal static class LabelChecks
     // Once read, changes are taken.
     private static async Task ReloadingAsync()
     {
-        var store = new Store(); var state = new PrivateState(store, new ProfileTokens());
+        var store = new Store(); var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var labels = new LabelStore(state);
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue");
@@ -346,7 +346,7 @@ internal static class LabelChecks
 
     private static void Transfers()
     {
-        var labels = new LabelStore(new PrivateState(new Store(), new ProfileTokens()));
+        var labels = new LabelStore(new PrivateState(new Store(), new FakeTokens("synthetic-profile")));
         labels.EnsureLoadedAsync().GetAwaiter().GetResult();
         var a = labels.Create("A", "red"); var b = labels.Create("B", "blue"); var c = labels.Create("C", "green");
         labels.Set("x", a.Id, true); labels.Set("y", b.Id, true); labels.Set("y", a.Id, true); labels.Set("other", c.Id, true);
@@ -363,16 +363,16 @@ internal static class LabelChecks
     }
 
     // A list over one conversation per service, a Voice call, an archived one, and two merged into one row.
-    private sealed record ListFixture(ChatListViewModel Model, LabelStore Labels, Reader Reader, string Merged) : IDisposable
+    private sealed record ListFixture(ChatListViewModel Model, LabelStore Labels, ListedChats Reader, string Merged) : IDisposable
     {
         public void Dispose() => Model.Dispose();
     }
     private static async Task<ListFixture> ListFixtureAsync()
     {
-        var state = new PrivateState(new Store(), new ProfileTokens());
+        var state = new PrivateState(new Store(), new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
         var labels = new LabelStore(state);
-        var reader = new Reader
+        var reader = new ListedChats()
         {
             Chats =
             [
@@ -501,10 +501,10 @@ internal static class LabelChecks
     private static async Task RestoredAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
         var labels = new LabelStore(state);
-        var reader = new Reader { Chats = [Chat("gm:one", "a", "Google Messages"), Chat("gm:two", "a", "Google Messages"), Chat("ms:three", "m", "Messenger")] };
+        var reader = new ListedChats() { Chats = [Chat("gm:one", "a", "Google Messages"), Chat("gm:two", "a", "Google Messages"), Chat("ms:three", "m", "Messenger")] };
         using var model = new ChatListViewModel(new InboxState(reader, state, merges, labels), labels: labels);
         model.SetAccounts([new("a", "Google Messages", "One", "connected", "b", "cloud"), new("m", "Messenger", "Two", "connected", "b", "cloud")]);
         await model.RefreshCommand.ExecuteAsync(null);
@@ -546,18 +546,6 @@ internal static class LabelChecks
     }
     private static void Check(bool value) { if (!value) throw new Exception("Label assertion failed"); }
 
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public string? Profile = "synthetic-profile";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Profile);
-    }
     private sealed class Store : IPrivateStateStore
     {
         public Dictionary<string, byte[]> Values = [];

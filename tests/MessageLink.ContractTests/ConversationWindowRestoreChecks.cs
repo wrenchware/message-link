@@ -182,7 +182,7 @@ internal static class ConversationWindowRestoreChecks
         Check(!ConversationWindowOrder.RaiseAnchor(below: true, anchorInFront: true));
         Check(!ConversationWindowOrder.RaiseAnchor(below: false, anchorInFront: false));
         Check(!ConversationWindowOrder.RaiseAnchor(below: true, anchorInFront: false));
-        var source = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.App", "ConversationWindow.xaml.cs")), "//[^\r\n]*", "");
+        var source = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "ConversationWindow.xaml.cs")), "//[^\r\n]*", "");
         var place = source[source.IndexOf("private void PlaceBelow(nint handle, nint below, string phase)", StringComparison.Ordinal)..];
         place = place[..place.IndexOf("private Task<bool> WaitForFramesAsync", StringComparison.Ordinal)];
         // Not once the user has turned to the reopened window (a wheel or a click without focus), here or in the
@@ -248,7 +248,7 @@ internal static class ConversationWindowRestoreChecks
         var before = File.Exists(file) ? File.ReadAllText(file) : null;
         // The windows' ids are written sealed, and without a protector not at all (LocalDataHygieneChecks).
         var protector = ShellLayoutStore.Protector;
-        ShellLayoutStore.Protector = new LocalDataHygieneChecks.Xor();
+        ShellLayoutStore.Protector = new XorProtector();
         try
         {
             // The main window and the conversation windows each save their part without losing the other's..

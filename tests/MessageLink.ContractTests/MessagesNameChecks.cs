@@ -319,13 +319,6 @@ internal static class MessagesNameChecks
     private static IEnumerable<string> AppSources() => new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }
         .SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories));
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Messages name regression at line {line}"); }
 }

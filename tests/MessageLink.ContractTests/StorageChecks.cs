@@ -17,7 +17,7 @@ internal static class StorageChecks
         var count = 0;
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var mediaPath = Path.Combine(directory,"media.db");
             var media = new MediaDiskCache(mediaPath,protector,300);
             var photo = Encoding.UTF8.GetBytes("private-photo-content");
@@ -130,7 +130,7 @@ internal static class StorageChecks
             await store.WriteInPlaceAsync("cache:new", [3]);
             Check((await store.ReadAsync("cache:new"))!.SequenceEqual(new byte[] { 3 }));
             Pass("a copy written in place keeps its place among the saved copies, and new contents");
-            var state = new PrivateState(store, new Tokens("one")); var sender = new Sender();
+            var state = new PrivateState(store, new FakeTokens("one")); var sender = new Sender();
             var message = new ChatMessage("m", "chat", "sender", "Person", DateTimeOffset.UtcNow, "1", "cached text", "text", false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
             var chat = new ChatSummary("chat", "a", "Title", "Network", "single", DateTimeOffset.UtcNow, 0, false, false, false, false, null, message, [], null, null, ChatCapabilities.Unknown, [], 0);
             var savedCopies = new SavedThreadCopies(state);
@@ -159,7 +159,7 @@ internal static class StorageChecks
             }
             Pass("composer restart restores chat-scoped drafts");
             var countingStore = new TestState();
-            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(countingStore, new Tokens("draft-cost"))))
+            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(countingStore, new FakeTokens("draft-cost"))))
             {
                 foreach (var id in new[] { "one", "two", "three", "four" })
                 { await composer.SelectAsync(id); composer.Text = "draft for " + id; }
@@ -175,14 +175,14 @@ internal static class StorageChecks
                 await composer.SelectAsync("one");
                 Check(countingStore.Writes == 1 && composer.Text == "draft for one");
             }
-            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(countingStore, new Tokens("draft-cost"))))
+            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(countingStore, new FakeTokens("draft-cost"))))
             {
                 await composer.SelectAsync("four"); Check(composer.Text == "draft for four, still being written");
                 await composer.SelectAsync("two"); Check(composer.Text == "draft for two");
             }
             Pass("a pause in typing and a conversation switch each save one draft, and both survive a restart");
             var tidyStore = new TestState();
-            var tidyState = new PrivateState(tidyStore, new Tokens("draft-tidy"));
+            var tidyState = new PrivateState(tidyStore, new FakeTokens("draft-tidy"));
             using (var composer = new ComposerViewModel(sender, outbox, privateState: tidyState))
             {
                 await composer.SelectAsync("written-in"); composer.Text = "text never sent";
@@ -208,7 +208,7 @@ internal static class StorageChecks
             Pass("an empty draft is never stored, stale empty rows are swept, and clearing removes the rest");
 
             var unreadableStore = new TestState();
-            var unreadableState = new PrivateState(unreadableStore, new Tokens("draft-unreadable"));
+            var unreadableState = new PrivateState(unreadableStore, new FakeTokens("draft-unreadable"));
             using (var composer = new ComposerViewModel(sender, outbox, privateState: unreadableState))
             { await composer.SelectAsync("kept"); composer.Text = "draft that must survive"; Check(await composer.FlushDraftsAsync()); }
             unreadableStore.FailReads = true;
@@ -241,7 +241,7 @@ internal static class StorageChecks
             }
             Pass("a conversation handed to another window keeps that window's draft");
             var delayedStore = new TestState();
-            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(delayedStore, new Tokens("selection-race"))) { IsLive = true })
+            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(delayedStore, new FakeTokens("selection-race"))) { IsLive = true })
             {
                 await composer.SelectAsync("race-a"); composer.Text = "draft for A";
                 delayedStore.BlockWrites = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -254,14 +254,14 @@ internal static class StorageChecks
             }
             Pass("conversation switch revokes the prior send target before draft persistence yields");
             var failingStore = new TestState();
-            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(failingStore, new Tokens("failed-handoff"))))
+            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(failingStore, new FakeTokens("failed-handoff"))))
             {
                 await composer.SelectAsync("handoff"); composer.Text = "keep this draft"; failingStore.FailWrites = true;
                 Check(!await composer.ReleaseAsync("handoff"));
                 Check(composer.HasConversation && composer.IsReady && composer.Text == "keep this draft");
             }
             Pass("failed draft persistence aborts handoff and keeps the in-memory owner");
-            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(store, new Tokens("two"))))
+            using (var composer = new ComposerViewModel(sender, outbox, privateState: new PrivateState(store, new FakeTokens("two"))))
             { await composer.SelectAsync("chat"); Check(composer.Text == ""); }
             Pass("different credential cannot restore another profile draft");
             using (var composer = new ComposerViewModel(sender, outbox, privateState: state))
@@ -287,24 +287,6 @@ internal static class StorageChecks
         void Pass(string message) { count++; Console.WriteLine("PASS Storage: " + message); }
     }
     private static void Check(bool value) { if (!value) throw new Exception("Storage assertion failed"); }
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
-    }
-    private sealed class Tokens(string value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(value);
-    }
     private sealed class TestState : IPrivateStateStore
     {
         private readonly Dictionary<string, byte[]> values = [];

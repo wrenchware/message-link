@@ -208,7 +208,7 @@ internal static class RefusedChatChecks
         foreach (var (code, refused) in new[] { ("unknown_chat", true), ("not_connected", false), ("history_failed", false) })
         {
             var root = Path.Combine(Path.GetTempPath(), "messages-refused-messenger-" + Guid.NewGuid().ToString("N"));
-            var messenger = new MessengerBackend(new TestKit.XorProtector(), new ProviderAccountSlot(null, root));
+            var messenger = new MessengerBackend(new XorProtector(), new ProviderAccountSlot(null, root));
             var connection = HelperConnection.Over(new FakeHelperProcess((method, _, _) => method switch
             {
                 "ui.chats" => Task.FromResult<object?>(Array.Empty<object>()),
@@ -234,7 +234,7 @@ internal static class RefusedChatChecks
         var signedOut = Path.Combine(Path.GetTempPath(), "messages-refused-messenger-" + Guid.NewGuid().ToString("N"));
         try
         {
-            using var disconnected = new MessengerBackend(new TestKit.XorProtector(), new ProviderAccountSlot(null, signedOut));
+            using var disconnected = new MessengerBackend(new XorProtector(), new ProviderAccountSlot(null, signedOut));
             var failure = await FailureAsync(() => disconnected.GetChatAsync("messenger:77"));
             Check(failure is BackendException and not NoSuchChatException, $"disconnected: {failure?.GetType().Name}");
         }
@@ -367,7 +367,7 @@ internal static class RefusedChatChecks
             over = Ledger.Over(lookup);
         }
 
-        private static readonly TestKit.XorProtector Protector = new();
+        private static readonly XorProtector Protector = new();
 
         public static string NewFolder() => Path.Combine(Path.GetTempPath(), "messages-refusals-" + Guid.NewGuid().ToString("N"));
 

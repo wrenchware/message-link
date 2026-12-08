@@ -180,13 +180,6 @@ internal static class HelperConcurrencyChecks
         Console.WriteLine("PASS The transport's method table counts every send each helper queues with its sends");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Reply(HelperRequests requests, JsonElement frame, string result) => requests.Accept(JsonSerializer.SerializeToElement(new { id = frame.GetProperty("id").GetInt32(), result }));
     private static async Task Cancelled(Task task) { try { await task; throw new Exception("Cancellation ignored"); } catch (OperationCanceledException) { } }
     private static async Task Disconnected(Task task) { try { await task; throw new Exception("Disconnect ignored"); } catch (IOException) { } }

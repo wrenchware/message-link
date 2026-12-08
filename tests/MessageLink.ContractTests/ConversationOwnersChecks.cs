@@ -34,7 +34,7 @@ internal static class ConversationOwnersChecks
     // offer of 65,536 UTF-16 units lets an edit of emoji pass every count only to be refused there.
     private static void TextLengthsAreTheHelpers()
     {
-        var root = TestKit.AppSourceRoot();
+        var root = RepositoryRoot();
         string Source(params string[] path) => System.IO.File.ReadAllText(Path.Combine([root, .. path])).Replace("\r\n", "\n");
         var mutate = Source("helpers", "Messenger", "helper", "mutate.go");
         var send = Source("helpers", "Instagram", "helper", "send.go");
@@ -182,8 +182,8 @@ internal static class ConversationOwnersChecks
     private static async Task HermesAsync()
     {
         await using var idle = new TestKit.IdleBackends();
-        using var backend = new MessageLink.App.Services.Hermes.HermesBackend(new TestKit.XorProtector(),
-            new MessageLink.App.Services.Hermes.HermesStore(Path.Combine(idle.Root, "Hermes"), new TestKit.XorProtector()));
+        using var backend = new MessageLink.App.Services.Hermes.HermesBackend(new XorProtector(),
+            new MessageLink.App.Services.Hermes.HermesStore(Path.Combine(idle.Root, "Hermes"), new XorProtector()));
         var owners = idle.Owners(backend);
         const string id = "hermes:mltest";
         var hermes = owners.Of(id);
@@ -289,9 +289,9 @@ internal static class ConversationOwnersChecks
 
     private static async Task OfferAskedAtTheChangeAsync(string root)
     {
-        using var messenger = new MessengerBackend(new TestKit.XorProtector(), new ProviderAccountSlot(null, root));
-        using var hermes = new MessageLink.App.Services.Hermes.HermesBackend(new TestKit.XorProtector(),
-            new MessageLink.App.Services.Hermes.HermesStore(Path.Combine(root, "Hermes"), new TestKit.XorProtector()));
+        using var messenger = new MessengerBackend(new XorProtector(), new ProviderAccountSlot(null, root));
+        using var hermes = new MessageLink.App.Services.Hermes.HermesBackend(new XorProtector(),
+            new MessageLink.App.Services.Hermes.HermesStore(Path.Combine(root, "Hermes"), new XorProtector()));
         var router = new MessagingRouter(new ConversationOwners(null!, null!, messenger, null!, null!, hermes, _ => { }));
         Check(await SentRefusalAsync(() => router.EditAsync("messenger:1", "messenger:m", null, "t", None)) == MessagingRouter.EditRefusal
             && await SentRefusalAsync(() => router.DeleteAsync("messenger:1", "messenger:m", false, None)) == MessagingRouter.RemoveRefusal

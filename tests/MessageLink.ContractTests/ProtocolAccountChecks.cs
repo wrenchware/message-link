@@ -1320,13 +1320,6 @@ internal static class ProtocolAccountChecks
         Console.WriteLine("PASS The window waits for the account calls that need the host, the client asks the account methods through its proxies, and the new code writes only fixed words to the log");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (System.IO.File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolAccountChecks.cs:{line}{(what is null ? "" : " " + what)}");

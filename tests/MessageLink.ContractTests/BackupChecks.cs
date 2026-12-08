@@ -285,7 +285,7 @@ internal static class BackupChecks
 
         // Same profile on a new PC: everything comes back, even a row the backup could not name.
         var fresh = NewPc(root, "fresh");
-        var freshState = new PrivateState(fresh.State, new Tokens(null));
+        var freshState = new PrivateState(fresh.State, new FakeTokens(null));
         var restored = await LocalStateBackup.RestoreAsync(fresh.Stores, snapshot, ProfileA);
         Check(restored is { SameProfile: true, Rekeyed: 0, Refused: 0, Skipped: 0, Held: 0 } && restored.Added == everything);
         Check((await freshState.ReadAsync<Draft>(ProfileA, "draft", "messenger:gone"))!.Text == "DRAFT-GONE");
@@ -294,7 +294,7 @@ internal static class BackupChecks
         Check(snapshot.Profile == LocalStateBackup.ProfileTag(ProfileA));
         var earlierTag = NotificationIdentity.Hash("messages-backup\n" + ProfileA);
         var earlierPc = NewPc(root, "earlier");
-        var earlierState = new PrivateState(earlierPc.State, new Tokens(null));
+        var earlierState = new PrivateState(earlierPc.State, new FakeTokens(null));
         var earlier = await LocalStateBackup.RestoreAsync(earlierPc.Stores, snapshot with { Profile = earlierTag }, ProfileA);
         // As another profile's: the named draft is placed again, and the one the backup could not name is refused and
         // counted.
@@ -307,7 +307,7 @@ internal static class BackupChecks
         // Same profile on the PC in use, which keeps a draft of its own: drafts are deleted outright when sent or
         // cleared, so a missing one may be one the user took away since, and none of the backup's come back.
         var same = NewPc(root, "same");
-        var sameState = new PrivateState(same.State, new Tokens(null));
+        var sameState = new PrivateState(same.State, new FakeTokens(null));
         await sameState.WriteAsync(ProfileA, "draft", chat, new Draft("LOCAL-DRAFT", null, null));
         var first = await LocalStateBackup.RestoreAsync(same.Stores, snapshot, ProfileA);
         Check(first is { SameProfile: true, Rekeyed: 0, Refused: 0, Skipped: 0 } && first.Held == drafts && first.Added == everything - drafts);
@@ -321,7 +321,7 @@ internal static class BackupChecks
 
         // Another profile, with a pin, a name and a preference of its own.
         var other = NewPc(root, "other");
-        var otherState = new PrivateState(other.State, new Tokens(null));
+        var otherState = new PrivateState(other.State, new FakeTokens(null));
         await new LocalChatPreferenceStore(other.Stores.ChatPreferences).SetAsync(ProfileB, chat, ChatSetting.Pinned, false);
         await new LocalContactNameStore(other.Stores.ContactNames, new XorProtector()).SetAsync(ProfileB, identity, "Local Name");
         File.WriteAllText(other.AppPreferences, """{"KeepRunningInTray":false,"ShowServiceBadges":null,"BubbleColours":{"Messenger":"red"}}""");
@@ -355,12 +355,12 @@ internal static class BackupChecks
         // one with labels of its own holds the backup's back and says so, as drafts do.
         var noLabels = snapshot with { AppPreferences = null };
         var emptied = NewPc(root, "labels-empty");
-        var emptiedState = new PrivateState(emptied.State, new Tokens(null));
+        var emptiedState = new PrivateState(emptied.State, new FakeTokens(null));
         await emptiedState.WriteAsync(ProfileB, "labels", "book", JsonNode.Parse("""{"Labels":[],"Assignments":{}}"""));
         var intoEmpty = await LocalStateBackup.RestoreAsync(emptied.Stores, noLabels, ProfileB);
         Check(intoEmpty is { Held: 0, Refused: 1 } && (await emptiedState.ReadAsync<JsonObject>(ProfileB, "labels", "book"))!["Labels"]![0]!["Name"]!.GetValue<string>() == "Work");
         var own = NewPc(root, "labels-own");
-        var ownState = new PrivateState(own.State, new Tokens(null));
+        var ownState = new PrivateState(own.State, new FakeTokens(null));
         await ownState.WriteAsync(ProfileB, "labels", "book", JsonNode.Parse("""{"Labels":[{"Id":"mine","Name":"Mine","Color":"red"}],"Assignments":{}}"""));
         var intoOwn = await LocalStateBackup.RestoreAsync(own.Stores, noLabels, ProfileB);
         Check(intoOwn is { Held: 1, Refused: 1 } && intoOwn.Added == intoEmpty.Added - 1 &&
@@ -377,7 +377,7 @@ internal static class BackupChecks
             })],
         };
         var merging = NewPc(root, "labels-merged");
-        var mergingState = new PrivateState(merging.State, new Tokens(null));
+        var mergingState = new PrivateState(merging.State, new FakeTokens(null));
         await mergingState.WriteAsync(ProfileB, "merges", "groups", JsonNode.Parse("""[{"Id":"merged:here","Title":"Here","Members":[]}]"""));
         await LocalStateBackup.RestoreAsync(merging.Stores, theirMerges, ProfileB);
         var rehomed = (await mergingState.ReadAsync<LabelBook>(ProfileB, "labels", "book"))!;
@@ -477,7 +477,7 @@ internal static class BackupChecks
     {
         const string group = "messenger:1", owner = "messenger:OWNER-A", second = "messenger:OWNER-B", stranger = "messenger:OWNER-C";
         var pc = NewPc(root, "owned-source");
-        var state = new PrivateState(pc.State, new Tokens(null));
+        var state = new PrivateState(pc.State, new FakeTokens(null));
         await state.WriteAsync(DraftOwners.FileUnder(ProfileA, group, owner), "draft", group, new Draft("FOR-A", null, null));
         await state.WriteAsync(DraftOwners.FileUnder(ProfileA, group, second), "draft", group, new Draft("FOR-B", "r1", "Reply B"));
         await state.WriteAsync(ProfileA, "draft", group, new Draft("LEGACY", null, null));
@@ -501,7 +501,7 @@ internal static class BackupChecks
         // Another profile on another PC: each account's draft is filed under it there, the legacy one by its
         // conversation.
         var other = NewPc(root, "owned-other");
-        var otherState = new PrivateState(other.State, new Tokens(null));
+        var otherState = new PrivateState(other.State, new FakeTokens(null));
         var moved = await LocalStateBackup.RestoreAsync(other.Stores, round, ProfileB);
         Check(moved is { SameProfile: false, Refused: 0, Held: 0 } && moved.Rekeyed >= 6);
         Check((await otherState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileB, group, owner), "draft", group))!.Text == "FOR-A");
@@ -515,21 +515,21 @@ internal static class BackupChecks
         // Restored again, nothing is added twice; and on a PC that keeps drafts of its own none of it comes.
         Check((await LocalStateBackup.RestoreAsync(other.Stores, round, ProfileB)).Added == 0);
         var busy = NewPc(root, "owned-busy");
-        var busyState = new PrivateState(busy.State, new Tokens(null));
+        var busyState = new PrivateState(busy.State, new FakeTokens(null));
         await busyState.WriteAsync(ProfileB, "draft", "messenger:2", new Draft("MINE", null, null));
         var held = await LocalStateBackup.RestoreAsync(busy.Stores, round, ProfileB);
         Check(held.Held >= 5 && await busyState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileB, group, owner), "draft", group) is null &&
             await busyState.ReadAsync<JsonObject>(ProfileB, SharedCategories.DraftOwner.Category, "marker") is null);
         // The same profile: the keys are used as they were.
         var same = NewPc(root, "owned-same");
-        var sameState = new PrivateState(same.State, new Tokens(null));
+        var sameState = new PrivateState(same.State, new FakeTokens(null));
         Check((await LocalStateBackup.RestoreAsync(same.Stores, round, ProfileA)) is { SameProfile: true, Refused: 0 });
         Check(await sameState.ReadAsync<Draft>(DraftOwners.FileUnder(ProfileA, group, second), "draft", group) is { Text: "FOR-B" });
 
         // A row naming an owner that is no account's, or a conversation that is not Messenger's, is refused rather than
         // filed somewhere.
         var hostile = NewPc(root, "owned-hostile");
-        var hostileState = new PrivateState(hostile.State, new Tokens(null));
+        var hostileState = new PrivateState(hostile.State, new FakeTokens(null));
         var template = owned[0];
         var crafted = round with
         {
@@ -567,7 +567,7 @@ internal static class BackupChecks
     private static async Task<Pc> SourcePcAsync(string root)
     {
         var pc = NewPc(root, "source");
-        var state = new PrivateState(pc.State, new Tokens(null));
+        var state = new PrivateState(pc.State, new FakeTokens(null));
         var chats = Chats();
         await state.WriteAsync(ProfileA, "draft", "messenger:1", new Draft("DRAFT-ONE", null, null));
         await state.WriteAsync(ProfileA, "draft", "messenger:gone", new Draft("DRAFT-GONE", null, null));
@@ -636,16 +636,4 @@ internal static class BackupChecks
     private static bool Contains(byte[] haystack, byte[] needle) => haystack.AsSpan().IndexOf(needle) >= 0;
 
     private static void Check(bool value) { if (!value) throw new Exception("Assertion failed"); }
-
-    private sealed class XorProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).Prepend((byte)0xEE).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) =>
-            value is [0xEE, ..] ? Task.FromResult(value[1..].Select(b => (byte)(b ^ 0x5A)).ToArray()) : throw new CryptographicException("Not sealed here.");
-    }
-
-    private sealed class Tokens(string? value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(value);
-    }
 }

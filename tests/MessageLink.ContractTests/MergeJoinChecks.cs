@@ -142,21 +142,9 @@ internal static class MergeJoinChecks
 
     private sealed class Fixture
     {
-        public Tokens Tokens = new(); public Store Store = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Clock Clock = new();
         public PrivateState State; public MergedConversations Merges;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); }
     }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
     private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => At.AddMinutes(10); }
-    private sealed class Store : IPrivateStateStore
-    {
-        public Dictionary<string, byte[]> Values = [];
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(Values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { Writes++; Values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(Values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
 }

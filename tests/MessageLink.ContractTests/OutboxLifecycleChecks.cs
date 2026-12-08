@@ -268,7 +268,7 @@ internal static class OutboxLifecycleChecks
         {
             var outcomes = new Outcomes();
             var sender = new Sender { Answer = _ => throw new SendException(true, $"Lost.") { OperationId = "op-lost" } };
-            using var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], TimeSpan.FromMilliseconds(1), outcomes, new Dispatcher());
+            using var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], TimeSpan.FromMilliseconds(1), outcomes, new AtOnceDispatcher());
             await outbox.SendAsync(Chat, "lost answer");
             var item = outbox.ForChat(Chat).Single();
             Check(item is { State: OutgoingState.Unknown, OperationId: "op-lost" });
@@ -317,8 +317,6 @@ internal static class OutboxLifecycleChecks
         public event EventHandler<OperationOutcome>? Reconciled;
         public void Say(OperationOutcome outcome) => Reconciled?.Invoke(this, outcome);
     }
-
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
 
     private static ChatMessage Copy(string id, string? text, DateTimeOffset at) =>
         new(id, Chat, "self", "You", at, id, text, "text", true, false, false, null, null, [], [], new("SUCCESS", null, null, null, new Dictionary<string, bool?>()));

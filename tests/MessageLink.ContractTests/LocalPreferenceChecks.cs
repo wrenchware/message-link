@@ -9,7 +9,7 @@ internal static class LocalPreferenceChecks
         var directory = Path.Combine(Path.GetTempPath(), "MessageLink-pref-test-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+            var tokens = new FakeTokens("token"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
             var store = new LocalChatPreferenceStore(directory);
             await store.SetAsync(profile, "c", ChatSetting.Pinned, true);
             await store.SetAsync(profile, "c", ChatSetting.Muted, true);
@@ -48,9 +48,5 @@ internal static class LocalPreferenceChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new ChatSummary(chatId, "a",
             "Untitled conversation", "Unknown network", "unknown", null, 0, false, false, true, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("token");
     }
 }

@@ -168,9 +168,7 @@ internal static class ReadingDefaultsChecks
     // purpose).
     private static void Wiring()
     {
-        string root = AppContext.BaseDirectory;
-        for (var folder = new DirectoryInfo(root); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) { root = folder.FullName; break; }
+        var root = RepositoryRoot();
         string Clean(string path) => Regex.Replace(File.ReadAllText(Path.Combine(root, path.Replace('/', Path.DirectorySeparatorChar))), "//[^\\r\\n]*", "");
         // Both servers' stores give them: asked of the composed servers (ServerCompositionChecks).
         Check(!Clean("tools/MessageLink.SampleServer/SampleHost.cs").Contains("GiveReadingDefaults", StringComparison.Ordinal), "the sample server gives defaults over its own choice");

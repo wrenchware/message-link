@@ -52,7 +52,7 @@ internal static class CompositionFixtureChecks
     // project the window is not built from (a server's) is not.
     private static string WindowProgram()
     {
-        var src = Path.Combine(FixtureFiles.RepositoryRoot(), "src");
+        var src = Path.Combine(RepositoryRoot(), "src");
         var app = Path.Combine(src, "MessageLink.App");
         var built = Directory.Exists(Path.Combine(app, "bin"))
             ? Directory.EnumerateFiles(Path.Combine(app, "bin"), "MessageLink.exe", SearchOption.AllDirectories)
@@ -123,7 +123,7 @@ internal static class CompositionFixtureChecks
             if (Directory.Exists(Path.Combine(root, folder))) Directory.Delete(Path.Combine(root, folder), recursive: true);
         foreach (var file in new[] { "state.db", "state.db-wal", "state.db-shm" })
             File.Delete(Path.Combine(root, file));
-        var protector = new ClientProtector();
+        var protector = new CopyingProtector();
         // Planted where the client reads them: a send of unknown outcome in the root's own state.db, which the replica
         // carries over once as it is made, and the identity this PC remembered, which the window draws its first frame
         // from.
@@ -142,7 +142,7 @@ internal static class CompositionFixtureChecks
             var collection = new ServiceCollection();
             collection.AddSingleton<IStateProtector>(protector);
             collection.AddSingleton<PrivateReading>();
-            collection.AddSingleton<IUiDispatcher, ProtocolLocalChecks.Dispatcher>();
+            collection.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
             collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(root, "media.db"), sp.GetRequiredService<IStateProtector>()));
             var composed = ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, cache, sp.GetRequiredService<IStateProtector>(), sp.GetRequiredService<PrivateReading>(),
                 serverId: serverId));
@@ -199,7 +199,7 @@ internal static class CompositionFixtureChecks
     // nothing on a second dispose.
     private static async Task DisposalAsync()
     {
-        var protector = new ClientProtector();
+        var protector = new CopyingProtector();
         using var client = new ProtocolClient(Offline.Connect, "0.0.0-test");
         var server = Container(collection => ClientPortRegistrations.AddLocal(collection, sp => ProtocolSeams.Over(client, new ServerStateCache(), sp.GetRequiredService<IStateProtector>(),
             sp.GetRequiredService<PrivateReading>(), serverId: "disposal")));
@@ -215,7 +215,7 @@ internal static class CompositionFixtureChecks
             var collection = new ServiceCollection();
             collection.AddSingleton<IStateProtector>(protector);
             collection.AddSingleton<PrivateReading>();
-            collection.AddSingleton<IUiDispatcher, ProtocolLocalChecks.Dispatcher>();
+            collection.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
             collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(AppPaths.DataRoot, "media.db"), sp.GetRequiredService<IStateProtector>()));
             var window = register(collection);
             return (window, collection.BuildServiceProvider(new ServiceProviderOptions { ValidateOnBuild = true, ValidateScopes = true }),

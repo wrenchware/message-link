@@ -13,7 +13,7 @@ internal static class MergedMembershipChecks
 
     public static async Task RunAsync()
     {
-        var merges = new MergedConversations(new PrivateState(new Store(), new Tokens()), GoogleVoiceIds.TextRouteForCall);
+        var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile")), GoogleVoiceIds.TextRouteForCall);
         await merges.EnsureLoadedAsync();
         var known = new Dictionary<string, ChatSummary>(StringComparer.Ordinal);
         var chats = new List<ChatSummary>();
@@ -166,15 +166,4 @@ internal static class MergedMembershipChecks
         At.AddMinutes(n), 0, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [new(prefix + "person" + n, "Synthetic")], 1);
 
     private static void Check(bool condition) { if (!condition) throw new Exception("Merged membership assertion failed"); }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
 }

@@ -183,7 +183,7 @@ internal static class HarnessRun
         }
         // Every PASS line every shard printed; reaching this line also means every suite in the catalogue finished.
         // Without Python the word check and the Hermes scripts were skipped, so tools\Release.ps1 won't take this pass as its own.
-        var withoutPython = HermesReportScriptChecks.FindPython(TestKit.AppSourceRoot()) is null ? ", without Python" : "";
+        var withoutPython = HermesReportScriptChecks.FindPython(RepositoryRoot()) is null ? ", without Python" : "";
         var allPassed = $"ALL {outcome.Passes} checks passed (all {chosen.Count} suites ran, {(serial ? "in one process" : "in shards")}{withoutPython}).";
         Console.WriteLine(allPassed);
         HarnessPassRecord.Write(allPassed);

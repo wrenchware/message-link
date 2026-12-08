@@ -7,7 +7,7 @@ internal static class AttachmentChecks
     public static async Task RunAsync()
     {
         var passed = 0;
-        using (var outbox = new Outbox(new NoSend()))
+        using (var outbox = new Outbox(new NoSender()))
         {
             var calls = 0;
             var uncertain = await outbox.SendOperationAsync("c", "Attachment: photo.png", _ => { calls++; throw new SendException(true, $"Unknown"); });
@@ -29,11 +29,5 @@ internal static class AttachmentChecks
         Console.WriteLine($"{passed} attachment checks passed.");
     }
     private static void Check(bool condition) { if (!condition) throw new Exception("Attachment assertion failed"); }
-    private sealed class NoSend : IMessageSender
-    {
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
 }
 

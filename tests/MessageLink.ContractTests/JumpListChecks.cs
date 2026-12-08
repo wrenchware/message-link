@@ -179,7 +179,7 @@ internal static class JumpListChecks
         // The COM side, which the harness cannot run: a list the same as the one held (with the program's path and the
         // category setting) is not committed; a refused commit keeps the held list's pictures; a committed one is recorded;
         // the window keeps every picture while no list is known; clearing the pictures clears them from the record first.
-        var source = File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", "Services", "TaskbarJumpList.cs"));
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Services", "TaskbarJumpList.cs"));
         var update = source.IndexOf("public static IReadOnlyCollection<string>? Update(", StringComparison.Ordinal);
         var hashed = source.IndexOf("ShownJumpList.Hash(exe + \"\\n\" + CategoriesShown() + \"\\n\" + signature)", StringComparison.Ordinal);
         var same = source.IndexOf("if (same) return listed.Pictures;", StringComparison.Ordinal);
@@ -187,19 +187,12 @@ internal static class JumpListChecks
         var kept = source.IndexOf("listed.Committed(hash, Pictures(shown));", StringComparison.Ordinal);
         Check(update > 0 && update < hashed && hashed < same && same < refused && refused < kept);
         Check(!source.Contains("File.Write", StringComparison.Ordinal));
-        Check(File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", "MainWindow.JumpList.cs")).Contains("if (shown is not null) icons?.Keep(shown);", StringComparison.Ordinal));
-        var icons = File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", "Services", "JumpListIcons.cs"));
+        Check(File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "MainWindow.JumpList.cs")).Contains("if (shown is not null) icons?.Keep(shown);", StringComparison.Ordinal));
+        var icons = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Services", "JumpListIcons.cs"));
         var clear = icons.IndexOf("public int Clear(string reason)", StringComparison.Ordinal);
         Check(clear > 0 && icons.IndexOf("TaskbarJumpList.PicturesCleared();", clear, StringComparison.Ordinal) is var forgot && forgot > clear &&
             forgot < icons.IndexOf("Remove(_ => true, reason)", clear, StringComparison.Ordinal));
         Console.WriteLine("PASS An unchanged jump list is not committed again at launch; a refused one keeps the pictures shown");
-    }
-
-    private static string Root()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static bool Throws(Action action)

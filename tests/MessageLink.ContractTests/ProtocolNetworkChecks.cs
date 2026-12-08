@@ -64,13 +64,6 @@ internal static class ProtocolNetworkChecks
         catch (Exception ex) { return ex; }
     }
 
-    // Bytes pass through changed, so a sealed file is never its plain text.
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "messages-network-" + Guid.NewGuid().ToString("N"));
@@ -109,7 +102,7 @@ internal static class ProtocolNetworkChecks
         // Every harness peer is 127.0.0.1, so the per-address share is the door's whole size here unless a check asks
         // for less (DoorAsync does).
         public NetworkServerOptions Options(int maxPending, int? perAddress = null) =>
-            (Tune ?? (options => options))(new(folder.Path, new Xor(), Log.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = maxPending, MaxPendingPerAddress = perAddress ?? maxPending, Time = Clock });
+            (Tune ?? (options => options))(new(folder.Path, new UnmarkedXorProtector(), Log.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = maxPending, MaxPendingPerAddress = perAddress ?? maxPending, Time = Clock });
 
         // A check that wants other limits than the defaults.
         private Func<NetworkServerOptions, NetworkServerOptions>? Tune { get; set; }
@@ -317,12 +310,12 @@ internal static class ProtocolNetworkChecks
         using var folder = new Folder();
         var clock = new Clock();
         var log = new Lines();
-        var registry = await DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, log.Add);
+        var registry = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, log.Add);
         Check(registry.Count == 0 && !File.Exists(registry.Path) && log.Has("^server devices count=0$"));
         var pending = registry.BeginJoin("Not acknowledged")!.Value;
         Check(registry.Count == 0 && registry.Authenticate(pending.Token) is null && !File.Exists(registry.Path));
         var established = (await registry.AddAsync("Established"))!.Value;
-        Check((await DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, log.Add)).Authenticate(pending.Token) is null,
+        Check((await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, log.Add)).Authenticate(pending.Token) is null,
             "another device's save persisted an unacknowledged token");
         registry.DropJoin(pending.Id);
         Check(await registry.RevokeAsync(established.Id));
@@ -341,7 +334,7 @@ internal static class ProtocolNetworkChecks
         var text = Encoding.UTF8.GetString(bytes);
         Check(!text.Contains("Living room", StringComparison.Ordinal) && !text.Contains(ClientToken.Encode(token), StringComparison.Ordinal)
             && !text.Contains(Convert.ToBase64String(SHA256.HashData(token)), StringComparison.Ordinal), "devices.json is not sealed");
-        var plain = Encoding.UTF8.GetString(await new Xor().UnprotectAsync(bytes));
+        var plain = Encoding.UTF8.GetString(await new UnmarkedXorProtector().UnprotectAsync(bytes));
         // As JSON writes it: the default encoder escapes '+' in base64 (+), so a hash holding one is not found as
         // typed.
         var hashed = System.Text.Json.JsonEncodedText.Encode(Convert.ToBase64String(SHA256.HashData(token))).ToString();
@@ -352,22 +345,22 @@ internal static class ProtocolNetworkChecks
         var unseen = registry.Generation;
         registry.Seen(id);
         await Until(() => registry.Generation > unseen, "seen being written");
-        Check((await DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, _ => { })).List(null).Single(device => device.Id == id).LastSeen == clock.Now, "seen being kept");
-        var reloaded = await DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, log.Add);
+        Check((await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, _ => { })).List(null).Single(device => device.Id == id).LastSeen == clock.Now, "seen being kept");
+        var reloaded = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, log.Add);
         Check(reloaded.Count == 2 && reloaded.Authenticate(token) == id && reloaded.Authenticate(otherToken) == other);
         // Revoked: gone at once, and from the file.
         var revoked = new List<string>();
         reloaded.Revoked += revoked.Add;
         Check(await reloaded.RevokeAsync(other) && !await reloaded.RevokeAsync(other) && revoked.SequenceEqual([other]));
-        Check(reloaded.Authenticate(otherToken) is null && !reloaded.Has(other) && (await DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, _ => { })).Count == 1);
+        Check(reloaded.Authenticate(otherToken) is null && !reloaded.Has(other) && (await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, _ => { })).Count == 1);
         Check(log.Has($"^server device paired id={id}$") && log.Has($"^server device revoked id={other}$"));
         // An unreadable file stops the server instead of being replaced.
         await File.WriteAllBytesAsync(registry.Path, [1, 2, 3]);
-        Check(await Catch(() => DeviceRegistry.LoadAsync(folder.Path, new Xor(), clock, log.Add)) is InvalidDataException && log.Has("^server devices unreadable action=refused$"));
+        Check(await Catch(() => DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), clock, log.Add)) is InvalidDataException && log.Has("^server devices unreadable action=refused$"));
         Check((await File.ReadAllBytesAsync(registry.Path)).SequenceEqual(new byte[] { 1, 2, 3 }), "an unreadable devices.json was overwritten");
         // Full is full.
         using var full = new Folder();
-        var many = await DeviceRegistry.LoadAsync(full.Path, new Xor(), clock, _ => { });
+        var many = await DeviceRegistry.LoadAsync(full.Path, new UnmarkedXorProtector(), clock, _ => { });
         for (var i = 0; i < DeviceRegistry.MaxDevices; i++) Check(await many.AddAsync("d" + i) is not null);
         Check(await many.AddAsync("one too many") is null && many.Count == DeviceRegistry.MaxDevices);
         Check(!log.All().Any(line => line.Contains("Living room", StringComparison.Ordinal) || line.Contains(ClientToken.Encode(token), StringComparison.Ordinal)), "a name or token was logged");
@@ -378,8 +371,8 @@ internal static class ProtocolNetworkChecks
     private sealed class Failing : IStateProtector
     {
         public volatile bool Fail;
-        public Task<byte[]> ProtectAsync(byte[] value) => Fail ? Task.FromException<byte[]>(new IOException("disk full")) : new Xor().ProtectAsync(value);
-        public Task<byte[]> UnprotectAsync(byte[] value) => new Xor().UnprotectAsync(value);
+        public Task<byte[]> ProtectAsync(byte[] value) => Fail ? Task.FromException<byte[]>(new IOException("disk full")) : new UnmarkedXorProtector().ProtectAsync(value);
+        public Task<byte[]> UnprotectAsync(byte[] value) => new UnmarkedXorProtector().UnprotectAsync(value);
     }
 
     // A revoke that cannot be kept is not half done; no device outranks another; an older list put back is refused.
@@ -429,9 +422,9 @@ internal static class ProtocolNetworkChecks
         // between the writes) is taken.
         using var legacy = new Folder();
         Directory.CreateDirectory(legacy.Path);
-        await File.WriteAllBytesAsync(Path.Combine(legacy.Path, DeviceRegistry.FileName), await new Xor().ProtectAsync(Encoding.UTF8.GetBytes(
+        await File.WriteAllBytesAsync(Path.Combine(legacy.Path, DeviceRegistry.FileName), await new UnmarkedXorProtector().ProtectAsync(Encoding.UTF8.GetBytes(
             $$"""[{"id":"0123456789abcdef","name":"Old","created":"2026-10-09T12:00:00+00:00","hash":"{{Convert.ToBase64String(new byte[32])}}"}]""")));
-        var old = await DeviceRegistry.LoadAsync(legacy.Path, new Xor(), clock, _ => { }, keys.Path + "-none");
+        var old = await DeviceRegistry.LoadAsync(legacy.Path, new UnmarkedXorProtector(), clock, _ => { }, keys.Path + "-none");
         Check(old.Count == 1 && old.Has("0123456789abcdef") && old.Generation == 0, "a list from before generations was not read");
         // The generation is kept with the keys, never in the data folder; it says nothing but a number.
         Check(!File.Exists(Path.Combine(folder.Path, DeviceRegistry.GenerationFile)) && Regex.IsMatch(File.ReadAllText(Path.Combine(keys.Path, DeviceRegistry.GenerationFile)), "^[0-9]+$"));
@@ -446,7 +439,7 @@ internal static class ProtocolNetworkChecks
     {
         using var folder = new Folder();
         var log = new Lines();
-        var registry = await DeviceRegistry.LoadAsync(folder.Path, new Xor(), new Clock(), log.Add);
+        var registry = await DeviceRegistry.LoadAsync(folder.Path, new UnmarkedXorProtector(), new Clock(), log.Add);
         var code = "ABCDEFGHJK"u8.ToArray();
         var channel = new LosingChannel();
         channel.In.Writer.TryWrite(Frames.Serialize(new HelloFrame(ProtocolVersion.Current, "0.0.0-test")));
@@ -527,10 +520,10 @@ internal static class ProtocolNetworkChecks
         // A server with a device prints no code at its next start, unless asked to.
         var folder = wire.Data;
         var restartLog = new Lines();
-        await using (var again = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", new NetworkServerOptions(folder, new Xor(), restartLog.Add) { BindAddress = "127.0.0.1", Port = 0 }))
+        await using (var again = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", new NetworkServerOptions(folder, new UnmarkedXorProtector(), restartLog.Add) { BindAddress = "127.0.0.1", Port = 0 }))
             Check(!again.Pairing.Open && !restartLog.Has("^server pairing code=") && again.Fingerprint == wire.Host.Fingerprint, "a paired host printed a code, or its certificate changed");
         var askedLog = new Lines();
-        await using (var asked = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", new NetworkServerOptions(folder, new Xor(), askedLog.Add) { BindAddress = "127.0.0.1", Port = 0, Pair = true }))
+        await using (var asked = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", new NetworkServerOptions(folder, new UnmarkedXorProtector(), askedLog.Add) { BindAddress = "127.0.0.1", Port = 0, Pair = true }))
             Check(asked.Pairing.Open && askedLog.Count("^server pairing code=") == 1, "--pair printed no code");
 
         // Nothing presented was logged: not a token, not a wrong code. The codes appear only in the lines that issued
@@ -777,8 +770,8 @@ internal static class ProtocolNetworkChecks
         // One address gets only its share of the door (two by default): a third idle connection from it is dropped,
         // while another address still gets in. Windows answers on all of 127.0.0.0/8, so two loopback addresses stand
         // in for two machines.
-        await using var shared = await Wire.StartAsync(maxPending: 8, perAddress: new NetworkServerOptions("x", new Xor(), _ => { }).MaxPendingPerAddress);
-        Check(new NetworkServerOptions("x", new Xor(), _ => { }).MaxPendingPerAddress == 2, "the default per-address share changed");
+        await using var shared = await Wire.StartAsync(maxPending: 8, perAddress: new NetworkServerOptions("x", new UnmarkedXorProtector(), _ => { }).MaxPendingPerAddress);
+        Check(new NetworkServerOptions("x", new UnmarkedXorProtector(), _ => { }).MaxPendingPerAddress == 2, "the default per-address share changed");
         var greedy = new List<TcpClient>();
         TcpClient From(string address)
         {
@@ -1334,7 +1327,7 @@ internal static class ProtocolNetworkChecks
         // A second host on the same port does not start, and leaves the first serving.
         using (var second = new Folder())
         {
-            var options = new NetworkServerOptions(second.Path, new Xor(), _ => { }) { BindAddress = "127.0.0.1", Port = wire.Host.Port };
+            var options = new NetworkServerOptions(second.Path, new UnmarkedXorProtector(), _ => { }) { BindAddress = "127.0.0.1", Port = wire.Host.Port };
             Check(await Catch(() => NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", options)) is IOException, "a second host took a port in use");
         }
         var channel = await Within(wire.Connector(token)(CancellationToken.None));
@@ -1371,8 +1364,8 @@ internal static class ProtocolNetworkChecks
         await using var wire = await Wire.StartAsync();
         using var client = new Folder();
         var settings = new RemoteSettings(wire.Socket, wire.Pin, wire.Code());
-        var token = new ClientToken(Path.Combine(client.Path, "Server"), new Xor(), RemoteServer.TokenFile);
-        var binding = new ServerBinding(Path.Combine(client.Path, "Server", RemoteServer.ServerFile), new Xor());
+        var token = new ClientToken(Path.Combine(client.Path, "Server"), new UnmarkedXorProtector(), RemoteServer.TokenFile);
+        var binding = new ServerBinding(Path.Combine(client.Path, "Server", RemoteServer.ServerFile), new UnmarkedXorProtector());
         var lines = new Lines();
         // First run: no token, a code. The window's link claims a token and opens the protocol connection with it in
         // that same attempt: one call of the connector, no reconnect pause between pairing and the first token
@@ -1425,8 +1418,8 @@ internal static class ProtocolNetworkChecks
             && !(await token.ReadAsync())!.SequenceEqual(kept!), "re-pairing with the new server");
         // A token kept without a binding is bound to the server it is next presented to, once.
         using var older = new Folder();
-        var olderToken = new ClientToken(Path.Combine(older.Path, "Server"), new Xor(), RemoteServer.TokenFile);
-        var olderBinding = new ServerBinding(Path.Combine(older.Path, "Server", RemoteServer.ServerFile), new Xor());
+        var olderToken = new ClientToken(Path.Combine(older.Path, "Server"), new UnmarkedXorProtector(), RemoteServer.TokenFile);
+        var olderBinding = new ServerBinding(Path.Combine(older.Path, "Server", RemoteServer.ServerFile), new UnmarkedXorProtector());
         wire.Pace();
         await olderToken.StoreAsync(await wire.PairAsync("Older PC"));
         var legacy = new Lines();
@@ -1437,8 +1430,8 @@ internal static class ProtocolNetworkChecks
 
         // A refused code is said once and not tried again in that run.
         using var fresh = new Folder();
-        var noToken = new ClientToken(fresh.Path, new Xor(), RemoteServer.TokenFile);
-        var freshBinding = new ServerBinding(Path.Combine(fresh.Path, RemoteServer.ServerFile), new Xor());
+        var noToken = new ClientToken(fresh.Path, new UnmarkedXorProtector(), RemoteServer.TokenFile);
+        var freshBinding = new ServerBinding(Path.Combine(fresh.Path, RemoteServer.ServerFile), new UnmarkedXorProtector());
         var refusedLines = new Lines();
         wire.Pace();
         wire.Host.IssuePairingCode();
@@ -1560,12 +1553,5 @@ internal static class ProtocolNetworkChecks
         Check(typeof(NetworkEndpoint).Assembly.GetReferencedAssemblies().All(name => !name.Name!.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)));
         Check(typeof(NetworkServer).Assembly.GetReferencedAssemblies().Any(name => name.Name!.StartsWith("Microsoft.AspNetCore", StringComparison.Ordinal)));
         Console.WriteLine($"PASS MessageLink.App and the {seen.Count - 1} projects it references name no ASP.NET Core; only MessageLink.Server.Network (and the Linux server) do");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

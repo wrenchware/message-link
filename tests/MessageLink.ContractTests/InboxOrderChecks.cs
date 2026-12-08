@@ -10,7 +10,7 @@ internal static class InboxOrderChecks
 {
     public static async Task RunAsync()
     {
-        var path = Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "inbox-order-cases.json");
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "inbox-order-cases.json");
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();
         Check(cases.Length >= 10, "the table is there");

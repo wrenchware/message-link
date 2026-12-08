@@ -1228,13 +1228,6 @@ internal static class ProtocolReadingChecks
 
     // ---- No window names a backend ----
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (System.IO.File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     // The backends and routers a window must not name (the window reaches a provider only through a port).
     private static readonly string[] ConcreteBackends =
     [

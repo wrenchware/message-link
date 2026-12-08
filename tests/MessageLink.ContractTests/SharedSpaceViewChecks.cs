@@ -178,7 +178,7 @@ internal static class SharedSpaceViewChecks
         public Space()
         {
             Directory.CreateDirectory(folder);
-            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new ProtocolTransportChecks.ClientProtector());
+            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new CopyingProtector());
         }
 
         public SharedStateStore Attach(string profile)

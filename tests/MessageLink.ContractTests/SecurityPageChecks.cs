@@ -40,7 +40,7 @@ internal static class SecurityPageChecks
 
     public static void Run()
     {
-        var root = TestKit.AppSourceRoot();
+        var root = RepositoryRoot();
         foreach (var (file, text, cited) in Cited)
         {
             var path = Path.Combine([root, .. file]);

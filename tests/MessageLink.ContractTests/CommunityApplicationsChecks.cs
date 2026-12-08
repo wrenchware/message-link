@@ -40,7 +40,7 @@ internal static class CommunityApplicationsChecks
         Check(loop > 0, "the publish is not checked for SMBLibrary");
         var gate = stage[loop..(stage.IndexOf("done", loop, StringComparison.Ordinal) + 4)];
         Check(gate.Contains("if [ ! -s \"/out/$file\" ]; then", StringComparison.Ordinal) && gate.Contains("exit 1; fi;", StringComparison.Ordinal), "a missing SMBLibrary file does not stop the build");
-        var shipped = Directory.GetFiles(Path.Combine(Root(), "third_party", "SMBLibrary")).Select(Path.GetFileName).ToArray();
+        var shipped = Directory.GetFiles(Path.Combine(RepositoryRoot(), "third_party", "SMBLibrary")).Select(Path.GetFileName).ToArray();
         Check(shipped.Length == 4 && shipped.Contains("LGPL-3.0.txt") && shipped.Contains("GPL-3.0.txt") && shipped.Contains("NOTICE.txt"), "SMBLibrary's licence files changed");
         foreach (var file in shipped) Check(gate.Contains("licenses/SMBLibrary/" + file, StringComparison.Ordinal), "the image's publish check does not name " + file);
         Check(Read("src", "MessageLink.Server", "MessageLink.Server.csproj").Contains(
@@ -51,7 +51,7 @@ internal static class CommunityApplicationsChecks
 
     private static void TemplateNeedsNoConsole()
     {
-        var template = XDocument.Load(Path.Combine(Root(), "docker", "messages-server", "unraid", "ca", "templates", "messages-server.xml")).Root!;
+        var template = XDocument.Load(Path.Combine(RepositoryRoot(), "docker", "messages-server", "unraid", "ca", "templates", "messages-server.xml")).Root!;
         string Field(string name) => (string?)template.Element(name) ?? "";
         var configs = template.Elements("Config").ToArray();
 
@@ -99,7 +99,7 @@ internal static class CommunityApplicationsChecks
 
     private static void TemplateRepositoryLayout()
     {
-        var folder = Path.Combine(Root(), "docker", "messages-server", "unraid", "ca");
+        var folder = Path.Combine(RepositoryRoot(), "docker", "messages-server", "unraid", "ca");
         var templates = Directory.GetFiles(Path.Combine(folder, "templates"));
         Check(templates.Length == 1 && Path.GetFileName(templates[0]) == "messages-server.xml" && Directory.GetFiles(folder, "*.xml").Select(Path.GetFileName).SequenceEqual(["ca_profile.xml"]),
             "the template repository holds other templates");
@@ -115,9 +115,7 @@ internal static class CommunityApplicationsChecks
         Console.WriteLine("PASS The template repository has Unraid's starter layout: one template at its own TemplateURL, a profile with text and an MIT licence");
     }
 
-    private static string Root() => TestKit.AppSourceRoot();
-
-    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([Root(), .. parts])).ReplaceLineEndings("\n");
+    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {

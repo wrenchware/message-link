@@ -32,11 +32,6 @@ internal static class NewChatGroupChecks
             => throw new NotSupportedException();
     }
 
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
-    }
-
     private static ContactPerson Person(string account, string id, string name) =>
         new(account, id, name, null, null, null, false);
 
@@ -65,7 +60,7 @@ internal static class NewChatGroupChecks
             [Messenger] = new GroupOptions(true, $"Add people for a group.", Maximum: 50, NameAllowed: true),
             [Voice] = new GroupOptions(false, $"Google Voice group texts can't be started from New chat yet."),
         });
-        var model = new NewChatViewModel(backend, new NoTokens(), backend, () => []);
+        var model = new NewChatViewModel(backend, new FakeTokens(null), backend, () => []);
         model.SetAvailableAccounts([
             new(Google, "Google Messages", "Google Messages", "Connected", "", "google"),
             new(Voice, "Google Voice", "Google Voice", "Connected", "", "gvoice"),
@@ -143,7 +138,7 @@ internal static class NewChatGroupChecks
         // account already talks to unable to join a group, which is most of them.
         var (known, knownBackend) = await AllServicesAsync();
         var chats = new[] { Conversation(Google, "g7", "Lauren"), Conversation(Google, "g8", "Brian") };
-        var withChats = new NewChatViewModel(knownBackend, new NoTokens(), knownBackend, () => chats);
+        var withChats = new NewChatViewModel(knownBackend, new FakeTokens(null), knownBackend, () => chats);
         withChats.SetAvailableAccounts([new(Google, "Google Messages", "Google Messages", "Connected", "", "google")]);
         await withChats.SelectAllServicesAsync();
         _ = known;
@@ -164,7 +159,7 @@ internal static class NewChatGroupChecks
         var (spare, secondBackend) = await AllServicesAsync();
         _ = spare;
         var pair = new[] { Conversation(Google, "g9", "Lauren"), Conversation(Google, "g10", "Brian") };
-        var picking = new NewChatViewModel(secondBackend, new NoTokens(), secondBackend, () => pair);
+        var picking = new NewChatViewModel(secondBackend, new FakeTokens(null), secondBackend, () => pair);
         picking.SetAvailableAccounts([new(Google, "Google Messages", "Google Messages", "Connected", "", "google")]);
         await picking.SelectAllServicesAsync();
         var firstPick = picking.Rows.First(row => !row.IsHeader).Destination!.Contact!;
@@ -229,7 +224,7 @@ internal static class NewChatGroupChecks
         var many = Enumerable.Range(0, 14).Select(index => Conversation(Messenger, "fb:" + (100 + index), index == 13 ? "Zebulon" : "Person " + index)
             with { LastActivity = DateTimeOffset.UtcNow.AddDays(-index) }).ToArray();
         var (_, oldBackend) = await AllServicesAsync();
-        var old = new NewChatViewModel(oldBackend, new NoTokens(), oldBackend, () => many);
+        var old = new NewChatViewModel(oldBackend, new FakeTokens(null), oldBackend, () => many);
         old.SetAvailableAccounts([new(Messenger, "Messenger", "Facebook Messenger", "Connected", "", "messenger")]);
         await old.SelectAccountAsync(Messenger);
         await old.SearchLocalAsync("Zebulon");

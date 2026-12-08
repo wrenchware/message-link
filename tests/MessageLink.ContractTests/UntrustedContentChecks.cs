@@ -215,7 +215,7 @@ internal static class UntrustedContentChecks
             source.Messages["m2"] = source.Message("m2") with { Text = "Second" };
             source.Chat = source.Chat with { Title = "Chat" + (char)0x1F };
             var presenter = new StrictPresenter();
-            var observer = new NotificationObserver(source, source, source, new Tokens(), new Store(), presenter, new());
+            var observer = new NotificationObserver(source, source, source, new FakeTokens("synthetic-credential"), new Store(), presenter, new());
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m1", "m2"], IsNewMessage: true), default);
             Check(presenter.Shown.Count == 2, $"{presenter.Shown.Count} of 2 shown");
@@ -223,7 +223,7 @@ internal static class UntrustedContentChecks
 
             // Windows refusing the first notification of a batch for any other reason leaves the second to be shown.
             var refusing = new StrictPresenter { RefuseFirst = true };
-            var again = new NotificationObserver(source, source, source, new Tokens(), new Store(), refusing, new());
+            var again = new NotificationObserver(source, source, source, new FakeTokens("synthetic-credential"), new Store(), refusing, new());
             await again.ObserveAsync(new(RealtimeKind.Connected), default);
             Exception? thrown = null;
             try { await again.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m1", "m2"], IsNewMessage: true), default); }
@@ -242,7 +242,7 @@ internal static class UntrustedContentChecks
             source.Messages["m1"] = source.Message("m1") with { Text = "First" };
             source.Messages["m2"] = source.Message("m2") with { Text = "Second" };
             var presenter = new StrictPresenter { RefuseFirst = true };
-            var observer = new NotificationObserver(source, source, source, new Tokens(), new Store(), presenter, new());
+            var observer = new NotificationObserver(source, source, source, new FakeTokens("synthetic-credential"), new Store(), presenter, new());
             var lines = new ConcurrentQueue<string>();
             var inner = new HeldFeed();
             var feed = new NotificationRealtimeFeed(inner, observer) { Log = lines.Enqueue };
@@ -293,13 +293,6 @@ internal static class UntrustedContentChecks
     }
 
     private static void Check(bool value, string what) { if (!value) throw new Exception(what); }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     // A feed that says it is connected and then hands on whatever the check gives it.
     private sealed class HeldFeed : IRealtimeFeed
@@ -371,10 +364,6 @@ internal static class UntrustedContentChecks
                 return Task.FromResult(result);
             }
         }
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-credential");
     }
     // The sender is a saved contact, so an ordinary conversation's link is fetched as it opens (LinkPreviewChecks holds
     // strangers).

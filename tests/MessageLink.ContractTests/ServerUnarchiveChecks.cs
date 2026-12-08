@@ -42,11 +42,6 @@ internal static class ServerUnarchiveChecks
 
     // ---- Fakes ----
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(LocalKey);
-    }
-
     private sealed class MemoryState : IPrivateStateStore
     {
         private readonly ConcurrentDictionary<string, byte[]> values = new(StringComparer.Ordinal);
@@ -237,7 +232,7 @@ internal static class ServerUnarchiveChecks
             { ReconnectDelay = TimeSpan.FromMilliseconds(5), CallRetryInterval = TimeSpan.FromMilliseconds(5) };
             var cache = new ServerStateCache();
             var proxy = new MessagingProxy(Protocol, cache);
-            var tokens = new Tokens();
+            var tokens = new FakeTokens(LocalKey);
             var state = new PrivateState(new MemoryState(), tokens);
             Merges = new MergedConversations(state);
             var observer = notifies ? new NotificationObserver(proxy, proxy, new Reads(), tokens, new NotificationStore(), Presenter,
@@ -298,7 +293,7 @@ internal static class ServerUnarchiveChecks
         // The watermarks a PC kept while it returned conversations itself go at its next launch, every profile's, and
         // nothing else in its store does.
         var store = new MemoryState();
-        var state = new PrivateState(store, new Tokens());
+        var state = new PrivateState(store, new FakeTokens(LocalKey));
         var profile = NotificationIdentity.ProfileOf(LocalKey)!;
         await state.WriteAsync(profile, "incoming-unarchive", "messenger:one", new { Timestamp = DateTimeOffset.UtcNow });
         await state.WriteAsync("another-profile", "incoming-unarchive", "messenger:two", new { Timestamp = DateTimeOffset.UtcNow });
@@ -357,7 +352,7 @@ internal static class ServerUnarchiveChecks
         provider.Add("messenger:one", "single", archived: true);
         var lines = new List<string>();
         var asked = 0;
-        var unarchiver = new IncomingMessageUnarchiver(provider, provider, new PrivateState(new MemoryState(), new Tokens()))
+        var unarchiver = new IncomingMessageUnarchiver(provider, provider, new PrivateState(new MemoryState(), new FakeTokens(LocalKey)))
         {
             Submit = (_, _, _) => { asked++; return Task.FromResult(provider.Chats["messenger:one"]); },
             Log = line => lines.Add(line),
@@ -515,7 +510,7 @@ internal static class ServerUnarchiveChecks
         var now = DateTimeOffset.UtcNow;
         var provider = new Provider();
         var plain = provider.Add("messenger:plain", "single", false);
-        var merges = new MergedConversations(new PrivateState(new MemoryState(), new Tokens()));
+        var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens(LocalKey)));
         await merges.EnsureLoadedAsync();
         var member = provider.Add("messenger:member", "single", false);
         var id = await merges.MergeAsync("Person", [member, provider.Add("messenger:other", "single", false)]);
@@ -597,7 +592,7 @@ internal static class ServerUnarchiveChecks
         using var stop = new CancellationTokenSource();
         var feed = new Feed();
         var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(),
-                new ServerUnarchive(new PrivateState(new MemoryState(), new Tokens())), line => { lock (lines) lines.Add(line); })
+                new ServerUnarchive(new PrivateState(new MemoryState(), new FakeTokens(LocalKey))), line => { lock (lines) lines.Add(line); })
             .RunAsync((_, _) => { Interlocked.Increment(ref passed); return Task.CompletedTask; }, stop.Token);
         await Within(feed.Started.Task);
         await feed.Emit(Connected(provider.At));
@@ -635,7 +630,7 @@ internal static class ServerUnarchiveChecks
             state.OnWrite = key => { if (key.StartsWith("incoming-unarchive:", StringComparison.Ordinal)) stop.Cancel(); };
             var feed = new Feed();
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(),
-                    new ServerUnarchive(new PrivateState(state, new Tokens())), _ => { })
+                    new ServerUnarchive(new PrivateState(state, new FakeTokens(LocalKey))), _ => { })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
             await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
@@ -667,7 +662,7 @@ internal static class ServerUnarchiveChecks
         {
             var feed = new Feed();
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(store: store),
-                    new ServerUnarchive(new PrivateState(state, new Tokens())), _ => { })
+                    new ServerUnarchive(new PrivateState(state, new FakeTokens(LocalKey))), _ => { })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
             await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
@@ -687,7 +682,7 @@ internal static class ServerUnarchiveChecks
         {
             var feed = new Feed();
             var running = ServerIncomingUnarchive.Over(feed, provider, provider, new OperationJournal(store: died),
-                    new ServerUnarchive(new PrivateState(state, new Tokens())), line => { lock (lines) lines.Add(line); })
+                    new ServerUnarchive(new PrivateState(state, new FakeTokens(LocalKey))), line => { lock (lines) lines.Add(line); })
                 .RunAsync((_, _) => Task.CompletedTask, stop.Token);
             await Within(feed.Started.Task);
             await feed.Emit(Connected(provider.At));
@@ -721,15 +716,8 @@ internal static class ServerUnarchiveChecks
         // Both servers' servers are given it, over the server's own state.db rows: asked of the composed servers
         // (ServerCompositionChecks).
         // Left alone, the unarchiver has no merges and asks the settings port itself.
-        var plain = new IncomingMessageUnarchiver(new Provider(), new Provider(), new PrivateState(new MemoryState(), new Tokens()));
+        var plain = new IncomingMessageUnarchiver(new Provider(), new Provider(), new PrivateState(new MemoryState(), new FakeTokens(LocalKey)));
         Check(plain.MergeOf is null && plain.MergeArrived is null && plain.Submit is null);
         Console.WriteLine("PASS Host unarchive: only the servers run it, the window runs none, and the plain unarchiver has no merges");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

@@ -166,25 +166,6 @@ internal static class ProtocolSharedMergeChecks
 
     // ---- Two devices, one chat ----
 
-    // A device's chat list as the window composes it for a client of a server: the list over its reader with the merges
-    // and labels, and SharedListChanges attached to it.
-    private sealed class Ui : IUiDispatcher
-    {
-        private readonly SemaphoreSlim turn = new(1, 1);
-        public async Task InvokeAsync(Func<Task> action)
-        {
-            await turn.WaitAsync();
-            try { await action(); }
-            finally { turn.Release(); }
-        }
-        public async Task<T> ReadAsync<T>(Func<T> read)
-        {
-            T value = default!;
-            await InvokeAsync(() => { value = read(); return Task.CompletedTask; });
-            return value;
-        }
-    }
-
     private sealed class Counted(IReadOnlyList<ChatSummary> chats) : IChatReader
     {
         public int Reads;
@@ -207,7 +188,7 @@ internal static class ProtocolSharedMergeChecks
 
     private sealed class ListWindow : IDisposable
     {
-        public Ui Ui { get; } = new();
+        public OneAtATimeDispatcher Ui { get; } = new();
         public Counted Source { get; }
         public ChatListViewModel List { get; }
         public SharedListChanges Shared { get; }
@@ -1508,7 +1489,7 @@ internal static class ProtocolSharedMergeChecks
         Directory.CreateDirectory(folder);
         try
         {
-            var state = new PrivateState(new SqlitePrivateStateStore(Path.Combine(folder, "state.db"), new ProtocolTransportChecks.ClientProtector()), new Tokens(LocalKey));
+            var state = new PrivateState(new SqlitePrivateStateStore(Path.Combine(folder, "state.db"), new CopyingProtector()), new FakeTokens(LocalKey));
             Check(state.Shared is null);
             var merges = new MergedConversations(state);
             var id = merges.MergeAsync("Plain", [Person("messenger:i1"), Person("messenger:i2")]).GetAwaiter().GetResult();
@@ -1534,12 +1515,5 @@ internal static class ProtocolSharedMergeChecks
         Check(Regex.Matches(handlers, @"catch \(Exception failure\) \{ ShowChatListNotice\(MergedConversations\.FailureWords\(failure, ").Count == 4
             && !Regex.IsMatch(handlers, @"catch \(Exception\) \{ ShowChatListNotice"), "a merge handler says generic words for a refusal");
         Console.WriteLine("PASS In process the merges and labels write state.db as before, with nothing shared, kept or followed");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

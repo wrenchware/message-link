@@ -449,17 +449,11 @@ internal static class ProtocolSharedListChecks
 
     // ---- What the reader keeps ----
 
-    private sealed class Switchable(string key) : IAccessTokenStore
-    {
-        public volatile string Key = key;
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Key);
-    }
-
     private static async Task CopiesAsync()
     {
         using var root = new Folder();
-        var tokens = new Switchable(LocalKey);
-        var reader = new LocalPreferenceChatReader(new Chats(List), new LocalChatPreferenceStore(root.Sub("prefs")), tokens, remembersSources: true);
+        var tokens = new FakeTokens(LocalKey);
+        var reader = new LocalPreferenceChatReader(new ListedChats(List), new LocalChatPreferenceStore(root.Sub("prefs")), tokens, remembersSources: true);
         await reader.GetChatsAsync();
         Check(reader.CopyVersion("messenger:pin") > 0 && reader.CopyVersion("messenger:timed") > 0);
         // Trimmed to what the list holds, but never a copy read after the list was looked at.
@@ -468,13 +462,13 @@ internal static class ProtocolSharedListChecks
         reader.KeepOnly(new HashSet<string>(StringComparer.Ordinal) { "messenger:pin" }, looked);
         Check(reader.CopyVersion("messenger:pin") > 0 && reader.CopyVersion("messenger:timed") == 0 && reader.CopyVersion("messenger:plain") > 0);
         // Another profile's copies are not applied, and go with its first read.
-        tokens.Key = "google-direct:another-device";
+        tokens.Value = "google-direct:another-device";
         Check(await reader.ReapplyAsync(List[0]) is { Version: 0, Names: false });
         await reader.GetChatAsync("messenger:timed");
         Check(reader.CopyVersion("messenger:pin") == 0 && reader.CopyVersion("messenger:timed") > 0);
         // Bounded: past 8,000 the oldest go.
         var many = Enumerable.Range(0, 8100).Select(index => Chat("messenger:many-" + index, "Messenger")).ToArray();
-        var large = new LocalPreferenceChatReader(new Chats(many), new LocalChatPreferenceStore(root.Sub("prefs")), tokens, remembersSources: true);
+        var large = new LocalPreferenceChatReader(new ListedChats(many), new LocalChatPreferenceStore(root.Sub("prefs")), tokens, remembersSources: true);
         await large.GetChatsAsync();
         Check(large.CopyVersion("messenger:many-0") == 0 && large.CopyVersion("messenger:many-8099") > 0);
         Console.WriteLine("PASS The reader's copies are trimmed to the list (never one read since), let go at a change of profile, and bounded at 8,000");
@@ -593,8 +587,8 @@ internal static class ProtocolSharedListChecks
         await b.Preferences.SetAsync(Profile, "instagram:archived", ChatSetting.Archived, true);
         await b.Preferences.SetAsync(Profile, "messenger:pin", ChatSetting.Pinned, true);
         await b.Names.SetAsync(Profile, AvatarOverrideIdentity.ForChat(List[5]), "Named Seven");
-        var plain = new LocalPreferenceChatReader(new Chats(List), b.Preferences, b.Tokens, b.Names, b.Snoozes);
-        var remembering = new LocalPreferenceChatReader(new Chats(List), b.Preferences, b.Tokens, b.Names, b.Snoozes, remembersSources: true);
+        var plain = new LocalPreferenceChatReader(new ListedChats(List), b.Preferences, b.Tokens, b.Names, b.Snoozes);
+        var remembering = new LocalPreferenceChatReader(new ListedChats(List), b.Preferences, b.Tokens, b.Names, b.Snoozes, remembersSources: true);
         var page = JsonSerializer.Serialize((await plain.GetChatsAsync()).Items);
         Check(page == JsonSerializer.Serialize((await remembering.GetChatsAsync()).Items), "a remembering reader draws another page");
         foreach (var chat in List)
@@ -704,18 +698,11 @@ internal static class ProtocolSharedListChecks
         var window = Clean("src/MessageLink.App/MainWindow.SharedChanges.cs");
         Check(window.Contains("if (App.Ports.SharedListChanges is not { } shared) return;", StringComparison.Ordinal));
         // A reader that does not remember (the in-process app's) keeps nothing and applies nothing again.
-        var plain = new LocalPreferenceChatReader(new Chats(List), new LocalChatPreferenceStore(Path.Combine(Path.GetTempPath(), "messages-unused-" + Guid.NewGuid().ToString("N"))),
-            new Tokens(LocalKey));
+        var plain = new LocalPreferenceChatReader(new ListedChats(List), new LocalChatPreferenceStore(Path.Combine(Path.GetTempPath(), "messages-unused-" + Guid.NewGuid().ToString("N"))),
+            new FakeTokens(LocalKey));
         plain.GetChatsAsync().GetAwaiter().GetResult();
         Check(plain.ReapplyAsync(List[0]).GetAwaiter().GetResult() is null, "a reader that does not remember applied a row again");
         Console.WriteLine("PASS Only a client of a server registers SharedListChanges, its reader alone remembers what it read, and the in-process reader keeps nothing");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static string Clean(string path) =>

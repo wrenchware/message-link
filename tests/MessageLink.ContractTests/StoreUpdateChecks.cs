@@ -324,13 +324,6 @@ internal static class StoreUpdateChecks
         }
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Store update assertion failed at StoreUpdateChecks.cs:{line}"); }
 }

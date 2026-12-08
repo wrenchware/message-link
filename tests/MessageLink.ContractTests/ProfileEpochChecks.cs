@@ -81,18 +81,18 @@ internal static class ProfileEpochChecks
     // source of its own, have their own.
     private static async Task SharedOverTokensAsync()
     {
-        var tokens = new Tokens("synthetic-epoch-key-a");
-        var state = new PrivateState(new TestKit.Rows(), tokens);
-        Check(ProfileEpochs.Of(tokens) == ProfileEpochs.Of(tokens) && ProfileEpochs.Of(tokens) != ProfileEpochs.Of(new Tokens("synthetic-epoch-key-a")));
+        var tokens = new FakeTokens("synthetic-epoch-key-a");
+        var state = new PrivateState(new MemoryState(), tokens);
+        Check(ProfileEpochs.Of(tokens) == ProfileEpochs.Of(tokens) && ProfileEpochs.Of(tokens) != ProfileEpochs.Of(new FakeTokens("synthetic-epoch-key-a")));
         var kept = await ProfileEpochs.ReadAsync(tokens);
         Check(kept.Profile == NotificationIdentity.ProfileOf("synthetic-epoch-key-a") && await state.EpochAsync() == kept, "a PrivateState over the tokens read another epoch");
-        tokens.Key = "synthetic-epoch-key-b";
+        tokens.Value = "synthetic-epoch-key-b";
         var now = await state.EpochAsync();
         Check(now != kept && !kept.IsCurrent && now.Profile == NotificationIdentity.ProfileOf("synthetic-epoch-key-b"), "a change read through the PrivateState left the tokens' epoch current");
         string? own = "synthetic-epoch-own";
-        var apart = new PrivateState(new TestKit.Rows(), () => Task.FromResult<string?>(own));
+        var apart = new PrivateState(new MemoryState(), () => Task.FromResult<string?>(own));
         var ownEpoch = await apart.EpochAsync();
-        tokens.Key = "synthetic-epoch-key-c";
+        tokens.Value = "synthetic-epoch-key-c";
         Check(await apart.EpochAsync() == ownEpoch && ownEpoch.Profile == own && !await now.StillAsync());
         Console.WriteLine("PASS Profile epoch: every holder of the same access tokens shares one epoch, directly or through a PrivateState over them; other sources keep their own");
     }
@@ -102,11 +102,11 @@ internal static class ProfileEpochChecks
     // through the home every file reaches it by.
     private static async Task EndedNeverCurrentAgainAsync()
     {
-        var tokens = new Tokens("synthetic-epoch-key-a");
+        var tokens = new FakeTokens("synthetic-epoch-key-a");
         var kept = await ProfileEpochs.ReadAsync(tokens);
-        tokens.Key = "synthetic-epoch-key-b";
+        tokens.Value = "synthetic-epoch-key-b";
         await ProfileEpochs.ReadAsync(tokens);
-        tokens.Key = "synthetic-epoch-key-a";
+        tokens.Value = "synthetic-epoch-key-a";
         var back = await ProfileEpochs.ReadAsync(tokens);
         Check(back.Profile == kept.Profile && back != kept, "the same profile read again after a change was the ended epoch");
         Check(!kept.IsCurrent && !await kept.StillAsync() && !kept.Holds(kept.Profile), "an ended epoch was current again once its profile came back");
@@ -119,12 +119,12 @@ internal static class ProfileEpochChecks
     // profile there is now stay.
     private static async Task CatalogKeepsCurrentRowsAsync()
     {
-        var tokens = new Tokens("synthetic-epoch-key-a");
+        var tokens = new FakeTokens("synthetic-epoch-key-a");
         var catalog = new LocalSearchCatalog();
         var late = await ProfileEpochs.ReadAsync(tokens);
-        tokens.Key = "synthetic-epoch-key-b";
+        tokens.Value = "synthetic-epoch-key-b";
         await ProfileEpochs.ReadAsync(tokens);
-        tokens.Key = "synthetic-epoch-key-a";
+        tokens.Value = "synthetic-epoch-key-a";
         var now = await ProfileEpochs.ReadAsync(tokens);
         var generation = catalog.SetProfile(now);
         catalog.Observe([new MessageLink.Core.Messaging.ChatSummary("messenger:epoch-row", "a", "synthetic", "Messenger", "single", null, 0, false, false, false, false,
@@ -133,12 +133,6 @@ internal static class ProfileEpochChecks
         Check(catalog.SetProfile(late) == LocalSearchCatalog.EndedGeneration, "an ended epoch was taken as the catalog's");
         Check(catalog.Chat("messenger:epoch-row") is not null && catalog.SetProfile(now) == generation, "an ended epoch cleared the rows of the one there is now");
         Console.WriteLine("PASS Profile epoch: the search catalog never takes an ended epoch, and keeps the rows of the one there is now");
-    }
-
-    private sealed class Tokens(string? key) : IAccessTokenStore
-    {
-        public string? Key { get; set; } = key;
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Key);
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

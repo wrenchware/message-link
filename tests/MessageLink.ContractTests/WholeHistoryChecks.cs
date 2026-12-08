@@ -24,7 +24,7 @@ internal static partial class WholeHistoryChecks
     {
         var folder = Path.Combine(Path.GetTempPath(), "messages-history-index-" + Guid.NewGuid().ToString("N"));
         var path = Path.Combine(folder, "history.db");
-        var protector = new Protector();
+        var protector = new AesProtector();
         try
         {
             string epoch;
@@ -88,7 +88,7 @@ internal static partial class WholeHistoryChecks
         await WorkQueueBudgetAsync();
         await RetryRetiredByAReadAsync();
         var folder = Path.Combine(Path.GetTempPath(), "messagelink-history-" + Guid.NewGuid().ToString("N"));
-        var protector = new Protector();
+        var protector = new AesProtector();
         var service = new Service();
         service.Thread(A, 12);
         service.Thread(B, 3);
@@ -283,7 +283,7 @@ internal static partial class WholeHistoryChecks
             Check(!reopened.Reset && reopened.Messages.Count == 0 && reopened.Revision == kept.Revision, "a revision survives a restart");
             again.Dispose();
             // A store whose key no longer opens starts over under a new epoch.
-            var lost = Make(folder, new Protector(), service, lines, refuse: null);
+            var lost = Make(folder, new AesProtector(), service, lines, refuse: null);
             lost.Start();
             await lost.Opened;
             Check((await lost.SyncAsync(new(A, kept.Revision))).Reset, "a new epoch resets every copy");
@@ -301,7 +301,7 @@ internal static partial class WholeHistoryChecks
     public static async Task TimestampsAsync()
     {
         var folder = Path.Combine(Path.GetTempPath(), "messages-history-ties-" + Guid.NewGuid().ToString("N"));
-        var protector = new Protector();
+        var protector = new AesProtector();
         var service = new Service { PageSize = 1000 };
         var at = DateTimeOffset.UnixEpoch.AddDays(20000);
         // Sort keys tie too, and ids run against insertion order. A second group shares the millisecond but not the
@@ -392,7 +392,7 @@ internal static partial class WholeHistoryChecks
         var rigs = new List<IDisposable>();
         async Task<(LoopbackProtocol Wire, MessagingProxy Proxy)> RigAsync(Service source, string name, TimeSpan? openRefresh = null, bool subscribe = true)
         {
-            var history = Make(Path.Combine(folder, name), new Protector(), source, lines, refuse: null, openRefresh);
+            var history = Make(Path.Combine(folder, name), new AesProtector(), source, lines, refuse: null, openRefresh);
             history.Start();
             await history.Opened;
             var events = new EventLog(history.Over(source));
@@ -530,7 +530,7 @@ internal static partial class WholeHistoryChecks
             var many = new Service();
             string[] stales = ["svc:m", "svc:n", "svc:o", "svc:p", "svc:q", "instagram:z"];
             foreach (var id in stales) many.Thread(id, 3);
-            var capped = Make(Path.Combine(folder, "capped"), new Protector(), many, lines, refuse: null, openRefresh: TimeSpan.FromMilliseconds(100), syncRefreshes: 2);
+            var capped = Make(Path.Combine(folder, "capped"), new AesProtector(), many, lines, refuse: null, openRefresh: TimeSpan.FromMilliseconds(100), syncRefreshes: 2);
             rigs.Add(capped);
             capped.Start();
             await capped.Opened;
@@ -552,7 +552,7 @@ internal static partial class WholeHistoryChecks
             var sending = new Service();
             sending.Thread("instagram:i", 3);
             sending.Thread("svc:s", 3);
-            var sentRig = Make(Path.Combine(folder, "sent"), new Protector(), sending, lines, refuse: null, sentReadBack: TimeSpan.FromMilliseconds(50));
+            var sentRig = Make(Path.Combine(folder, "sent"), new AesProtector(), sending, lines, refuse: null, sentReadBack: TimeSpan.FromMilliseconds(50));
             rigs.Add(sentRig);
             sentRig.Start();
             await sentRig.Opened;
@@ -600,7 +600,7 @@ internal static partial class WholeHistoryChecks
         const string chat = "svc:r";
         var service = new Service();
         service.Thread(chat, 20);
-        var history = Make(folder, new Protector(), service, [], refuse: null);
+        var history = Make(folder, new AesProtector(), service, [], refuse: null);
         var rigs = new List<IDisposable>();
         var older = new FirstOlderHeld(history);
         try
@@ -674,7 +674,7 @@ internal static partial class WholeHistoryChecks
     {
         var folder = Path.Combine(Path.GetTempPath(), "messages-history-hermes-" + Guid.NewGuid().ToString("N"));
         const string chat = "hermes:mltest";
-        var protector = new Protector();
+        var protector = new AesProtector();
         var store = new MessageLink.App.Services.Hermes.HermesStore(Path.Combine(folder, "hermes"), new HermesChecks.Protector());
         var start = DateTimeOffset.UtcNow.AddDays(-2);
         var seeded = Enumerable.Range(1, 120).Select(n => new MessageLink.App.Services.Hermes.HermesStoredMessage($"{chat}:{n:x16}", start.AddMinutes(n), n % 2 == 1, $"words {n}",
@@ -808,7 +808,7 @@ internal static partial class WholeHistoryChecks
         var backend = new MessageLink.App.Services.Hermes.HermesBackend(new HermesChecks.Protector(), store, new HttpClient(new HermesChecks.FakeHermes()) { Timeout = Timeout.InfiniteTimeSpan },
             log: _ => { });
         var reader = new HeldReader(backend);
-        var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector()), reader, backend, null, null, null, null, _ => { }, new Facts(_ => true))
+        var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector()), reader, backend, null, null, null, null, _ => { }, new Facts(_ => true))
         {
             WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero, SentReadBack = TimeSpan.Zero,
         };
@@ -856,7 +856,7 @@ internal static partial class WholeHistoryChecks
         service.Thread(Deleted, 4);
         var clock = new DayClock();
         var lines = new List<string>();
-        var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector());
+        var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector());
         var history = new ConversationHistory(db, service, service, null, null, service, service, line => { lock (lines) lines.Add(line); }, new Facts(_ => true))
         {
             WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero, Clock = clock,
@@ -923,7 +923,7 @@ internal static partial class WholeHistoryChecks
         service.Thread(Refused, 4);
         var clock = new DayClock();
         var lines = new List<string>();
-        var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector());
+        var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector());
         // Retries an hour on, so each day's refusal is that day's catch-up and nothing left from the day before.
         var history = new ConversationHistory(db, service, service, null, null, service, service, line => { lock (lines) lines.Add(line); }, new Facts(_ => true))
         {
@@ -976,7 +976,7 @@ internal static partial class WholeHistoryChecks
             var service = new Service();
             service.Thread(Chat, 4);
             var reader = new HeldRowReader(service);
-            var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector());
+            var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector());
             var history = new ConversationHistory(db, reader, service, null, null, service, service, _ => { }, new Facts(_ => true))
             {
                 WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero,
@@ -1055,7 +1055,7 @@ internal static partial class WholeHistoryChecks
         var service = new Service();
         foreach (var chat in chats) service.Thread(chat, 4);
         var reader = new HeldRowReader(service);
-        var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector()), reader, service, null, null, service, service, _ => { },
+        var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector()), reader, service, null, null, service, service, _ => { },
             new Facts(_ => true))
         {
             WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero,
@@ -1163,7 +1163,7 @@ internal static partial class WholeHistoryChecks
             var service = new Service { PageSize = 5 };
             service.Thread(chat, 30);
             var reader = new HeldReader(service) { Newest = true };
-            var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector()), reader, service, null, null, service, service, _ => { },
+            var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector()), reader, service, null, null, service, service, _ => { },
                 new Facts(_ => true))
             {
                 WalkDelay = TimeSpan.FromHours(1), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero, SentReadBack = TimeSpan.Zero,
@@ -1238,7 +1238,7 @@ internal static partial class WholeHistoryChecks
         const string chat = "hermes:mltest";
         var pictureMessage = $"{chat}:{3:x16}";
         // One key for the history across both runs, as a server's own.
-        var protector = new Protector();
+        var protector = new AesProtector();
         var hermes = Path.Combine(folder, "hermes");
         var store = new MessageLink.App.Services.Hermes.HermesStore(hermes, new HermesChecks.Protector());
         var start = DateTimeOffset.UtcNow.AddDays(-2);
@@ -1314,7 +1314,7 @@ internal static partial class WholeHistoryChecks
             var service = new Service { ListPageSize = 1 };
             foreach (var chat in new[] { "svc:a", "svc:b", "svc:c", "svc:d", "svc:e" }) service.Thread(chat, 1);
             var lines = new List<string>();
-            var protector = new Protector();
+            var protector = new AesProtector();
             ConversationHistory Walker() => new(new HistoryDatabase(Path.Combine(folder, "history.db"), protector), service, service, null, null, service, service, line => { lock (lines) lines.Add(line); }, new Facts(_ => true))
             {
                 // As a real server starts: the list is read for the rows well before the first walk, whose wait is here
@@ -1382,7 +1382,7 @@ internal static partial class WholeHistoryChecks
         (long At, string Line)[] Rows() { lock (lines) return [.. lines.Where(line => line.Line.StartsWith("history rows listed=", StringComparison.Ordinal))]; }
         try
         {
-            using var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new Protector()), service, service, null, null, service, service,
+            using var history = new ConversationHistory(new HistoryDatabase(Path.Combine(folder, "history.db"), new AesProtector()), service, service, null, null, service, service,
                 line => { lock (lines) lines.Add((Environment.TickCount64, line)); }, new Facts(_ => true))
             {
                 WalkDelay = TimeSpan.FromMilliseconds(300), WalkEvery = TimeSpan.FromMilliseconds(100), Pace = TimeSpan.Zero, ConfirmAfter = [], AbsenceGrace = TimeSpan.Zero,
@@ -1432,7 +1432,7 @@ internal static partial class WholeHistoryChecks
         var lines = new List<string>();
         try
         {
-            var history = Make(folder, new Protector(), service, lines, refuse: null);
+            var history = Make(folder, new AesProtector(), service, lines, refuse: null);
             history.Start();
             await history.Opened;
             using var events = new EventLog(history.Over(service));
@@ -1629,7 +1629,7 @@ internal static partial class WholeHistoryChecks
         var lines = new List<string>();
         try
         {
-            using var history = Make(folder, new Protector(), service, lines, refuse: null);
+            using var history = Make(folder, new AesProtector(), service, lines, refuse: null);
             history.Start();
             await history.Opened;
             using var events = new EventLog(history.Over(service));
@@ -1713,7 +1713,7 @@ internal static partial class WholeHistoryChecks
         try
         {
             // Stale at once, so an ordinary sync would read the service again behind its answer.
-            using var history = Make(folder, new Protector(), service, lines, refuse: null, openRefresh: TimeSpan.Zero);
+            using var history = Make(folder, new AesProtector(), service, lines, refuse: null, openRefresh: TimeSpan.Zero);
             history.Start();
             await history.Opened;
             using var events = new EventLog(history.Over(service));
@@ -1857,7 +1857,7 @@ internal static partial class WholeHistoryChecks
         var lines = new List<string>();
         try
         {
-            using var history = Make(folder, new Protector(), service, lines, refuse: X, openRefresh: TimeSpan.Zero, retryAfter: TimeSpan.FromSeconds(1));
+            using var history = Make(folder, new AesProtector(), service, lines, refuse: X, openRefresh: TimeSpan.Zero, retryAfter: TimeSpan.FromSeconds(1));
             history.Start();
             await history.Opened;
             using var events = new EventLog(history.Over(service));
@@ -1916,7 +1916,7 @@ internal static partial class WholeHistoryChecks
         var budget = true;
         try
         {
-            using var history = Make(folder, new Protector(), service, lines, refuse: null, openRefresh: TimeSpan.Zero, retryAfter: TimeSpan.FromSeconds(1), budget: _ => Volatile.Read(ref budget));
+            using var history = Make(folder, new AesProtector(), service, lines, refuse: null, openRefresh: TimeSpan.Zero, retryAfter: TimeSpan.FromSeconds(1), budget: _ => Volatile.Read(ref budget));
             history.Start();
             await history.Opened;
             using var events = new EventLog(history.Over(service));
@@ -2134,20 +2134,5 @@ internal static partial class WholeHistoryChecks
         public Task ReactAsync(string chatId, string messageId, string reaction, bool remove, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
     }
 }

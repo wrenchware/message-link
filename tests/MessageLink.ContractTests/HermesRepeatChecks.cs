@@ -107,7 +107,7 @@ internal static class HermesRepeatChecks
         folder ??= Path.Combine(Path.GetTempPath(), "messages-repeats-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var clock = new Clock(start);
-        var store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new ProtocolTransportChecks.ClientProtector(), null, clock);
+        var store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new CopyingProtector(), null, clock);
         store.Attach(null, _ => Task.FromResult(NotificationIdentity.ProfileOf(LocalKey)));
         var prompts = new Prompts();
         return (new ServerRepeats(store, prompts, clock), prompts, clock, folder);

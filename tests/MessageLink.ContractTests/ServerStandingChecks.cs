@@ -390,7 +390,7 @@ internal static class ServerStandingChecks
     // only log line is the sample's refusal.
     private static ServerPlaceHooks Untouchable(List<string> touched) => new()
     {
-        Protector = () => { touched.Add("keys"); return new PlainProtector(); },
+        Protector = () => { touched.Add("keys"); return new CopyingProtector(); },
         Launch = page => { touched.Add("launch " + page); return Task.FromResult(false); },
         OpenServerPage = () => touched.Add("server page"),
         Restart = () => touched.Add("restart"),
@@ -413,7 +413,7 @@ internal static class ServerStandingChecks
         var mode = new ProtocolChoice(HostingMode.Sample, []);
         var hooks = new ServerPlaceHooks
         {
-            Protector = () => new PlainProtector(),
+            Protector = () => new CopyingProtector(),
             DataRoot = () => root,
             Variable = _ => null,
             Mode = () => mode,
@@ -509,7 +509,7 @@ internal static class ServerStandingChecks
         standing.OpenTailnetPage(new Uri("https://login.tailscale.com/a/x"));
         launchAnswer = false;
         standing.OpenJoinPage("server.test:9000");
-        hooks = new ServerPlaceHooks { Protector = () => new PlainProtector(), DataRoot = () => root, Log = line => { lock (logs) logs.Add(line); }, Launch = _ => throw new IOException() };
+        hooks = new ServerPlaceHooks { Protector = () => new CopyingProtector(), DataRoot = () => root, Log = line => { lock (logs) logs.Add(line); }, Launch = _ => throw new IOException() };
         new LiveServerPlace(hooks).OpenTailnetPage(new Uri("https://login.tailscale.com/a/x"));
         Check(launched.SequenceEqual([new Uri("https://server.test:9000/?section=join"), new Uri("https://login.tailscale.com/a/x"), new Uri("https://server.test:9000/?section=join")]));
         Check(logs.Contains("server page open outcome=join") && logs.Contains("tailnet page open outcome=opened") && logs.Contains("server page open outcome=join_refused")
@@ -517,7 +517,7 @@ internal static class ServerStandingChecks
         // The server page and the restart are the window's.
         var opened = 0;
         var restarted = 0;
-        var windowHooks = new LiveServerPlace(new ServerPlaceHooks { Protector = () => new PlainProtector(), OpenServerPage = () => opened++, Restart = () => restarted++ });
+        var windowHooks = new LiveServerPlace(new ServerPlaceHooks { Protector = () => new CopyingProtector(), OpenServerPage = () => opened++, Restart = () => restarted++ });
         windowHooks.OpenServerPage();
         windowHooks.Restart();
         Check(opened == 1 && restarted == 1);
@@ -587,12 +587,6 @@ internal static class ServerStandingChecks
         public Task<bool> ConfirmSignOutAsync(Func<Task<bool>> ask) => ask();
         public Task SignOutTailnetAsync(bool again) { SignOuts.Add(again); SignInAsked = again; return Task.CompletedTask; }
         public void FindAgain() => Finds++;
-    }
-
-    private sealed class PlainProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

@@ -222,12 +222,12 @@ internal static class ViewModelFixChecks
     // Opening one while Google is connected must not hold every service's list for as long as it reads its members.
     private static async Task CheckMergedDoesNotHoldListAsync()
     {
-        var feed = new Feed(); var backend = new LinkedBackend { MergedConnected = true };
+        var feed = new QueuedFeed(); var backend = new LinkedBackend { MergedConnected = true };
         using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Start();
         await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         await Until(() => chats.Chats.Count == 1 && !chats.IsBusy && sync.ConnectionState == SyncState.Live);
@@ -249,12 +249,12 @@ internal static class ViewModelFixChecks
     // request if it shows one, for as long as the pop-out stays busy.
     private static async Task CheckCaughtUpNotReappliedAsync()
     {
-        var feed = new Feed(); var backend = new LinkedBackend();
+        var feed = new QueuedFeed(); var backend = new LinkedBackend();
         using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         using var window = new ConversationViewModel(backend, new());
         using var windowComposer = new ComposerViewModel(backend, outbox);
         var lines = new List<string>();
@@ -318,7 +318,7 @@ internal static class ViewModelFixChecks
         reader.Chats.Clear();
         foreach (var id in new[] { "google-direct:a", "google-direct:b", "google-direct:c" }) reader.Chats[id] = Chat(id, minutes: 0);
         if (secondAccount) reader.Chats["messenger:d"] = Chat("messenger:d", minutes: 0) with { AccountId = "messenger" };
-        var state = new PrivateState(new MemoryStore(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
         await merges.MergeAsync("Combined", [reader.Chats["google-direct:a"], reader.Chats["google-direct:b"]]);
         var model = new ChatListViewModel(new InboxState(reader, state, merges, follower: new NamedRows()));
@@ -364,26 +364,6 @@ internal static class ViewModelFixChecks
         private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback Callback, object? State)> posted = new();
         public override void Post(SendOrPostCallback d, object? state) => posted.Enqueue((d, state));
         public int Pump() { var ran = 0; while (posted.TryDequeue(out var item)) { item.Callback(item.State); ran++; } return ran; }
-    }
-    private sealed class MemoryStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        public Channel<RealtimeEvent> Events { get; } = Channel.CreateUnbounded<RealtimeEvent>();
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
-        {
-            await foreach (var change in Events.Reader.ReadAllAsync(cancellationToken)) await receive(change, cancellationToken);
-        }
     }
     // Every service is connected. Whether the router calls a merged id connected follows Google's connection.
     private sealed class LinkedBackend : IChatReader, IMessageSender, IProviderConnectionState

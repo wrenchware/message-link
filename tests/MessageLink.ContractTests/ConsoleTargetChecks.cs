@@ -396,11 +396,11 @@ internal static class ConsoleTargetChecks
 
     private sealed class Fixture
     {
-        public readonly Store Store = new();
+        public readonly MemoryState Store = new();
         public readonly PrivateState State;
         public readonly MergedConversations Merges;
-        public readonly Reader Reader = new();
-        public Fixture() { State = new(Store, new Tokens()); Merges = new(State); }
+        public readonly ListedChats Reader = new();
+        public Fixture() { State = new(Store, new FakeTokens("synthetic-console-profile")); Merges = new(State); }
     }
 
     // Counts every question and every marker, and never reaches anything.
@@ -419,31 +419,5 @@ internal static class ConsoleTargetChecks
             During?.Invoke();
             return Throw.Contains(chatId) ? Task.FromException(new InvalidOperationException("Synthetic marker failure.")) : Task.CompletedTask;
         }
-    }
-
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) =>
-            Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-console-profile");
-    }
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))]);
     }
 }

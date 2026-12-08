@@ -957,7 +957,7 @@ internal static partial class DraftOwnerChecks
         public readonly Outbox Outbox;
         public Rig()
         {
-            State = new PrivateState(Store, new ProfileTokens());
+            State = new PrivateState(Store, new FakeTokens("synthetic-profile"));
             Owners = new DraftOwners(Identity, null, State, Log.Add);
             Outbox = new Outbox(Sender, [], Quick.Lookup);
         }
@@ -974,11 +974,6 @@ internal static partial class DraftOwnerChecks
         public Task<ServerIdentity> ReadAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult(new ServerIdentity(true, "synthetic-profile", Messenger is null ? [] : [new(MessengerModels.Account, Messenger)]));
         public Task RefreshAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
-    }
-
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");
     }
 
     // Accepts the permission check and the reply target; every send is counted, and none is expected.

@@ -476,7 +476,7 @@ internal static class HelperSlotChecks
                 _ => new { },
             };
         });
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         await using (var owner = new GoogleVoiceAccounts(null!, protector) { Launcher = helpers })
         {
             await using var account = new GoogleVoiceAccount(owner, null);
@@ -516,7 +516,7 @@ internal static class HelperSlotChecks
     private static async Task StoppedHelperClosedAsync()
     {
         var root = Path.Combine(Path.GetTempPath(), "messages-slot-stopped-" + Guid.NewGuid().ToString("N"));
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         var helpers = new FakeHelper(Hello(new { protocol = 4 }));
         var opened = new List<HelperConnection>();
         async Task LiveAgainAsync(int live, string service)

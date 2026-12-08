@@ -344,7 +344,7 @@ internal static class HelperRestartChecks
             HelperConnection? replacement = null, running = null;
             try
             {
-                var protector = new TestKit.XorProtector();
+                var protector = new XorProtector();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
                 using var backend = new InstagramBackend(protector, new Present(), store);
@@ -387,7 +387,7 @@ internal static class HelperRestartChecks
         HelperConnection? running = null;
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
             using var backend = new InstagramBackend(protector, new Present(), store);
@@ -424,7 +424,7 @@ internal static class HelperRestartChecks
         Task<JsonElement>? send = null;
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             var clock = new ManualClock();
@@ -470,7 +470,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-beside-reconnect-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -521,7 +521,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-newer-recovery-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -562,7 +562,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-restore-recovery-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -606,7 +606,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-connected-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -651,7 +651,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-read-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
             await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
             await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -757,7 +757,7 @@ internal static class HelperRestartChecks
             var root = Path.Combine(Path.GetTempPath(), "messages-instagram-refused-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var protector = new TestKit.XorProtector();
+                var protector = new XorProtector();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes("{\"accountKey\":\"a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90\",\"seqID\":1}"));
                 await using var backend = new InstagramBackend(protector, new Present(), store);
@@ -784,7 +784,7 @@ internal static class HelperRestartChecks
             HelperConnection? running = null;
             try
             {
-                var protector = new TestKit.XorProtector();
+                var protector = new XorProtector();
                 var store = new MessageLink.Storage.InstagramSessionStore(root, protector);
                 await store.SaveSessionAsync(System.Text.Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{account}\",\"seqID\":1}}"));
                 await File.WriteAllBytesAsync(Path.Combine(root, "accounts", account, "session.protected"), [1, 2, 3]);
@@ -809,7 +809,7 @@ internal static class HelperRestartChecks
             var root = Path.Combine(Path.GetTempPath(), "messages-messenger-refused-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var protector = new TestKit.XorProtector();
+                var protector = new XorProtector();
                 var helpers = new FakeHelper((method, _, _) =>
                     method == "login" ? throw new InvalidOperationException(refusal) : Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
                 await using var messenger = new MessageLink.App.Services.Messenger.MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
@@ -872,7 +872,7 @@ internal static class HelperRestartChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-instagram-missing-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             await using var backend = new InstagramBackend(protector, new Present(), new MessageLink.Storage.InstagramSessionStore(root, protector));
             var helpers = new FakeHelper((_, _, _) => Task.FromResult<object?>(new { })) { IsInstalled = false };
             backend.Helper.Launcher = helpers;

@@ -43,11 +43,11 @@ internal static class ScheduledSendTraceChecks
         await rig.Scheduled.StartAsync();
         await rig.Scheduled.ScheduleAsync(Chat, "profile words", rig.Clock.GetUtcNow().AddMinutes(5));
         trace.Mark("other profile");
-        rig.Tokens.Token = "synthetic-other-token";
+        rig.Tokens.Value = "synthetic-other-token";
         await rig.MoveAsync(TimeSpan.FromMinutes(5));
         Check(rig.Scheduled.All.Count == 0 && rig.Sender.Calls == 0);
         trace.Mark("first profile back");
-        rig.Tokens.Token = "synthetic-trace-token";
+        rig.Tokens.Value = "synthetic-trace-token";
         await rig.MoveAsync(TimeSpan.FromMinutes(1));
         trace.Expect("profile change",
             "00:00:00 changed *",
@@ -853,7 +853,7 @@ internal static class ScheduledSendTraceChecks
         public InterruptedSends Interrupted => sendLater.Interrupted;
         public ScheduledSends Scheduled => sendLater.Scheduled;
         public string? Scope { get; set; }
-        public Tokens Tokens { get; } = new();
+        public FakeTokens Tokens { get; } = new("synthetic-trace-token");
 
         // ui: the interface thread passes run on, as the app gives its dispatcher; without one they run where the alarm
         // wakes.
@@ -871,13 +871,6 @@ internal static class ScheduledSendTraceChecks
 
         public async Task MoveAsync(TimeSpan by) { Clock.Advance(by); await Scheduled.Idle; }
         public void Dispose() { sendLater.Dispose(); Outbox.Dispose(); }
-    }
-
-    // The signed-in identity the profile is made from; a check changes it as another account signing in would.
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public volatile string Token = "synthetic-trace-token";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Token);
     }
 
     // Records each write of the scheduled list as the states it holds; "store!" is one that failed. Profiles are named

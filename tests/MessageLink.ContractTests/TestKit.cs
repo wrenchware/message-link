@@ -2,64 +2,23 @@ using System.Security.Cryptography;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 
-// What many suites share: a protector that seals nothing real, a PC of synthetic stores in a scratch folder, and the
-// repository's root for the checks that read its source. Nothing here touches a provider, an account or real data.
+// What many suites share: a PC of synthetic stores in a scratch folder, and every service's backend left idle. The
+// fakes of each port are in Fakes/. Nothing here touches a provider, an account or real data.
 internal static class TestKit
 {
     internal const string LocalKey = "google-direct:EXPORT-SYNTHETIC-KEY";
     internal static readonly string Profile = NotificationIdentity.ProfileOf(LocalKey)!;
     internal static readonly DateTimeOffset Now = new(2026, 10, 9, 12, 0, 0, TimeSpan.Zero);
 
-    internal sealed class XorProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).Prepend((byte)0xEE).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) =>
-            value is not [0xEE, ..] ? throw new CryptographicException("Not sealed here.") : Task.FromResult(value[1..].Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
-    // Seals as `inner` does, running Hold on what it has just unsealed before handing it back: a check's moment inside
-    // a read of something saved.
-    internal sealed class HoldingProtector(IStateProtector inner) : IStateProtector
-    {
-        public Func<byte[], Task>? Hold { get; set; }
-        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
-        public async Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var plain = await inner.UnprotectAsync(value);
-            if (Hold is { } hold) await hold(plain);
-            return plain;
-        }
-    }
-
-    // A state.db stand-in that remembers every write.
-    internal sealed class Rows : IPrivateStateStore
-    {
-        public readonly SortedDictionary<string, byte[]> Held = new(StringComparer.Ordinal);
-        public int Writes;
-        public HashSet<string> Unreadable { get; } = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) =>
-            Unreadable.Contains(key) ? throw new CryptographicException("Not sealed here.") : Task.FromResult(Held.GetValueOrDefault(key));
-        public HashSet<string> FailWrites { get; } = [];
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { if (FailWrites.Contains(key)) throw new IOException("synthetic"); Writes++; Held[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { if (FailWrites.Contains(key)) throw new IOException("synthetic"); Writes++; Held.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. Held.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
-    }
-
     // A PC's data folder in %TEMP%, with a state.db stand-in, removed when the check is done.
     internal sealed class Pc : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-pc-" + Guid.NewGuid().ToString("N"));
-        public Rows State { get; } = new();
+        public MemoryState State { get; } = new();
         public XorProtector Protector { get; } = new();
         public Pc() => Directory.CreateDirectory(Root);
-        public PrivateState Typed => new(State, new Fixed(LocalKey));
+        public PrivateState Typed => new(State, new FakeTokens(LocalKey));
         public void Dispose() { try { Directory.Delete(Root, true); } catch (IOException) { } }
-    }
-
-    internal sealed class Fixed(string? key) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(key);
     }
 
     // Every service's real backend over a scratch folder, none of them started: no helper, session, account or network
@@ -87,7 +46,7 @@ internal static class TestKit
             var protector = new XorProtector();
             var slot = new MessageLink.App.Services.ProviderAccountSlot(null, Root);
             Google = new(null!, null!, null!, protector, slot);
-            GoogleMedia = new(Google, new Fixed(null), new MessageLink.Storage.MediaDiskCache(Path.Combine(Root, "media"), protector));
+            GoogleMedia = new(Google, new FakeTokens(null), new MessageLink.Storage.MediaDiskCache(Path.Combine(Root, "media"), protector));
             Messenger = new(protector, slot);
             VoiceAccounts = new(null!, protector);
             Voice = new(VoiceAccounts, null!);
@@ -107,12 +66,5 @@ internal static class TestKit
             await VoiceAccounts.DisposeAsync();
             try { Directory.Delete(Root, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
-    }
-
-    internal static string AppSourceRoot()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "MessageLink.slnx"))) return directory.FullName;
-        throw new InvalidOperationException("The repository root was not found.");
     }
 }

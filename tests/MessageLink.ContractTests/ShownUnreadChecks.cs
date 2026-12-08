@@ -59,7 +59,7 @@ internal static class ShownUnreadChecks
         Console.WriteLine("PASS Shown unread: a merged conversation still unread through a member counts, whoever wrote its newest message");
 
         // mlink counts spam too, but a spam conversation merged into a person once, through the person.
-        var state = new PrivateState(new Store(), new ProfileTokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
         var first = Chat("member-one", Json("""{ "unreadCount": 1 }"""));
         var second = Chat("member-two", Json("""{ "unreadCount": 1 }"""));
@@ -80,7 +80,7 @@ internal static class ShownUnreadChecks
     {
         // A member a refresh left off the page, read privately on another device meanwhile, is read in the window's
         // count and mlink's at once.
-        var state = new PrivateState(new Store(), new ProfileTokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
         var away = Chat("off-the-page", Json("""{ "unreadCount": 1 }"""));
         var staying = Chat("on-the-page", Json("""{ "unreadCount": 0 }"""));
@@ -113,7 +113,7 @@ internal static class ShownUnreadChecks
         // missed one counts.
         var text = Chat("voice-text", Json("""{ "unreadCount": 0 }""")) with { Network = "Google Voice" };
         var answered = Chat("answered-call", Json("""{ "unreadCount": 1, "call": "incoming" }""")) with { Network = "Google Voice", LastActivity = At.AddMinutes(1) };
-        var calls = new MergedConversations(new PrivateState(new Store(), new ProfileTokens()));
+        var calls = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile")));
         var callMerge = await calls.MergeAsync("Synthetic caller", [text, answered]);
         ChatSummary Row(params ChatSummary[] rows) => calls.Project(rows).Single(row => row.Id == callMerge);
         Check(!ShownUnread.Of(answered).Counted, "alone, an answered call never counts");
@@ -150,27 +150,6 @@ internal static class ShownUnreadChecks
             Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(chat => chat.Id == chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");
-    }
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray()); }
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

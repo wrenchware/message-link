@@ -91,7 +91,7 @@ internal static class MessengerFixChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-list-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.HoldingProtector(new TestKit.XorProtector());
+            var protector = new HoldingProtector(new XorProtector());
             var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
             {
                 "hello" => new { protocol = 4 },
@@ -134,7 +134,7 @@ internal static class MessengerFixChecks
         HelperConnection? adopted = null;
         try
         {
-            using var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+            using var messenger = new MessengerBackend(new XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
             adopted = Silent();
             messenger.Adopt(adopted);
             Check(!messenger.CanSend && !messenger.CanReceive);
@@ -158,7 +158,7 @@ internal static class MessengerFixChecks
         HelperConnection? sealedHelper = null;
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method == "hello" ? new { protocol = 4 } : new { }));
             using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root))
             { Helper = { Launcher = helpers } };
@@ -189,7 +189,7 @@ internal static class MessengerFixChecks
         var connection = HelperConnection.Over(new FakeHelperProcess((method, parameters, _) => method == "ui.sendText"
             ? throw new InvalidOperationException(parameters.GetProperty("text").GetString())
             : Task.FromResult<object?>(Array.Empty<object>())), "messenger-helper");
-        var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+        var messenger = new MessengerBackend(new XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
         try
         {
             messenger.Adopt(connection);
@@ -227,7 +227,7 @@ internal static class MessengerFixChecks
         var replacement = new FakeHelperProcess((_, _, _) => Task.FromResult<object?>(new { next = 3 }));
         var oldConnection = HelperConnection.Over(old, "messenger-helper");
         var newConnection = HelperConnection.Over(replacement, "messenger-helper");
-        var messenger = new MessengerBackend(new TestKit.XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
+        var messenger = new MessengerBackend(new XorProtector(), new MessageLink.App.Services.ProviderAccountSlot(null, root));
         TaskCompletionSource closedOff = new(TaskCreationOptions.RunContinuationsAsynchronously), adopt = new(TaskCreationOptions.RunContinuationsAsynchronously),
             adopted = new(TaskCreationOptions.RunContinuationsAsynchronously), finish = new(TaskCreationOptions.RunContinuationsAsynchronously);
         Task<string?>? restart = null;
@@ -291,7 +291,7 @@ internal static class MessengerFixChecks
         HelperConnection? stopped = null, replacement = null;
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root));
             var clock = new ManualClock();
             messenger.Helper.Recovery.Clock = clock;
@@ -321,13 +321,6 @@ internal static class MessengerFixChecks
             try { Directory.Delete(root, true); } catch (IOException) { }
         }
         Console.WriteLine("PASS Messenger's recovery never replaces a helper connected after the one that stopped");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));

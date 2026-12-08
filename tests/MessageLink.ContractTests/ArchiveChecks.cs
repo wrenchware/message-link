@@ -17,7 +17,7 @@ internal static class ArchiveChecks
         var path = Path.Combine(directory, "archive.db");
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var archive = new MessageArchive(path, protector);
             await archive.UpsertAsync("profile-a", [new(Kind.Message, "native-message-1", Encoding.UTF8.GetBytes("private archived text")),
                 new(Kind.Chat, "native-chat-1", Encoding.UTF8.GetBytes("chat title"))]);
@@ -238,19 +238,5 @@ internal static class ArchiveChecks
         public volatile bool Failing;
         public Task<byte[]> ProtectAsync(byte[] value) => Failing ? throw new CryptographicException("unavailable") : inner.ProtectAsync(value);
         public Task<byte[]> UnprotectAsync(byte[] value) => Failing ? throw new CryptographicException("unavailable") : inner.UnprotectAsync(value);
-    }
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
     }
 }

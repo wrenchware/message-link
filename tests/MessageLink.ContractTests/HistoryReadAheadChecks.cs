@@ -15,7 +15,7 @@ internal static class HistoryReadAheadChecks
     {
         await MergedTimingAsync();
         var phone = new Phone();
-        var reader = new MergedChatReader(phone, new MergedConversations(new PrivateState(new Store(), new Tokens()))) { ReadsAhead = true };
+        var reader = new MergedChatReader(phone, new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("read-ahead-profile")))) { ReadsAhead = true };
 
         // Opening reads the newest page only: nobody has asked for older history yet.
         var newest = await reader.GetMessagesAsync(Google);
@@ -40,7 +40,7 @@ internal static class HistoryReadAheadChecks
 
         // A read ahead that failed is simply read again when it is asked for.
         var fresh = new Phone { FailOnce = "400" };
-        var failing = new MergedChatReader(fresh, new MergedConversations(new PrivateState(new Store(), new Tokens()))) { ReadsAhead = true };
+        var failing = new MergedChatReader(fresh, new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("read-ahead-profile")))) { ReadsAhead = true };
         var first = await failing.GetMessagesAsync(Google);
         var second = await failing.GetMessagesAsync(Google, first.OldestCursor);
         await Until(() => fresh.Reads(Google).Count == 3);
@@ -50,11 +50,11 @@ internal static class HistoryReadAheadChecks
 
         // Never for another service (Instagram's reads are the account's to limit), and never unless turned on.
         var other = new Phone();
-        var instagram = new MergedChatReader(other, new MergedConversations(new PrivateState(new Store(), new Tokens()))) { ReadsAhead = true };
+        var instagram = new MergedChatReader(other, new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("read-ahead-profile")))) { ReadsAhead = true };
         var page = await instagram.GetMessagesAsync(Instagram);
         await instagram.GetMessagesAsync(Instagram, page.OldestCursor);
         var off = new Phone();
-        var quiet = new MergedChatReader(off, new MergedConversations(new PrivateState(new Store(), new Tokens())));
+        var quiet = new MergedChatReader(off, new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("read-ahead-profile"))));
         var offPage = await quiet.GetMessagesAsync(Google);
         await quiet.GetMessagesAsync(Google, offPage.OldestCursor);
         // Fixed: nothing signals that the code under test decided to do nothing.
@@ -91,7 +91,7 @@ internal static class HistoryReadAheadChecks
         async Task<(long Ms, string[] Rows)> Measure(bool ahead)
         {
             var phone = new Phone { Delay = TimeSpan.FromMilliseconds(80) };
-            var merges = new MergedConversations(new PrivateState(new Store(), new Tokens()));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("read-ahead-profile")));
             ChatSummary Chat(string id, string network) => new(id, network, "Synthetic", network, "single", DateTimeOffset.UnixEpoch, 0, false, false, false,
                 false, null, null, [], null, null, ChatCapabilities.Unknown, [new(id + ":person", "Synthetic")], 1);
             var id = await merges.MergeAsync("Synthetic", [Chat(Google, "Google Messages"), Chat(Instagram, "Instagram")]);
@@ -120,21 +120,6 @@ internal static class HistoryReadAheadChecks
     private static ChatMessage Message(string chat, int n) => new($"{chat}:{n}", chat, "sender", "Synthetic",
         DateTimeOffset.UnixEpoch.AddMinutes(n), n.ToString("D6", System.Globalization.CultureInfo.InvariantCulture), "Synthetic", "text",
         false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly ConcurrentDictionary<string, byte[]> values = new();
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.TryGetValue(key, out var v) ? v : null);
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.TryRemove(key, out _); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("read-ahead-profile");
-    }
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

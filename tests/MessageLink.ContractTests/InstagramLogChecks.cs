@@ -193,13 +193,6 @@ internal static class InstagramLogChecks
         Console.WriteLine("PASS No Instagram line is written to the application's log, and Instagram's log is flushed with the others");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Instagram log assertion failed at line {line}"); }
 }

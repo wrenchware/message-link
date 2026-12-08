@@ -926,13 +926,6 @@ internal static class ProtocolEventChecks
         Console.WriteLine("PASS The decorators wrap a proxy over the server's event log, or the sample's feed; only the servers compose the providers' feed");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolEventChecks.cs:{line}{(what is null ? "" : " " + what)}");

@@ -31,7 +31,7 @@ internal static class UniversalSearchChecks
         Check(!MessageSearch.HasContent(photo with { Attachments = [new("Manual", "file", null, null, false, false, false, Availability: AttachmentAvailability.Deleted)] }, SearchContent.Files));
         Pass("photos, video shares, HTML links, files, audio, calls and voicemail classify without media downloads");
 
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("test");
         var catalog = new LocalSearchCatalog();
         var generation = catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens));
         catalog.Observe([chat], generation);
@@ -100,7 +100,7 @@ internal static class UniversalSearchChecks
         }
         Pass("blank words browse filters or a selected conversation and reversed dates stay local");
 
-        var merges = new MergedConversations(new PrivateState(new Store(), tokens));
+        var merges = new MergedConversations(new PrivateState(new MemoryState(), tokens));
         var alias = messenger with { Title = "Different handle", Participants = [new("person-b", "Different handle", IsSelf: false)] };
         var merged = await merges.MergeAsync("Friendly name", [google, alias]);
         Check(merges.SearchMemberIds("friendly").Order().SequenceEqual(new[] { google.Id, alias.Id }.Order()));
@@ -172,11 +172,6 @@ internal static class UniversalSearchChecks
     private static ChatMessage Message(string chat, string id, int minutes) => new(id, chat, "person", "Friend", At.AddMinutes(minutes), id,
         "Hello synthetic", "text", false, false, false, null, null, [], [], new("SUCCESS", null, null, null, new Dictionary<string, bool?>()));
     private static void Check(bool condition) { if (!condition) throw new Exception("Universal search assertion failed."); }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public string Value = "test";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Value);
-    }
     private sealed class Archive(SearchHit[] rows) : ISearchBackend
     {
         public Task<Page<SearchHit>> SearchAsync(SearchRequest request, string? cursor = null, CancellationToken cancellationToken = default)
@@ -194,13 +189,5 @@ internal static class UniversalSearchChecks
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([chat], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(chat);
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>(messages, false, null, null));
-    }
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix)).ToArray());
     }
 }

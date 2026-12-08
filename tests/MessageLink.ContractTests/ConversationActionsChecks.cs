@@ -108,9 +108,9 @@ internal static class ConversationActionsChecks
     // ConversationPreferencesChecks holds the rest.
     private static ConversationPreferences Kept(Sides sides)
     {
-        var state = new PrivateState(new MemoryState(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
         var merges = new MergedConversations(state);
-        return new(new KeptStore(sides), new NoSnoozes(), merges, new InboxState(new NoChats(), state, merges), new Tokens(), sides.Log);
+        return new(new KeptStore(sides), new NoSnoozes(), merges, new InboxState(new NoChats(), state, merges), new FakeTokens("synthetic-credential"), sides.Log);
     }
 
     private static async Task ArchiveAsync()
@@ -323,26 +323,11 @@ internal static class ConversationActionsChecks
         public Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ChatSnooze>>([]);
     }
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-credential");
-    }
-
     private sealed class NoChats : IChatReader
     {
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => throw new InvalidOperationException();
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([], false, null, null));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(rows.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

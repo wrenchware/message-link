@@ -8,7 +8,7 @@ internal static class ProvenanceChecks
 {
     public static void Run()
     {
-        var root = TestKit.AppSourceRoot();
+        var root = RepositoryRoot();
         var python = HermesReportScriptChecks.FindPython(root);
         if (python is null)
         {

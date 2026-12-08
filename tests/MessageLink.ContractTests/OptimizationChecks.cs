@@ -58,7 +58,7 @@ internal static class OptimizationChecks
         var secondRetry = CombinedChatCursor.Next("retry:first", true, new Dictionary<string, string>(), 2)!;
         Check(firstRetry != secondRetry && CombinedChatCursor.Decode(secondRetry)!.Google == "retry:first", "Google-only retry cursors advance their retry generation without losing the page");
 
-        var failing = new Feed(); var surviving = new Feed();
+        var failing = new QueuedFeed(); var surviving = new QueuedFeed();
         var received = new ConcurrentQueue<RealtimeEvent>();
         using (var lifetime = new CancellationTokenSource())
         {
@@ -92,7 +92,7 @@ internal static class OptimizationChecks
             Check(guarded.Sends == 0 && draft.Text.Length > 0, "A refusal keeps the draft without submitting it");
         }
 
-        var google = new Feed(); var instagram = new Feed();
+        var google = new QueuedFeed(); var instagram = new QueuedFeed();
         var backend = new Backend();
         backend.Connections["google-direct:"] = false;
         backend.Connections["instagram:"] = true;
@@ -105,7 +105,7 @@ internal static class OptimizationChecks
         using var other = new ComposerViewModel(backend, outbox);
         await phone.SelectAsync("google-direct:a");
         await other.SelectAsync("instagram:b");
-        using var sync = new SyncViewModel(combined, backend, new Dispatcher(), chats.Inbox, history, phone, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(combined, backend, new AtOnceDispatcher(), chats.Inbox, history, phone, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         sync.Attach(otherHistory, other);
         sync.Start();
         await instagram.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
@@ -130,7 +130,7 @@ internal static class OptimizationChecks
 
         // A window showing a conversation whose service is down still keeps the ones it holds closed: a connection's
         // resync drops them, to be read on opening, rather than passing over the whole window.
-        var down = new Feed(); var up = new Feed();
+        var down = new QueuedFeed(); var up = new QueuedFeed();
         var split = new Backend();
         split.Connections["google-direct:"] = false; split.Connections["instagram:"] = true;
         var kept = new ConversationCache();
@@ -142,7 +142,7 @@ internal static class OptimizationChecks
         await shown.OpenAsync(Chat("google-direct:shown"));
         Check(kept.Peek("instagram:kept") is not null, "The conversation left closed is kept");
         using var splitSync = new SyncViewModel(new CompositeRealtimeFeed(() => true, ("google-direct:", down), ("instagram:", up)),
-            split, new Dispatcher(), splitChats.Inbox, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            split, new AtOnceDispatcher(), splitChats.Inbox, shown, splitComposer, splitOutbox, kept: kept) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         splitSync.Start();
         await up.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
         try { await Until(() => kept.Peek("instagram:kept") is null); }
@@ -157,13 +157,6 @@ internal static class OptimizationChecks
         false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
     private static ChatMessage Message(string id, string chat) => new(id, chat, "synthetic", "Synthetic", DateTimeOffset.UnixEpoch,
         id, "synthetic", "text", false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        public Channel<RealtimeEvent> Events { get; } = Channel.CreateUnbounded<RealtimeEvent>();
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken token)
-        { await foreach (var change in Events.Reader.ReadAllAsync(token)) await receive(change, token); }
-    }
     private sealed class Backend : IChatReader, IMessageSender, IProviderConnectionState
     {
         public ConcurrentDictionary<string, bool> Connections { get; } = new();

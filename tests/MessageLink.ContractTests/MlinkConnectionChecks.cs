@@ -38,14 +38,6 @@ internal static class MlinkConnectionChecks
         if (!value) throw new Exception($"Assertion failed at MlinkConnectionChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    // Bytes pass through changed, so a sealed file is never its plain text: the app's protector, as the server's own
-    // files are sealed in these checks.
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 11, 11, 12, 0, 0, TimeSpan.Zero);
@@ -90,14 +82,14 @@ internal static class MlinkConnectionChecks
     private static ServerSearch Nowhere(string root) => new()
     {
         Windows = true, DataRoot = root, PipeSuffix = ".mlinkcheck" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4)), ServerRunning = () => false,
-        ConnectWait = Waits.Patience, StartWait = Waits.Patience, AppProtector = new Xor(), Join = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience },
+        ConnectWait = Waits.Patience, StartWait = Waits.Patience, AppProtector = new UnmarkedXorProtector(), Join = new JoinOptions("Test terminal") { ConnectTimeout = Waits.Patience },
     };
 
     private static async Task<(NetworkServer Host, Clock Clock, List<string> Log)> HostAsync(string folder, bool page = false)
     {
         var clock = new Clock();
         var log = new List<string>();
-        var options = new NetworkServerOptions(folder, new Xor(), line => { lock (log) log.Add(line); }) { BindAddress = "127.0.0.1", Port = 0, Time = clock };
+        var options = new NetworkServerOptions(folder, new UnmarkedXorProtector(), line => { lock (log) log.Add(line); }) { BindAddress = "127.0.0.1", Port = 0, Time = clock };
         if (page) options = NetworkRig.WithPassword(options);
         return (await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9", options), clock, log);
     }
@@ -603,7 +595,7 @@ internal static class MlinkConnectionChecks
         var pin = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         MoveMarker.Write(moved, new MoveMark(MoveState.Moved, Id: "move", Server: pin));
         var settings = Encoding.UTF8.GetBytes($"v2\nwss://server.lan:8787/v1/socket\n{pin}\n\n\n");
-        File.WriteAllBytes(Path.Combine(moved, "Server", "remote.settings"), await new Xor().ProtectAsync(settings));
+        File.WriteAllBytes(Path.Combine(moved, "Server", "remote.settings"), await new UnmarkedXorProtector().ProtectAsync(settings));
         var elsewhere = new Terminal(scratch.Sub("elsewhere"), _ => "n");
         Check(await ServerConnector.ConnectAsync(elsewhere.Context, Nowhere(moved), CancellationToken.None) is null
             && elsewhere.Text.Contains("This PC uses Message Link Server at server.lan.", StringComparison.Ordinal)

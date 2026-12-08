@@ -21,7 +21,7 @@ internal static class InboxStateChecks
     // row by any member, an event naming a member is about the row, and the row's draft line is a member's draft unless any of it is open.
     private static async Task MergedRowsAsync()
     {
-        var state = new PrivateState(new MemoryState(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
         var merges = new MergedConversations(state);
         var a = Person("gm:a", "Google Messages"); var b = Person("ms:b", "Messenger");
         var plain = Chat("plain", 5);
@@ -100,7 +100,7 @@ internal static class InboxStateChecks
     private static async Task MergedMuteLapseAsync()
     {
         var clock = new Clock(Start);
-        var state = new PrivateState(new MemoryState(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
         var merges = new MergedConversations(state, clock: clock);
         var reader = new Reader([Person("gm:a", "Google Messages") with { UnreadCount = 1 }, Person("ms:b", "Messenger") with { UnreadCount = 1 }]);
         var merged = await merges.MergeAsync("Synthetic person", reader.Chats);
@@ -161,7 +161,7 @@ internal static class InboxStateChecks
 
     private static async Task PinnedAsync()
     {
-        var state = new PrivateState(new MemoryState(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
         Reader Rows() => new([Chat("a", 1) with { IsPinned = true }, Chat("b", 2) with { IsPinned = true }, Chat("c", 3),
             Chat("d", 4) with { IsPinned = true, IsArchived = true }]);
         using var inbox = new InboxState(Rows(), state);
@@ -215,10 +215,6 @@ internal static class InboxStateChecks
         public DateTimeOffset Now = now;
         public override DateTimeOffset GetUtcNow() => Now;
     }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-credential");
-    }
     private sealed record Reader(ChatSummary[] Chats) : IChatReader
     {
         public ChatSummary[] Extra { get; init; } = [];
@@ -228,14 +224,5 @@ internal static class InboxStateChecks
             Task.FromResult(new Page<ChatSummary>(Listed, false, null, null));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (rows) return Task.FromResult(rows.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (rows) rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (rows) rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (rows) return Task.FromResult<IReadOnlyList<string>>(rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray()); }
     }
 }

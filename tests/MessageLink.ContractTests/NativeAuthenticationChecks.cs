@@ -5,9 +5,7 @@ internal static class NativeAuthenticationChecks
 {
     internal static async Task RunAsync()
     {
-        var repository = new DirectoryInfo(AppContext.BaseDirectory);
-        while (repository is not null && !File.Exists(Path.Combine(repository.FullName, "MessageLink.slnx"))) repository = repository.Parent;
-        var program = File.ReadAllText(Path.Combine(repository!.FullName, "src/MessageLink.App/Program.cs"));
+        var program = File.ReadAllText(Path.Combine(RepositoryRoot(), "src/MessageLink.App/Program.cs"));
         var branch = program[program.IndexOf("if (Environment.GetCommandLineArgs() is [_, var authentication]", StringComparison.Ordinal)..program.IndexOf("// The layout file seals the ids", StringComparison.Ordinal)];
         if (!branch.Contains("authentication.StartsWith(\"--server-auth=\", StringComparison.Ordinal)", StringComparison.Ordinal)
             || !branch.Contains("if (!MessageLink.Core.Messaging.AccountNamespace.ValidKey(id)) return 1;", StringComparison.Ordinal)
@@ -130,7 +128,7 @@ internal static class NativeAuthenticationChecks
                 && logged.Count(line => line == "server desktop sign_in outcome=not_started step=launch") == 2
                 && logged.All(line => !line.StartsWith("server desktop sign_in outcome=not_started", StringComparison.Ordinal) || line.Contains(" step=", StringComparison.Ordinal)));
         Console.WriteLine("PASS Native sign-in binds the page's exact provider/slot, rejects replay, says busy while one is open, names the step that refused, and cancels on removal, authorization loss or disconnect");
-        await StartsAsync(repository.FullName);
+        await StartsAsync(RepositoryRoot());
     }
 
     // The sign-in process itself, started as the Windows server starts it, on a scratch data root with no ticket: it

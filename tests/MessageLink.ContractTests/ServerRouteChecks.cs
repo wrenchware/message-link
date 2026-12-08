@@ -91,12 +91,6 @@ internal static class ServerRouteChecks
         public int Count(string pattern) => All().Count(line => Regex.IsMatch(line, pattern));
     }
 
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now = new(2026, 11, 10, 12, 0, 0, TimeSpan.Zero);
@@ -539,7 +533,7 @@ internal static class ServerRouteChecks
         {
             var host = new Host();
             host.Network = await NetworkServer.StartAsync(host.server.Server.Services, host.server.Journal, HarnessServer.Version,
-                new NetworkServerOptions(host.folder, new Xor(), host.Log.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = 8, MaxPendingPerAddress = 8, Time = host.Clock });
+                new NetworkServerOptions(host.folder, new UnmarkedXorProtector(), host.Log.Add) { BindAddress = "127.0.0.1", Port = 0, MaxPending = 8, MaxPendingPerAddress = 8, Time = host.Clock });
             return host;
         }
 

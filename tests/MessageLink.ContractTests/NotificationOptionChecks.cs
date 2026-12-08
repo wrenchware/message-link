@@ -57,7 +57,7 @@ internal static class NotificationOptionChecks
             var a = f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Participants = [new("synthetic-a", "Synthetic")] };
             var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
             f.Add(a); f.Add(b);
-            var merges = new MergedConversations(new PrivateState(new PrivateStore(), f.Tokens));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), f.Tokens));
             await merges.MergeAsync("Synthetic linked person", [a, b]);
             f.Preferences.Options = NotificationOptions.Default.WithService("Messenger", false);
             var observer = await f.ObserverAsync(merges);
@@ -251,7 +251,7 @@ internal static class NotificationOptionChecks
     private sealed class Fixture
     {
         public MappedStore Store { get; } = new();
-        public Credentials Tokens { get; } = new();
+        public FakeTokens Tokens { get; } = new("credential");
         public Backend Backend { get; } = new();
         public Presenter Presenter { get; } = new();
         public NotificationPreferences Preferences { get; } = new();
@@ -296,11 +296,6 @@ internal static class NotificationOptionChecks
         }
     }
 
-    private sealed class Credentials : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("credential");
-    }
-
     private sealed class Backend : IMessageSender, IReadStateWriter, IChatReader
     {
         public int Sends, Reads, Resolves;
@@ -339,14 +334,5 @@ internal static class NotificationOptionChecks
                 return Task.FromResult(result);
             }
         }
-    }
-
-    private sealed class PrivateStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(rows.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>(rows.Keys.Where(key => key.StartsWith(prefix)).ToArray());
     }
 }

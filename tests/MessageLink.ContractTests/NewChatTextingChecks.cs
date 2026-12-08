@@ -191,7 +191,7 @@ internal static class NewChatTextingChecks
 
     private static NewChatViewModel Model(Directory backend, IReadOnlyList<ChatSummary> chats)
     {
-        var model = new NewChatViewModel(backend, new NoTokens(), null, () => chats);
+        var model = new NewChatViewModel(backend, new FakeTokens(null), null, () => chats);
         model.SetAvailableAccounts(Accounts);
         return model;
     }
@@ -210,10 +210,5 @@ internal static class NewChatTextingChecks
             => throw new NotSupportedException("Nothing here starts a conversation.");
         public ChatSummary? FindDirectChat(ContactPerson contact) => Existing.Values.FirstOrDefault(chat => chat.AccountId == contact.AccountId &&
             chat.Participants.Any(p => p.IsSelf != true && NameMatch.PhoneKey(p.Phone) == NameMatch.PhoneKey(contact.Phone)));
-    }
-
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
     }
 }

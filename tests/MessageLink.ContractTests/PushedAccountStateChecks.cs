@@ -21,12 +21,6 @@ internal static class PushedAccountStateChecks
         HelperSide();
     }
 
-    private sealed class PlainProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value);
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value);
-    }
-
     private static void Tell(MessengerBackend backend, string word)
     {
         using var data = JsonDocument.Parse($"{{\"encrypted\":\"{word}\"}}");
@@ -37,7 +31,7 @@ internal static class PushedAccountStateChecks
     // nothing.
     private static Task HelperAnnouncesEachChangeAsync()
     {
-        using var backend = new MessengerBackend(new PlainProtector());
+        using var backend = new MessengerBackend(new CopyingProtector());
         var account = new MessengerAccount(backend);
         var raised = 0;
         account.Changed += (_, _) => raised++;
@@ -69,7 +63,7 @@ internal static class PushedAccountStateChecks
     // The refresh Settings asks for finds a change too (no helper: back to unknown), and that tells listeners as well.
     private static async Task AskingFindsTheSameChangeAsync()
     {
-        using var backend = new MessengerBackend(new PlainProtector());
+        using var backend = new MessengerBackend(new CopyingProtector());
         var account = new MessengerAccount(backend);
         var raised = 0;
         account.Changed += (_, _) => raised++;
@@ -85,7 +79,7 @@ internal static class PushedAccountStateChecks
     // timer is an hour away.
     private static async Task ReachesAClientWithoutAskingAsync()
     {
-        using var backend = new MessengerBackend(new PlainProtector());
+        using var backend = new MessengerBackend(new CopyingProtector());
         var account = new MessengerAccount(backend);
         var host = new StateHost();
         var instagram = new InstagramFake();
@@ -141,13 +135,6 @@ internal static class PushedAccountStateChecks
     }
 
     private static string ReadSource(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

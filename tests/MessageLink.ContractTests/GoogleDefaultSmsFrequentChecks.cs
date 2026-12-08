@@ -176,7 +176,7 @@ internal static class GoogleDefaultSmsFrequentChecks
             Check(model.Rows.All(row => row.Header != "Frequent"));
         }
         var groupDialog = new Directory { Ranking = [ann] };
-        using (var model = new NewChatViewModel(groupDialog, new NoTokens(), null, null, new ManualClock(Now)))
+        using (var model = new NewChatViewModel(groupDialog, new FakeTokens(null), null, null, new ManualClock(Now)))
         {
             model.SetAvailableAccounts(Accounts);
             await model.SelectAccountAsync(Google);
@@ -206,7 +206,7 @@ internal static class GoogleDefaultSmsFrequentChecks
 
     private static NewChatViewModel Model(Directory backend, IReadOnlyList<ChatSummary> chats, TimeProvider? clock = null)
     {
-        var model = new NewChatViewModel(backend, new NoTokens(), null, () => chats, clock ?? new ManualClock(Now));
+        var model = new NewChatViewModel(backend, new FakeTokens(null), null, () => chats, clock ?? new ManualClock(Now));
         model.SetAvailableAccounts(Accounts);
         return model;
     }
@@ -238,11 +238,6 @@ internal static class GoogleDefaultSmsFrequentChecks
         public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(permission);
         public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException("Nothing is sent here.");
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
     }
 
     // Time moves only when a check advances it; a timer fires when its moment is passed.

@@ -31,7 +31,7 @@ internal static class SignInStopChecks
         // beside the data.
         var chosen = (string?)typeof(GoogleSignInProfile).GetField("profilesRoot", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!.GetValue(null);
         var profile = Path.Combine(chosen is { } root ? Path.Combine(root, GoogleSignInProfile.VoiceService) : AppPaths.Combine(GoogleSignInProfile.VoiceService, "WebViewProfiles"), profileId);
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         Directory.CreateDirectory(folder);
         Directory.CreateDirectory(profile);
         try
@@ -81,7 +81,7 @@ internal static class SignInStopChecks
         var root = Path.Combine(Path.GetTempPath(), "messages-messenger-signin-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var refusal = "login_failed";
             var logins = 0;
             // Facebook's answer to the helper's login with the saved session, every time.

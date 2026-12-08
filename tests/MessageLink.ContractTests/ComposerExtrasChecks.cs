@@ -37,7 +37,7 @@ internal static class ComposerExtrasChecks
     private static async Task RestoredReplyBindingAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var profile = (await state.ProfileAsync())!;
         await state.WriteAsync(profile, "draft", "messenger:none", new { Text = "", ReplyId = "m1", ReplyPreview = (string?)null });
         var backend = new ActionBackend();
@@ -63,7 +63,7 @@ internal static class ComposerExtrasChecks
     {
         const string Chat = "messenger:held", Other = "messenger:elsewhere";
         var store = new SlowStore();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var profile = (await state.ProfileAsync())!;
         async Task<string?> Saved() => (await state.ReadAsync<SavedWords>(profile, "draft", Chat))?.Text;
         async Task<string> NextLaunch()
@@ -267,7 +267,7 @@ internal static class ComposerExtrasChecks
     private static async Task UnloadedReleaseAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var profile = (await state.ProfileAsync())!;
         await state.WriteAsync(profile, "draft", "messenger:elsewhere", new { Text = "Saved words", ReplyId = (string?)null, ReplyPreview = (string?)null });
         var sender = new CountingSender();
@@ -339,7 +339,7 @@ internal static class ComposerExtrasChecks
     private static async Task DisposedSwitchAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var sender = new CountingSender();
         using var outbox = new Outbox(sender, []);
         var composer = new ComposerViewModel(sender, outbox, null, state) { IsLive = true };
@@ -503,7 +503,7 @@ internal static class ComposerExtrasChecks
         var mutations = new CountingMutations();
         using var outbox = new Outbox(backend, []);
         using var composer = new ComposerViewModel(backend, outbox, backend);
-        var actions = new MessageActionsViewModel(backend, new ProfileTokens(), composer, mutations);
+        var actions = new MessageActionsViewModel(backend, new FakeTokens("synthetic-profile"), composer, mutations);
         actions.SetLive(true);
         // The existing message-actions behaviour the Up path is built on, not Up itself (UpToEditChecks, and the native
         // probe's --history-layout-probe case ExtraCaseUpEditAsync): the lookup Up makes, the dialog flag that keeps Up
@@ -529,7 +529,7 @@ internal static class ComposerExtrasChecks
     private static async Task ComposerEditAsync()
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-profile"));
         var draftProfile = (await state.ProfileAsync())!;
         var chat = Chat("messenger:edit", "Messenger");
         var message = Message("mine", chat.Id, 1, "Editable", true);
@@ -537,7 +537,7 @@ internal static class ComposerExtrasChecks
         var mutations = new ScriptedMutations();
         using var outbox = new Outbox(backend, []);
         using var composer = new ComposerViewModel(backend, outbox, backend, state) { IsLive = true };
-        var actions = new MessageActionsViewModel(backend, new ProfileTokens(), composer, mutations);
+        var actions = new MessageActionsViewModel(backend, new FakeTokens("synthetic-profile"), composer, mutations);
         actions.SetLive(true);
         await composer.SelectAsync(chat.Id);
         Check(composer.IsReady && !composer.IsEditing);
@@ -627,7 +627,7 @@ internal static class ComposerExtrasChecks
         var mutations = new ScriptedMutations();
         using var outbox = new Outbox(backend, []);
         using var composer = new ComposerViewModel(backend, outbox, backend) { IsLive = true };
-        var actions = new MessageActionsViewModel(backend, new ProfileTokens(), composer, mutations);
+        var actions = new MessageActionsViewModel(backend, new FakeTokens("synthetic-profile"), composer, mutations);
         actions.SetLive(true);
         await composer.SelectAsync(chat.Id);
         composer.Text = "Draft";
@@ -685,7 +685,7 @@ internal static class ComposerExtrasChecks
     private static async Task QuickReplyBookAsync()
     {
         var store = new Store();
-        var book = new QuickReplyBook(new PrivateState(store, new ProfileTokens()));
+        var book = new QuickReplyBook(new PrivateState(store, new FakeTokens("synthetic-profile")));
         var profile = await book.ProfileAsync();
         Check(profile is not null);
         Check((await book.LoadAsync(profile!)).Count == 0);
@@ -748,7 +748,7 @@ internal static class ComposerExtrasChecks
     private static async Task QuickReplyLimitsAsync()
     {
         var store = new Store();
-        var book = new QuickReplyBook(new PrivateState(store, new ProfileTokens()));
+        var book = new QuickReplyBook(new PrivateState(store, new FakeTokens("synthetic-profile")));
         var profile = (await book.ProfileAsync())!;
         var many = Enumerable.Range(0, 60).Select(i => new QuickReply($"id{i}", $"Reply {i}", $"Text {i}")).ToArray();
         var saved = await book.SaveAsync(profile, many);
@@ -821,11 +821,6 @@ internal static class ComposerExtrasChecks
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Composer extras assertion failed at ComposerExtrasChecks.cs:{line}"); }
-
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");
-    }
 
     private sealed class PageReader(ChatSummary chat, ChatMessage[] page) : IChatReader
     {

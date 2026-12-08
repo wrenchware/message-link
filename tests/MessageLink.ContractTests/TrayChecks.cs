@@ -251,7 +251,7 @@ internal static class TrayChecks
         // A hidden tray window must ignore WM_CLOSE so Restart Manager / package teardown leaves shutdown to MainWindow
         // / ServerShell.
         var className = "MessageLink.TrayCheck." + Guid.NewGuid().ToString("N")[..8];
-        var iconPath = Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.App", "Assets", "AppIcon.ico");
+        var iconPath = Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Assets", "AppIcon.ico");
         using (var hidden = new TrayIcon(iconPath, null, className, "", "Message Link", identity: null, show: false))
         {
             var hwnd = FindWindowW(className, null);
@@ -290,7 +290,7 @@ internal static class TrayChecks
 
         Check(TrayIcon.AppIdentity == new Guid("82340bbe-d7f8-4f64-8a75-3dea2c6b6f0d") && TrayIcon.ServerIdentity == new Guid("f3038c63-4d9a-4911-84a2-3b340500812f"));
         Check(TrayIcon.IdentityFor(TrayIcon.AppIdentity, isolated: false) == TrayIcon.AppIdentity && TrayIcon.IdentityFor(TrayIcon.ServerIdentity, isolated: true) is null);
-        var tray = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Server.Windows", "ServerTray.cs"));
+        var tray = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Windows", "ServerTray.cs"));
         Check(tray.Contains("TrayIcon.IdentityFor(TrayIcon.ServerIdentity, AppPaths.IsIsolated)", StringComparison.Ordinal));
         Console.WriteLine("PASS Tray icon identity: the app's and the server's GUIDs are fixed and distinct, and a copy with its own data root uses none");
     }
@@ -353,7 +353,7 @@ internal static class TrayChecks
         // The scripts reach windows no other way: no FindWindow, no message call of their own, and each that names a
         // tray class or talks to a window loads ProbeWindow.cs. PrintWindow sends WM_PRINT, so a script that captures
         // asks StillOwnedBy first.
-        var scripts = Directory.EnumerateFiles(Path.Combine(TestKit.AppSourceRoot(), "tools"), "*.ps1", SearchOption.AllDirectories)
+        var scripts = Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "tools"), "*.ps1", SearchOption.AllDirectories)
             .Where(path => !path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) &&
                 !path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
             .Select(path => (Name: Path.GetFileName(path), Text: File.ReadAllText(path))).ToList();

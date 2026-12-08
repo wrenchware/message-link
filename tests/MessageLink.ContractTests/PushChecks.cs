@@ -55,12 +55,6 @@ internal static class PushChecks
         }
     }
 
-    internal sealed class OpenProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value);
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value);
-    }
-
     private static readonly PushOffer Offer = new(true, $"test-project", "123456", "test-key", [new PushApp("com.wrenchware.messages", "1:123456:android:abc")]);
 
     // A 65-byte uncompressed point of the right shape that is not on P-256: a real key with one bit of its y turned.
@@ -77,7 +71,7 @@ internal static class PushChecks
         try
         {
             var paired = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal) { ["device-1"] = 0, ["device-2"] = 0 };
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = Convert.ToBase64String(WebPushEncryption.Point(phone));
             var auth = Convert.ToBase64String(new byte[16]);
@@ -100,14 +94,14 @@ internal static class PushChecks
             Check(registry.All() is [{ DeviceId: "device-1", Token: "token-1" }]);
             Check(!registry.Get("device-1")!.BackgroundSync, "legacy registration never opts into a new push kind");
             await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth, BackgroundSync: true));
-            Check((await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey)).Get("device-1")!.BackgroundSync,
+            Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1")!.BackgroundSync,
                 "capability upgrades with the same token and keys, and survives restart");
             Check(!registry.Get("device-1")!.Heartbeat, "a phone that did not ask gets no heartbeat");
             await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth, BackgroundSync: true, Heartbeat: true));
-            Check((await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { Heartbeat: true, BackgroundSync: true },
+            Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { Heartbeat: true, BackgroundSync: true },
                 "the heartbeat's opt-in upgrades with the same token and keys, and survives restart");
             await device.RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth));
-            Check((await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { BackgroundSync: false, Heartbeat: false },
+            Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Get("device-1") is { BackgroundSync: false, Heartbeat: false },
                 "downgrading a client removes the capabilities with the same token and keys");
             // The same token under another id (the phone joined again without being removed first): one row, the newer.
             await new DevicePush(setup, registry, "device-2").RegisterAsync(new("token-1", "com.wrenchware.messages", key, auth));
@@ -121,12 +115,12 @@ internal static class PushChecks
             // go at load, on disk too.
             paired.TryRemove("device-2", out _);
             var lines = new List<string>();
-            var again = await PushRegistry.LoadAsync(folder, new OpenProtector(), lines.Add, paired.ContainsKey);
+            var again = await PushRegistry.LoadAsync(folder, new CopyingProtector(), lines.Add, paired.ContainsKey);
             Check(again.All() is [{ DeviceId: "device-1", Token: "token-1b" } kept] && kept.PublicKey.AsSpan().SequenceEqual(WebPushEncryption.Point(phone)), "kept across a restart");
-            Check(lines.Contains("push registrations pruned count=1") && (await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, _ => true)).All().Count == 1,
+            Check(lines.Contains("push registrations pruned count=1") && (await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, _ => true)).All().Count == 1,
                 "an unpaired device's row let go at load");
             await again.RemoveAsync("device-1", "device_removed");
-            Check((await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, _ => true)).All().Count == 0, "forgotten with its device");
+            Check((await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, _ => true)).All().Count == 0, "forgotten with its device");
             Console.WriteLine("PASS push.offer says what the server offers, push.register keeps a paired device's key and token (refusing a key of the wrong length or off the curve, a short secret, another app or a device no longer paired), one row a token, across a restart (letting unpaired rows go), until the device goes");
         }
         finally { Directory.Delete(folder, true); }
@@ -140,7 +134,7 @@ internal static class PushChecks
         var world = new SampleWorld();
         var provider = new SampleProvider(world);
         using var events = new EventLog(provider);
-        var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+        var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
         using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var auth = RandomNumberGenerator.GetBytes(16);
         await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
@@ -249,7 +243,7 @@ internal static class PushChecks
         var world = new SampleWorld();
         var provider = new SampleProvider(world);
         using var events = new EventLog(provider);
-        var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+        var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
         using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
         var auth = RandomNumberGenerator.GetBytes(16);
         await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
@@ -301,7 +295,7 @@ internal static class PushChecks
             var world = new SampleWorld();
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id is "phone" or "legacy");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id is "phone" or "legacy");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
@@ -358,7 +352,7 @@ internal static class PushChecks
             var world = new SampleWorld();
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, BackgroundSync: true));
@@ -409,7 +403,7 @@ internal static class PushChecks
             var world = new SampleWorld();
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             await registry.SetAsync(new("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
@@ -474,7 +468,7 @@ internal static class PushChecks
         {
             await backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one")]);
             using var events = new EventLog(backend);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
@@ -553,7 +547,7 @@ internal static class PushChecks
             var world = new SampleWorld();
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
@@ -609,7 +603,7 @@ internal static class PushChecks
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
             var paired = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal) { ["phone"] = 0, ["older"] = 0, ["removed"] = 0 };
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);
@@ -653,7 +647,7 @@ internal static class PushChecks
             var world = new SampleWorld();
             var provider = new SampleProvider(world);
             using var events = new EventLog(provider);
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow));
@@ -706,7 +700,7 @@ internal static class PushChecks
             var paired = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal) { ["phone"] = 0, ["tablet"] = 0, ["watch"] = 0, ["old"] = 0 };
             var lines = new List<string>();
             void Log(string line) { lock (lines) lines.Add(line); }
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), Log, paired.ContainsKey);
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), Log, paired.ContainsKey);
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             using var other = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
@@ -737,7 +731,7 @@ internal static class PushChecks
                 await Within(notifier.Reading, "the reading ending with the log");
             }
             // At the next start the row nothing can be sealed to is let go too.
-            var again = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
+            var again = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             Check(again.All() is [{ DeviceId: "phone" }], "a key off the curve let go at load");
             Console.WriteLine("PASS One device's key off the curve, gone token or removal costs only that device: the phone still gets its push, and the gone, unpaired and unusable rows are let go; the notifier stops when the log ends");
         }
@@ -955,7 +949,7 @@ internal static class PushChecks
         try
         {
             var paired = new ConcurrentDictionary<string, byte>(StringComparer.Ordinal) { ["phone"] = 0, ["tablet"] = 0 };
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var (point, auth) = (Convert.ToBase64String(WebPushEncryption.Point(key)), Convert.ToBase64String(new byte[16]));
             var transport = new KeptTransport();
@@ -977,7 +971,7 @@ internal static class PushChecks
             var test = await health.SendTestAsync("tablet", "Tablet", registry, transport);
             Check(test.State == PushTestState.NotSignedUp && transport.Sent.Count == 0, "a report was sent to");
             // Across a restart.
-            var again = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey);
+            var again = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey);
             Check(again.Missing().Count == 2 && again.All() is [{ DeviceId: "phone", Token: "token-phone" }], "not kept across a restart");
             Check((await Of("tablet").StatusAsync()).Phones is [{ Name: "Pixel", State: PushPhoneStates.On }, { Name: "Tablet", State: PushPhoneStates.MissingApp, Package: "com.wrenchware.messages.dev" }],
                 "the status does not name the phone and its package");
@@ -989,7 +983,7 @@ internal static class PushChecks
             Check(registry.Missing().Count == 0, "a removed device's report stayed");
             await registry.SetMissingAsync("tablet", "com.wrenchware.messages", DateTimeOffset.UtcNow);
             await registry.ClearMissingAsync();
-            Check(registry.Missing().Count == 0 && (await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, paired.ContainsKey)).Missing().Count == 0, "replacing the files kept the reports");
+            Check(registry.Missing().Count == 0 && (await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, paired.ContainsKey)).Missing().Count == 0, "replacing the files kept the reports");
             Console.WriteLine("PASS A phone's report that the project lacks its package (push.register with an empty token) is kept beside the device across a restart and named in the status, never sent to and never in place of a working registration; signing up, removal or new files end it, and any other empty-token registration is refused");
         }
         finally { Directory.Delete(folder, true); }
@@ -1022,7 +1016,7 @@ internal static class PushChecks
         var folder = Directory.CreateTempSubdirectory("messages-push-test").FullName;
         try
         {
-            var registry = await PushRegistry.LoadAsync(folder, new OpenProtector(), _ => { }, id => id is "phone" or "other");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id is "phone" or "other");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var auth = RandomNumberGenerator.GetBytes(16);
             await registry.SetAsync(new PushRegistry.Registration("phone", "token-phone", "com.wrenchware.messages", WebPushEncryption.Point(phone), auth, DateTimeOffset.UtcNow, true));
@@ -1092,8 +1086,8 @@ internal static class PushChecks
             var root = Path.Combine(Path.GetTempPath(), "messages-push-client-" + Guid.NewGuid().ToString("N"));
             roots.Add(root);
             var settings = new MessageLink.App.Services.RemoteSettings(server.Socket, server.Pin, server.Code());
-            var token = new ClientToken(Path.Combine(root, "Server"), new TestKit.XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
-            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new TestKit.XorProtector());
+            var token = new ClientToken(Path.Combine(root, "Server"), new XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
+            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new XorProtector());
             return new ProtocolClient(MessageLink.App.Services.RemoteServer.Connector(settings, token, binding, "0.0.0-test", name, lines.Add), "0.0.0-test", log: lines.Add,
                 protocol: protocol, minProtocol: protocol);
         }

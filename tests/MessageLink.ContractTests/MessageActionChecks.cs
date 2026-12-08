@@ -31,7 +31,7 @@ internal static class MessageActionChecks
             composer.RestoreRejectedCommand.Execute(null);
             Check(composer.ReplyId == "m2" && composer.Text == "second draft");
             Console.WriteLine("PASS Reply drafts remain chat-scoped and restore rejected reply context"); passed++;
-            var actions = new MessageActionsViewModel(fake, new Tokens(), composer);
+            var actions = new MessageActionsViewModel(fake, new FakeTokens("test-token"), composer);
             actions.SetLive(true);
             var message = new MessageLink.Core.Messaging.ChatMessage("m", "c", "other", "Sender", DateTimeOffset.UtcNow, "1", "original", "text",
                 false, false, false, null, null, [], [], new(null, null, null, null, new Dictionary<string, bool?>()));
@@ -61,7 +61,7 @@ internal static class MessageActionChecks
             Console.WriteLine("PASS Uncertain reactions suppress repeated submissions without fabricated confirmation"); passed++;
             using (var other = new ComposerViewModel(fake, outbox, fake))
             {
-                var routed = new MessageActionsViewModel(fake, new Tokens(), composer);
+                var routed = new MessageActionsViewModel(fake, new FakeTokens("test-token"), composer);
                 routed.SetLive(true);
                 await other.SelectAsync("d");
                 routed.AddComposer(other);
@@ -111,7 +111,7 @@ internal static class MessageActionChecks
     private static async Task EndedEpochMenuAsync()
     {
         var fake = new Fake();
-        var tokens = new SwitchTokens { Key = "synthetic-actions-a" };
+        var tokens = new FakeTokens(null) { Value = "synthetic-actions-a" };
         using var outbox = new Outbox(fake);
         using var composer = new ComposerViewModel(fake, outbox, fake);
         var actions = new MessageActionsViewModel(fake, tokens, composer);
@@ -121,9 +121,9 @@ internal static class MessageActionChecks
         var menu = await actions.GetMenuAsync(message);
         // A reaction whose outcome is unknown (the fake answers every one so) before the account changes.
         Check(await actions.ReactAsync(message, "👍", false, menu.Epoch) == MessageMutationOutcome.Unknown && fake.Reactions == 1);
-        tokens.Key = "synthetic-actions-b";
+        tokens.Value = "synthetic-actions-b";
         await ProfileEpochs.ReadAsync(tokens);
-        tokens.Key = "synthetic-actions-a";
+        tokens.Value = "synthetic-actions-a";
         Check(await actions.ReactAsync(message, "❤️", false, menu.Epoch) == MessageMutationOutcome.Rejected && fake.Reactions == 1);
         var reads = fake.MenuReads;
         var again = await actions.GetMenuAsync(message, reuseRecent: true);
@@ -132,15 +132,6 @@ internal static class MessageActionChecks
         Check(await actions.ReactAsync(message, "👍", false, again.Epoch) == MessageMutationOutcome.Unknown && fake.Reactions == 1
             && actions.Status == MessageActionsViewModel.UnknownChangeStatus);
         Console.WriteLine("PASS A message menu read under an account that changed and came back is refused and not reused, and that account's unknown change still is not made twice");
-    }
-    private sealed class SwitchTokens : IAccessTokenStore
-    {
-        public string? Key { get; set; }
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Key);
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("test-token");
     }
     private sealed class Fake : IMessageSender, IMessageActions
     {

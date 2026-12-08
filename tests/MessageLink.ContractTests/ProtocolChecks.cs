@@ -160,7 +160,7 @@ internal static class ProtocolChecks
             .Where(field => field.IsLiteral && (int)field.GetRawConstantValue()! < ProtocolVersion.Minimum).Select(field => field.Name).ToArray();
         Check(old.Contains(nameof(ProtocolVersion.Original)) && old.Contains(nameof(ProtocolVersion.WholeHistory)), "the old versions were not found");
         var read = new Regex(@"\bProtocolVersion\.(" + string.Join("|", old) + @")\b");
-        var source = Path.Combine(TestKit.AppSourceRoot(), "src");
+        var source = Path.Combine(RepositoryRoot(), "src");
         var protocol = Path.Combine(source, "MessageLink.Protocol");
         var core = Path.Combine(source, "MessageLink.Core", "Protocol");
         static bool Built(string path) => path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}") || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}");

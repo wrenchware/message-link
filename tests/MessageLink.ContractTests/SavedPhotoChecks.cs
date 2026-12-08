@@ -58,7 +58,7 @@ internal static class SavedPhotoChecks
     {
         var path = Path.Combine(root, "retention", "saved-photos.db");
         var (photos, reader, logs) = Make(path);
-        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "retention", "state.db"), new Protector()), photos: photos);
+        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "retention", "state.db"), new UnmarkedXorProtector()), photos: photos);
         var chat = Chat("messenger:synthetic-thread");
         var first = Message(chat.Id, "m1", Photo("p1"), Photo("p2"), Photo("card") with { Link = "https://example.test/" },
             Photo("gif") with { IsGif = true }, Photo("p1"));
@@ -98,7 +98,7 @@ internal static class SavedPhotoChecks
         Check(await photos.HoldsAsync(Photo("p3")) && reader.Reads.Count == 3);
 
         // A restart finds what was kept.
-        var reopened = new SavedPhotos(new SavedPhotoStore(path, new Protector()), () => null);
+        var reopened = new SavedPhotos(new SavedPhotoStore(path, new UnmarkedXorProtector()), () => null);
         Check((await reopened.ReadAsync(Photo("p3")))?.SequenceEqual(Bytes("p3")) == true);
         Console.WriteLine("PASS Saved photos: saving keeps each photo once, protected and apart from the cache; a shared photo outlives one unsave");
     }
@@ -111,7 +111,7 @@ internal static class SavedPhotoChecks
         var (photos, reader, logs) = Make(path, capacity: 3 * 1000);
         reader.Size = 1000;
         var chat = Chat("google-direct:12");
-        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "budget", "state.db"), new Protector()), photos: photos);
+        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "budget", "state.db"), new UnmarkedXorProtector()), photos: photos);
         foreach (var id in new[] { "b1", "b2", "b3" })
         {
             await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-" + id, Photo(id)));
@@ -149,7 +149,7 @@ internal static class SavedPhotoChecks
         var path = Path.Combine(root, "inflight", "saved-photos.db");
         var (photos, reader, logs) = Make(path);
         var chat = Chat("messenger:synthetic-thread");
-        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "inflight", "state.db"), new Protector()), photos: photos);
+        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "inflight", "state.db"), new UnmarkedXorProtector()), photos: photos);
         reader.Fail = true;
         await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m-fail", Photo("f1")));
         await photos.WhenIdleAsync();
@@ -173,7 +173,7 @@ internal static class SavedPhotoChecks
     {
         var path = Path.Combine(root, "signout", "saved-photos.db");
         var (photos, _, logs) = Make(path);
-        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "signout", "state.db"), new Protector()), photos: photos);
+        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(root, "signout", "state.db"), new UnmarkedXorProtector()), photos: photos);
         var messenger = Chat("messenger:synthetic-thread");
         var voice = Chat("gvoice:account-one:thread");
         var otherVoice = Chat("gvoice:account-two:thread");
@@ -194,7 +194,7 @@ internal static class SavedPhotoChecks
         var cleared = await photos.ClearAsync();
         Check(cleared.Photos == 2 && await photos.UsageAsync() is { Photos: 0, Bytes: 0 } && !await photos.HoldsAsync(Photo("s3")));
         Check((await bookmarks.ListAsync([Scope])).Count == 3);
-        Check(await new SavedPhotoStore(Path.Combine(root, "signout", "never.db"), new Protector()).ClearAsync() == SavedPhotoChange.None);
+        Check(await new SavedPhotoStore(Path.Combine(root, "signout", "never.db"), new UnmarkedXorProtector()).ClearAsync() == SavedPhotoChange.None);
         Check(!File.Exists(Path.Combine(root, "signout", "never.db")));
         Console.WriteLine("PASS Saved photos: a sign-out takes only its own account's copies, and clearing them unsaves nothing");
     }
@@ -205,9 +205,9 @@ internal static class SavedPhotoChecks
     {
         var directory = Path.Combine(root, "apart");
         var (photos, _, _) = Make(Path.Combine(directory, "saved-photos.db"));
-        var cache = new MediaDiskCache(Path.Combine(directory, "media.db"), new Protector());
+        var cache = new MediaDiskCache(Path.Combine(directory, "media.db"), new UnmarkedXorProtector());
         await cache.WriteAsync("profile", "a1", Bytes("a1"), TimeSpan.FromDays(30));
-        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(directory, "state.db"), new Protector()), photos: photos);
+        var bookmarks = new SavedMessages(new SqlitePrivateStateStore(Path.Combine(directory, "state.db"), new UnmarkedXorProtector()), photos: photos);
         var chat = Chat("google-direct:7");
         await bookmarks.SaveAsync(Scope, chat, Message(chat.Id, "m", Photo("a1")));
         await photos.WhenIdleAsync();
@@ -220,7 +220,7 @@ internal static class SavedPhotoChecks
     {
         var logs = new List<string>();
         var reader = new Reader();
-        var photos = new SavedPhotos(new SavedPhotoStore(path, new Protector(), capacity), () => reader, line => { lock (logs) logs.Add(line); });
+        var photos = new SavedPhotos(new SavedPhotoStore(path, new UnmarkedXorProtector(), capacity), () => reader, line => { lock (logs) logs.Add(line); });
         return (photos, reader, logs);
     }
 
@@ -248,14 +248,6 @@ internal static class SavedPhotoChecks
             if (Fail) throw new IOException("synthetic failure");
             return Size > 0 ? new byte[Size] : Bytes(attachment.Id!);
         }
-    }
-
-    // Seals by flipping bits: the same length out as in, which the budget's arithmetic above relies on.
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(Xor(value));
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(Xor(value));
-        private static byte[] Xor(byte[] value) => value.Select(b => (byte)(b ^ 0x5A)).ToArray();
     }
 
     private static void Check(bool value, [CallerLineNumber] int line = 0)

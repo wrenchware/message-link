@@ -28,7 +28,7 @@ internal static class HermesPluginChecks
 
     public static async Task RunAsync()
     {
-        var root = HermesReportScriptChecks.RepositoryRoot();
+        var root = RepositoryRoot();
         Sources(root);
         await DownloadsAsync(root);
         var python = HermesReportScriptChecks.FindPython(root);

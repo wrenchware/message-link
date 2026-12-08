@@ -154,7 +154,7 @@ internal static partial class HermesReportChecks
                 door.Relay = Path.Combine(door.Root, "run", "relay.sock");
             }
             door.Host = await NetworkServer.StartAsync(new ProtocolServices(), new OperationJournal(), "9.9.9",
-                new NetworkServerOptions(Path.Combine(door.Root, "data"), new TestKit.XorProtector(), door.Log.Enqueue)
+                new NetworkServerOptions(Path.Combine(door.Root, "data"), new XorProtector(), door.Log.Enqueue)
                 {
                     BindAddress = "127.0.0.1", Port = 0, KeysFolder = Path.Combine(door.Root, "keys"), Reports = rig.Backend, HomeCheck = home, RelaySocket = door.Relay,
                     PagePassword = page ? Password : null, PasswordGrace = TimeSpan.Zero, Time = door.PageClock, Hermes = page ? rig.Backend : null, DesktopTrust = desktop, InContainer = container, LoseRedeemAnswer = loseRedeem, Tailnet = tailnet,
@@ -777,7 +777,7 @@ internal static partial class HermesReportChecks
         {
             await backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one")]);
             using var events = new EventLog(backend);
-            var registry = await PushRegistry.LoadAsync(folder, new PushChecks.OpenProtector(), _ => { }, id => id == "phone");
+            var registry = await PushRegistry.LoadAsync(folder, new CopyingProtector(), _ => { }, id => id == "phone");
             using var phone = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             var key = WebPushEncryption.Point(phone);
             var auth = RandomNumberGenerator.GetBytes(16);

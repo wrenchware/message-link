@@ -140,7 +140,7 @@ internal static class ServerLimitsChecks
         try
         {
             File.WriteAllText(Path.Combine(folder, "chrome"), "");
-            var policy = Path.Combine(Root(), "docker", "messages-server", "chrome-policy.json");
+            var policy = Path.Combine(RepositoryRoot(), "docker", "messages-server", "chrome-policy.json");
             var keys = new LinuxServerKeys(Path.Combine(folder, "keys"), Path.Combine(folder, "state.key"), Path.Combine(folder, "helper.key"));
             var options = new LinuxServerOptions(folder, true, Google: true, GoogleChrome: true, ChromeGiven: Path.Combine(folder, "chrome"), ChromePolicyGiven: policy);
             var lines = new List<string>();
@@ -270,14 +270,7 @@ internal static class ServerLimitsChecks
         finally { try { Directory.Delete(root, true); } catch (IOException) { } }
     }
 
-    private static string Root()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MessageLink.slnx"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
-    }
-
-    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([Root(), .. parts])).ReplaceLineEndings("\n");
+    private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
 
     // ---- The container's own limits ----
 

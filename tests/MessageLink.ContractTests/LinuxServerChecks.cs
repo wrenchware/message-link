@@ -268,7 +268,7 @@ internal static class LinuxServerChecks
         {
             var clock = new Clock();
             var lines = new List<string>();
-            var protector = new Xor();
+            var protector = new UnmarkedXorProtector();
             RestoreLedger Open() => RestoreLedger.For(root, protector, clock, lines.Add);
             // A first start restores at once, and so do the next three clean ones within the hour.
             for (var i = 0; i < RestoreLedger.MaxPerWindow; i++)
@@ -640,15 +640,9 @@ internal static class LinuxServerChecks
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class RefusableXor : IStateProtector
     {
-        private readonly Xor inner = new();
+        private readonly UnmarkedXorProtector inner = new();
         public bool Refuse;
         public Task<byte[]> ProtectAsync(byte[] value) => Refuse ? throw new IOException("synthetic save refusal") : inner.ProtectAsync(value);
         public Task<byte[]> UnprotectAsync(byte[] value) => inner.UnprotectAsync(value);
@@ -658,7 +652,7 @@ internal static class LinuxServerChecks
     // meanwhile.
     private sealed class GatedXor : IStateProtector
     {
-        private readonly Xor inner = new();
+        private readonly UnmarkedXorProtector inner = new();
         public readonly TaskCompletionSource Saving = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public async Task<byte[]> ProtectAsync(byte[] value)
@@ -868,13 +862,6 @@ internal static class LinuxServerChecks
     }
 
     private static string Strip(string xml) => Regex.Replace(xml, "<!--.*?-->", "", RegexOptions.Singleline);
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

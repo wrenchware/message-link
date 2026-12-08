@@ -552,7 +552,7 @@ internal static class ProtocolSharedDraftChecks
         // same moments, the same bytes, as before.
         Check(!typeof(ISharedRows).IsAssignableFrom(typeof(SqlitePrivateStateStore)) && typeof(ISharedRows).IsAssignableFrom(typeof(ReplicatedStateStore)));
         var store = new Recording();
-        var state = new PrivateState(store, new Tokens(LocalKey));
+        var state = new PrivateState(store, new FakeTokens(LocalKey));
         Check(state.Shared is null);
         var owners = new DraftOwners(new Identity(), null, state);
         var index = new ComposerDrafts(owners);

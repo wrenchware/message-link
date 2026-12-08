@@ -151,7 +151,7 @@ internal static partial class HermesReportChecks
     // answers.
     private static async Task FileScriptAsync()
     {
-        var root = HermesReportScriptChecks.RepositoryRoot();
+        var root = RepositoryRoot();
         if (HermesReportScriptChecks.FindPython(root) is not { } python)
         {
             if (Environment.GetEnvironmentVariable("MESSAGELINK_REQUIRE_PYTHON") == "1") throw new Exception("Python is required (MESSAGELINK_REQUIRE_PYTHON=1)");

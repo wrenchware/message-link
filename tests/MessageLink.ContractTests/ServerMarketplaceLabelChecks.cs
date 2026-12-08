@@ -121,7 +121,7 @@ internal static class ServerMarketplaceLabelChecks
             [new SharedWrite(SharedCategories.Merges.KeyOf(Profile),
                 JsonSerializer.SerializeToElement(new[] { new MergedConversation("merged:shared", "Person", [sale, Chat("google:sale", false)]) }))]));
         var host = ServerMarketplaceLabels.Over(new Feed([]), new Reader([]), shared.Store,
-            new PrivateState(new MemoryState(), new Tokens()), new SharedMergeMembership(shared.Store), _ => { });
+            new PrivateState(new MemoryState(), new FakeTokens(LocalKey)), new SharedMergeMembership(shared.Store), _ => { });
         Check(await ((ServerMarketplaceLabels)host).LabelAsync(sale, CancellationToken.None), "labelled");
         var book = await shared.BookAsync();
         Check(book.ChatIds.Contains("merged:shared") && !book.ChatIds.Contains("messenger:sale"), "a merged conversation is labelled as its merged row");
@@ -140,7 +140,7 @@ internal static class ServerMarketplaceLabelChecks
             new RealtimeEvent(RealtimeKind.MessageChanged, "google:other", ["m3"], IsNewMessage: true),
         ]) { Until = async () => (await shared.BookAsync()).ChatIds.Count() >= 2 };
         var passed = 0;
-        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(new MemoryState(), new Tokens()), null,
+        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(new MemoryState(), new FakeTokens(LocalKey)), null,
             lines.Enqueue).RunAsync((_, _) => { passed++; return Task.CompletedTask; }, CancellationToken.None);
         var book = await shared.BookAsync();
         Check(passed == 4 && book.ChatIds.Order(StringComparer.Ordinal).SequenceEqual(["messenger:new", "messenger:old"]),
@@ -169,7 +169,7 @@ internal static class ServerMarketplaceLabelChecks
             Then = () => shared.PutBookAsync(LabelBook.Of([new Label("mine", "Marketplace", "pink")], [])),
             Until = async () => (await shared.BookAsync()).ChatIds.Count() >= 2,
         };
-        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(state, new Tokens()), null, _ => { })
+        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(state, new FakeTokens(LocalKey)), null, _ => { })
             .RunAsync((_, _) => Task.CompletedTask, CancellationToken.None);
         var book = await shared.BookAsync();
         Check(book.ChatIds.Order(StringComparer.Ordinal).SequenceEqual(["messenger:first", "messenger:gap"]) && book.Labels.Count == 1,
@@ -191,7 +191,7 @@ internal static class ServerMarketplaceLabelChecks
             new RealtimeEvent(RealtimeKind.MessageChanged, "messenger:new", ["m1"], IsNewMessage: true),
             new RealtimeEvent(RealtimeKind.ChatChanged, "messenger:gone"),
         ]) { Until = async () => (await shared.BookAsync()).ChatIds.Count() >= 1 && lines.Any(line => line.Contains("unreadable", StringComparison.Ordinal)) };
-        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(new MemoryState(), new Tokens()), null,
+        await ServerMarketplaceLabels.Over(feed, reader, shared.Store, new PrivateState(new MemoryState(), new FakeTokens(LocalKey)), null,
             lines.Enqueue).RunAsync((_, _) => Task.CompletedTask, CancellationToken.None);
         var unreadable = lines.Where(line => line.Contains("outcome=unreadable", StringComparison.Ordinal)).ToArray();
         Check(unreadable.Length == 1 && unreadable[0] == "marketplace label outcome=unreadable chat=" + ConversationHistory.Tag("messenger:gone")
@@ -206,7 +206,7 @@ internal static class ServerMarketplaceLabelChecks
 
     private static ServerMarketplaceLabels Labeller(Shared shared, MemoryState state) =>
         (ServerMarketplaceLabels)ServerMarketplaceLabels.Over(new Feed([]), new Reader([]), shared.Store,
-            new PrivateState(state, new Tokens()), null, _ => { });
+            new PrivateState(state, new FakeTokens(LocalKey)), null, _ => { });
 
     private static ChatSummary Chat(string id, bool marketplace = true) => new(id, id.StartsWith("google:", StringComparison.Ordinal) ? "google" : "messenger:me",
         "Synthetic " + id, id.StartsWith("google:", StringComparison.Ordinal) ? "Google Messages" : "Messenger", "group", At, 0, false, false, false, false, null, null, [],
@@ -220,7 +220,7 @@ internal static class ServerMarketplaceLabelChecks
         public Shared()
         {
             Directory.CreateDirectory(folder);
-            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new ProtocolTransportChecks.ClientProtector());
+            Store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new CopyingProtector());
             Store.Attach(null, _ => Task.FromResult<string?>(Profile));
         }
 
@@ -273,21 +273,6 @@ internal static class ServerMarketplaceLabelChecks
         }
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(LocalKey);
-    }
-
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly ConcurrentDictionary<string, byte[]> values = new(StringComparer.Ordinal);
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.TryGetValue(key, out var value) ? value : null);
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.TryRemove(key, out _); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
     }
 
     private static void Check(bool value, string what) { if (!value) throw new Exception("Server Marketplace label assertion failed: " + what); }

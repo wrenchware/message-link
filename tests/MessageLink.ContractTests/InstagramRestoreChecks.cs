@@ -52,13 +52,6 @@ internal static class InstagramRestoreChecks
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     // What the helper answers, as the connection hands it over: its fixed code, through the same sanitizer.
     // The helper's answer of the code to a send, as the transport hands it over.
     private static InvalidOperationException Helper(string code) => HelperConnection.Answered("ui.sendText", HelperErrorCodes.Sanitize(code));
@@ -157,7 +150,7 @@ internal static class InstagramRestoreChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var store = new InstagramSessionStore(directory, protector);
             async Task<string?> Problem() => (await store.ReadSessionAsync()).Problem;
             var pointer = Path.Combine(directory, "active.protected");
@@ -202,7 +195,7 @@ internal static class InstagramRestoreChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var protector = new TestKit.HoldingProtector(new Protector());
+            var protector = new HoldingProtector(new AesProtector());
             var store = new InstagramSessionStore(directory, protector);
             await store.SaveSessionAsync(Envelope(Account));
             await store.SaveChatsAsync(Account, Encoding.UTF8.GetBytes(Row("thread-saved", "Saved row")));
@@ -241,21 +234,6 @@ internal static class InstagramRestoreChecks
         Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{accountKey}\",\"cookies\":{{\"sessionid\":\"synthetic\"}},\"seqID\":42}}");
 
     private static void Check(bool value) { if (!value) throw new Exception("Instagram restore assertion failed"); }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
-    }
 
     private sealed class Present : IAppPresence
     {

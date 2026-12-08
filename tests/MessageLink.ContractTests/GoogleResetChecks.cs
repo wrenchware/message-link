@@ -87,7 +87,7 @@ internal static class GoogleResetChecks
 
     private static async Task MergesAsync()
     {
-        var state = new PrivateState(new Store(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-google-profile"));
         var merges = new MergedConversations(state);
         ChatSummary google = Chat("google-direct:5"), messenger = Chat("messenger:m"), instagram = Chat("instagram:i"), voice = Chat("gvoice:0123456789abcdef:v");
         var pair = await merges.MergeAsync("Lauren", [google, messenger]);
@@ -114,8 +114,8 @@ internal static class GoogleResetChecks
 
     private static async Task LabelsAsync()
     {
-        var store = new Store();
-        var labels = new LabelStore(new PrivateState(store, new Tokens()));
+        var store = new MemoryState();
+        var labels = new LabelStore(new PrivateState(store, new FakeTokens("synthetic-google-profile")));
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue");
         foreach (var id in new[] { "google-direct:1", "google-direct:2", "messenger:1", "merged:abc", "instagram:1" }) labels.Set(id, work.Id, true);
@@ -129,7 +129,7 @@ internal static class GoogleResetChecks
         Check(labels.ForgetWhere(GoogleRenumbering.IsGoogleChat) == 0);
         await labels.LastSave;
         Check(store.Writes == writes + 1);
-        var reloaded = new LabelStore(new PrivateState(store, new Tokens()));
+        var reloaded = new LabelStore(new PrivateState(store, new FakeTokens("synthetic-google-profile")));
         await reloaded.EnsureLoadedAsync();
         Check(reloaded.Has("messenger:1", work.Id) && reloaded.Has("merged:abc", work.Id) && !reloaded.Has("google-direct:1", work.Id));
         Console.WriteLine("PASS Google reset: labels come off Google conversations in one write, keeping the label and every other conversation's");
@@ -137,8 +137,8 @@ internal static class GoogleResetChecks
 
     private static async Task PinsAsync()
     {
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens());
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens("synthetic-google-profile"));
         var profile = (await state.ProfileAsync())!;
         await state.WriteAsync(profile, "preferences", "pinned-order", new[] { "messenger:1", "google-direct:4", "merged:abc", "google-direct:9", "instagram:2" });
         using var list = new ChatListViewModel(new InboxState(new NoReader(), state));
@@ -151,8 +151,8 @@ internal static class GoogleResetChecks
 
     private static async Task DigestsAsync()
     {
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens());
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens("synthetic-google-profile"));
         var profile = (await state.ProfileAsync())!;
         foreach (var id in new[] { "google-direct:3", "google-direct:12", "messenger:3" })
         {
@@ -189,7 +189,7 @@ internal static class GoogleResetChecks
             Check(preferences.Forget("profile", GoogleRenumbering.Sweep(["google-direct:2"], 4)) == 2);
             Check(preferences.GetAsync("profile", "messenger:2").GetAwaiter().GetResult() is { Pinned: true, Muted: true });
             Check(preferences.GetAsync("profile", "google-direct:2").GetAwaiter().GetResult() is { Pinned: false, Muted: false });
-            var names = new LocalContactNameStore(Path.Combine(directory, "names"), new Protector());
+            var names = new LocalContactNameStore(Path.Combine(directory, "names"), new CopyingProtector());
             names.SetAsync("profile", "chat:google-direct:2", "Book club").GetAwaiter().GetResult();
             names.SetAsync("profile", "contact:google messages:+15550100", "Lauren").GetAwaiter().GetResult();
             names.SetAsync("profile", "chat:messenger:2", "Team").GetAwaiter().GetResult();
@@ -207,7 +207,7 @@ internal static class GoogleResetChecks
         var path = Path.Combine(Path.GetTempPath(), "native-messages-google-reset-" + Guid.NewGuid().ToString("N") + ".db");
         try
         {
-            var cache = new MediaDiskCache(path, new Protector(), 1024 * 1024);
+            var cache = new MediaDiskCache(path, new CopyingProtector(), 1024 * 1024);
             foreach (var id in new[] { "chat-avatar:google-direct:4", "avatar:4", "avatar-none:4|9", "chat-avatar:messenger:4", "messenger-image:4", "avatar:4" })
                 await cache.WriteAsync("profile", id, [1, 2], TimeSpan.FromDays(1));
             await cache.WriteAsync("other", "chat-avatar:google-direct:4", [3], TimeSpan.FromDays(1));
@@ -227,7 +227,7 @@ internal static class GoogleResetChecks
         var path = Path.Combine(Path.GetTempPath(), "native-messages-google-reset-" + Guid.NewGuid().ToString("N") + ".db");
         try
         {
-            var store = new MessageArchive(path, new Protector());
+            var store = new MessageArchive(path, new CopyingProtector());
             var archive = new GoogleArchive(store);
             Check(await archive.LoadAsync("account"));
             archive.RememberChats("account", [new GoogleChat("5", "Lauren", [], "", At, false, false)]);
@@ -238,7 +238,7 @@ internal static class GoogleResetChecks
             Check(archive.Profile is null && !archive.IsLoaded && archive.ChatsSnapshot().Length == 0 && archive.MessageCount == 0);
             archive.RememberChats("account", [new GoogleChat("6", "Stale", [], "", At, false, false)]);
             Check(archive.ChatsSnapshot().Length == 0);
-            var reopened = new GoogleArchive(new MessageArchive(path, new Protector()));
+            var reopened = new GoogleArchive(new MessageArchive(path, new CopyingProtector()));
             Check(await reopened.LoadAsync("account") && reopened.ChatsSnapshot().Length == 0 && reopened.Search("lunch").Count == 0);
             Check(await archive.LoadAsync("account") && archive.ChatsSnapshot().Length == 0);
         }
@@ -250,33 +250,10 @@ internal static class GoogleResetChecks
         false, null, null, [], null, null, ChatCapabilities.Unknown, [new(id + ":person", "Synthetic person")], 1);
     private static void Check(bool value) { if (!value) throw new Exception("Google reset assertion failed"); }
 
-    private sealed class Store : IPrivateStateStore
-    {
-        public readonly Dictionary<string, byte[]> Values = [];
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (Values) return Task.FromResult(Values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (Values) { Values[key] = value; Writes++; } return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (Values) Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (Values) return Task.FromResult<IReadOnlyList<string>>([.. Values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal)]); }
-    }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-google-profile"); }
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
-    }
     private sealed class NoReader : IChatReader
     {
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-    private sealed class NoSender : IMessageSender
-    {
-        public Task<SendPermission> GetSendPermissionAsync(string chatId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<SendReceipt> SendTextAsync(string chatId, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-        public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
 }

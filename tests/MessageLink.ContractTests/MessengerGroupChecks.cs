@@ -68,11 +68,11 @@ internal static class MessengerGroupChecks
 
     private static async Task ServiceMuteReadAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
         var soon = DateTimeOffset.UtcNow.AddHours(1);
         var later = DateTimeOffset.UtcNow.AddHours(5);
-        var source = new Reader
+        var source = new ListedChats()
         {
             Chats = [Chat("messenger:phone", new(null)), Chat("messenger:timed", new(soon)), Chat("messenger:ended", new(DateTimeOffset.UtcNow.AddMinutes(-1))),
                 Chat("messenger:both", new(soon)), Chat("messenger:aside", new(null)), Chat("messenger:none", null)],
@@ -102,7 +102,7 @@ internal static class MessengerGroupChecks
         Console.WriteLine("PASS Messenger mute: unmuting here sets the phone's mute aside on this PC only, until Messenger reports a different one");
 
         // No profile: nothing local applies, but what the service says still shows.
-        var signedOut = new LocalPreferenceChatReader(source, store, new NoTokens());
+        var signedOut = new LocalPreferenceChatReader(source, store, new FakeTokens(null));
         Check(await signedOut.GetChatAsync("messenger:phone") is { IsMuted: true, IsPinned: false });
         Check(await signedOut.GetChatAsync("messenger:none") is { IsMuted: false });
         Console.WriteLine("PASS Messenger mute: with no profile the service's own mute still shows");
@@ -111,7 +111,7 @@ internal static class MessengerGroupChecks
     // The set-aside is the mute file itself, in the shape every build and the backup already read.
     private static async Task SetAsideStoreAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
         var mute = new ServiceMute(DateTimeOffset.FromUnixTimeMilliseconds(1_900_000_000_000));
         await store.SetAsideServiceMuteAsync(profile, "messenger:file", mute);
@@ -265,13 +265,6 @@ internal static class MessengerGroupChecks
         Check(window.Contains("if (groupChangeBusy) return;", StringComparison.Ordinal) && window.Contains("RemoteSearchRules.Idle", StringComparison.Ordinal));
         Console.WriteLine("PASS Messenger group: the helper sends the bridge's rename, add and remove tasks, never a mute, and no other service offers them");
     }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('\\', Path.DirectorySeparatorChar)));
 
     // What Messenger says when its helper answers a group change with the code, as the transport hands that answer over.
@@ -280,14 +273,6 @@ internal static class MessengerGroupChecks
 
     private static void Check(bool value) { if (!value) throw new Exception("Messenger group assertion failed"); }
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-credential");
-    }
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
-    }
     private sealed class Plain : ILocalChatPreferences
     {
         public string? Unmuted;
@@ -297,13 +282,5 @@ internal static class MessengerGroupChecks
             if (setting == ChatSetting.Muted && !value) Unmuted = chatId;
             return Task.CompletedTask;
         }
-    }
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default)
-            => Task.FromResult(new Page<ChatMessage>([], false, null, null));
     }
 }

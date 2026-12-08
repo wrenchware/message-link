@@ -32,11 +32,6 @@ internal static class SharedRig
         }
     }
 
-    internal sealed class Idle : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
-    }
-
     internal sealed class Lines
     {
         private readonly List<string> lines = [];
@@ -46,33 +41,14 @@ internal static class SharedRig
         public IReadOnlyList<string> All { get { lock (lines) return [.. lines]; } }
     }
 
-    internal sealed class Tokens(string? key) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(key);
-    }
-
-    internal sealed class Chats(IReadOnlyList<ChatSummary> chats) : IChatReader
-    {
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(chats.Single(chat => chat.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
     // The conversations the port set's reader gives: whatever the check puts there, read at each call, so a check can
     // give them after the client is composed.
     internal sealed class Provided : IChatReader
     {
-        public volatile IChatReader Inner = new Chats([]);
+        public volatile IChatReader Inner = new ListedChats([]);
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Inner.GetChatAsync(chatId, cancellationToken);
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Inner.GetChatsAsync(olderThan, cancellationToken);
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
-    }
-
-    // The interface thread as far as the composition asks for one (the outbox applies a lost answer's outcome there):
-    // at once, on the caller's thread.
-    internal sealed class AtOnce : IUiDispatcher
-    {
-        public Task InvokeAsync(Func<Task> action) => action();
     }
 
     // The store's clock: the system's, unless a check sets the moment.
@@ -303,7 +279,7 @@ internal static class SharedRig
         {
             this.door = door;
             FilesFolder = folder;
-            Tokens = new Tokens(localKey);
+            Tokens = new FakeTokens(localKey);
             if (chats is not null) Conversations.Inner = chats;
             Calls = new ProtocolCallStats("protocol calls", Lines.Add);
             // The rig's server stands in for older ones (TestServer.Highest) to keep the paths other issues still own covered;
@@ -332,8 +308,8 @@ internal static class SharedRig
             var scheduled = new ScheduledProxy(Client);
             var host = new ClientHost
             {
-                Protector = protector ?? new ClientProtector(),
-                Dispatcher = new AtOnce(),
+                Protector = protector ?? new CopyingProtector(),
+                Dispatcher = new AtOnceDispatcher(),
                 Log = Lines.Add,
                 Clock = clock ?? TimeProvider.System,
                 Reading = () => reading ?? new PrivateReading(PrivateReading.All),

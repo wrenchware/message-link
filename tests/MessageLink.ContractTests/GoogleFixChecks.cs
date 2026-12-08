@@ -156,7 +156,7 @@ internal static class GoogleFixChecks
         try
         {
             // A third of the app's 1.5 s: still far longer than the step from remembering to reading FlushState below.
-            var archive = new GoogleArchive(new MessageArchive(path, new Protector())) { FlushDelay = TimeSpan.FromMilliseconds(500) };
+            var archive = new GoogleArchive(new MessageArchive(path, new CopyingProtector())) { FlushDelay = TimeSpan.FromMilliseconds(500) };
             Check(await archive.LoadAsync("account"));
             GoogleMessage Message(int n) => new("m" + n, "5", "p", "synthetic", At.AddSeconds(n), "INCOMING_COMPLETE");
             archive.RememberMessages("account", [Message(0)]);
@@ -179,7 +179,7 @@ internal static class GoogleFixChecks
             })).ToArray();
             await Task.WhenAll(writers);
             await Until(() => archive.FlushState == (false, 0), "the archive's flush going quiet");
-            var reopened = new GoogleArchive(new MessageArchive(path, new Protector()));
+            var reopened = new GoogleArchive(new MessageArchive(path, new CopyingProtector()));
             Check(await reopened.LoadAsync("account") && Enumerable.Range(0, 60).All(n => reopened.Contains("m" + n)));
         }
         finally { try { File.Delete(path); } catch { } }
@@ -328,11 +328,5 @@ internal static class GoogleFixChecks
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Google fix assertion failed at line {line}");
-    }
-
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }

@@ -172,7 +172,7 @@ internal static class NewcomerSignInChecks
         var blocked = HelperStartFailure.Sentence(HelperStartFailure.Blocked);
         var root = Path.Combine(Path.GetTempPath(), "messages-start-refused-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(root);
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         var slot = new ProviderAccountSlot(null, root);
         try
         {
@@ -379,13 +379,6 @@ internal static class NewcomerSignInChecks
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Newcomer sign-in assertion failed at line {line}"); }

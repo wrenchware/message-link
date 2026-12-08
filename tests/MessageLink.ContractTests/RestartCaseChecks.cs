@@ -534,7 +534,7 @@ internal static class RestartCaseChecks
 
     private sealed class MessengerRig : ServiceRig
     {
-        private readonly TestKit.XorProtector protector = new();
+        private readonly XorProtector protector = new();
         private FakeHelper helpers = null!;
         public MessengerBackend Messenger { get; private set; } = null!;
         // The conversations each helper lists.
@@ -587,7 +587,7 @@ internal static class RestartCaseChecks
     private sealed class InstagramRig : ServiceRig
     {
         private const string Account = "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
-        private readonly TestKit.XorProtector protector = new();
+        private readonly XorProtector protector = new();
         // Recovery's pauses, which only the check moves: a stopped helper's recovery waits until the rig is closed.
         private readonly ManualClock clock = new();
         private MessageLink.Storage.InstagramSessionStore store = null!;

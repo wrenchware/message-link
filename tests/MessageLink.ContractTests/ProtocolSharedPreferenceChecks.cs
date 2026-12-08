@@ -42,23 +42,8 @@ internal static class ProtocolSharedPreferenceChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolSharedPreferenceChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static string Clean(string path) =>
         Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar))), "//[^\\r\\n]*", "");
-
-    // The snooze files clear their plain bytes once sealed, so the protector they are given must hand back a copy, as a
-    // real one does.
-    private sealed class Copying : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
-    }
 
     // ---- The list every fixture draws ----
 
@@ -149,16 +134,16 @@ internal static class ProtocolSharedPreferenceChecks
     {
         using var root = new Folder();
         // This PC's files as the in-process app keeps them.
-        var protector = new Copying();
+        var protector = new CopyingProtector();
         var files = (Preferences: new LocalChatPreferenceStore(root.Sub("ChatPreferences-v1")), Names: new LocalContactNameStore(root.Sub("ContactNames-v1"), protector),
             Snoozes: new SealedChatSnoozeStore(root.Sub("ChatSnoozes-v1"), protector));
         await ChooseAsync(files.Preferences, files.Names, files.Snoozes);
-        var fromFiles = await DrawAsync(new LocalPreferenceChatReader(new Chats(List), files.Preferences, new Tokens(LocalKey), files.Names, files.Snoozes));
+        var fromFiles = await DrawAsync(new LocalPreferenceChatReader(new ListedChats(List), files.Preferences, new FakeTokens(LocalKey), files.Names, files.Snoozes));
         Expected(fromFiles, "the files");
 
         // The same choices as rows of a client's replica, on a server of this version.
         using var host = new TestServer();
-        using var device = new TestClient(host, root.Sub("device"), chats: new Chats(List));
+        using var device = new TestClient(host, root.Sub("device"), chats: new ListedChats(List));
         await device.SyncedAsync();
         await ChooseAsync(device.Preferences, device.Names, device.Snoozes);
         var reader = device.Reader;
@@ -189,8 +174,8 @@ internal static class ProtocolSharedPreferenceChecks
     {
         using var root = new Folder();
         using var host = new TestServer();
-        using var a = new TestClient(host, root.Sub("a"), chats: new Chats(List));
-        using var b = new TestClient(host, root.Sub("b"), chats: new Chats(List));
+        using var a = new TestClient(host, root.Sub("a"), chats: new ListedChats(List));
+        using var b = new TestClient(host, root.Sub("b"), chats: new ListedChats(List));
         await a.SyncedAsync();
         await b.SyncedAsync();
         // B has read its rows before A writes, so what follows reaches rows it already holds in memory.
@@ -258,7 +243,7 @@ internal static class ProtocolSharedPreferenceChecks
     private static async Task ImportAsync()
     {
         using var root = new Folder();
-        var protector = new Copying();
+        var protector = new CopyingProtector();
         var files = new SealedChatSnoozeStore(root.Sub("ChatSnoozes-v1"), protector);
         await files.SetAsync(Profile, "messenger:one", SnoozeEnds);
         await files.SetAsync(Profile, "messenger:two", SnoozeEnds.AddHours(1));
@@ -326,7 +311,7 @@ internal static class ProtocolSharedPreferenceChecks
     private static async Task UnreadableImportAsync()
     {
         using var root = new Folder();
-        var protector = new Copying();
+        var protector = new CopyingProtector();
         var files = new SealedChatSnoozeStore(root.Sub("ChatSnoozes-v1"), protector);
         await files.SetAsync(Profile, "messenger:one", SnoozeEnds);
         await files.SetAsync(Profile, "messenger:locked", SnoozeEnds.AddHours(1));
@@ -394,7 +379,7 @@ internal static class ProtocolSharedPreferenceChecks
     private static async Task SpaceAsync()
     {
         using var root = new Folder();
-        var protector = new Copying();
+        var protector = new CopyingProtector();
         var files = new SealedChatSnoozeStore(root.Sub("ChatSnoozes-v1"), protector);
         await files.SetAsync(Profile, "messenger:one", SnoozeEnds);
         await files.SetAsync(Profile, "messenger:two", SnoozeEnds.AddHours(1));
@@ -580,9 +565,9 @@ internal static class ProtocolSharedPreferenceChecks
         // The sample keeps the file stores in its own folder and its snoozes for its run (its port set's), and names
         // none of the row stores.
         var sample = new ServiceCollection();
-        sample.AddSingleton<IStateProtector, ProtocolTransportChecks.ClientProtector>();
+        sample.AddSingleton<IStateProtector, CopyingProtector>();
         sample.AddSingleton<PrivateReading>();
-        sample.AddSingleton<IUiDispatcher, ProtocolLocalChecks.Dispatcher>();
+        sample.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
         MessageLink.App.SampleConversations.Configure(sample);
         Check(sample.Single(descriptor => descriptor.ServiceType == typeof(ILocalChatPreferences)).ImplementationFactory is not null
             && sample.Any(descriptor => descriptor.ServiceType == typeof(ILocalContactNames)) && !sample.Any(descriptor => replicaTypes[..2].Contains(descriptor.ServiceType)), "the sample lost its file stores");

@@ -14,10 +14,4 @@ internal static class MediaChecks
         return Task.CompletedTask;
     }
     private static void Check(bool condition) { if (!condition) throw new Exception("Media assertion failed"); }
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 }

@@ -123,8 +123,6 @@ internal static class ProtocolReconnectChecks
         public void Dispose() => server.Dispose();
     }
 
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-
     private sealed class Collected
     {
         private readonly List<OperationOutcome> outcomes = [];
@@ -563,7 +561,7 @@ internal static class ProtocolReconnectChecks
         cache.Apply(FakeState());
         using var client = host.NewClient(cache, runningChecks: 3, giveUp: TimeSpan.FromMilliseconds(300));
         var proxy = new MessagingProxy(client, cache);
-        using var outbox = new Outbox(proxy, [TimeSpan.FromHours(1)], TimeSpan.FromMilliseconds(5), client, new Dispatcher());
+        using var outbox = new Outbox(proxy, [TimeSpan.FromHours(1)], TimeSpan.FromMilliseconds(5), client, new AtOnceDispatcher());
         var changes = new List<string>();
         outbox.ItemChanged += (_, id) => changes.Add(id);
         var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -628,7 +626,7 @@ internal static class ProtocolReconnectChecks
                 throw new SendException(true, $"Lost.") { OperationId = id };
             },
         };
-        using (var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(sender, [TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
         {
             await outbox.SendAsync("chat-1", "early");
             Check(outbox.ForChat("chat-1").Single() is { State: OutgoingState.Pending, PendingId: "pending-early", OperationId: null }, "an answer that came first was lost");
@@ -639,7 +637,7 @@ internal static class ProtocolReconnectChecks
         // (none, another conversation's, a blank one) went all the same, as Android reads it: accepted with nothing to look it
         // up by, and a later answer changes nothing.
         foreach (var done in new[] { null, new SendReceipt("chat-2", "p"), new SendReceipt("chat-1", " ") })
-            using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+            using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } }, [TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
             {
                 await outbox.SendAsync("chat-1", "x");
                 source.Raise(new OperationOutcome("op-other", OperationVerdict.Failed, null, "Words."));
@@ -650,7 +648,7 @@ internal static class ProtocolReconnectChecks
                 source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
                 Check(outbox.ForChat("chat-1").Single().State == OutgoingState.Pending);
             }
-        using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } },[TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender { Connecting = true, Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-x" } },[TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
         {
             await outbox.SendAsync("chat-1", "x");
             source.Raise(new OperationOutcome("op-x", OperationVerdict.Failed));
@@ -664,7 +662,7 @@ internal static class ProtocolReconnectChecks
         // next; a photo refused counts as handled too: it leaves the draft and stays on its row, with Retry.
         var photos = Enumerable.Range(0, 3).Select(i => new MessageLink.Core.Messaging.MessageAttachment("p" + i, "img", "image/png", 100, false, false, false, "draft-early-" + i)).ToArray();
         var asked = new List<int>();
-        using (var outbox = new Outbox(new FakeSender { Connecting = true }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender { Connecting = true }, [TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
         {
             var outcome = await outbox.SendEachAsync("chat-1", "Photo", photos, (index, _) =>
             {
@@ -682,7 +680,7 @@ internal static class ProtocolReconnectChecks
         // A provider whose lookup answers at once confirms each early-done photo, and removes it, inside the settling
         // itself: the batch still goes on to every photo instead of stopping at the first as uncertain.
         asked.Clear();
-        using (var outbox = new Outbox(new FakeSender(), [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender(), [TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
         {
             var outcome = await outbox.SendEachAsync("chat-1", "Photo", photos, (index, _) =>
             {
@@ -710,21 +708,6 @@ internal static class ProtocolReconnectChecks
                 : Task.FromResult(ProtocolChecks.Message(true, messageId) with { ChatId = chatId });
     }
 
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray()); }
-    }
-
-    private sealed class Profile(string value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(value);
-    }
-
     // The app is killed while a send is in flight: nothing marks the send unknown, so what is on disk is what the
     // outbox kept when it began sending. The next run must be able to ask the server's journal what became of it, which
     // needs the name the send went out under.
@@ -732,7 +715,7 @@ internal static class ProtocolReconnectChecks
     {
         using var host = new Host();
         var store = new MemoryState();
-        var tokens = new Profile("synthetic-profile");
+        var tokens = new FakeTokens("synthetic-profile");
         var (gate, entered) = HoldSends(host);
         var killed = new MemoryState();
         string id;
@@ -741,8 +724,8 @@ internal static class ProtocolReconnectChecks
         using (var client = host.NewClient(cache.Cache))
         {
             var proxy = new MessagingProxy(client, cache.Cache);
-            using var outbox = new Outbox(proxy, [TimeSpan.FromHours(1)], null, client, new Dispatcher());
-            using var journal = new InterruptedSends(outbox, proxy, new PrivateState(store, tokens), client, new Dispatcher());
+            using var outbox = new Outbox(proxy, [TimeSpan.FromHours(1)], null, client, new AtOnceDispatcher());
+            using var journal = new InterruptedSends(outbox, proxy, new PrivateState(store, tokens), client, new AtOnceDispatcher());
             await journal.LoadAsync();
             await Within(client.ConnectAsync());
             send = outbox.SendAsync("chat-1", "secret words");
@@ -762,8 +745,8 @@ internal static class ProtocolReconnectChecks
         using var cache2 = new ServerStateCacheScope();
         using var client2 = host.NewClient(cache2.Cache);
         var proxy2 = new MessagingProxy(client2, cache2.Cache);
-        using var outbox2 = new Outbox(proxy2, [], null, client2, new Dispatcher());
-        using var journal2 = new InterruptedSends(outbox2, new FakeSender(), new PrivateState(killed, tokens), client2, new Dispatcher());
+        using var outbox2 = new Outbox(proxy2, [], null, client2, new AtOnceDispatcher());
+        using var journal2 = new InterruptedSends(outbox2, new FakeSender(), new PrivateState(killed, tokens), client2, new AtOnceDispatcher());
         journal2.Loaded += (_, ids) => client2.Reconcile(ids);
         await journal2.LoadAsync();
         Check(journal2.ForChat("chat-1").Single() is { OperationId: { } carried } && carried == id, "the send was carried without the name it went out under");
@@ -791,13 +774,13 @@ internal static class ProtocolReconnectChecks
     private static async Task InterruptedSendsAsync()
     {
         var store = new MemoryState();
-        var tokens = new Profile("synthetic-profile");
+        var tokens = new FakeTokens("synthetic-profile");
         // A send left unknown by a lost connection is recorded with its operation id, and with nothing else that names
         // a message.
         var source = new Source();
         string id;
-        using (var outbox = new Outbox(new FakeSender { Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-carried" } }, [TimeSpan.FromHours(1)], null, source, new Dispatcher()))
-        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender { Send = (_, _) => throw new SendException(true, $"Lost.") { OperationId = "op-carried" } }, [TimeSpan.FromHours(1)], null, source, new AtOnceDispatcher()))
+        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new AtOnceDispatcher()))
         {
             await journal.LoadAsync();
             await outbox.SendAsync("chat-1", "secret words");
@@ -809,8 +792,8 @@ internal static class ProtocolReconnectChecks
 
         // The next run: carried, asked about by id, and settled by the answer. Done gives it the id its lookups need,
         // and they drop it.
-        using (var outbox = new Outbox(new FakeSender(), [], null, source, new Dispatcher()))
-        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender(), [], null, source, new AtOnceDispatcher()))
+        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new AtOnceDispatcher()))
         {
             await journal.LoadAsync();
             Check(journal.ForChat("chat-1").Single() is { OperationId: "op-carried", PendingId: null } && journal.OperationIds.SequenceEqual(["op-carried"]));
@@ -823,8 +806,8 @@ internal static class ProtocolReconnectChecks
         }
         // Failed: it was certainly not sent, and its text was never kept, so the warning stays; dropping it would read
         // as "it went".
-        using (var outbox = new Outbox(new FakeSender(), [], null, source, new Dispatcher()))
-        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new Dispatcher()))
+        using (var outbox = new Outbox(new FakeSender(), [], null, source, new AtOnceDispatcher()))
+        using (var journal = new InterruptedSends(outbox, new FakeSender(), new PrivateState(store, tokens), source, new AtOnceDispatcher()))
         {
             await journal.LoadAsync();
             await journal.CarryAsync(new InterruptedSend("local:carried", "chat-1", DateTimeOffset.UtcNow, null, null, null, "op-failed"));

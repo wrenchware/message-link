@@ -35,11 +35,6 @@ internal static class ProtocolKeptHistoryChecks
     /// (search.query itself is theirs).</summary>
     public static bool Owns(string method) => Methods.Contains(method);
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("kept-profile");
-    }
-
     private sealed class NoArchive : ISearchBackend
     {
         public Task<Page<SearchHit>> SearchAsync(SearchRequest request, string? cursor = null, CancellationToken cancellationToken = default) =>
@@ -145,7 +140,7 @@ internal static class ProtocolKeptHistoryChecks
         // The universal search merges the kept answer the same either way: every page, from the first to the last.
         async Task<string> Pages(IKeptHistorySearch kept, SearchRequest request)
         {
-            var backend = new UniversalSearchBackend(new NoArchive(), new LocalSearchCatalog(), new Tokens(), kept: kept);
+            var backend = new UniversalSearchBackend(new NoArchive(), new LocalSearchCatalog(), new FakeTokens("kept-profile"), kept: kept);
             var all = new List<Page<SearchHit>>(); string? cursor = null;
             do { var page = await Within(backend.SearchAsync(request, cursor)); all.Add(page); cursor = page.OldestCursor; } while (cursor is not null);
             return Json(all) + "|" + backend.SearchScopeDescription;
@@ -183,7 +178,7 @@ internal static class ProtocolKeptHistoryChecks
         Check(refused is NotSupportedException, "a host without kept history answered: " + refused?.GetType().Name);
         Check((await Within(without.Client.CallAsync<SearchQueryParams, Page<SearchHit>>(ProtocolMethods.SearchQuery, new(new("q", SearchKind.Messages))))).Items.Count == 1, "the archive stopped answering");
         var catalog = new LocalSearchCatalog();
-        var merged = new UniversalSearchBackend(new Archive(archive), catalog, new Tokens(), kept: proxy);
+        var merged = new UniversalSearchBackend(new Archive(archive), catalog, new FakeTokens("kept-profile"), kept: proxy);
         Check((await Within(merged.SearchAsync(new("q", SearchKind.Messages)))).Items.Count == 1, "a refused kept source took the other results with it");
         proxy.Warm();
 
@@ -255,13 +250,6 @@ internal static class ProtocolKeptHistoryChecks
     {
         using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         return Convert.ToHexString(SHA256.HashData(file)) + ":" + File.GetLastWriteTimeUtc(path).Ticks;
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

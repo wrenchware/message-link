@@ -67,8 +67,8 @@ internal static class PhoneContactsChecks
             var root = Path.Combine(Path.GetTempPath(), "messages-contacts-client-" + Guid.NewGuid().ToString("N"));
             roots.Add(root);
             var settings = new MessageLink.App.Services.RemoteSettings(server.Socket, server.Pin, server.Code());
-            var token = new ClientToken(Path.Combine(root, "Server"), new TestKit.XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
-            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new TestKit.XorProtector());
+            var token = new ClientToken(Path.Combine(root, "Server"), new XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
+            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new XorProtector());
             return new ProtocolClient(MessageLink.App.Services.RemoteServer.Connector(settings, token, binding, "0.0.0-test", name, lines.Add), "0.0.0-test", log: lines.Add,
                 protocol: protocol, minProtocol: protocol, cache: cache);
         }
@@ -223,7 +223,7 @@ internal static class PhoneContactsChecks
         {
             var lines = new List<string>();
             var announced = 0;
-            Task<PhoneContactsQueue> Open() => PhoneContactsQueue.LoadAsync(folder, new TestKit.XorProtector(), _ => true, _ => "Pixel", _ => false, _ => false,
+            Task<PhoneContactsQueue> Open() => PhoneContactsQueue.LoadAsync(folder, new XorProtector(), _ => true, _ => "Pixel", _ => false, _ => false,
                 (_, _) => Task.FromResult(false), () => announced++, TimeProvider.System, lines.Add);
             var first = await Open();
             await first.OfferAsync("phone-1", new(true, Account));
@@ -273,7 +273,7 @@ internal static class PhoneContactsChecks
         try
         {
             var clock = new ContactClock();
-            var protector = new TestKit.XorProtector();
+            var protector = new XorProtector();
             var lines = new List<string>();
             Task<PhoneContactsQueue> Open() => PhoneContactsQueue.LoadAsync(folder, protector, _ => true, _ => "Synthetic phone", _ => false, _ => false,
                 (_, _) => Task.FromResult(false), () => { }, clock, lines.Add);
@@ -353,17 +353,10 @@ internal static class PhoneContactsChecks
 
     private sealed class Breakable : MessageLink.Core.Services.IStateProtector
     {
-        private readonly TestKit.XorProtector inner = new();
+        private readonly XorProtector inner = new();
         public bool Fail;
         public Task<byte[]> ProtectAsync(byte[] value) => Fail ? throw new System.Security.Cryptography.CryptographicException("full") : inner.ProtectAsync(value);
         public Task<byte[]> UnprotectAsync(byte[] value) => inner.UnprotectAsync(value);
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new InvalidOperationException("Repository root not found.");
     }
 
     private static async Task<bool> Throws<T>(Func<Task> action) where T : Exception

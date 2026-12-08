@@ -146,7 +146,7 @@ internal static class PictureWaitChecks
         Check(!MediaViewerFailure.Line(false, "google-media:x", new InvalidOperationException("secret detail C:\\a\\b.jpg"), 0, null, 0, 0).Contains("secret"), "no raw message");
 
         // The wiring: the viewer reads through the retry, and logs the line where it gives up.
-        var viewer = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine(AppSourceRoot(), "src", "MessageLink.App", "Views", "MediaViewer.xaml.cs")), "//[^\\r\\n]*", "");
+        var viewer = System.Text.RegularExpressions.Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Views", "MediaViewer.xaml.cs")), "//[^\\r\\n]*", "");
         Check(viewer.Contains("await Retrying(() => App.Ports.MediaReader.ReadImageAsync(attachment, operation.Token))", StringComparison.Ordinal)
             && viewer.Contains("videoStream = await Retrying(async () =>", StringComparison.Ordinal)
             && viewer.Contains("MediaAnswers.ViewerRetryDelay(failure, attachment.Id, tries) is { } delay", StringComparison.Ordinal)
@@ -218,9 +218,9 @@ internal static class PictureWaitChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var tokens = new Tokens();
+            var tokens = new FakeTokens("synthetic-account");
             var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
-            var archive = new GoogleArchive(new MessageArchive(Path.Combine(directory, "archive.db"), new Protector()));
+            var archive = new GoogleArchive(new MessageArchive(Path.Combine(directory, "archive.db"), new CopyingProtector()));
             Check(await archive.LoadAsync(profile), "archive loads");
             archive.RememberChats(profile, [Chat("wrote", others: [stranger]), Chat("silent", others: [stranger]), Chat("spam", others: [known])]);
             var at = DateTimeOffset.UtcNow.AddHours(-1);
@@ -250,7 +250,7 @@ internal static class PictureWaitChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var cache = new MediaDiskCache(Path.Combine(directory, "media.db"), new Protector(), 1024 * 1024) { TouchDelay = TimeSpan.FromMilliseconds(200) };
+            var cache = new MediaDiskCache(Path.Combine(directory, "media.db"), new CopyingProtector(), 1024 * 1024) { TouchDelay = TimeSpan.FromMilliseconds(200) };
             Check(!await cache.HoldsAsync("profile", "clip"), "nothing held before the file exists");
             await cache.WriteAsync("profile", "clip", [1, 2, 3], TimeSpan.FromDays(30));
             Check(await cache.HoldsAsync("profile", "clip") && !await cache.HoldsAsync("profile", "other") && !await cache.HoldsAsync("other", "clip"), "holds");
@@ -268,15 +268,5 @@ internal static class PictureWaitChecks
         }
         finally { try { Directory.Delete(directory, true); } catch { } }
         Console.WriteLine("PASS a picture read with renewal keeps its place in the disk cache past its first lifetime; a plain read and an expired entry do not; holding is asked without reading");
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-account");
-    }
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }

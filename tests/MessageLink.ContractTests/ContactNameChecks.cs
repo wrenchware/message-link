@@ -13,7 +13,7 @@ internal static class ContactNameChecks
         var count = 0;
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var names = new MessageLink.App.Services.LocalContactNameStore(directory, protector);
             const string profile = "synthetic-account";
             const string identity = "contact:messenger:fb:12345";
@@ -53,7 +53,7 @@ internal static class ContactNameChecks
 
             // A name this Windows user cannot read is not a name; the conversation keeps the provider's own rather
             // than showing nothing.
-            var unreadable = new MessageLink.App.Services.LocalContactNameStore(directory, new Protector());
+            var unreadable = new MessageLink.App.Services.LocalContactNameStore(directory, new AesProtector());
             Check(await unreadable.GetAsync(profile, identity) is null);
             Pass("a name this user cannot decrypt is treated as absent rather than as an error");
 
@@ -67,12 +67,12 @@ internal static class ContactNameChecks
 
             // The reader keys local state by the profile derived from the credential, not by the credential, so the
             // name has to be stored under the same derivation the app uses.
-            var derived = await NotificationIdentity.ProfileAsync(new Tokens(profile))
+            var derived = await NotificationIdentity.ProfileAsync(new FakeTokens(profile))
                 ?? throw new Exception("no profile derived");
             await names.SetAsync(derived, identity, "Trimmed");
 
             // The reader prefers a local name over the provider's, because the provider's is what the user replaced.
-            var reader = new LocalPreferenceChatReader(new Reader(direct), new Preferences(), new Tokens(profile), names);
+            var reader = new LocalPreferenceChatReader(new Reader(direct), new Preferences(), new FakeTokens(profile), names);
             var read = await reader.GetChatAsync(direct.Id);
             Check(read.Title == "Trimmed");
             // The participant carries it too, so a group message from that person is not labelled with the number.
@@ -83,16 +83,16 @@ internal static class ContactNameChecks
             // Message Link only.
             var google = Chat("google-direct:1", "single", [new("p:5", "Phone Contact")]) with { Network = "Google Messages", Title = "Phone Contact" };
             await names.SetAsync(derived, AvatarOverrideIdentity.ForChat(google), "Custom");
-            var googleRead = await new LocalPreferenceChatReader(new Reader(google), new Preferences(), new Tokens(profile), names).GetChatAsync(google.Id);
+            var googleRead = await new LocalPreferenceChatReader(new Reader(google), new Preferences(), new FakeTokens(profile), names).GetChatAsync(google.Id);
             Check(googleRead.Title == "Custom" && googleRead.Participants[0].DisplayName == "Custom");
             Pass("a one-to-one Google Messages chat takes its custom name over its contact name");
 
             // A conversation with no local name is untouched, including its participants.
             var other = Chat("messenger:3", "single", [new("fb:777", "Provider Name")]);
-            var untouched = await new LocalPreferenceChatReader(new Reader(other), new Preferences(), new Tokens(profile), names).GetChatAsync(other.Id);
+            var untouched = await new LocalPreferenceChatReader(new Reader(other), new Preferences(), new FakeTokens(profile), names).GetChatAsync(other.Id);
             Check(untouched.Title == other.Title && untouched.Participants[0].DisplayName == "Provider Name");
             // With nobody signed in there is nowhere to keep a name, and nothing is invented.
-            var anonymous = await new LocalPreferenceChatReader(new Reader(direct), new Preferences(), new Tokens(null), names).GetChatAsync(direct.Id);
+            var anonymous = await new LocalPreferenceChatReader(new Reader(direct), new Preferences(), new FakeTokens(null), names).GetChatAsync(direct.Id);
             Check(anonymous.Title == direct.Title);
             Pass("a conversation with no name of its own keeps the provider's, signed in or not");
 
@@ -123,25 +123,5 @@ internal static class ContactNameChecks
             Task.FromResult(new LocalChatPreferences());
         public Task SetAsync(string profile, string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default) =>
             Task.CompletedTask;
-    }
-
-    private sealed class Tokens(string? value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(value);
-    }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
     }
 }

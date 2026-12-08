@@ -22,7 +22,7 @@ internal static class QuietCallChecks
         // A texting thread whose newest line is a call is still a conversation; only a call record is quiet.
         var talked = Call("t.talked", "incoming") with { IsCallHistory = false };
         var archived = Call("archived", "incoming", unread: 1) with { IsArchived = true };
-        var reader = new Reader { Chats = [answered, made, unanswered, missed, voicemail, texts, talked, archived] };
+        var reader = new ListedChats() { Chats = [answered, made, unanswered, missed, voicemail, texts, talked, archived] };
         using var model = new ChatListViewModel(new InboxState(reader));
         await model.RefreshCommand.ExecuteAsync(null);
         Check(Ids(model).SequenceEqual(Sorted(missed, voicemail, texts, talked)));
@@ -63,15 +63,5 @@ internal static class QuietCallChecks
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!condition) throw new Exception($"Quiet call assertion failed at line {line}");
-    }
-
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
-            Task.FromResult(new Page<ChatMessage>([], false, null, null));
     }
 }

@@ -56,13 +56,6 @@ internal static class ServerLocalFixChecks
 
     private static string Source(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     // ---- The account ports, counting what reached them ----
 
     private sealed class Messenger : IMessengerAccount
@@ -407,11 +400,6 @@ internal static class ServerLocalFixChecks
         public void Dispose() { }
     }
 
-    private sealed class IdleFeed : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
-    }
-
     // ---- Draining is one step ----
 
     private static async Task DrainingIsOneStepAsync()
@@ -471,7 +459,7 @@ internal static class ServerLocalFixChecks
             var folder = Path.Combine(Path.GetTempPath(), "messages-localfix-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var token = new ClientToken(folder, new Xor());
+                var token = new ClientToken(folder, new UnmarkedXorProtector());
                 var fake = new Fake();
                 var name = PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
                 var pipe = new ServerPipe(name, token, All(fake), new OperationJournal(), "9.9.9", _ => { },
@@ -488,12 +476,6 @@ internal static class ServerLocalFixChecks
             finally { try { Directory.Delete(folder, true); } catch (IOException) { } }
         }
         Console.WriteLine("PASS The stop begins draining before it waits for the restore, and a connection accepted after it began is refused too");
-    }
-
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
     }
 
     // ---- A quit is refused while the journal has work ----
@@ -607,7 +589,7 @@ internal static class ServerLocalFixChecks
         var lines = new List<string>();
         try
         {
-            var token = new ClientToken(folder, new Xor());
+            var token = new ClientToken(folder, new UnmarkedXorProtector());
             var name = PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
             await using var host = PipeServer.Dispatching(name, token, All(new Fake()), "9.9.9", log: line => { lock (lines) lines.Add(line); });
             // This is about the log, not the door: a refused knock holds its place until the peer hangs up, and on a
@@ -660,7 +642,7 @@ internal static class ServerLocalFixChecks
 
     private static async Task StoresCreatedTogetherAsync()
     {
-        var protector = new Xor();
+        var protector = new UnmarkedXorProtector();
         var folder = Path.Combine(Path.GetTempPath(), "messages-localfix-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try

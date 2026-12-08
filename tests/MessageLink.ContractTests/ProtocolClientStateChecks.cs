@@ -727,13 +727,6 @@ internal static class ProtocolClientStateChecks
         Console.WriteLine("PASS The host serves client.state, the client states all four from where they live, and on the server the routers, Instagram's poll and the sign-in keeper read the host's view");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolClientStateChecks.cs:{line}{(what is null ? "" : " " + what)}");

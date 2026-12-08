@@ -156,9 +156,9 @@ internal static class NavigationChecks
     // Messenger half only). Instagram one, two Voice accounts one each. Google Messages: archived, spam and read rows.
     private static async Task UnreadCountsAsync()
     {
-        var state = new PrivateState(new Store(), new ProfileTokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile"));
         var merges = new MergedConversations(state);
-        var reader = new Reader
+        var reader = new ListedChats()
         {
             Chats =
             [
@@ -211,7 +211,7 @@ internal static class NavigationChecks
 
     private static async Task UnreadCapAsync()
     {
-        var reader = new Reader { Chats = [.. Enumerable.Range(0, 14).Select(i => Chat($"gm:{i:00}", "g", "Google Messages", 1, i))] };
+        var reader = new ListedChats() { Chats = [.. Enumerable.Range(0, 14).Select(i => Chat($"gm:{i:00}", "g", "Google Messages", 1, i))] };
         using var model = new ChatListViewModel(new InboxState(reader));
         await model.RefreshCommand.ExecuteAsync(null);
         Check(model.Inbox.UnreadChatCount == 14 && model.Inbox.UnreadChats.Count == 10 && model.Inbox.UnreadChats.Count == Math.Min(model.Inbox.UnreadChatCount, 10));
@@ -230,25 +230,4 @@ internal static class NavigationChecks
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Navigation assertion failed at NavigationChecks.cs:{line}"); }
-
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");
-    }
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray()); }
-    }
 }

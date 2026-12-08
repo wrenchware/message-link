@@ -169,7 +169,7 @@ internal static class SendingChecks
         });
         await Test("A send left open when the app closes is explained after restart, looked up once and never resent", async () =>
         {
-            var store = new MemoryState(); var tokens = new Profile("synthetic-profile");
+            var store = new MemoryState(); var tokens = new FakeTokens("synthetic-profile");
             var sends = 0; var lookups = 0; var outcome = "missing";
             Sender NewSender() => new()
             {
@@ -438,19 +438,6 @@ internal static class SendingChecks
     }
     private static ChatSummary Chat(string id) => new(id, "a", id, "Network", "single", null, 0, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
     private static ChatMessage Message(string chatId) => new("canonical", chatId, "self", "You", DateTimeOffset.UtcNow, "1", "message", "text", true, false, false, null, null, [], [], new("SUCCESS", null, null, null, new Dictionary<string, bool?>()));
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray());
-    }
-    private sealed class Profile(string value) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(value);
-    }
     private sealed class Sender : IMessageSender, IMessageActions
     {
         public Func<Task<SendPermission>> Permission { get; init; } = () => Task.FromResult(new SendPermission(true,$""));

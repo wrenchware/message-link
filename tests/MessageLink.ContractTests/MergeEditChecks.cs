@@ -140,9 +140,9 @@ internal static class MergeEditChecks
         await Throws(() => f.Merges.RemoveMemberAsync(three, a.Id), "Unmerge instead");
         await Throws(() => f.Merges.RemoveMemberAsync(three, "google-direct:stranger"), "Unmerge instead");
         await Throws(() => f.Merges.RemoveMemberAsync("merged:missing", c.Id));
-        f.Tokens.Profile = "different-profile";
+        f.Tokens.Value = "different-profile";
         await Throws(() => f.Merges.RemoveMemberAsync(three, c.Id));
-        f.Tokens.Profile = "synthetic-profile";
+        f.Tokens.Value = "synthetic-profile";
         await f.Merges.EnsureLoadedAsync();
         Check(f.Store.Writes == writes && f.Merges.Find(pair)?.Members.Length == 2 && f.Merges.Find(three)?.Members.Length == 3);
         Console.WriteLine("PASS Removal refuses a merge of two, a conversation that is not a member, a missing merge and another profile, writing nothing");
@@ -426,24 +426,11 @@ internal static class MergeEditChecks
 
     private sealed class Fixture
     {
-        public Tokens Tokens = new(); public Store Store = new(); public Backend Backend = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public Clock Clock = new();
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
     }
-    private sealed class Tokens : IAccessTokenStore
-    { public string? Profile = "synthetic-profile"; public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Profile); }
     private sealed class Clock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
-    // Counts every protected write, so a merge edit can be held to one.
-    private sealed class Store : IPrivateStateStore
-    {
-        public Dictionary<string, byte[]> Values = [];
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(Values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { Writes++; Values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(Values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
     // Reads history 17 rows to a page and records every read.
     private sealed class Backend : IChatReader
     {

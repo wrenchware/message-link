@@ -350,7 +350,7 @@ internal static partial class ServerPageChecks
             Directory.CreateDirectory(site.Root);
             var logs = new ServerLogFiles(new Dictionary<string, string> { [ServerLogNames.Server] = Path.Combine(site.Root, "server.log") });
             site.Host = await NetworkServer.StartAsync((services ?? new ProtocolServices()) with { Admin = admin ?? new Admin(), Logs = logs }, new OperationJournal(), "9.9.9",
-                new NetworkServerOptions(Path.Combine(site.Root, "data"), new TestKit.XorProtector(), site.Lines.Add)
+                new NetworkServerOptions(Path.Combine(site.Root, "data"), new XorProtector(), site.Lines.Add)
                 {
                     BindAddress = "127.0.0.1", Port = 0, KeysFolder = site.Keys, PagePassword = password, PasswordGrace = passwordGrace ?? TimeSpan.Zero, Time = site.Clock, MaxPendingPerAddress = perAddress, Tailnet = tailnet,
                     // The notifications card only where a check asks for it, with Google stood in for.
@@ -2139,8 +2139,8 @@ internal static partial class ServerPageChecks
     // it; the image and the Unraid template carry it, masked.
     private static void Composition()
     {
-        Check(!new NetworkServerOptions("/data", new TestKit.XorProtector(), _ => { }) { PagePassword = Password }.ToString().Contains(Password, StringComparison.Ordinal), "the options' text holds the password");
-        string Source(params string[] parts) => File.ReadAllText(Path.Combine([TestKit.AppSourceRoot(), .. parts]));
+        Check(!new NetworkServerOptions("/data", new XorProtector(), _ => { }) { PagePassword = Password }.ToString().Contains(Password, StringComparison.Ordinal), "the options' text holds the password");
+        string Source(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
         Check(Source("src", "MessageLink.Server.Linux", "LinuxServerRun.cs").Contains("PagePassword = (environment ?? Environment.GetEnvironmentVariable)(\"MESSAGES_ADMIN_PASSWORD\"),", StringComparison.Ordinal));
         Check(!Source("src", "MessageLink.Server.Linux", "LinuxServerOptions.cs").Contains("MESSAGES_ADMIN_PASSWORD", StringComparison.Ordinal), "the password is kept in the options");
         // The door gives the page only to the home network (FromHome, checked above), and never to a request a reverse
@@ -2160,7 +2160,7 @@ internal static partial class ServerPageChecks
         // A pairing code lets a device read everything, so codes come from these places alone: the page's two steps
         // behind the password (PasswordAgain.Pair and Phone), the first start with no device, and the Windows host's
         // own call. A new issuer, or a dead one left lying about, fails here.
-        var issuers = Directory.EnumerateFiles(Path.Combine(TestKit.AppSourceRoot(), "src"), "*.cs", SearchOption.AllDirectories)
+        var issuers = Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src"), "*.cs", SearchOption.AllDirectories)
             .SelectMany(file => File.ReadAllLines(file).Where(line => line.Contains("pairing.Issue()", StringComparison.Ordinal)).Select(line => Path.GetFileName(file) + ": " + line.Trim()))
             .Order(StringComparer.Ordinal).ToArray();
         Check(issuers.SequenceEqual([
@@ -2184,7 +2184,7 @@ internal static partial class ServerPageChecks
         Check(program.IndexOf("Environment.SetEnvironmentVariable(PagePasswordVariable, null);", StringComparison.Ordinal) is var cleared and > 0
             && cleared < program.IndexOf("LinuxServerOptions.Parse(args", StringComparison.Ordinal)
             && program.Contains("name => name == PagePasswordVariable ? pagePassword : Environment.GetEnvironmentVariable(name)", StringComparison.Ordinal), "helpers could inherit the password");
-        var template = System.Xml.Linq.XDocument.Load(Path.Combine(TestKit.AppSourceRoot(), "docker", "messages-server", "unraid", "messages-server.xml"));
+        var template = System.Xml.Linq.XDocument.Load(Path.Combine(RepositoryRoot(), "docker", "messages-server", "unraid", "messages-server.xml"));
         Check(template.Descendants("Config").SingleOrDefault(config => (string?)config.Attribute("Target") == "MESSAGES_ADMIN_PASSWORD") is { } field
             && (string?)field.Attribute("Mask") == "true" && field.Value.Length == 0, "the Unraid template has no masked, empty password field");
         var install = Source("docker", "messages-server", "install-unraid.sh");

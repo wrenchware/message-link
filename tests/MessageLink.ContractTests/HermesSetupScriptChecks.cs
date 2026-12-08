@@ -52,7 +52,7 @@ sys.exit(code)
 
     public static async Task RunAsync()
     {
-        var root = HermesReportScriptChecks.RepositoryRoot();
+        var root = RepositoryRoot();
         var python = HermesReportScriptChecks.FindPython(root);
         if (python is null)
         {
@@ -190,7 +190,7 @@ sys.exit(code)
         foreach (var place in new[] { "scripts/ml-report", "scripts/mlreport_client.py", "skills/message-link-reports/SKILL.md", "plugins/messagelink/plugin.yaml", "plugins/messagelink/__init__.py",
             "plugins/messagelink/adapter.py", "plugins/messagelink/mlreport_client.py", "plugins/messagelink/README.md", "plugins/messagelink/LICENSE" })
             Check(scratch.Has(place), place);
-        Check(scratch.Read("scripts/ml-report") == File.ReadAllText(Path.Combine(HermesReportScriptChecks.RepositoryRoot(), "integrations", "hermes-messagelink", "ml-report")), "ml-report as in the repository");
+        Check(scratch.Read("scripts/ml-report") == File.ReadAllText(Path.Combine(RepositoryRoot(), "integrations", "hermes-messagelink", "ml-report")), "ml-report as in the repository");
         var env = scratch.Read(".env");
         Check(env.StartsWith("OPENAI_API_KEY=sk-test-not-real\n", StringComparison.Ordinal) && !env.Contains("mlrc1.old", StringComparison.Ordinal), ".env's other lines kept, the old code gone: " + env.Length);
         var (url, sha, token) = EnvCode(scratch);

@@ -227,11 +227,11 @@ internal static class PageGrantsChecks
             var keys = Path.Combine(bench.Root, "keys");
             Directory.CreateDirectory(keys);
             void Log(string line) { lock (bench.Lines) bench.Lines.Add(line); }
-            var devices = await DeviceRegistry.LoadAsync(Path.Combine(bench.Root, "data"), new TestKit.XorProtector(), bench.Clock, Log, keys);
+            var devices = await DeviceRegistry.LoadAsync(Path.Combine(bench.Root, "data"), new XorProtector(), bench.Clock, Log, keys);
             bench.Page = ServerPage.Create(new ServerPageParts(keys, devices, new PairingCodes(bench.Clock, Log), new JoinRequests(bench.Clock, Log, Path.Combine(keys, "join-requests-paused")),
                 () => new string('a', 64), bench.Clock, Log)
             {
-                Password = password, PasswordGrace = TimeSpan.Zero, Setup = setup || tailscale ? new ServerPageSetup(bench.Shown.Add, tailscale ? new TailscaleAdmin(keys, new TestKit.XorProtector(), Log) : null) : null, Tailnet = tailnet,
+                Password = password, PasswordGrace = TimeSpan.Zero, Setup = setup || tailscale ? new ServerPageSetup(bench.Shown.Add, tailscale ? new TailscaleAdmin(keys, new XorProtector(), Log) : null) : null, Tailnet = tailnet,
             }) ?? throw new InvalidOperationException("The page stayed off.");
             return bench;
         }

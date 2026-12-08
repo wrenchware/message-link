@@ -47,13 +47,6 @@ internal static class ProtocolSharedSavedChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolSharedSavedChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private const string Scope = "scope-a";
     private static readonly DateTimeOffset Start = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
 
@@ -110,7 +103,7 @@ internal static class ProtocolSharedSavedChecks
         public readonly NotificationPreferences Preferences = new() { RequireUnreadSnapshot = false };
         public readonly Presenter Presenter = new();
         public readonly NotificationObserver Observer;
-        public Notifications() => Observer = new NotificationObserver(null!, null!, null!, new Tokens(LocalKey), new Records(), Presenter, Preferences);
+        public Notifications() => Observer = new NotificationObserver(null!, null!, null!, new FakeTokens(LocalKey), new Records(), Presenter, Preferences);
     }
 
     private sealed class Presenter : INotificationPresenter
@@ -747,7 +740,7 @@ internal static class ProtocolSharedSavedChecks
         var service = new Provider();
         SavedPhotos? onHost = null;
         var router = new Router(() => onHost!, service);
-        onHost = new SavedPhotos(new SavedPhotoStore(folder.Sub("host-photos.db"), new Copying()), () => router);
+        onHost = new SavedPhotos(new SavedPhotoStore(folder.Sub("host-photos.db"), new CopyingProtector()), () => router);
         var voice = new ProtocolStateChecks.VoiceFake();
         ServerSavedPhotos? keeper = null;
         using var pair = new Pair(media: router, voice: voice, ended: (account, key) => keeper?.Ended(account, key));
@@ -807,14 +800,6 @@ internal static class ProtocolSharedSavedChecks
         }
     }
 
-    // The photo store clears the bytes it was given once sealed (an owner is sealed from its own array), so the
-    // protector must hand back a copy, as a real one does.
-    private sealed class Copying : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
-    }
-
     // The server's media router as it reads a photo that is opened: its kept original first, then the service.
     private sealed class Router(Func<SavedPhotos> kept, IMediaReader service) : IMediaReader
     {
@@ -832,8 +817,8 @@ internal static class ProtocolSharedSavedChecks
         var ownA = new Provider();
         SavedPhotos? onHost = null;
         var router = new Router(() => onHost!, service);
-        onHost = new SavedPhotos(new SavedPhotoStore(folder.Sub("host-photos.db"), new Copying()), () => router);
-        var photosA = new SavedPhotos(new SavedPhotoStore(folder.Sub("a-photos.db"), new Copying()), () => ownA);
+        onHost = new SavedPhotos(new SavedPhotoStore(folder.Sub("host-photos.db"), new CopyingProtector()), () => router);
+        var photosA = new SavedPhotos(new SavedPhotoStore(folder.Sub("a-photos.db"), new CopyingProtector()), () => ownA);
         var clock = new ManualClock(Start);
         using var pair = new Pair(clock, photosA: photosA, media: router);
         var keeperLog = new List<string>();
@@ -898,7 +883,7 @@ internal static class ProtocolSharedSavedChecks
     {
         using var folder = new Folder();
         var ownA = new Provider();
-        var photosA = new SavedPhotos(new SavedPhotoStore(folder.Sub("a-photos.db"), new Copying()), () => ownA);
+        var photosA = new SavedPhotos(new SavedPhotoStore(folder.Sub("a-photos.db"), new CopyingProtector()), () => ownA);
         using var pair = new Pair(photosA: photosA, highest: 7);
         await pair.ReadyAsync();
         using var onA = new LocalAvatarRows(pair.A.State);
@@ -980,7 +965,7 @@ internal static class ProtocolSharedSavedChecks
         // announced (the same code, moved into LocalAvatarRows so that it runs here; derived from the store as it was,
         // which holds Windows APIs the harness cannot load).
         var avatarStore = new Recording();
-        var avatarState = new PrivateState(avatarStore, new Tokens(LocalKey));
+        var avatarState = new PrivateState(avatarStore, new FakeTokens(LocalKey));
         var avatars = new LocalAvatarRows(avatarState);
         var ids = new List<string>();
         avatars.Changed += (_, id) => ids.Add(id);
@@ -996,7 +981,7 @@ internal static class ProtocolSharedSavedChecks
         Check(await avatars.ForgetAsync(profile, ["x"]) is (0, 0) && avatarStore.Transcript() == "K K" && ids.Count == 0, avatarStore.Transcript());
         // Nothing here is a replica: a store that shares nothing offers no rows of another device's, and nothing
         // subscribes to them.
-        Check(new PrivateState(avatarStore, new Tokens(LocalKey)).Shared is null && saved.IsShared == false);
+        Check(new PrivateState(avatarStore, new FakeTokens(LocalKey)).Shared is null && saved.IsShared == false);
         Check(!typeof(IConditionalSharedRows).IsAssignableFrom(typeof(SqlitePrivateStateStore)) && typeof(IConditionalSharedRows).IsAssignableFrom(typeof(ReplicatedStateStore)));
         // The app hosts nothing and gives the server's photo keeper nothing to watch: a shared state is the servers'
         // alone.

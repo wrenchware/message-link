@@ -475,13 +475,6 @@ internal static class HermesReportScriptChecks
 
     // ---- Where things are ----
 
-    internal static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     // A worktree has no .local of its own: the toolchains are the main checkout's, found through git's common folder.
     internal static string? FindPython(string root)
     {

@@ -204,12 +204,12 @@ internal static class UpToEditChecks
             var outbox = new Outbox(sender, []);
             var gated = new GatedActions();
             var composer = new ComposerViewModel(sender, outbox, gated) { IsLive = true };
-            var actions = new MessageActionsViewModel(gated, new Tokens(), composer, new Mutations());
+            var actions = new MessageActionsViewModel(gated, new FakeTokens("synthetic-profile"), composer, new Mutations());
             actions.SetLive(true);
             ConversationViewModel history;
             if (merged)
             {
-                var merges = new MergedConversations(new PrivateState(new MemoryStore(), new Tokens()));
+                var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile")));
                 await merges.MergeAsync("Joined", [chat, other]);
                 history = new ConversationViewModel(new MergedChatReader(reader, merges), new(), merges: merges);
                 await history.OpenAsync(chat);
@@ -300,23 +300,6 @@ internal static class UpToEditChecks
     {
         public Task EditAsync(string chatId, string messageId, string? originalText, string text, CancellationToken cancellationToken = default) => throw new NotSupportedException();
         public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    }
-
-    private sealed class MemoryStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
-    }
-
-    // Every awaited read has a deadline: one the code under check never finishes fails here rather than holding the
-    // run.
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile");
     }
 
     private static ChatSummary ChatOf(string id, string network) => new(id, "account", "Generated", network, "single", At, 0, false, false, false,

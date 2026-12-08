@@ -147,10 +147,10 @@ internal static class LaunchWaitingChecks
     private static async Task AvatarReaderWaitsAsync()
     {
         var cachePath = Path.Combine(HarnessIsolation.DataRoot, "native-messages-avatar-wait-" + Guid.NewGuid().ToString("N") + ".db");
-        var disk = new MessageLink.Storage.MediaDiskCache(cachePath, new Protector(), 2 * 1024 * 1024);
+        var disk = new MessageLink.Storage.MediaDiskCache(cachePath, new CopyingProtector(), 2 * 1024 * 1024);
         var chats = new Chats();
         var media = new Media();
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-account");
         using (var reader = new ProviderAvatarReader(chats, media, tokens, disk) { RefreshDelay = TimeSpan.FromHours(1) })
         {
             var read = await reader.ReadOrWaitAsync("messenger:thread-one", "messenger-media:avatar-one", default);
@@ -201,12 +201,6 @@ internal static class LaunchWaitingChecks
     }
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
     private static void Check(bool condition, [CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Launch waiting regression at LaunchWaitingChecks.cs:{line}"); }
 
@@ -230,14 +224,5 @@ internal static class LaunchWaitingChecks
             if (!Connected) throw new BackendException(BackendFailure.NotReady, $"Synthetic service is connecting.");
             return Task.FromResult<byte[]>(attachment.SourceUrl!.EndsWith("none", StringComparison.Ordinal) ? [] : [1, 2, 3]);
         }
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-account");
-    }
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }

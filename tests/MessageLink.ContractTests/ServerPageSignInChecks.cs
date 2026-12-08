@@ -149,7 +149,7 @@ internal static class ServerPageSignInChecks
             var site = new Site(offered);
             Directory.CreateDirectory(site.Root);
             site.Host = await NetworkServer.StartAsync(site.Services, new OperationJournal(), "9.9.9",
-                new NetworkServerOptions(Path.Combine(site.Root, "data"), new TestKit.XorProtector(), site.Lines.Add)
+                new NetworkServerOptions(Path.Combine(site.Root, "data"), new XorProtector(), site.Lines.Add)
                 {
                     BindAddress = "127.0.0.1", Port = 0, KeysFolder = Path.Combine(site.Root, "keys"), PagePassword = Password, PasswordGrace = TimeSpan.Zero, HomeCheck = home ? null : _ => false, DesktopSignIn = desktop,
                     PageParts = recheck is { } every ? parts => parts with { SignInRecheck = every } : null,
@@ -632,7 +632,7 @@ internal static class ServerPageSignInChecks
 
     private static void Composition()
     {
-        string Source(params string[] parts) => File.ReadAllText(Path.Combine([TestKit.AppSourceRoot(), .. parts]));
+        string Source(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
         var host = Source("src", "MessageLink.Server.Network", "NetworkServer.cs");
         Check(Source("src", "MessageLink.Server.Network", "DoorAdmission.cs").Contains("string.Equals(request.Path, ServerPage.SignInSocketPath, StringComparison.Ordinal) && request.Trusted()", StringComparison.Ordinal)
             && host.Contains("Trusted = () => FromTrustedNetwork(context),", StringComparison.Ordinal)

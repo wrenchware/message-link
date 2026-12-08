@@ -199,7 +199,7 @@ internal static class LocalDataHygieneChecks
         var file = Path.Combine(HarnessIsolation.DataRoot, "shell-layout-v1.json");
         var before = File.Exists(file) ? File.ReadAllText(file) : null;
         var protector = ShellLayoutStore.Protector;
-        ShellLayoutStore.Protector = new Xor();
+        ShellLayoutStore.Protector = new XorProtector();
         try
         {
             ShellLayoutStore.Load();
@@ -298,19 +298,10 @@ internal static class LocalDataHygieneChecks
         return reader.ReadToEnd();
     }
 
-    // Sealed here means changed and marked, so the file can be searched for what it must not hold; anything unmarked
-    // does not open.
-    internal sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).Prepend((byte)0xEE).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) =>
-            value is [0xEE, ..] ? Task.FromResult(value[1..].Select(b => (byte)(b ^ 0x5A)).ToArray()) : throw new CryptographicException("Not sealed here.");
-    }
-
     // Xor that counts its calls, and any made off the thread pool.
     private sealed class Watching : IStateProtector
     {
-        private readonly Xor xor = new();
+        private readonly XorProtector xor = new();
         public int Seals, Unseals, OffPool;
         public Task<byte[]> ProtectAsync(byte[] value) { Count(ref Seals); return xor.ProtectAsync(value); }
         public Task<byte[]> UnprotectAsync(byte[] value) { Count(ref Unseals); return xor.UnprotectAsync(value); }
@@ -322,13 +313,6 @@ internal static class LocalDataHygieneChecks
     }
 
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('/', Path.DirectorySeparatorChar))).Replace("\r\n", "\n", StringComparison.Ordinal);
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

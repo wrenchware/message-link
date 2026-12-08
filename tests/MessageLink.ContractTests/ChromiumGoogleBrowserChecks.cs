@@ -674,13 +674,6 @@ internal static class ChromiumGoogleBrowserChecks
         Console.WriteLine("PASS The Linux host runs Google Messages only with MESSAGES_GOOGLE=1, its restore and a browser beside it; then its account keeps profiles, its connect, restore and restart are its own, Instagram runs as without it, Voice stays refused, and only its restore starts the sign-in keeper");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private sealed class CountingRestarts : IHelperRestarter
     {
         public Task<HelperRestartResult> RestartAsync(string scope, bool signingIn, bool force, string? token = null, bool settle = false) =>

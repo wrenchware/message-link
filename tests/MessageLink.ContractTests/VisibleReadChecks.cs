@@ -265,11 +265,11 @@ internal static class VisibleReadChecks
         private Fixture(ChatSummary[] rows)
         {
             Reader.Chats = rows;
-            var state = new PrivateState(new Store(), new Tokens());
+            var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-visible-read-profile"));
             Merges = new(state);
             Chats = new(new InboxState(Reader, state, Merges));
             History = new(new MergedChatReader(Reader, Merges), new(), merges: Merges);
-            Read = new(History, Chats.Inbox, new Tokens(), Screen, new VisibleReadPorts(
+            Read = new(History, Chats.Inbox, new FakeTokens("synthetic-visible-read-profile"), Screen, new VisibleReadPorts(
                 Reads: () => Reads,
                 ServiceConnected: _ => Connected,
                 ScopeOf: ProviderScopes.OfChat,
@@ -355,21 +355,6 @@ internal static class VisibleReadChecks
         public Task<DateTimeOffset?> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default) => Task.FromResult<DateTimeOffset?>(null);
         public Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ChatSnooze>>([]);
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-visible-read-profile");
-    }
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))]);
     }
 
     private static ChatMessage Said(string chatId, string id, int minutesAgo) =>

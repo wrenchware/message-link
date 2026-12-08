@@ -12,7 +12,7 @@ internal static class ReceiptCaseChecks
 
     public static Task RunAsync()
     {
-        var path = Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "receipt-cases.json");
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "receipt-cases.json");
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var chats = file.RootElement.GetProperty("chats").EnumerateObject().ToDictionary(c => c.Name, c => Chat(c.Name, c.Value));
         var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();

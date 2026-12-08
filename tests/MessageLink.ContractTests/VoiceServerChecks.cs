@@ -34,13 +34,6 @@ internal static class VoiceServerChecks
         if (!value) throw new Exception($"at VoiceServerChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
 
     private static async Task CleanUpAsync()

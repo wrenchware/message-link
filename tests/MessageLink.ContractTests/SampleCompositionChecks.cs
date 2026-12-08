@@ -28,13 +28,6 @@ internal static class SampleCompositionChecks
         if (!value) throw new Exception($"Assertion failed at SampleCompositionChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepositoryRoot()
-    {
-        var directory = new DirectoryInfo(AppContext.BaseDirectory);
-        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "MessageLink.slnx"))) directory = directory.Parent;
-        return directory?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
-
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar)));
     private static string Code(string path) => Regex.Replace(Source(path), "//[^\\r\\n]*", "");
 
@@ -45,9 +38,9 @@ internal static class SampleCompositionChecks
         var collection = new ServiceCollection();
         // What the app registers for itself and the sample's ports and client lean on: the protector, the choice about
         // private reading, the interface thread, and the media cache ProviderAvatarReader keeps pictures in.
-        collection.AddSingleton<IStateProtector, ProtocolTransportChecks.ClientProtector>();
+        collection.AddSingleton<IStateProtector, CopyingProtector>();
         collection.AddSingleton<MessageLink.Presentation.Services.PrivateReading>();
-        collection.AddSingleton<MessageLink.Presentation.Services.IUiDispatcher, ProtocolLocalChecks.Dispatcher>();
+        collection.AddSingleton<MessageLink.Presentation.Services.IUiDispatcher, AtOnceDispatcher>();
         collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(root, "media.db"), sp.GetRequiredService<IStateProtector>()));
         SampleConversations.Configure(collection);
         return (collection, root);

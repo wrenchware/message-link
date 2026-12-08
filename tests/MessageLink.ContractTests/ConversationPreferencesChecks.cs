@@ -163,21 +163,21 @@ internal static class ConversationPreferencesChecks
         var refused = new ConsoleActionResult(ConsoleActionOutcome.Refused);
         // The profile changes while the row is written: given up without a word, and the list is not told.
         var f = await Fixture.CreateAsync(directory);
-        f.Store.During = () => f.Tokens.Credential = "another-synthetic-credential";
+        f.Store.During = () => f.Tokens.Value = "another-synthetic-credential";
         Check(await f.Module.SetAsync(Chat(Single), ChatSetting.Pinned, true) == refused && !f.Row(Single).IsPinned);
-        f.Tokens.Credential = "synthetic-credential";
+        f.Tokens.Value = "synthetic-credential";
         Check(await f.Module.MuteAsync(Chat(Single), true, DateTimeOffset.UtcNow.AddHours(1), "1h") == refused && !f.Row(Single).IsMuted && f.Logs.Count == 0);
         f.Store.During = null;
-        f.Tokens.Credential = "synthetic-credential";
-        f.Snoozes.During = () => f.Tokens.Credential = "another-synthetic-credential";
+        f.Tokens.Value = "synthetic-credential";
+        f.Snoozes.During = () => f.Tokens.Value = "another-synthetic-credential";
         Check(await f.Module.SnoozeAsync(Chat(Single), DateTimeOffset.UtcNow.AddHours(1)) == refused && f.Row(Single).SnoozedUntil is null);
         f.Snoozes.During = null;
         // No profile at all: nothing is written.
-        f.Tokens.Credential = null;
+        f.Tokens.Value = null;
         var writes = f.Calls.Count;
         Check(await f.Module.SetAsync(Chat(Single), ChatSetting.Pinned, true) == refused && await f.Module.SnoozeAsync(Chat(Single), null) == refused && f.Calls.Count == writes);
         // The client closed meanwhile: written, but nothing is shown.
-        f.Tokens.Credential = "synthetic-credential";
+        f.Tokens.Value = "synthetic-credential";
         f.Open = false;
         Check(await f.Module.SetAsync(Chat(Other), ChatSetting.Pinned, true) == refused && !f.Row(Other).IsPinned && (await f.Store.GetAsync(f.Profile, Other)).Pinned);
         Check(await f.Module.SnoozeAsync(Chat(Single), DateTimeOffset.UtcNow.AddHours(1)) == refused && f.Row(Single).SnoozedUntil is null);
@@ -248,7 +248,7 @@ internal static class ConversationPreferencesChecks
         public required Snoozes Snoozes;
         public required MergedConversations Merges;
         public required ChatListViewModel Chats;
-        public required Tokens Tokens;
+        public required FakeTokens Tokens;
         public required string Profile, Merged;
         public readonly List<string> Logs = [];
         public bool Open = true;
@@ -258,12 +258,12 @@ internal static class ConversationPreferencesChecks
 
         public static async Task<Fixture> CreateAsync(string directory)
         {
-            var tokens = new Tokens();
+            var tokens = new FakeTokens("synthetic-credential");
             // The merges' own state is keyed by a credential that never changes, so moving the notification profile
             // moves only that.
-            var state = new PrivateState(new MemoryState(), new Tokens());
+            var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
             var merges = new MergedConversations(state);
-            var reader = new Reader { Chats = [Chat(Single), Chat(Other), Chat("gvoice:synthetic:t.1") with { Network = "Google Voice" }, Chat("ms:b") with { Network = "Messenger" },
+            var reader = new ListedChats() { Chats = [Chat(Single), Chat(Other), Chat("gvoice:synthetic:t.1") with { Network = "Google Voice" }, Chat("ms:b") with { Network = "Messenger" },
                 Chat(Instagram) with { Network = "Instagram" }] };
             var merged = await merges.MergeAsync("Synthetic person", [reader.Chats[2], reader.Chats[3]]);
             var chats = new ChatListViewModel(new InboxState(reader, state, merges));
@@ -324,30 +324,6 @@ internal static class ConversationPreferencesChecks
         }
         public Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default) =>
             Task.FromResult<IReadOnlyList<ChatSnooze>>([.. Rows.Select(row => new ChatSnooze(row.Key.Profile, row.Key.ChatId, row.Value))]);
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public string? Credential = "synthetic-credential";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Credential);
-    }
-
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (rows) return Task.FromResult(rows.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (rows) rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (rows) rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (rows) return Task.FromResult<IReadOnlyList<string>>(rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray()); }
     }
 
     // Nothing here is asked of a service: any call is a failure of the check.

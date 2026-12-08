@@ -32,7 +32,7 @@ internal static partial class ProtocolMediaChecks
         {
             Directory.CreateDirectory(folder);
             CacheFile = Path.Combine(folder, ClientVideoStills.FileName);
-            Cache = new MediaDiskCache(CacheFile, new ClientProtector(), 8 * 1024 * 1024);
+            Cache = new MediaDiskCache(CacheFile, new CopyingProtector(), 8 * 1024 * 1024);
         }
 
         public ClientVideoStills Stills(string serverId = "server-a") => new(new Extractor(this), Cache, serverId, line => { lock (Log) Log.Add(line); });
@@ -175,8 +175,8 @@ internal static partial class ProtocolMediaChecks
         Check(Path.GetFileName(path) == ClientVideoStills.FileName && ClientVideoStills.FileName != "media.db"
             && string.Equals(Path.GetDirectoryName(path), MessageLink.App.Services.AppPaths.Combine("Server"), StringComparison.OrdinalIgnoreCase)
             && !string.Equals(path, MessageLink.App.Services.AppPaths.Combine("media.db"), StringComparison.OrdinalIgnoreCase), "the client's frames are kept apart from media.db");
-        Check(ClientVideoStills.Create(null, new ClientProtector(), "server-a") is null, "no extractor, no client stills: the play button stays");
-        var root = MediaRepositoryRoot();
+        Check(ClientVideoStills.Create(null, new CopyingProtector(), "server-a") is null, "no extractor, no client stills: the play button stays");
+        var root = RepositoryRoot();
         string Code(params string[] parts) => Regex.Replace(File.ReadAllText(Path.Combine([root, .. parts])), "//[^\\r\\n]*", "");
         var kept = Code("src", "MessageLink.App", "Services", "ClientVideoStills.cs");
         Check(kept.Contains("new MessageLink.Storage.MediaDiskCache(CachePath(), protector, Capacity)", StringComparison.Ordinal) && !kept.Contains("media.db", StringComparison.Ordinal)
@@ -199,12 +199,5 @@ internal static partial class ProtocolMediaChecks
             && !Code("src", "MessageLink.Client", "ClientPorts.cs").Contains("new MediaProxy(", StringComparison.Ordinal),
             "the video tile no longer reaches the proxy's inline read");
         Console.WriteLine("PASS The client's frames live in Server\\video-stills.db, never media.db; CreateLocal builds them for a server's client, and the video tile reads through them");
-    }
-
-    private static string MediaRepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

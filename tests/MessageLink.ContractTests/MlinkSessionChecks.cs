@@ -57,7 +57,7 @@ internal static class MlinkSessionChecks
         var lines = new LogLines();
         var said = new StringWriter();
         var copied = new List<string>();
-        var context = new MlinkContext(folder, new Scrambling(), lines.Add, "0.0.0-test", said, _ => null);
+        var context = new MlinkContext(folder, new UnmarkedXorProtector(), lines.Add, "0.0.0-test", said, _ => null);
         try
         {
             // A label the person made on another device: a row of the server's shared state before this terminal ever
@@ -108,7 +108,7 @@ internal static class MlinkSessionChecks
         var folder = Path.Combine(Path.GetTempPath(), "mlink-quick-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var lines = new LogLines();
-        var context = new MlinkContext(folder, new Scrambling(), lines.Add, "0.0.0-test", new StringWriter(), _ => null);
+        var context = new MlinkContext(folder, new UnmarkedXorProtector(), lines.Add, "0.0.0-test", new StringWriter(), _ => null);
         var previous = MlinkSession.ResyncDelay;
         MlinkSession.ResyncDelay = TimeSpan.FromSeconds(3);
         try
@@ -251,7 +251,7 @@ internal static class MlinkSessionChecks
         var folder = Path.Combine(Path.GetTempPath(), "mlink-offline-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var lines = new LogLines();
-        var context = new MlinkContext(folder, new Scrambling(), lines.Add, "0.0.0-test", new StringWriter(), _ => null);
+        var context = new MlinkContext(folder, new UnmarkedXorProtector(), lines.Add, "0.0.0-test", new StringWriter(), _ => null);
         try
         {
             var link = host.Link();
@@ -669,14 +669,6 @@ internal static class MlinkSessionChecks
         public Task SetAsync(string profile, string chatId, DateTimeOffset? until, CancellationToken cancellationToken = default) => Task.CompletedTask;
         public Task<IReadOnlyList<ChatSnooze>> ListAsync(CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<ChatSnooze>>([]);
         public Task<ChatSnoozeFiles> ReadAllAsync(CancellationToken cancellationToken = default) => Task.FromResult(new ChatSnoozeFiles([], 0));
-    }
-
-    // Sealing that can be seen: every byte turned, so nothing sealed reads in the clear. A copy each way, as a real
-    // protector hands back.
-    internal sealed class Scrambling : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
     }
 
     internal sealed class LogLines

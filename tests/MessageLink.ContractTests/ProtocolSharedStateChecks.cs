@@ -92,13 +92,6 @@ internal static class ProtocolSharedStateChecks
     }
 
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar)));
 
     private sealed class ManualClock(DateTimeOffset start) : TimeProvider
@@ -111,7 +104,7 @@ internal static class ProtocolSharedStateChecks
     // profile.
     private static SharedStateStore NewStore(string folder, Action<SharedChange>? publish = null, string? profile = null, TimeProvider? clock = null, Action<string>? log = null)
     {
-        var store = new SharedStateStore(Path.Combine(folder, "Server", SharedStateStore.FileName), new ClientProtector(), log, clock);
+        var store = new SharedStateStore(Path.Combine(folder, "Server", SharedStateStore.FileName), new CopyingProtector(), log, clock);
         store.Attach(publish, _ => Task.FromResult<string?>(profile ?? Profile));
         return store;
     }
@@ -387,19 +380,13 @@ internal static class ProtocolSharedStateChecks
         Check(!(await store.SyncAsync(new StateSyncParams(new SharedPosition(epoch, 6)))).Reset, "a position at the horizon was given a snapshot");
 
         // Values are sealed at rest: the file holds no value in the clear (the harness protector XORs here).
-        var sealedStore = new SharedStateStore(Path.Combine(folder.Path, "sealed", SharedStateStore.FileName), new Xor());
+        var sealedStore = new SharedStateStore(Path.Combine(folder.Path, "sealed", SharedStateStore.FileName), new UnmarkedXorProtector());
         sealedStore.Attach(null, _ => Task.FromResult<string?>(Profile));
         await sealedStore.PutAsync(new StatePutParams("op-sealed", [new SharedWrite(QuickKey, Value("{\"marker\":\"sealed-marker-3c9\"}"))]));
         Check(!File.ReadAllText(Path.Combine(folder.Path, "sealed", SharedStateStore.FileName), System.Text.Encoding.Latin1).Contains("sealed-marker", StringComparison.Ordinal), "a value is in the clear");
         Check((await sealedStore.GetAsync(new StateGetParams([QuickKey]))).Rows.Single().Value!.Value.GetProperty("marker").GetString() == "sealed-marker-3c9");
         SqliteConnection.ClearAllPools();
         Console.WriteLine("PASS The store makes its file and epoch on first use, gives each commit one rev and one event in order, compares and sets, keeps deletes as tombstones, sends a snapshot for another file or a position it cannot serve, prunes answers after a week and deletes after 90 days (raising the horizon), and seals every value");
-    }
-
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
     }
 
     // ---- Paging: whole commits only ----
@@ -855,7 +842,7 @@ internal static class ProtocolSharedStateChecks
         using var root = new Folder();
         using var host = NewHost();
         var stateDb = root.Sub("state.db");
-        var inProcess = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new ClientProtector());
+        var inProcess = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new CopyingProtector());
         var unsettled = PrivateState.KeyOf(Profile, "refused", "unsettled");
         var scheduled = PrivateState.KeyOf(Profile, "scheduled", "all");
         await inProcess.WriteAsync(unsettled, "[{\"OperationId\":\"op-unknown\"}]"u8.ToArray());
@@ -923,7 +910,7 @@ internal static class ProtocolSharedStateChecks
         // A state.db holding its unsettled sends under the older name, outbox:. The replica made on it carries them
         // under refused:, and state.db stays as it was.
         var stateDb = root.Sub("state.db");
-        await new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new ClientProtector()).WriteAsync("cache:" + digest, "{}"u8.ToArray());
+        await new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new CopyingProtector()).WriteAsync("cache:" + digest, "{}"u8.ToArray());
         Raw(stateDb, $"INSERT INTO private_state(key, payload, updated) VALUES('{Old(digest)}', X'5B5D', 1)");
         SqliteConnection.ClearAllPools();
         var before = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(stateDb)));
@@ -960,7 +947,7 @@ internal static class ProtocolSharedStateChecks
         // state.db itself, when the app opens it: renamed in place, the rest untouched. Where both names are there (a
         // build from before 35 ran after a rename and saved, as it loads, the list it read under the older name, which
         // held nothing), the renamed row stays.
-        var opened = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new ClientProtector());
+        var opened = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new CopyingProtector());
         Check(await opened.ReadAsync(New(digest)) is { } moved && moved.SequenceEqual("[]"u8.ToArray()) && await opened.ReadAsync(Old(digest)) is null
             && await opened.ReadAsync("cache:" + digest) is not null, "state.db kept the older name");
         SqliteConnection.ClearAllPools();
@@ -974,7 +961,7 @@ internal static class ProtocolSharedStateChecks
             Check(await device.Replica.ReadAsync(New(digest)) is { } both && both.SequenceEqual("[]"u8.ToArray()), "the carry took the older name's row over the renamed one");
         }
         SqliteConnection.ClearAllPools();
-        var again = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new ClientProtector());
+        var again = new MessageLink.Storage.SqlitePrivateStateStore(stateDb, new CopyingProtector());
         Check(await again.ReadAsync(New(digest)) is { } kept && kept.SequenceEqual("[]"u8.ToArray()) && Keys(stateDb, "private_state").Count(key => key.StartsWith(Old(""), StringComparison.Ordinal)) == 0,
             "state.db's rename let the older name's row replace the renamed one");
         SqliteConnection.ClearAllPools();

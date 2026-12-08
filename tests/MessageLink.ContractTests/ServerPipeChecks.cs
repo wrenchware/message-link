@@ -42,12 +42,6 @@ internal static class ServerPipeChecks
         catch (Exception) { return true; }
     }
 
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     // The provider feed the gate holds shut: counts how often anything ran it, and lets the test emit.
     private sealed class Inner : IRealtimeFeed
     {
@@ -95,7 +89,7 @@ internal static class ServerPipeChecks
         public Rig(bool owned = true, string? name = null, int maxPending = 8)
         {
             Name = name ?? PipeEndpoint.PipeName("test-user-" + Guid.NewGuid().ToString("N"), ".harness");
-            Token = new ClientToken(Path.Combine(folder, "Server"), new Xor());
+            Token = new ClientToken(Path.Combine(folder, "Server"), new UnmarkedXorProtector());
             Gate = new GatedRealtimeFeed(Feed);
             server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), Feed = Gate, State = _ => FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             var shutdown = new ServerShutdown(owned, () => Refuse(), reason =>
@@ -413,7 +407,7 @@ internal static class ServerPipeChecks
             var folder = Path.Combine(Path.GetTempPath(), "messages-serverpipe-" + Guid.NewGuid().ToString("N"));
             try
             {
-                var impostor = new ClientToken(folder, new Xor());
+                var impostor = new ClientToken(folder, new UnmarkedXorProtector());
                 await impostor.GetOrCreateAsync();
                 Check(await Catch(() => PipeEndpoint.Connector(guarded.Name, impostor)(CancellationToken.None)) is UnauthorizedAccessException);
             }
@@ -518,12 +512,5 @@ internal static class ServerPipeChecks
                 Check(Regex.IsMatch(line.Groups[1].Value, "^(server (listening|start refused reason=pipe_taken|stop clients_still_asking|owner gone( client_connected=true)?|owner not found|owner unwatchable|owner not trusted reason=\\{untrusted\\})|protocol connection accepted)$"),
                     "an unexpected log line in " + file + ": " + line.Groups[1].Value);
         Console.WriteLine("PASS The server closes its pipe between the end of the start and the providers, opens it before the restore, watches an owner only when it has one, and logs fixed words only");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

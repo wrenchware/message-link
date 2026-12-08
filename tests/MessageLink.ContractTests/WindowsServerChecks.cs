@@ -191,7 +191,7 @@ internal static class WindowsServerChecks
     private static void SealedTlsKey()
     {
         using var root = new Folder();
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         var lines = new List<string>();
         using var first = MessageLink.Server.Network.ServerCertificate.LoadOrCreate(root, ["127.0.0.1"], lines.Add, protector);
         var keyFile = Path.Combine(root, "tls", "server.key");
@@ -668,11 +668,4 @@ internal static class WindowsServerChecks
     }
 
     internal static string Source(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
-
-    internal static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 }

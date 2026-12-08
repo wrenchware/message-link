@@ -60,12 +60,6 @@ internal static class PcTailnetChecks
         public override string ToString() => string.Join(" | ", All());
     }
 
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Scratch : IDisposable
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-pc-tailnet-" + Guid.NewGuid().ToString("N"));
@@ -81,7 +75,7 @@ internal static class PcTailnetChecks
     private static async Task SavedRouteAsync()
     {
         using var scratch = new Scratch();
-        var protector = new Xor();
+        var protector = new UnmarkedXorProtector();
         var store = new SavedServerStore(scratch.Root, protector);
         var socket = NetworkEndpoint.SocketUri("wss://home.example:8787")!;
         var pin = NetworkEndpoint.ParseFingerprint(Pin)!;
@@ -134,7 +128,7 @@ internal static class PcTailnetChecks
     private static async Task ChangeAddressKeepsRouteAsync()
     {
         using var scratch = new Scratch();
-        var protector = new Xor();
+        var protector = new UnmarkedXorProtector();
         var store = new SavedServerStore(scratch.Root, protector);
         var token = new ClientToken(scratch.Root, protector, RemoteServer.TokenFile);
         await token.StoreAsync(RandomNumberGenerator.GetBytes(32));
@@ -412,7 +406,7 @@ internal static class PcTailnetChecks
 
         // Sign out for good also forgets where the saved server answers on Tailscale, so the next launch doesn't start
         // the node and ask Tailscale for a new sign-in.
-        var protector = new Xor();
+        var protector = new UnmarkedXorProtector();
         var store = new SavedServerStore(scratch.Root, protector);
         var route = new TailnetRoute("messagelink-server", "nAbC123CNTRL", 8787);
         await store.StoreAsync(new SavedServer(NetworkEndpoint.SocketUri("wss://home.example:8787")!, NetworkEndpoint.ParseFingerprint(Pin)!, route));
@@ -797,7 +791,7 @@ internal static class PcTailnetChecks
 
     private static void Packaging()
     {
-        static string Read(params string[] parts) => File.ReadAllText(Path.Combine([TestKit.AppSourceRoot(), .. parts])).ReplaceLineEndings("\n");
+        static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
         Check(Read("src", "MessageLink.App", "MessageLink.App.csproj").Contains("<Content Include=\"../../helpers/Tailnet/pc/bin/windows-amd64/tailnet-helper.exe\" Link=\"tailnet-helper.exe\" CopyToOutputDirectory=\"PreserveNewest\" Condition=\"Exists('../../helpers/Tailnet/pc/bin/windows-amd64/tailnet-helper.exe')\" />", StringComparison.Ordinal),
             "the app does not carry the helper");
         Check(Read("installer", "Publish-App.ps1").Contains("'tailnet-helper.exe'", StringComparison.Ordinal), "the publish does not require the helper");
@@ -807,7 +801,7 @@ internal static class PcTailnetChecks
         // file name.
         Check(Read("helpers", "Tailnet", "Build.ps1").Contains("& $Go run . -out ../rsrc_windows_amd64.syso -version $appVersion", StringComparison.Ordinal)
             && Read("helpers", "Tailnet", "pc", "versioninfo", "main.go").Contains("const description = \"Message Link (Tailscale)\"", StringComparison.Ordinal), "the helper has no description");
-        var built = Path.Combine(TestKit.AppSourceRoot(), "helpers", "Tailnet", "pc", "bin", "windows-amd64", "tailnet-helper.exe");
+        var built = Path.Combine(RepositoryRoot(), "helpers", "Tailnet", "pc", "bin", "windows-amd64", "tailnet-helper.exe");
         if (File.Exists(built))
             Check(System.Diagnostics.FileVersionInfo.GetVersionInfo(built).FileDescription == "Message Link (Tailscale)", "the built helper predates its description; run helpers\\Tailnet\\Build.ps1");
         Check(Read("tools", "Release.ps1").Contains("helpers\\Tailnet\\pc", StringComparison.Ordinal) || Read("tools", "Release.ps1").Contains("Tailnet/pc", StringComparison.Ordinal),
@@ -822,7 +816,7 @@ internal static class PcTailnetChecks
         Check(Read("src", "MessageLink.App", "App.Lifecycle.cs").Contains("PcTailnet.StopAsync()", StringComparison.Ordinal), "the node does not end with the app");
         // The node's state is never in a PC backup: a copy restored elsewhere would make two devices on one key. The
         // backup takes named stores, none of them this.
-        foreach (var file in Directory.EnumerateFiles(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Backends", "Services", "Backup"), "*.cs"))
+        foreach (var file in Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Backup"), "*.cs"))
             Check(!File.ReadAllText(file).Contains("Tailnet", StringComparison.OrdinalIgnoreCase), Path.GetFileName(file) + " reaches the Tailscale state");
         Console.WriteLine("PASS The app carries tailnet-helper.exe, described as Message Link (Tailscale), the publish requires it, the stop script knows it, the notices list it, every connection to a saved server uses its routes, the node ends with the app, and no PC backup holds its state");
     }
@@ -832,7 +826,7 @@ internal static class PcTailnetChecks
     // two: a rule for anything else lets in what nothing listens for.
     private static void FirewallRules()
     {
-        var root = TestKit.AppSourceRoot();
+        var root = RepositoryRoot();
         var manifest = System.Xml.Linq.XDocument.Parse(File.ReadAllText(Path.Combine(root, "installer", "Package.appxmanifest")));
         System.Xml.Linq.XNamespace f = "http://schemas.microsoft.com/appx/manifest/foundation/windows10", desktop2 = "http://schemas.microsoft.com/appx/manifest/desktop/windows10/2";
         var extensions = manifest.Root!.Element(f + "Extensions")?.Elements(desktop2 + "Extension").Where(e => (string?)e.Attribute("Category") == "windows.firewallRules").ToList() ?? [];

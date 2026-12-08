@@ -36,14 +36,6 @@ internal static class ProtocolPipeChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolPipeChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    // Bytes pass through changed, so a protected file is never the token itself and a file of the wrong length can be
-    // told from one that was written.
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Folder : IDisposable
     {
         public string Path { get; } = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "messages-pipe-" + Guid.NewGuid().ToString("N"));
@@ -71,7 +63,7 @@ internal static class ProtocolPipeChecks
 
         private PipeWire()
         {
-            Token = new ClientToken(folder.Path, new Xor());
+            Token = new ClientToken(folder.Path, new UnmarkedXorProtector());
             Host = new PipeServer(Name, Token, channel =>
             {
                 Interlocked.Increment(ref Served);
@@ -173,7 +165,7 @@ internal static class ProtocolPipeChecks
     private static async Task TokenFileAsync()
     {
         using var folder = new Folder();
-        var protector = new Xor();
+        var protector = new UnmarkedXorProtector();
         var token = new ClientToken(Path.Combine(folder.Path, "Server"), protector);
         Check(await token.ReadAsync() is null, "a token before any was made");
         var made = await token.GetOrCreateAsync();
@@ -240,7 +232,7 @@ internal static class ProtocolPipeChecks
 
         // A client with the wrong token is turned away by the real connector, and the server never sees a frame.
         using var impostorFolder = new Folder();
-        var impostor = new ClientToken(impostorFolder.Path, new Xor());
+        var impostor = new ClientToken(impostorFolder.Path, new UnmarkedXorProtector());
         await impostor.GetOrCreateAsync();
         var connector = PipeEndpoint.Connector(wire.Name, impostor);
         Check(await Catch(() => connector(CancellationToken.None)) is UnauthorizedAccessException, "a wrong token was admitted");
@@ -249,7 +241,7 @@ internal static class ProtocolPipeChecks
 
         // A client with no token at all cannot even make the request.
         using var emptyFolder = new Folder();
-        Check(await Catch(() => PipeEndpoint.Connector(wire.Name, new ClientToken(emptyFolder.Path, new Xor()))(CancellationToken.None)) is IOException);
+        Check(await Catch(() => PipeEndpoint.Connector(wire.Name, new ClientToken(emptyFolder.Path, new UnmarkedXorProtector()))(CancellationToken.None)) is IOException);
         Check(wire.Host.Refused == 1, "a client with no token reached the door");
 
         // And one that connects without sending the header, or with garbage, is answered 401 or 400 and nothing is
@@ -397,7 +389,7 @@ internal static class ProtocolPipeChecks
     {
         using var folder = new Folder();
         var name = TestPipeName();
-        var token = new ClientToken(folder.Path, new Xor());
+        var token = new ClientToken(folder.Path, new UnmarkedXorProtector());
         var fake = new Fake();
         var journal = new OperationJournal();
         var lines = new List<string>();
@@ -468,7 +460,7 @@ internal static class ProtocolPipeChecks
     private static async Task LatencyAsync()
     {
         using var folder = new Folder();
-        var token = new ClientToken(folder.Path, new Xor());
+        var token = new ClientToken(folder.Path, new UnmarkedXorProtector());
         var name = TestPipeName();
         var fake = new Fake();
         await using var host = PipeServer.Dispatching(name, token, All(fake), "9.9.9");

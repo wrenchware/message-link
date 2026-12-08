@@ -132,13 +132,6 @@ internal static class GoogleProfileCookieChecks
         Console.WriteLine("PASS No sign-in browser is created with Device Bound Session Credentials off: every sign-in window, a hand-over to a server included, has the plain environment; the rts word is still logged");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static Dictionary<string, string> Helper() => new(StringComparer.Ordinal)
     {
         ["SID"] = "sid-helper", ["HSID"] = "hsid-helper", ["SSID"] = "ssid-helper", ["OSID"] = "osid-helper",

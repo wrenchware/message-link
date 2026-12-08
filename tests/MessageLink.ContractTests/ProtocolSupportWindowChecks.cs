@@ -114,8 +114,8 @@ internal static class ProtocolSupportWindowChecks
         {
             using var pc = new TestKit.Pc();
             var settings = new MessageLink.App.Services.RemoteSettings(server.Socket, server.Pin, server.Code());
-            var token = new ClientToken(Path.Combine(pc.Root, "Server"), new TestKit.XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
-            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(pc.Root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new TestKit.XorProtector());
+            var token = new ClientToken(Path.Combine(pc.Root, "Server"), new XorProtector(), MessageLink.App.Services.RemoteServer.TokenFile);
+            var binding = new MessageLink.App.Services.ServerBinding(Path.Combine(pc.Root, "Server", MessageLink.App.Services.RemoteServer.ServerFile), new XorProtector());
             using var client = new ProtocolClient(MessageLink.App.Services.RemoteServer.Connector(settings, token, binding, "0.1.404", "Older PC", lines.Add), "0.1.404", log: lines.Add,
                 protocol: version, minProtocol: ProtocolVersion.Minimum);
             await Within(client.ConnectAsync());
@@ -152,7 +152,7 @@ internal static class ProtocolSupportWindowChecks
     }
 
     internal static string FixturePath(int version) =>
-        Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", $"protocol-wire-{version}.json");
+        Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", $"protocol-wire-{version}.json");
 
     // ---- The rule ----
 

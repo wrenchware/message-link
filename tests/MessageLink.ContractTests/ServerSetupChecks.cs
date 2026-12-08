@@ -373,12 +373,12 @@ internal static class ServerSetupChecks
 
     private static void Wiring()
     {
-        string Source(params string[] parts) => File.ReadAllText(Path.Combine([AppSourceRoot(), .. parts]));
+        string Source(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
         var program = Regex.Replace(Source("src", "MessageLink.App", "Program.cs"), "//[^\\r\\n]*", "");
         Check(program.Contains("ProtocolMode.Settle(AppPaths.DataRoot, NoServer, () => RemoteServer.CurrentSettings(", StringComparison.Ordinal), "the launch does not look for the saved server");
         // Nothing moves accounts or choices between this PC and a server: no command line takes a move, and no screen
         // offers one.
-        var app = string.Join("\n", new[] { "MessageLink.App", "MessageLink.Client" }.SelectMany(project => Directory.GetFiles(Path.Combine(AppSourceRoot(), "src", project), "*.cs", SearchOption.AllDirectories))
+        var app = string.Join("\n", new[] { "MessageLink.App", "MessageLink.Client" }.SelectMany(project => Directory.GetFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories))
             .Where(file => !file.Contains(Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar, StringComparison.Ordinal) && !file.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             .Select(File.ReadAllText));
         foreach (var gone in new[] { "MoveCommand", "MoveHandoff", "MoveToServer", "MoveBack", "\"--move-to-server\"", "\"--move-back\"", "\"--reopen\"", "AccountMoveProxy" })

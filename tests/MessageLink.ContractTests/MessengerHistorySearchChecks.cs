@@ -215,7 +215,7 @@ internal static class MessengerHistorySearchChecks
 
         // Merged with the other services: the Google archive, the session catalogue and kept Messenger history page
         // together newest first, and a message the session has loaded is answered once, by the catalogue.
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("test");
         var catalog = new LocalSearchCatalog();
         var generation = catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens));
         var instagram = Chat("instagram:a", "Instagram", "Friend");
@@ -333,7 +333,7 @@ internal static class MessengerHistorySearchChecks
         // A merge with a service that keeps nothing here (Instagram) still has a window: its Messenger member's,
         // without the Instagram rows from then. A result from the Instagram member is not in it, and the caller pages
         // back as it does without a window.
-        var merges = new MergedConversations(new PrivateState(new WindowStore(), new WindowTokens()));
+        var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("window-profile")));
         static ChatSummary Direct(ChatSummary chat, string id, string network) =>
             chat with { Id = id, Network = network, Participants = [new ChatParticipant(id + ":person", "Friend", IsSelf: false)] };
         var mergedId = await merges.MergeAsync("Friend", [Direct(deep.Chat, deep.Chat.Id, "Messenger"), Direct(deep.Chat, "instagram:9", "Instagram")]);
@@ -508,20 +508,6 @@ internal static class MessengerHistorySearchChecks
         }
     }
 
-    private sealed class WindowStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))]); }
-    }
-    private sealed class WindowTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("window-profile");
-    }
-
     // The deep conversation as a kept store answers windows: every one of its 1,500 messages, around any moment.
     private sealed class DeepWindows(DeepReader deep) : IHistoryWindowReader
     {
@@ -594,21 +580,9 @@ internal static class MessengerHistorySearchChecks
         return (prefix, Encoding.ASCII.GetBytes(entropies[0].Groups[1].Value));
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool condition, [CallerLineNumber] int line = 0)
     {
         if (!condition) throw new Exception($"Messenger kept history search assertion failed at MessengerHistorySearchChecks.cs:{line}");
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("test");
     }
 
     private sealed class Archive(SearchHit[] rows) : ISearchBackend

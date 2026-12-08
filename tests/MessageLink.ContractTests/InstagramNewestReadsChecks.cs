@@ -217,7 +217,7 @@ internal static class InstagramNewestReadsChecks
     // conversation announces it, and the poll announces what moved before it announces or reads anything.
     private static void Sources()
     {
-        string Read(string name) => File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.Backends", "Services", "Instagram", name)).ReplaceLineEndings("\n");
+        string Read(string name) => File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Backends", "Services", "Instagram", name)).ReplaceLineEndings("\n");
         var backend = Read("InstagramBackend.cs");
         Check(backend.Contains("await newestReads.ReadAsync(started, chatId, AskAsync, cancellationToken)", StringComparison.Ordinal), "newest reads bypass the sharing");
         Check(backend.Split("finally { Announced(chatId); }").Length - 1 == 5, "a send, reply, file, change or mark-read does not announce its conversation");
@@ -237,13 +237,6 @@ internal static class InstagramNewestReadsChecks
     {
         try { await task; return null; }
         catch (Exception failure) { return failure; }
-    }
-
-    private static string Root()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

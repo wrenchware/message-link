@@ -94,7 +94,7 @@ internal static class SharedLinkChecks
         // Two Voice accounts with a conversation on each, and a merged conversation holding the second one's thread and
         // a Messenger thread. Every way of reaching a message's own conversation names its account when that is
         // ambiguous.
-        var merges = new MergedConversations(new PrivateState(new Store(), new Tokens()));
+        var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile")));
         await merges.EnsureLoadedAsync();
         var home = Person("gvoice:home:alex", "Google Voice", "home");
         var work = Person("gvoice:work:alex", "Google Voice", "work");
@@ -140,15 +140,4 @@ internal static class SharedLinkChecks
     private static ChatSummary Person(string id, string network, string account) => new(id, account, "Alex", network, "single", null, 0, false,
         false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [new(id + ":person", "Alex")], 1);
     private static void Check(bool value) { if (!value) throw new InvalidOperationException("Shared link contract failed."); }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
 }

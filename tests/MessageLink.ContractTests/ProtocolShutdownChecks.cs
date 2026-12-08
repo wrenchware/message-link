@@ -149,13 +149,6 @@ internal static class ProtocolShutdownChecks
         Console.WriteLine("PASS Only a fixed word crosses for host.shutdown, the new protocol code logs nothing, and the server serves it from the same quit rule and stop as --quit");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at ProtocolShutdownChecks.cs:{line}{(what is null ? "" : " " + what)}");

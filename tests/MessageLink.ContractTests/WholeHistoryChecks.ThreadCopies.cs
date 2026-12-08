@@ -395,7 +395,7 @@ internal static partial class WholeHistoryChecks
 
         public CopyRig(string folder, Service service, int ring = EventLog.DefaultCapacity)
         {
-            History = Make(folder, new Protector(), service, [], refuse: null);
+            History = Make(folder, new AesProtector(), service, [], refuse: null);
             History.Start();
             events = new EventLog(History.Over(service), capacity: ring);
             History.Attach(events);

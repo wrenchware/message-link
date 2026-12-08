@@ -37,7 +37,7 @@ internal static class GooglePlaceholderChecks
         var folder = Path.Combine(HarnessIsolation.DataRoot, "google-placeholder-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         using var backend = new GoogleMessagesBackend(new GoogleArchive(new MessageArchive(Path.Combine(folder, "archive.db"), new Protector())),
-            new NoTokens(), new PrivateState(new MemoryStore(), new NoTokens()), new Protector());
+            new FakeTokens(null), new PrivateState(new MemoryState(), new FakeTokens(null)), new Protector());
         backend.ArrivalHoldLimit = TimeSpan.FromMilliseconds(100);
         var now = DateTimeOffset.UtcNow;
 
@@ -117,7 +117,7 @@ internal static class GooglePlaceholderChecks
     private static async Task NothingSentToOneGoneAsync(string folder)
     {
         var archive = new GoogleArchive(new MessageArchive(Path.Combine(folder, "gone.db"), new Protector()));
-        Check(await archive.LoadAsync(NotificationIdentity.ProfileOf(Tokens.Key)!), "the archive did not load");
+        Check(await archive.LoadAsync(NotificationIdentity.ProfileOf("placeholder-check")!), "the archive did not load");
         using var backend = NewBackend(archive);
         var now = DateTimeOffset.UtcNow;
         const string Stop = "google-direct:first-stop", Other = "google-direct:someone-else";
@@ -132,7 +132,7 @@ internal static class GooglePlaceholderChecks
         var quote = await Refused(backend.ReplyAsync(Stop, "google-direct:f1", "words"));
         Check(!quote.OutcomeUnknown, "a quoted reply's refusal was not certain");
         var file = new AttachmentFile("a.jpg", "image/jpeg", 3, _ => Task.FromResult<Stream>(new MemoryStream([1, 2, 3])));
-        await NotSent(new GoogleMediaBackend(backend, new NoTokens(), new MediaDiskCache(Path.Combine(folder, "gone-media"), new Protector())).SendAsync(Stop, file), "a file");
+        await NotSent(new GoogleMediaBackend(backend, new FakeTokens(null), new MediaDiskCache(Path.Combine(folder, "gone-media"), new Protector())).SendAsync(Stop, file), "a file");
         Check((await backend.GetSendPermissionAsync(Other)).Allowed, "another conversation stopped being sendable");
 
         // Google describing it again does not bring it back, where it would sit in the list refusing every send.
@@ -145,7 +145,7 @@ internal static class GooglePlaceholderChecks
         // been read: the first ask waits for them.
         await archive.FlushAsync();
         var fresh = new GoogleArchive(new MessageArchive(Path.Combine(folder, "gone.db"), new Protector()));
-        using (var restarted = NewBackend(fresh, new Tokens()))
+        using (var restarted = NewBackend(fresh, new FakeTokens("placeholder-check")))
         {
             Check(fresh.Chat("first-stop") is null, "the fresh archive had read its rows already, so this proves nothing");
             await NotSent(restarted.SendTextAsync(Stop, "words"), "a text after a restart");
@@ -171,7 +171,7 @@ internal static class GooglePlaceholderChecks
 
         // Search older Google Messages: saved where the backend reads it at its next start. On a server, a choice saved
         // only on the PC that set it would let the download come back on.
-        var port = new GoogleMessagesAccountPort(backend, new GoogleMediaBackend(backend, new NoTokens(), new MediaDiskCache(Path.Combine(folder, "port-media"), new Protector())));
+        var port = new GoogleMessagesAccountPort(backend, new GoogleMediaBackend(backend, new FakeTokens(null), new MediaDiskCache(Path.Combine(folder, "port-media"), new Protector())));
         await port.SetHistoryIndexingAsync(false);
         Check(!SearchIndexPreference.Load(), "the choice was not saved where the backend reads it");
         await port.SetHistoryIndexingAsync(true);
@@ -215,7 +215,7 @@ internal static class GooglePlaceholderChecks
     {
         var flaky = new FlakyProtector(new Protector()) { Failing = true };
         var archive = new GoogleArchive(new MessageArchive(Path.Combine(folder, "index-retry.db"), flaky)) { LoadRetryAfter = TimeSpan.FromMilliseconds(50) };
-        using var backend = NewBackend(archive, new Tokens());
+        using var backend = NewBackend(archive, new FakeTokens("placeholder-check"));
         try
         {
             backend.HistoryIndexingEnabled = true;
@@ -240,15 +240,9 @@ internal static class GooglePlaceholderChecks
         private Task<byte[]> Refuse() { Refused = true; throw new System.Security.Cryptography.CryptographicException("unavailable"); }
     }
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public const string Key = "placeholder-check";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Key);
-    }
-
     private static GoogleMessagesBackend NewBackend(GoogleArchive archive, IAccessTokenStore? tokens = null)
     {
-        var backend = new GoogleMessagesBackend(archive, tokens ?? new NoTokens(), new PrivateState(new MemoryStore(), new NoTokens()), new Protector());
+        var backend = new GoogleMessagesBackend(archive, tokens ?? new FakeTokens(null), new PrivateState(new MemoryState(), new FakeTokens(null)), new Protector());
         // Connected as a connect leaves it: a current helper, marked ready. The stand-in refuses whatever it is asked,
         // so a send that went ahead fails as some other failure than the refusal these checks look for.
         var standIn = HelperConnection.Over(new FakeHelperProcess((_, _, _) => throw new InvalidOperationException("unexpected_response")), "gmessages-helper");
@@ -302,19 +296,5 @@ internal static class GooglePlaceholderChecks
     {
         public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(Encoding.UTF8.GetBytes("P:" + Convert.ToBase64String(value)));
         public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(Convert.FromBase64String(Encoding.UTF8.GetString(value)[2..]));
-    }
-
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
-    }
-
-    private sealed class MemoryStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(rows.TryGetValue(key, out var value) ? value : null);
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>([.. rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
     }
 }

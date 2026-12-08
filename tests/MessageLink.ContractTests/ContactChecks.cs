@@ -7,7 +7,7 @@ internal static class ContactChecks
     {
         var passed = 0;
         var fake = new Fake();
-        using (var vm = new NewChatViewModel(fake, new Tokens()))
+        using (var vm = new NewChatViewModel(fake, new FakeTokens("token")))
         {
             await vm.SelectAccountAsync("a");
             var old = vm.SearchAsync("old");
@@ -20,7 +20,7 @@ internal static class ContactChecks
             Check(fake.Starts == 1 && vm.OutcomeUnknown && !vm.CanStart(contact));
             Console.WriteLine("PASS Contacts: uncertain creation not repeated"); passed++;
         }
-        using (var vm = new NewChatViewModel(new Fake(), new Tokens()))
+        using (var vm = new NewChatViewModel(new Fake(), new FakeTokens("token")))
         {
             await vm.SelectAccountAsync("a"); await vm.SearchAsync("first");
             var first = vm.Contacts.Single();
@@ -30,7 +30,7 @@ internal static class ContactChecks
             vm.ClearLookup(); Check(vm.CanStart(first));
             Console.WriteLine("PASS Contacts: chosen recipient survives lookups; a second person needs group support"); passed++;
         }
-        using (var vm = new NewChatViewModel(new Fake(), new Tokens(), new Fake()))
+        using (var vm = new NewChatViewModel(new Fake(), new FakeTokens("token"), new Fake()))
         {
             await vm.SelectAccountAsync("a"); await vm.SearchAsync("first"); Check(vm.AddRecipient(vm.Contacts.Single()));
             await vm.SearchAsync("second"); Check(vm.AddRecipient(vm.Contacts.Single()));
@@ -39,7 +39,7 @@ internal static class ContactChecks
             Console.WriteLine("PASS Groups: pills add more people when group creation is available"); passed++;
         }
         var groupFake = new Fake();
-        using (var vm = new NewChatViewModel(groupFake, new Tokens(), groupFake))
+        using (var vm = new NewChatViewModel(groupFake, new FakeTokens("token"), groupFake))
         {
             await vm.SelectAccountAsync("a"); await vm.SearchAsync("first"); vm.AddParticipant(vm.Contacts.Single());
             vm.AddParticipant(vm.Contacts.Single());
@@ -54,10 +54,6 @@ internal static class ContactChecks
         Console.WriteLine($"{passed} contact checks passed.");
     }
     private static void Check(bool value) { if (!value) throw new Exception("Contact assertion failed"); }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("token");
-    }
     private sealed class Fake : IContactBackend, IGroupBackend
     {
         public TaskCompletionSource<IReadOnlyList<ContactPerson>> Late { get; } = new();

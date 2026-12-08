@@ -206,9 +206,9 @@ internal static class VideoStillChecks
             owns = shared is null;
             directory = Path.Combine(Path.GetTempPath(), "MessageLink-video-still-" + Guid.NewGuid().ToString("N"));
             if (owns) Directory.CreateDirectory(directory);
-            Disk = shared ?? new MediaDiskCache(Path.Combine(directory, "media.db"), new Protector(), 8 * 1024 * 1024);
-            Profile = MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(new Tokens()).GetAwaiter().GetResult()!;
-            Stills = new VideoStills(new Extractor(this), Disk, new Tokens(), Log.Add);
+            Disk = shared ?? new MediaDiskCache(Path.Combine(directory, "media.db"), new CopyingProtector(), 8 * 1024 * 1024);
+            Profile = MessageLink.Presentation.Services.NotificationIdentity.ProfileAsync(new FakeTokens("synthetic-account")).GetAwaiter().GetResult()!;
+            Stills = new VideoStills(new Extractor(this), Disk, new FakeTokens("synthetic-account"), Log.Add);
         }
 
         public Func<CancellationToken, Task<byte[]>> Read(byte[] video, Func<Task>? wait = null) => async _ =>
@@ -229,15 +229,5 @@ internal static class VideoStillChecks
                 return Task.FromResult(world.Extracts(video));
             }
         }
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-account");
-    }
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }

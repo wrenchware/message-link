@@ -69,7 +69,7 @@ internal sealed class HarnessServer : IDisposable
         Directory.CreateDirectory(Folder);
         storeFolder = Path.Combine(Folder, "Server");
         journal = this.options.JournalStore ?? new MemoryJournalStore();
-        protector = this.options.Protector ?? new ProtocolTransportChecks.ClientProtector();
+        protector = this.options.Protector ?? new CopyingProtector();
         unarchiveRows = this.options.UnarchiveRows ?? new SqlitePrivateStateStore(Path.Combine(Folder, "unarchive.db"), protector);
         Server = Compose();
     }
@@ -157,7 +157,7 @@ internal sealed class HarnessServer : IDisposable
         store.Committed += (_, change) => Committed?.Invoke(change);
         Store = store;
         var provider = options.Provider;
-        var conversations = new ServerConversations(Port<IChatReader>(provider) ?? new SharedRig.Chats([]), Port<IMessageSender>(provider) ?? Refusing<IMessageSender>(),
+        var conversations = new ServerConversations(Port<IChatReader>(provider) ?? new ListedChats([]), Port<IMessageSender>(provider) ?? Refusing<IMessageSender>(),
             Port<IMessagePeek>(provider), Port<IHistoryWindowReader>(provider), Port<IMessageActions>(provider) ?? Refusing<IMessageActions>(),
             Port<IMessageMutations>(provider) ?? Refusing<IMessageMutations>(), Port<IHistoryFacts>(provider) ?? Plain.Instance,
             Port<IChatSettingsBackend>(provider) ?? Refusing<IChatSettingsBackend>(), Port<IAttachmentBackend>(provider) ?? Refusing<IAttachmentBackend>(),
@@ -165,7 +165,7 @@ internal sealed class HarnessServer : IDisposable
             Port<ITypingService>(provider) ?? Plain.Instance);
         var state = options.State ?? (_ => () => StateFor(options.LocalKey));
         ScheduledFiles = new ScheduledFileStore(Path.Combine(Folder, "scheduled-files.db"), protector, options.ScheduledFilesCapacity);
-        return ProtocolServer.Compose(new ServerCoreOptions(conversations, options.Ports, options.Feed ?? new SharedRig.Idle(), options.Identity ?? new Paired(options.LocalKey),
+        return ProtocolServer.Compose(new ServerCoreOptions(conversations, options.Ports, options.Feed ?? new IdleFeed(), options.Identity ?? new Paired(options.LocalKey),
             store, new HistoryDatabase(Path.Combine(Folder, "history.db"), protector), journal, new ServerUnarchive(new PrivateState(unarchiveRows, () => store.ProfileAsync()), clock),
             new ServerScheduled(clock, ScheduledFiles),
             new SqlitePrivateStateStore(Path.Combine(Folder, "sync.db"), protector), Path.Combine(Folder, "uploads"),

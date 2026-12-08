@@ -14,7 +14,7 @@ internal static class WindowPortChecks
 
     public static void Run()
     {
-        var app = Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.App");
+        var app = Path.Combine(RepositoryRoot(), "src", "MessageLink.App");
         var built = new[] { Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, Path.DirectorySeparatorChar + "bin" + Path.DirectorySeparatorChar };
         var sources = Directory.EnumerateFiles(app, "*.cs", SearchOption.AllDirectories)
             .Where(path => !built.Any(folder => path.Contains(folder, StringComparison.OrdinalIgnoreCase)))

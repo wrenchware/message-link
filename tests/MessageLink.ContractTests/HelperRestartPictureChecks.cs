@@ -229,7 +229,7 @@ internal static class HelperRestartPictureChecks
         private readonly FeedBatcher batcher;
         private readonly StateIdentity identity;
         private readonly ChatListViewModel list;
-        private readonly Loop loop = new();
+        private readonly OneAtATimeDispatcher loop = new();
         private readonly MediaProxy media;
         private int connections, disconnections, refusals, googleResyncs, resyncs;
         public MediaNews News { get; } = new();
@@ -273,7 +273,7 @@ internal static class HelperRestartPictureChecks
             composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
                 new ClientHost
                 {
-                    Protector = new MlinkSessionChecks.Scrambling(),
+                    Protector = new UnmarkedXorProtector(),
                     Dispatcher = loop,
                     Log = Note,
                     Reading = () => new PrivateReading(PrivateReading.All),
@@ -328,17 +328,5 @@ internal static class HelperRestartPictureChecks
         public Task CheckScopeAsync(CancellationToken token) => Task.CompletedTask;
         public bool ScopeRecentlyChecked => true;
         public int Generation => 0;
-    }
-
-    // The window's interface thread: one action at a time.
-    private sealed class Loop : IUiDispatcher
-    {
-        private readonly SemaphoreSlim turn = new(1, 1);
-        public async Task InvokeAsync(Func<Task> action)
-        {
-            await turn.WaitAsync();
-            try { await action(); }
-            finally { turn.Release(); }
-        }
     }
 }

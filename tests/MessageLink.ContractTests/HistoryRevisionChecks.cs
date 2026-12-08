@@ -22,7 +22,7 @@ internal static class HistoryRevisionChecks
         service.Thread(B, 3);
         var lines = new List<string>();
         using var stop = new CancellationTokenSource();
-        using var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new TestKit.XorProtector());
+        using var db = new HistoryDatabase(Path.Combine(folder, "history.db"), new XorProtector());
         var copy = new HistoryCopy(db, service, service, null, new Facts(), new HistoryTimings(), line => { lock (lines) lines.Add(line); }, stop.Token);
         try
         {

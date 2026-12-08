@@ -38,7 +38,7 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task StoreShapeAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
         var until = DateTimeOffset.UtcNow.AddHours(1);
         await store.SetMutedAsync(profile, "timed", true, until);
@@ -78,9 +78,9 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task ReaderMuteAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
-        var source = new Reader { Chats = [Chat("future"), Chat("past"), Chat("always")] };
+        var source = new ListedChats() { Chats = [Chat("future"), Chat("past"), Chat("always")] };
         var reader = new LocalPreferenceChatReader(source, store, tokens);
         var until = DateTimeOffset.UtcNow.AddHours(1);
         await store.SetMutedAsync(profile, "future", true, until);
@@ -101,9 +101,9 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task ListExpiryAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
-        var source = new Reader { Chats = [Chat("timed") with { UnreadCount = 2 }, Chat("later") with { UnreadCount = 1 }, Chat("always") with { UnreadCount = 1 }] };
+        var source = new ListedChats() { Chats = [Chat("timed") with { UnreadCount = 2 }, Chat("later") with { UnreadCount = 1 }, Chat("always") with { UnreadCount = 1 }] };
         var soon = DateTimeOffset.UtcNow.AddHours(1); var later = DateTimeOffset.UtcNow.AddHours(8);
         await store.SetMutedAsync(profile, "timed", true, soon);
         await store.SetMutedAsync(profile, "later", true, later);
@@ -141,12 +141,12 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task MergedMuteAsync()
     {
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-credential");
         var now = DateTimeOffset.UtcNow;
         var clock = new Clock(now);
         var state = new PrivateState(new MemoryState(), tokens);
         var merges = new MergedConversations(state, clock: clock);
-        var source = new Reader { Chats = [Person("gm:a", "Google Messages") with { UnreadCount = 1 }, Person("ms:b", "Messenger") with { UnreadCount = 1 }] };
+        var source = new ListedChats() { Chats = [Person("gm:a", "Google Messages") with { UnreadCount = 1 }, Person("ms:b", "Messenger") with { UnreadCount = 1 }] };
         var merged = await merges.MergeAsync("Synthetic person", source.Chats);
         var until = now.AddHours(1);
         await merges.SetMutedAsync(merged, true, until);
@@ -193,7 +193,7 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task NotificationsAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
         var backend = new Backend();
         backend.Chats["lapsed"] = Chat("lapsed") with { UnreadCount = 1 };
@@ -244,9 +244,9 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task InstagramArchiveAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(directory);
-        var source = new Reader { Chats = [Chat(Instagram), Chat(Google), Chat(Messenger)] };
+        var source = new ListedChats() { Chats = [Chat(Instagram), Chat(Google), Chat(Messenger)] };
         var reader = new LocalPreferenceChatReader(source, store, tokens);
         var lines = new List<string>();
         void Log(string line) { lock (lines) lines.Add(line); }
@@ -256,7 +256,7 @@ internal static class LocalPreferenceExtraChecks
             await store.SetAsync(profile, Instagram, ChatSetting.Archived, true);
             var at = (await store.GetAsync(profile, Instagram)).ArchivedAt!.Value;
             var file = FileOf(directory, profile, Instagram, ChatSetting.Archived);
-            ChatSummary With(ChatMessage? preview) { source.Chats[0] = Chat(Instagram) with { Preview = preview }; return source.Chats[0]; }
+            ChatSummary With(ChatMessage? preview) { source.Chats = [Chat(Instagram) with { Preview = preview }, .. source.Chats.Skip(1)]; return source.Chats[0]; }
 
             With(null);
             Check((await reader.GetChatAsync(Instagram)).IsArchived);
@@ -292,7 +292,7 @@ internal static class LocalPreferenceExtraChecks
             await store.SetAsync(profile, Google, ChatSetting.Archived, true);
             await store.SetAsync(profile, Messenger, ChatSetting.Archived, true);
             Check(!(await reader.GetChatAsync(Google)).IsArchived && !(await reader.GetChatAsync(Messenger)).IsArchived);
-            source.Chats[1] = Chat(Google) with { IsArchived = true };
+            source.Chats = [source.Chats[0], Chat(Google) with { IsArchived = true }, .. source.Chats.Skip(2)];
             Check((await reader.GetChatAsync(Google)).IsArchived);
             Console.WriteLine("PASS Instagram archive: a stray Archived file for a Google or Messenger conversation is ignored");
 
@@ -323,7 +323,7 @@ internal static class LocalPreferenceExtraChecks
                 .Single(method => method.Name == "GetSettingsAsync").DeclaringType == typeof(MessageLink.App.Services.IConversationService));
         Console.WriteLine("PASS Instagram archive: the router still refuses to archive an Instagram conversation");
 
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-credential");
         var backend = new Backend();
         var settings = new Settings { Chat = Chat(Instagram) with { IsArchived = true } };
         var unarchiver = new IncomingMessageUnarchiver(settings, backend, new PrivateState(new MemoryState(), tokens));
@@ -336,8 +336,8 @@ internal static class LocalPreferenceExtraChecks
 
     private static async Task BackupAsync(string directory)
     {
-        var tokens = new Tokens(); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
-        LocalStores Stores(string name) => new(new MemoryState(), new PlainProtector(), Path.Combine(directory, name, "ChatPreferences-v1"),
+        var tokens = new FakeTokens("synthetic-credential"); var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
+        LocalStores Stores(string name) => new(new MemoryState(), new CopyingProtector(), Path.Combine(directory, name, "ChatPreferences-v1"),
             Path.Combine(directory, name, "ContactNames-v1"), () => null, _ => (0, 0));
         var here = Stores("here");
         var store = new LocalChatPreferenceStore(here.ChatPreferences);
@@ -369,30 +369,12 @@ internal static class LocalPreferenceExtraChecks
     private static ChatSummary Person(string id, string network) => Chat(id) with { Network = network, Participants = [new("p-" + id, "Synthetic person"), new("me", "Me", IsSelf: true)] };
     private static ChatMessage Preview(string chatId, DateTimeOffset at) => new("pm", chatId, "s", "Sender", at, "1", "Text", "text", false, false, false, null, null, [], [],
         new(null, null, null, null, new Dictionary<string, bool?>()));
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
     private static void Check(bool value) { if (!value) throw new Exception("Local preference extra assertion failed"); }
 
     private sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset Now = now;
         public override DateTimeOffset GetUtcNow() => Now;
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-credential");
-    }
-    private sealed class Reader : IChatReader
-    {
-        public ChatSummary[] Chats = [];
-        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
-        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>(Chats, false, null, null));
-        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
     }
     private sealed class Backend : IMessageSender, IReadStateWriter, IChatReader
     {
@@ -437,19 +419,5 @@ internal static class LocalPreferenceExtraChecks
         public Task ShowMessageAsync(NotificationContent content) { Shown++; Last = content; return Task.CompletedTask; }
         public Task ShowResultAsync(NotificationRecord record, string status) => Task.CompletedTask;
         public Task RemoveAsync(string id) => Task.CompletedTask;
-    }
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (rows) return Task.FromResult(rows.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (rows) rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (rows) rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (rows) return Task.FromResult<IReadOnlyList<string>>(rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).ToArray()); }
-    }
-    private sealed class PlainProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }

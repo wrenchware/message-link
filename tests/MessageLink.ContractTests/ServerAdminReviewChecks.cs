@@ -80,7 +80,7 @@ internal static class ServerAdminReviewChecks
     {
         var path = MessengerBackend.SessionPath;
         var before = File.Exists(path) ? File.ReadAllBytes(path) : null;
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         using var backend = new MessengerBackend(protector);
         var backendGate = backend.Helper;
@@ -110,7 +110,7 @@ internal static class ServerAdminReviewChecks
 
     private sealed class PausedSessionProtector : IStateProtector
     {
-        private readonly TestKit.XorProtector inner = new();
+        private readonly XorProtector inner = new();
         public bool Pause;
         public TaskCompletionSource Copied { get; } = Signal();
         public TaskCompletionSource Continue { get; } = Signal();
@@ -186,7 +186,7 @@ internal static class ServerAdminReviewChecks
 
     private static void WireRegressions()
     {
-        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "protocol-wire-18.json")))!.AsObject();
+        var fixture = JsonNode.Parse(File.ReadAllText(Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "protocol-wire-18.json")))!.AsObject();
         var nullable = fixture.DeepClone().AsObject();
         nullable["objects"]!["DeviceIdParams"]!["reason"] = ProtocolWire.ObjectOf(typeof(NullableRequired))["reason"]!.DeepClone();
         Check(ProtocolSupportWindowChecks.Compare(fixture, nullable).Single().Contains("new and required", StringComparison.Ordinal), "a required nullable input was accepted");

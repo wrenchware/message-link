@@ -399,11 +399,4 @@ internal static class ProtocolSpaceKeyChecks
         Check(!File.Exists(Path.Combine(root, "src", "MessageLink.App", "Services", "ProtocolSeams.Loopback.cs")), "the app hosts the protocol again");
         Console.WriteLine("PASS Only the server assembly attaches a space; the app hosts none");
     }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 }

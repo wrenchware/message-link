@@ -339,10 +339,10 @@ internal static partial class MergedConversationChecks
 
         await Throws(() => vf.Merges.MergeAsync("Invalid", [voice, b]));
         await Throws(() => vf.Merges.MergeAsync("Invalid", [a with { Type = "group" }, b]));
-        vf.Tokens.Profile = "different-profile";
+        vf.Tokens.Value = "different-profile";
         await vf.Merges.EnsureLoadedAsync();
         Check(vf.Merges.Find(vid) is null && vf.Merges.DisplayId(voice.Id) == voice.Id);
-        vf.Tokens.Profile = "synthetic-profile";
+        vf.Tokens.Value = "synthetic-profile";
         await vf.Merges.EnsureLoadedAsync();
         Check(vf.Merges.Find(vid) is not null);
         Console.WriteLine("PASS Invalid and overlapping merges are rejected and membership never crosses profiles");
@@ -843,7 +843,7 @@ internal static partial class MergedConversationChecks
         f.Backend.Rows[a.Id] = Enumerable.Range(0, 150).Select(n => Message(a.Id, "a" + n, 3 * n)).ToList();
         f.Backend.Rows[b.Id] = Enumerable.Range(0, 150).Select(n => Message(b.Id, "b" + n, 3 * n + 1)).ToList();
         f.Backend.Rows[c.Id] = [.. Enumerable.Range(0, 150).Select(n => Message(c.Id, "c" + n, 3 * n + 2)), Message(c.Id, "c-late", 460)];
-        var labels = new LabelStore(new PrivateState(new Store(), new Tokens()));
+        var labels = new LabelStore(new PrivateState(new MemoryState(), new FakeTokens("synthetic-profile")));
         await labels.EnsureLoadedAsync();
         var work = labels.Create("Work", "blue", applyTo: c.Id);
         var id = await f.Merges.MergeAsync("Alex", [a, b]);
@@ -908,9 +908,9 @@ internal static partial class MergedConversationChecks
         await Throws(() => f.Merges.AddMembersAsync(id, [.. chats[3..10]]));
         await Throws(() => f.Merges.AddMembersAsync("merged:missing", [chats[3]]));
         await Throws(() => f.Merges.AddMembersAsync(id, []));
-        f.Tokens.Profile = "different-profile";
+        f.Tokens.Value = "different-profile";
         await Throws(() => f.Merges.AddMembersAsync(id, [chats[3]]));
-        f.Tokens.Profile = "synthetic-profile";
+        f.Tokens.Value = "synthetic-profile";
         await f.Merges.EnsureLoadedAsync();
         Check(f.Merges.Find(id)?.Members.Length == 2 && f.Merges.Find(other)?.Members.Length == 2);
         await f.Merges.AddMembersAsync(id, [.. chats[3..9]]);
@@ -1413,23 +1413,13 @@ internal static partial class MergedConversationChecks
 
     private sealed class Fixture
     {
-        public Tokens Tokens = new(); public Store Store = new(); public Backend Backend = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new();
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
         public RouteClock Clock = new();
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
     }
-    private sealed class Tokens : IAccessTokenStore
-    { public string? Profile = "synthetic-profile"; public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(Profile); }
     private sealed class Clock : TimeProvider { public override DateTimeOffset GetUtcNow() => At.AddHours(1); }
     private sealed class RouteClock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
-    private sealed class Store : IPrivateStateStore
-    {
-        public Dictionary<string, byte[]> Values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(Values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { Values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>(Values.Keys.Where(k => k.StartsWith(prefix)).ToArray());
-    }
     private sealed class Backend : IChatReader, IMessageSender, IMessageActions, IChatSettingsBackend
     {
         public readonly List<(string Chat, string? Reply, string Text)> Sent = [];

@@ -9,10 +9,10 @@ internal static class AvatarChecks
         // Inside the harness's own root: the cache's batched read marks land a couple of seconds after the last read
         // and would recreate a file deleted from the shared temp folder, leaving it behind.
         var cachePath = Path.Combine(HarnessIsolation.DataRoot, "native-messages-avatar-" + Guid.NewGuid().ToString("N") + ".db");
-        var disk = new MessageLink.Storage.MediaDiskCache(cachePath, new Protector(), 2 * 1024 * 1024);
+        var disk = new MessageLink.Storage.MediaDiskCache(cachePath, new CopyingProtector(), 2 * 1024 * 1024);
         var chats = new Reader();
         var media = new Media();
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-account");
         using var reader = new MessageLink.App.Services.ProviderAvatarReader(chats, media, tokens, disk);
         Check((await reader.ReadAsync("chat", "empty", default))!.SequenceEqual(new byte[] { 1, 2, 3 }));
         Check(media.Requests.SequenceEqual(new[] { "empty", "working" }));
@@ -254,16 +254,6 @@ internal static class AvatarChecks
                 attachment.SourceUrl?.StartsWith("gvoice-media:", StringComparison.Ordinal) == true ||
                 attachment.SourceUrl?.StartsWith("instagram-media:", StringComparison.Ordinal) == true ? Result : []);
         }
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public string Value = "synthetic-account";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Value);
-    }
-    private sealed class Protector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
     }
 }
 

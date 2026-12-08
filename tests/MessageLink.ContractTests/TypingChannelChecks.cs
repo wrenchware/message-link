@@ -486,7 +486,7 @@ internal static class TypingChannelChecks
         public Clock Clock { get; } = new(new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero));
         public List<string> Sent { get; } = [];
         protected string Root { get; } = Path.Combine(HarnessIsolation.DataRoot, "typing-" + Guid.NewGuid().ToString("N"));
-        protected TestKit.XorProtector Protector { get; } = new();
+        protected XorProtector Protector { get; } = new();
         private readonly List<HelperConnection> helpers = [];
         private readonly Dictionary<HelperConnection, FakeHelperProcess> processes = [];
 

@@ -52,13 +52,6 @@ internal static class ProtocolLocalChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolLocalChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar)));
 
     private sealed class Folder : IDisposable
@@ -91,7 +84,7 @@ internal static class ProtocolLocalChecks
         {
             Version = version;
             PipeName = PipeEndpoint.PipeName("local-" + Guid.NewGuid().ToString("N"), ".harness");
-            Token = new ClientToken(folder.Path, new ClientProtector());
+            Token = new ClientToken(folder.Path, new CopyingProtector());
             server = new HarnessServer(new HarnessServerOptions { Provider = Fake, Ports = All(Fake), State = _ => FakeState, StateInterval = TimeSpan.FromHours(1), Log = Write });
             Served = new ProtocolCallStats("protocol served", Write);
             Connector = PipeEndpoint.Connector(PipeName, Token, null, TimeSpan.FromMilliseconds(100));
@@ -389,7 +382,7 @@ internal static class ProtocolLocalChecks
         await server.ListenAsync();
         using var linked = new Linked(server);
         var reading = new PrivateReading();
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), reading, link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new CopyingProtector(), reading, link: linked.Link);
         Check(ReferenceEquals(seams.Client, linked.Link.Client) && ReferenceEquals(seams.Link, linked.Link) && ReferenceEquals(seams.State, linked.Link.State));
         linked.Link.Begin();
         await Within(linked.Link.Ready);
@@ -689,7 +682,7 @@ internal static class ProtocolLocalChecks
         await using var server = new Server(version: "9.9.9");
         await server.ListenAsync();
         using var linked = new Linked(server, _ => throw new InvalidOperationException("a server of another version was replaced by starting one"), version: "0.0.0-test");
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new CopyingProtector(), new PrivateReading(), link: linked.Link);
         linked.Link.Begin();
         await Within(linked.Link.Ready);
         Check(linked.Link.Client.Refused && !linked.Link.Client.IsConnected && !linked.Link.State.HasState, "a server of another version was accepted");
@@ -751,7 +744,7 @@ internal static class ProtocolLocalChecks
         // The state is the server's to say; the cache has none until it does, and answers every question the
         // conservative way.
         using var linked = new Linked(server);
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new CopyingProtector(), new PrivateReading(), link: linked.Link);
         Check(!linked.Link.Ready.IsCompleted && !linked.Link.State.HasState && !seams.State.AnyConnected && !seams.Ports.MessengerAccount.State.Saved);
         // A connection lost before any state is not a state.
         linked.Link.State.MarkLost();
@@ -797,26 +790,6 @@ internal static class ProtocolLocalChecks
 
     // ---- Sends an earlier run left unknown ----
 
-    // The interface thread as the checks have it: what is asked runs at once. Also what the window's container
-    // registers for its client composition here.
-    internal sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-
-    private sealed class Profile(string value) : IAccessTokenStore
-    {
-        public string Value { get; set; } = value;
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Value);
-    }
-
-    private sealed class MemoryState : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal)).Order(StringComparer.Ordinal).ToArray()); }
-    }
-
     // The provider knows every message it is asked about.
     private sealed class KnowsEverything : IMessageSender
     {
@@ -845,7 +818,7 @@ internal static class ProtocolLocalChecks
         // The earlier run: three sends left unknown, kept on disk with their operation ids and nothing that names a
         // message.
         var store = new MemoryState();
-        var profile = new Profile("synthetic-profile");
+        var profile = new FakeTokens("synthetic-profile");
         var state = new PrivateState(store, profile);
         var thenSender = new KnowsEverything();
         using (var outbox = new Outbox(thenSender))
@@ -860,10 +833,10 @@ internal static class ProtocolLocalChecks
         // composition gives it, and the carried list and its reconcile made over that connection as the composed client
         // makes them (SendLater): a wrong wiring there fails this check.
         using var linked = new Linked(server);
-        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new ClientProtector(), new PrivateReading(), link: linked.Link);
+        using var seams = ProtocolSeams.Over(linked.Link.Client, linked.Link.State, new CopyingProtector(), new PrivateReading(), link: linked.Link);
         var sender = new KnowsEverything();
-        using var nowOutbox = new Outbox(sender, outcomes: linked.Link.Client, dispatcher: new Dispatcher());
-        using var sendLater = new SendLater(nowOutbox, sender, state: state, dispatcher: new Dispatcher(), connection: linked.Link.Client);
+        using var nowOutbox = new Outbox(sender, outcomes: linked.Link.Client, dispatcher: new AtOnceDispatcher());
+        using var sendLater = new SendLater(nowOutbox, sender, state: state, dispatcher: new AtOnceDispatcher(), connection: linked.Link.Client);
         var now = sendLater.Interrupted;
         linked.Link.Begin();
         await Within(linked.Link.Ready);
@@ -888,7 +861,7 @@ internal static class ProtocolLocalChecks
 
         // The wiring itself: each id once, whatever the list says, and nothing once it is disposed.
         var asked = new List<string>();
-        using var carriedAgain = new InterruptedSends(nowOutbox, sender, state, linked.Link.Client, new Dispatcher());
+        using var carriedAgain = new InterruptedSends(nowOutbox, sender, state, linked.Link.Client, new AtOnceDispatcher());
         using (var wiring = new ReconcileWiring(carriedAgain, ids => { lock (asked) asked.AddRange(ids); }))
         {
             Check(asked.Count == 0);
@@ -915,9 +888,9 @@ internal static class ProtocolLocalChecks
         // What the app registers for itself and the local composition leans on: the protector, the choice about private
         // reading, the interface thread and the media cache ProviderAvatarReader keeps pictures in. The conversation
         // reader is the client composition's own.
-        collection.AddSingleton<IStateProtector, ClientProtector>();
+        collection.AddSingleton<IStateProtector, CopyingProtector>();
         collection.AddSingleton<PrivateReading>();
-        collection.AddSingleton<IUiDispatcher, Dispatcher>();
+        collection.AddSingleton<IUiDispatcher, AtOnceDispatcher>();
         collection.AddSingleton(sp => new MessageLink.Storage.MediaDiskCache(Path.Combine(root.Path, "media.db"), sp.GetRequiredService<IStateProtector>()));
         ClientPortRegistrations.AddLocal(collection, sp =>
         {

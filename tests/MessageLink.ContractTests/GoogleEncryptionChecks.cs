@@ -56,7 +56,7 @@ internal static class GoogleEncryptionChecks
         try
         {
             var path = Path.Combine(directory, "google-archive.db");
-            var protector = new Protector();
+            var protector = new AesProtector();
             var archive = new GoogleArchive(new MessageArchive(path, protector));
             // Mid-load, a newer line the other way may still be on disk, so nothing is said until everything is read.
             var paused = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -147,19 +147,4 @@ internal static class GoogleEncryptionChecks
     }
 
     private static void Check(bool value) { if (!value) throw new Exception("Google encryption assertion failed"); }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
-    }
 }

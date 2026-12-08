@@ -93,13 +93,6 @@ internal static partial class RepositoryHygieneChecks
     [GeneratedRegex(@"\+1[2-9]\d{2}[2-9]\d{6}|\(?\b[2-9]\d{2}\)?[ .-]?[2-9]\d{2}[ .-]\d{4}\b|\b1?[2-9]\d{2}[2-9]\d{6}\b")]
     private static partial Regex Phone();
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Assertion failed at RepositoryHygieneChecks.cs:{line}{(what is null ? "" : " " + what)}");

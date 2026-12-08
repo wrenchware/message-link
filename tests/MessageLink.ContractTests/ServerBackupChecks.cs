@@ -91,7 +91,7 @@ internal static partial class ServerBackupChecks
     {
         var file = Path.Combine(root, "restored-pages", SharedStateStore.FileName);
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
-        var protector = new ProtocolTransportChecks.ClientProtector();
+        var protector = new CopyingProtector();
         const int count = 700;
         var rows = new List<SharedStateStore.SealedRow>();
         for (var i = 0; i < count; i++)
@@ -118,7 +118,7 @@ internal static partial class ServerBackupChecks
     private static async Task RemovalsAtOnceAsync(string root)
     {
         var path = Path.Combine(root, "removals-at-once", RestoredMark.FileName);
-        var protector = new ProtocolTransportChecks.ClientProtector();
+        var protector = new CopyingProtector();
         var now = DateTimeOffset.UtcNow;
         await RestoredMark.WriteAsync(path, protector, now, now.AddDays(-1));
         var mark = (await RestoredMark.LoadAsync(path, protector))!;
@@ -971,15 +971,15 @@ internal static partial class ServerBackupChecks
         // Switched to a server elsewhere: a plan left behind changes nothing.
         MoveMarker.Write(data, new MoveMark(MoveState.Moved, Id: "pc", Server: Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32))));
         await ServerRestore.StageResetAsync(paths);
-        Check(PcServerRestore.Apply(data, new ProtocolTransportChecks.ClientProtector(), _ => { }) is RestoreStart.Open && PcServerRestore.Pending(data) && File.Exists(Path.Combine(data, "media.db")),
+        Check(PcServerRestore.Apply(data, new CopyingProtector(), _ => { }) is RestoreStart.Open && PcServerRestore.Pending(data) && File.Exists(Path.Combine(data, "media.db")),
             "a reset was applied to a PC that uses a server elsewhere");
         ServerRestore.CancelPending(paths);
         MoveMarker.Write(data, new MoveMark(MoveState.Moved, Id: "pc", Server: MoveMarker.LocalServer));
-        Check(PcServerRestore.Apply(data, new ProtocolTransportChecks.ClientProtector(), _ => { }) is RestoreStart.Open && !PcServerRestore.Pending(data), "a PC root with nothing waiting was changed");
+        Check(PcServerRestore.Apply(data, new CopyingProtector(), _ => { }) is RestoreStart.Open && !PcServerRestore.Pending(data), "a PC root with nothing waiting was changed");
         Check(File.Exists(Path.Combine(data, "media.db")), "nothing waited, and something went");
         await ServerRestore.StageResetAsync(paths);
         var log = new StateImportChecks.Lines();
-        Check(PcServerRestore.Pending(data) && PcServerRestore.Apply(data, new ProtocolTransportChecks.ClientProtector(), log.Add) is RestoreStart.Open && !PcServerRestore.Pending(data), "the PC's reset did not apply");
+        Check(PcServerRestore.Pending(data) && PcServerRestore.Apply(data, new CopyingProtector(), log.Add) is RestoreStart.Open && !PcServerRestore.Pending(data), "the PC's reset did not apply");
         string Names(params string[] parts) => string.Join(",", Directory.EnumerateFileSystemEntries(Path.Combine([data, .. parts])).Select(Path.GetFileName).Order(StringComparer.Ordinal));
         Check(Names() == "My backups,Restore,Server,Tailnet,app.log,server.log", "the PC's reset kept: " + Names());
         Check(Names("Server") == $"Keys,{MoveMarker.FileName}" && Names("Server", "Keys") == "devices.generation,page-password.protected", "the PC's reset kept in Server: " + Names("Server") + " / " + Names("Server", "Keys"));
@@ -1210,8 +1210,8 @@ internal static partial class ServerBackupChecks
         MessageLink.App.Services.Move.ServerBackupSession Session(Scratch pc, int protocol)
         {
             var settings = new RemoteSettings(server.Socket, server.Pin, server.Code());
-            var token = new ClientToken(Path.Combine(pc.Root, "Server"), new TestKit.XorProtector(), RemoteServer.TokenFile);
-            var binding = new ServerBinding(Path.Combine(pc.Root, "Server", RemoteServer.ServerFile), new TestKit.XorProtector());
+            var token = new ClientToken(Path.Combine(pc.Root, "Server"), new XorProtector(), RemoteServer.TokenFile);
+            var binding = new ServerBinding(Path.Combine(pc.Root, "Server", RemoteServer.ServerFile), new XorProtector());
             return new(RemoteServer.Connector(settings, token, binding, "0.0.0-test", "Test PC", lines.Add), "0.0.0-test", lines.Add, protocol, protocol);
         }
         // Any paired PC reads how the backup stands; a run and the password are the page's, refused to every device on
@@ -1238,7 +1238,7 @@ internal static partial class ServerBackupChecks
         Check(await server.Host.Devices.RevokeAsync(lostId));
         // Revoked after the restore: removed, and said as removed. A token the list never had is what a restore leaves.
         Check((await Within(lost.LoadAsync())).Page == MessageLink.App.Services.Move.ServerBackupPage.NotPaired);
-        File.WriteAllBytes(Path.Combine(lostPc.Root, "Server", RemoteServer.TokenFile), await new TestKit.XorProtector().ProtectAsync(RandomNumberGenerator.GetBytes(ClientToken.Length)));
+        File.WriteAllBytes(Path.Combine(lostPc.Root, "Server", RemoteServer.TokenFile), await new XorProtector().ProtectAsync(RandomNumberGenerator.GetBytes(ClientToken.Length)));
         var restoredView = await Within(lost.LoadAsync());
         Check(restoredView.Page == MessageLink.App.Services.Move.ServerBackupPage.Restored
             && MessageLink.App.Services.Move.ServerBackupWords.Row(restoredView, DateTimeOffset.UtcNow) == "This server was restored from an earlier backup. Connect to it again.");
@@ -1257,7 +1257,7 @@ internal static partial class ServerBackupChecks
     private static async Task ChangeAddressAsync(string root)
     {
         var folder = Path.Combine(root, "address", "Server");
-        var protector = new TestKit.XorProtector();
+        var protector = new XorProtector();
         var store = new SavedServerStore(folder, protector);
         var token = new ClientToken(folder, protector, RemoteServer.TokenFile);
         var binding = new ServerBinding(Path.Combine(folder, RemoteServer.ServerFile), protector);
@@ -1307,8 +1307,8 @@ internal static partial class ServerBackupChecks
     private static ProtocolClient ClientAt(Scratch pc, NetworkRig.Server server, StateImportChecks.Lines log, int protocol)
     {
         var settings = new RemoteSettings(server.Socket, server.Pin, server.Code());
-        var token = new ClientToken(Path.Combine(pc.Root, "Server"), new TestKit.XorProtector(), RemoteServer.TokenFile);
-        var binding = new ServerBinding(Path.Combine(pc.Root, "Server", RemoteServer.ServerFile), new TestKit.XorProtector());
+        var token = new ClientToken(Path.Combine(pc.Root, "Server"), new XorProtector(), RemoteServer.TokenFile);
+        var binding = new ServerBinding(Path.Combine(pc.Root, "Server", RemoteServer.ServerFile), new XorProtector());
         return new ProtocolClient(RemoteServer.Connector(settings, token, binding, "0.0.0-test", "Test PC", log.Add), "0.0.0-test", log: log.Add, protocol: protocol, minProtocol: protocol);
     }
 

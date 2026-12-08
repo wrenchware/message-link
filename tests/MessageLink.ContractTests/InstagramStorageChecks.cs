@@ -17,7 +17,7 @@ internal static class InstagramStorageChecks
         var count = 0;
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var store = new InstagramSessionStore(directory, protector);
 
             // A session survives a restart, and the store is the one that decides which account it belongs to.
@@ -120,19 +120,4 @@ internal static class InstagramStorageChecks
     }
 
     private static void Check(bool value) { if (!value) throw new Exception("Instagram storage assertion failed"); }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
-    }
 }

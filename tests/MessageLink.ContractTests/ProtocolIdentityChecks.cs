@@ -37,14 +37,8 @@ internal static class ProtocolIdentityChecks
     // The Google profile as GoogleSessionProfile hands it out: a hash of the paired device, never the device.
     private static string Paired => GoogleLocalProfile.DeviceProfile(DeviceMarker);
 
-    private sealed class Tokens(string? value) : IAccessTokenStore
-    {
-        public volatile string? Value = value;
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => new(Value);
-    }
-
     // The scopes as the window would compute them for itself, written out as the reference the server's must match.
-    private static async Task<Dictionary<string, string>> Before(bool paired, Tokens tokens, string? messenger, string[] voice, string[] instagram)
+    private static async Task<Dictionary<string, string>> Before(bool paired, FakeTokens tokens, string? messenger, string[] voice, string[] instagram)
     {
         var scopes = new Dictionary<string, string>(StringComparer.Ordinal);
         if (paired && await NotificationIdentity.ProfileAsync(tokens) is { } google) scopes[GoogleModels.Account] = "google:" + google;
@@ -54,7 +48,7 @@ internal static class ProtocolIdentityChecks
         return scopes;
     }
 
-    private static ServerIdentityPort Port(Tokens tokens, bool paired, string? messenger, string[] voice, string[] instagram) =>
+    private static ServerIdentityPort Port(FakeTokens tokens, bool paired, string? messenger, string[] voice, string[] instagram) =>
         new(tokens, () => paired, () => messenger, () => voice, _ => Task.FromResult<IReadOnlyList<string>>(instagram));
 
     private static string Json(ServerIdentity identity) => JsonSerializer.Serialize(identity, ProtocolJson.Options);
@@ -65,7 +59,7 @@ internal static class ProtocolIdentityChecks
 
     private static async Task PortAsync()
     {
-        var tokens = new Tokens(Paired);
+        var tokens = new FakeTokens(Paired);
         var now = await Port(tokens, true, MessengerScope, [OtherVoiceKey, VoiceKey], [InstagramAccount]).ReadAsync();
         var expected = await Before(true, tokens, MessengerScope, [OtherVoiceKey, VoiceKey], [InstagramAccount]);
         Check(now.GooglePaired && now.LocalKey == Paired);
@@ -77,12 +71,12 @@ internal static class ProtocolIdentityChecks
 
         // Not paired: the key may still exist (the fixed unpaired name while another service is signed in), and Google
         // has no scope.
-        var unpaired = await Port(new Tokens(GoogleLocalProfile.Unpaired), false, null, [VoiceKey], []).ReadAsync();
+        var unpaired = await Port(new FakeTokens(GoogleLocalProfile.Unpaired), false, null, [VoiceKey], []).ReadAsync();
         Check(!unpaired.GooglePaired && unpaired.LocalKey == GoogleLocalProfile.Unpaired && unpaired.SavedScopes.Select(scope => scope.AccountId).SequenceEqual([GoogleVoiceIds.Account(VoiceKey)]));
-        var nobody = await Port(new Tokens(null), false, null, [], []).ReadAsync();
+        var nobody = await Port(new FakeTokens(null), false, null, [], []).ReadAsync();
         Check(!nobody.GooglePaired && nobody.LocalKey is null && nobody.SavedScopes.Count == 0 && Json(nobody) == Json(ServerIdentity.Unknown));
         // A pairing whose key is blank names no Google account.
-        var blank = await Port(new Tokens(" "), true, null, [], []).ReadAsync();
+        var blank = await Port(new FakeTokens(" "), true, null, [], []).ReadAsync();
         Check(blank.GooglePaired && blank.LocalKey is null && blank.SavedScopes.Count == 0);
 
         // The window's profile is a function of the key alone, so a client holding only the key reads the same profile.
@@ -102,7 +96,7 @@ internal static class ProtocolIdentityChecks
 
     private static async Task WireAsync()
     {
-        var tokens = new Tokens(Paired);
+        var tokens = new FakeTokens(Paired);
         var port = Port(tokens, true, MessengerScope, [VoiceKey], [InstagramAccount]);
         var direct = await port.ReadAsync();
         using var rig = new ProtocolStateChecks.Rig(identity: port);
@@ -264,7 +258,7 @@ internal static class ProtocolIdentityChecks
 
     private static async Task BuilderAsync()
     {
-        var tokens = new Tokens(Paired);
+        var tokens = new FakeTokens(Paired);
         var port = Port(tokens, true, MessengerScope, [VoiceKey], [InstagramAccount]);
         using (var rig = new ProtocolStateChecks.Rig(identity: port))
         {
@@ -464,8 +458,8 @@ internal static class ProtocolIdentityChecks
         Check(services.IndexOf("AddSingleton<IAccessTokenStore>(", StringComparison.Ordinal) is var plain and > 0 && services.IndexOf("AddKeyedSingleton<IAccessTokenStore>(ServerTokensKey", StringComparison.Ordinal) > plain,
             "the unkeyed token store is registered first, so Replace takes it");
         // Replace swaps the unkeyed store and leaves the keyed one the backends read.
-        var hostStore = new Tokens(Paired);
-        var clientStore = new Tokens("client");
+        var hostStore = new FakeTokens(Paired);
+        var clientStore = new FakeTokens("client");
         var collection = new ServiceCollection();
         collection.AddSingleton<IAccessTokenStore>(_ => hostStore);
         collection.AddKeyedSingleton<IAccessTokenStore>(BackendServices.ServerTokensKey, (_, _) => hostStore);
@@ -475,13 +469,6 @@ internal static class ProtocolIdentityChecks
             && ReferenceEquals(collection.Single(descriptor => descriptor.ServiceType == typeof(IAccessTokenStore) && descriptor.IsKeyedService).KeyedImplementationFactory!(null!, null), hostStore), "Replace took the keyed store");
         Check(typeof(ServerIdentity).GetProperties().Select(property => property.Name).All(name => !Regex.IsMatch(name, "cookie|token|secret|password|credential|session|profile|path|body|text|chatid|messageid", RegexOptions.IgnoreCase)));
         Console.WriteLine("PASS The window reads Google paired and the saved-message scopes from the identity, no window file asks the session file, and under the switch only the window's token store follows the state while the backends keep the host's");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

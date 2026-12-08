@@ -158,8 +158,8 @@ internal static class MultipleAccountChecks
         var heardAccount = pool.Added.First(account => account.Messenger is not null);
         var instagramAccount = pool.Added.First(account => account.Instagram is not null);
         var heard = new System.Collections.Concurrent.ConcurrentQueue<RealtimeEvent>();
-        var shut = new GatedRealtimeFeed(new QuietFeed());
-        var going = new GatedRealtimeFeed(new QuietFeed());
+        var shut = new GatedRealtimeFeed(new IdleFeed());
+        var going = new GatedRealtimeFeed(new IdleFeed());
         going.OpenPassive();
         var asked = new System.Collections.Concurrent.ConcurrentBag<string>();
         IRealtimeFeed? Hold(ProviderAccounts.Account account, IRealtimeFeed own)
@@ -169,7 +169,7 @@ internal static class MultipleAccountChecks
         }
         using (var feedStop = new CancellationTokenSource())
         {
-            var running = pool.Over(new QuietFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
+            var running = pool.Over(new IdleFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, feedStop.Token);
             try
             {
                 heardAccount.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:synthetic"));
@@ -204,7 +204,7 @@ internal static class MultipleAccountChecks
         }
         using (var feedStop = new CancellationTokenSource())
         {
-            var running = pool.Over(new QuietFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync(Receive, feedStop.Token);
+            var running = pool.Over(new IdleFeed(), Hold, TimeSpan.FromMilliseconds(50)).RunAsync(Receive, feedStop.Token);
             failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:fails"));
             failing.Messenger!.Announce(new(RealtimeKind.ChatChanged, "messenger:after"));
             try
@@ -224,7 +224,7 @@ internal static class MultipleAccountChecks
         // Instagram, so it waits until the start's restore has no step left for it: its own step has ended, or the
         // restore is held, skipped or over (the server's EndRestores). Messenger's goes with the others once the feeds
         // are let go. Stand-in feeds say when they are run; nothing polls here.
-        var passive = new GatedRealtimeFeed(new QuietFeed()) { RunsRecheck = TimeSpan.FromMilliseconds(20) };
+        var passive = new GatedRealtimeFeed(new IdleFeed()) { RunsRecheck = TimeSpan.FromMilliseconds(20) };
         passive.OpenPassive();
         var restoreLog = new System.Collections.Concurrent.ConcurrentQueue<string>();
         var restores = new AccountRestores(pool, new MessageLink.Protocol.RestoreOnce([MessageLink.Protocol.RestoreOnce.Messenger, MessageLink.Protocol.RestoreOnce.Instagram,
@@ -394,13 +394,6 @@ internal static class MultipleAccountChecks
             && shutdown.IndexOf("HelperConnection.WithinAsync(", StringComparison.Ordinal) < shutdown.IndexOf("HelperConnection.StopAllAsync(", StringComparison.Ordinal),
             "added accounts are not stopped in the providers' bounded step, before the sweep");
         Console.WriteLine("PASS Shutdown stops every Google Messages, Messenger and Instagram account, the first and each added one, in the providers' bounded step, before the sweep");
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static async Task BackupAsync(string root, IStateProtector protector, ProviderAccounts pool)
@@ -795,10 +788,6 @@ internal static class MultipleAccountChecks
     }
     // The first Google Messages account's connect port, never reached here: nothing is paired.
     private static IChatBackend NoConnect() => throw new InvalidOperationException("the first Google account's connect was reached");
-    private sealed class QuietFeed : IRealtimeFeed
-    {
-        public Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken) => Task.Delay(Timeout.Infinite, cancellationToken);
-    }
     private sealed class RefusingDiscovery : IChatBackend
     {
         public int Calls;

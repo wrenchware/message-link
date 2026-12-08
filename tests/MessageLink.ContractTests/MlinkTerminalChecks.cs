@@ -985,11 +985,11 @@ internal static class MlinkTerminalChecks
 
     private sealed class Env : IAsyncDisposable
     {
-        public readonly Store Store = new();
+        public readonly MemoryState Store = new();
         public readonly PrivateState State;
         public readonly MergedConversations Merges;
         public readonly PeekFake Peek = new();
-        public readonly Tokens Tokens = new();
+        public readonly FakeTokens Tokens = new("terminal-profile");
         public readonly InstantClock StreamClock = new(T0);
         public readonly ManualClock Clock = new(T0.AddHours(1));
         public readonly FakeSender Sender = new();
@@ -1146,21 +1146,6 @@ internal static class MlinkTerminalChecks
     {
         public Task<Page<SearchHit>> SearchAsync(SearchRequest request, string? cursor = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<SearchHit>([], false, null, null));
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("terminal-profile");
-    }
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.GetValueOrDefault(key)); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))]); }
     }
 
     // Every timer fires at once, so the stream's waits cost nothing.

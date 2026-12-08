@@ -305,16 +305,9 @@ internal static class StartupPauseChecks
         // folder has nothing Windows could start with it.
         Check(AppPaths.IsIsolated && !StartupRegistration.CanRegister);
         Check(StartupRegistration.Read() == StartupState.Off && StartupRegistration.Approval() == "unknown" && StartupRegistration.Set(true, out var error) == "unchanged" && error is null);
-        var source = File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", "Services", "StartupRegistration.cs"));
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Services", "StartupRegistration.cs"));
         Check(source.Contains("public static bool CanRegister => PackagedStartup.Applies;", StringComparison.Ordinal) && !source.Contains("Registry", StringComparison.Ordinal));
         Console.WriteLine("PASS Start with Windows is the Store package's startup task only, and a copy with its own data folder never registers");
-    }
-
-    private static string Root()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new InvalidOperationException("Repository root not found.");
     }
 
     // Message-only windows stand in for the main one: they never reach the desktop or the taskbar. Ctrl+Alt+Shift+F24
@@ -387,7 +380,7 @@ internal static class StartupPauseChecks
     // The notification fakes from NotificationChecks, as much of them as these checks use.
     private sealed class Fixture
     {
-        public Store Store { get; } = new(); public Credentials Tokens { get; } = new(); public Backend Backend { get; } = new(); public Presenter Presenter { get; } = new();
+        public Store Store { get; } = new(); public FakeTokens Tokens { get; } = new("credential"); public Backend Backend { get; } = new(); public Presenter Presenter { get; } = new();
     }
     private sealed class Store : INotificationStore
     {
@@ -402,10 +395,6 @@ internal static class StartupPauseChecks
         public Task ShowMessageAsync(NotificationContent content) { Shown++; Last = content; return Task.CompletedTask; }
         public Task ShowResultAsync(NotificationRecord record, string status) => Task.CompletedTask;
         public Task RemoveAsync(string id) => Task.CompletedTask;
-    }
-    private sealed class Credentials : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("credential");
     }
     private sealed class Backend : IMessageSender, IReadStateWriter, IChatReader
     {

@@ -67,7 +67,7 @@ internal static class SpaceResetChecks
         Check(LinuxServerOptions.Problem(["--reset-spce"])!.Contains("--reset-spce", StringComparison.Ordinal) == false, "the sentence echoes the argument");
         Check(LinuxServerOptions.Problem(["--restore", "--typo"]) is not null && LinuxServerOptions.Problem(["--reset-space", "--restore"]) is not null, "a reset ran beside another argument");
         Check(LinuxServerOptions.Problem([]) is null && LinuxServerOptions.Problem(["--restore"]) is null && LinuxServerOptions.Problem(["--restore", "--pair"]) is null && LinuxServerOptions.Problem(["--reset-space"]) is null);
-        var source = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Server.Linux", "Program.cs"));
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Linux", "Program.cs"));
         Check(source.IndexOf("LinuxServerOptions.Problem(args)", StringComparison.Ordinal) is var at and > 0 && at < source.IndexOf("LinuxServerOptions.Parse(args", StringComparison.Ordinal), "the arguments are checked after they are used");
         Console.WriteLine("PASS messages-server rejects an argument it does not know (a typo of --reset-space included) before it reads, writes or connects anything, and --reset-space takes no other");
     }
@@ -290,14 +290,14 @@ internal static class SpaceResetChecks
 
     private static void Wiring()
     {
-        var source = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Server.Linux", "Program.cs"));
+        var source = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Linux", "Program.cs"));
         var reset = source.IndexOf("if (args.Contains(SpaceReset.Argument)) return ResetSpace(root);", StringComparison.Ordinal);
         Check(reset > 0, "Program does not run the reset");
         foreach (var later in new[] { "ServerLease.TryAcquire(root)", "AppLog.UseFile", "LinuxServerKeys.Prepare", "RunMarker.Begin", "new LinuxServerRun" })
             Check(reset < source.IndexOf(later, StringComparison.Ordinal), "the reset comes after " + later);
-        var script = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "docker", "messages-server", "install-unraid.sh"));
+        var script = File.ReadAllText(Path.Combine(RepositoryRoot(), "docker", "messages-server", "install-unraid.sh"));
         Check(script.Contains("--reset-space", StringComparison.Ordinal) && script.Contains("RESET", StringComparison.Ordinal), "the installer does not say how to reset");
-        var readme = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "docker", "messages-server", "README.md"));
+        var readme = File.ReadAllText(Path.Combine(RepositoryRoot(), "docker", "messages-server", "README.md"));
         Check(readme.Contains("docker run --rm -it", StringComparison.Ordinal) && readme.Contains("--reset-space", StringComparison.Ordinal));
         // The reset runs from the image the container itself runs, with no network, and the person is told to keep
         // every other device closed until the move is done.
@@ -305,7 +305,7 @@ internal static class SpaceResetChecks
             Check(text.Contains("--network none", StringComparison.Ordinal) && text.Contains("docker inspect -f '{{.Config.Image}}'", StringComparison.Ordinal)
                 && text.Contains("other device", StringComparison.Ordinal) && !text.Contains("messages-server:local --reset-space", StringComparison.Ordinal), "the reset command or its warning");
         // Nothing here builds an image or touches Docker.
-        var code = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Server.Linux", "SpaceReset.cs"));
+        var code = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Linux", "SpaceReset.cs"));
         Check(!Regex.IsMatch(code, @"AppLog|Process\.Start|Console\.", RegexOptions.None), "the reset logs through the server's log or runs a process");
         Console.WriteLine("PASS The reset is its own run, before the server takes its lease, log, keys or helpers, and the installer and the README say how to run it");
     }

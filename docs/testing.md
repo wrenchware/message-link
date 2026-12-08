@@ -153,6 +153,10 @@ so continuous integration doesn't run it.
   keeps behavior and still fails a check shows the check is wrong: rewrite it through the interface in the same change.
   The harness's fakes (`FakeHelper`, `IHelperLauncher`, the sample providers) are the seams to drive. A window's
   behavior is checked by its view model or a native probe.
+- **One fake per port.** A port's plain fakes (a token store, the protectors, in-memory state, an idle or queued feed,
+  the dispatchers, a listed reader, a refusing sender) are defined once, in the harness's `Fakes/`, and every suite
+  uses those. A fake that records or scripts behavior for one suite stays in that suite. The repository's root is
+  `RepositoryRoot()`.
 - **SLOW at 5 s.** A check that takes over 5 s fails the run with `SLOW`. Set the timer the check waits on short
   (`Quick.cs`, or the timer's property in the check) instead of raising the budget.
 - **Flaky checks.** Timed harness checks can fail under heavy load, which is why a run stays alone. Probes fail with

@@ -22,7 +22,7 @@ internal static class KeptHistoryChecks
     // until each is opened, so their saved copies go in, newest conversations first, behind what the session loads.
     private static async Task SearchFindsSavedCopiesAsync()
     {
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-profile");
         var catalog = new LocalSearchCatalog();
         var generation = catalog.SetProfile(await ProfileEpochs.ReadAsync(tokens));
         var insta = Chat("instagram:seed-a", "Instagram") with { LastActivity = At.AddMinutes(10) };
@@ -276,8 +276,6 @@ internal static class KeptHistoryChecks
     {
         public readonly Backend Backend = new();
     }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
     private sealed class Backend : IChatReader, IMessageSender, IMessagePeek
     {
         public readonly List<ChatSummary> Chats = [];

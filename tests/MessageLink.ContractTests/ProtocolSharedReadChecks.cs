@@ -109,23 +109,6 @@ internal static class ProtocolSharedReadChecks
 
     // ---- A client that can be cut off, with the window's side of private reading ----
 
-    private sealed class Ui : IUiDispatcher
-    {
-        private readonly SemaphoreSlim turn = new(1, 1);
-        public async Task InvokeAsync(Func<Task> action)
-        {
-            await turn.WaitAsync();
-            try { await action(); }
-            finally { turn.Release(); }
-        }
-        public async Task<T> ReadAsync<T>(Func<T> read)
-        {
-            T value = default!;
-            await InvokeAsync(() => { value = read(); return Task.CompletedTask; });
-            return value;
-        }
-    }
-
     // What the gate sends to: counts the read markers and typing starts that reached the service.
     private sealed class Service : IReadStateWriter, ITypingService
     {
@@ -150,7 +133,7 @@ internal static class ProtocolSharedReadChecks
     {
         public TestClient Device { get; }
         public Lines Lines => Device.Lines;
-        public Ui Ui { get; } = new();
+        public OneAtATimeDispatcher Ui { get; } = new();
         public PrivateReading Reading { get; }
         public SharedPrivateReading Shared { get; }
         public ReadHereMarks Marks { get; }
@@ -173,7 +156,7 @@ internal static class ProtocolSharedReadChecks
             // As App.xaml.cs makes it for a client of a server: every service private, whatever this PC saved.
             Reading = new PrivateReading(PrivateReading.All, line => Device?.Lines.Add(line), services => { LocalChoice = [.. services]; Interlocked.Increment(ref LocalSaves); });
             // Its list draws the read-here marks, which it writes at most once in 10 ms.
-            Device = new TestClient(host, folder, chats: new Chats(chats ?? []), reading: Reading, drawsReadHere: true, readHereDelay: TimeSpan.FromMilliseconds(10),
+            Device = new TestClient(host, folder, chats: new ListedChats(chats ?? []), reading: Reading, drawsReadHere: true, readHereDelay: TimeSpan.FromMilliseconds(10),
                 adapter: adapter, protector: protector);
             Shared = new SharedPrivateReading(Device.Replica, Reading, Device.Tokens, () => LocalChoice, services => { LocalChoice = [.. services]; Interlocked.Increment(ref LocalSaves); }, Device.Lines.Add);
             Device.Replica.Told += (_, what) => { lock (Told) Told.Add(what); };
@@ -862,7 +845,7 @@ internal static class ProtocolSharedReadChecks
         // let go, and both are awaited.
         var rows = new Rows();
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(1)));
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, delay);
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, delay);
         await marks.EnsureLoadedAsync();
         await rows.Follower!.AbandonAsync();
         rows.HoldRead = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -881,7 +864,7 @@ internal static class ProtocolSharedReadChecks
         // changes held when it was given up are too.
         rows = new Rows();
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(1)));
-        marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromMilliseconds(300));
+        marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.FromMilliseconds(300));
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:b", At(4));
         Check(marks.Unconfirmed == 1);
@@ -897,7 +880,7 @@ internal static class ProtocolSharedReadChecks
         // (9) Marks made before the server kept the row merge in by the later moment, whatever the server's row says,
         // with nothing replaced.
         rows = new Rows { SharesNow = false };
-        marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, delay);
+        marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, delay);
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:x", At(10));
         marks.Mark("messenger:w", At(2));
@@ -919,7 +902,7 @@ internal static class ProtocolSharedReadChecks
         var unreadable = "\"a newer build's row\""u8.ToArray();
         var rows = new Rows();
         rows.Values[ReadHereKey] = unreadable;
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromMilliseconds(10));
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.FromMilliseconds(10));
         marks.Mark("messenger:a", At(5));
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:b", At(6));
@@ -955,7 +938,7 @@ internal static class ProtocolSharedReadChecks
     {
         var rows = new Rows();
         rows.Values[ReadHereKey] = "\"a newer build's row\""u8.ToArray();
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromMilliseconds(10));
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.FromMilliseconds(10));
         await marks.EnsureLoadedAsync();
         marks.Mark("messenger:a", At(5));
         var caught = await Within(rows.Follower!.CatchUpAsync(Marked(("messenger:h", At(2))), CancellationToken.None));
@@ -976,7 +959,7 @@ internal static class ProtocolSharedReadChecks
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var rows = new Rows();
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromSeconds(30));
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.FromSeconds(30));
         await marks.EnsureLoadedAsync();
         await Within(marks.WriteNowAsync());
         Check(rows.Written.Count == 0, "nothing waited, and something was written");
@@ -997,7 +980,7 @@ internal static class ProtocolSharedReadChecks
         // nothing to wait for.
         rows = new Rows { SharesNow = false };
         rows.Values[ReadHereKey] = Marked(("messenger:t", At(4)));
-        marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.FromSeconds(30));
+        marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.FromSeconds(30));
         await marks.EnsureLoadedAsync();
         await Within(marks.WriteNowAsync());
         Check(rows.Written.Count == 0 && marks.Through("messenger:t") == At(4), "the seed of the row read was written");
@@ -1011,7 +994,7 @@ internal static class ProtocolSharedReadChecks
     {
         var delay = TimeSpan.FromMilliseconds(150);
         var rows = new Rows();
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, delay);
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, delay);
         await marks.EnsureLoadedAsync();
         // Writes taken while marks come are at most one a delay from the first mark to the last, and one more after it:
         // the bound is from when the marks were made, not from when the writes were done with.
@@ -1507,7 +1490,7 @@ internal static class ProtocolSharedReadChecks
         var rows = new Rows { WaitingNow = true, HoldRead = new(TaskCreationOptions.RunContinuationsAsynchronously) };
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(10)), ("messenger:y", At(4)));
         rows.Values[copy] = Marked(("messenger:x", At(10)));
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.Zero);
         var loading = marks.EnsureLoadedAsync();
         await Within(rows.Reading.Task);
         rows.Follower!.Confirmed(1, last: true);
@@ -1530,7 +1513,7 @@ internal static class ProtocolSharedReadChecks
         var rows = new Rows { WaitingNow = true, ConfirmWrites = false };
         rows.Values[ReadHereKey] = Marked(("messenger:x", At(10)), ("messenger:y", At(4)));
         rows.Values[copy] = Marked(("messenger:x", At(10)));
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.Zero);
         await Within(marks.EnsureLoadedAsync());
         marks.Mark("messenger:n", At(7));
         await Within(marks.LastSave);
@@ -1596,7 +1579,7 @@ internal static class ProtocolSharedReadChecks
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var rows = new Rows { SharesNow = false };
         rows.Values[ReadHereKey] = Marked(("messenger:a", At(2)), ("messenger:b", At(5)));
-        var marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
+        var marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.Zero);
         await Within(marks.EnsureLoadedAsync());
         rows.SharesNow = true;
         // The write sent before the restart (a tag of that run) carried a only; the one with b waits behind it.
@@ -1611,7 +1594,7 @@ internal static class ProtocolSharedReadChecks
         // get it back.
         rows = new Rows { SharesNow = false };
         rows.Values[ReadHereKey] = Marked(("messenger:b", At(5)));
-        marks = new ReadHereMarks(new PrivateState(rows, new Tokens(LocalKey)), null, TimeSpan.Zero);
+        marks = new ReadHereMarks(new PrivateState(rows, new FakeTokens(LocalKey)), null, TimeSpan.Zero);
         await Within(marks.EnsureLoadedAsync());
         rows.SharesNow = true;
         rows.Follower!.Confirmed(1, last: true);
@@ -2005,24 +1988,6 @@ internal static class ProtocolSharedReadChecks
 
     // ---- In process, nothing changes ----
 
-    private sealed class Store : IPrivateStateStore
-    {
-        public readonly Dictionary<string, byte[]> Values = [];
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(Values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (Values) { Values[key] = value; Writes++; } return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (Values) Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. Values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static string Clean(string path) =>
         Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar))), "//[^\\r\\n]*", "");
 
@@ -2030,8 +1995,8 @@ internal static class ProtocolSharedReadChecks
     {
         // The marks over a store that shares nothing (state.db, in process and under the loopback): the same row,
         // written whole, with no tag and nothing kept.
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens(LocalKey));
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens(LocalKey));
         var reading = new PrivateReading([ReadService.Messenger]);
         var marks = new ReadHereMarks(state, reading, TimeSpan.FromMilliseconds(10));
         Check(state.Shared is null);

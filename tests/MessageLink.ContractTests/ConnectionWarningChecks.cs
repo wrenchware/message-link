@@ -9,7 +9,7 @@ internal static class ConnectionWarningChecks
 {
     public static async Task RunAsync()
     {
-        var feed = new Feed(); var backend = new Backend();
+        var feed = new QueuedFeed(); var backend = new Backend();
         backend.Connections["google-direct:"] = true;
         backend.Connections["messenger:"] = false;
         var initial = Hold(); backend.Page = initial.Task;
@@ -17,7 +17,7 @@ internal static class ConnectionWarningChecks
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var syncLines = new System.Collections.Concurrent.ConcurrentQueue<string>();
         sync.Allocated += (_, line) => syncLines.Enqueue(line);
         var clock = new Clock(); var notice = new ShellNotice(clock);
@@ -115,14 +115,6 @@ internal static class ConnectionWarningChecks
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => ticks;
         public void Advance(double seconds) => ticks += TimeSpan.FromSeconds(seconds).Ticks;
-    }
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        private readonly Channel<RealtimeEvent> events = Channel.CreateUnbounded<RealtimeEvent>();
-        public void Emit(RealtimeEvent change) => events.Writer.TryWrite(change);
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken token)
-        { await foreach (var change in events.Reader.ReadAllAsync(token)) await receive(change, token); }
     }
     private sealed class Backend : IChatReader, IMessageSender, IProviderConnectionState
     {

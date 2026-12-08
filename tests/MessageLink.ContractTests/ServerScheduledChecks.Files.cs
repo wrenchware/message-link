@@ -265,13 +265,6 @@ internal static partial class ServerScheduledChecks
         Console.WriteLine("PASS Scheduled files: two creates at once never keep more than the server's capacity between them");
     }
 
-    // A protector that changes every byte, so a file kept unsealed shows in the store's own bytes.
-    private sealed class FileSeal : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => ProtectAsync(value);
-    }
-
     private static byte[] Bytes(int seed, int length = 300) => [.. Enumerable.Range(0, length).Select(index => (byte)(index * 7 + seed))];
 
     // A finished upload, as media.upload* leaves one for a send to claim.

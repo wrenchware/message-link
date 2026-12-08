@@ -149,7 +149,7 @@ internal static class UndoSendChecks
     private static async Task QuitReturnsToDraftsAsync()
     {
         var sender = new CountingSender();
-        var state = new PrivateState(new MemoryStore(), new Tokens());
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-undo-send-token"));
         using var outbox = new Outbox(sender, [], Step) { Hold = TimeSpan.FromMinutes(5) };
         using (var earlier = new ComposerViewModel(sender, outbox, privateState: state))
         { await earlier.SelectAsync("messenger:3"); earlier.Text = "Saved before"; Check(await earlier.FlushDraftsAsync()); }
@@ -214,21 +214,6 @@ internal static class UndoSendChecks
 
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Undo send assertion failed at UndoSendChecks.cs:{line}"); }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-undo-send-token");
-    }
-
-    private sealed class MemoryStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = new(StringComparer.Ordinal);
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.TryGetValue(key, out var value) ? value.ToArray() : null); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value.ToArray(); return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]); }
-    }
 
     private sealed class CountingSender : IMessageSender
     {

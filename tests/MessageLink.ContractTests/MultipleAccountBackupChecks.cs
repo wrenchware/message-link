@@ -25,7 +25,7 @@ internal static class MultipleAccountBackupChecks
         // says the earlier format names, which are not read: refused as it is, as in an older format, and read for its
         // shape once it says today's.
         using var fixture = new MemoryStream();
-        fixture.Write(File.ReadAllBytes(Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "server-backup-v1.zip")));
+        fixture.Write(File.ReadAllBytes(Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "server-backup-v1.zip")));
         BackupFileFailure? refused = null;
         try { ServerBackupContents.Open(fixture).Dispose(); }
         catch (BackupFileException failure) { refused = failure.Failure; }

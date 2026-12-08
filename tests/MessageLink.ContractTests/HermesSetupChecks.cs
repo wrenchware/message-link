@@ -254,7 +254,7 @@ internal static class HermesSetupChecks
 
     private static async Task InstallerAsync()
     {
-        var root = HermesReportScriptChecks.RepositoryRoot();
+        var root = RepositoryRoot();
         await using var rig = await Rig.StartAsync();
         await using var door = await Door.StartAsync(rig);
         var shell = await door.Client.GetAsync(NetworkServer.SetupShellPath);

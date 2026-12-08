@@ -72,7 +72,7 @@ internal static class FirstRunChecks
     // neither tries, retries nor announces anything; one paired and signed out is still pumped and heard.
     private static async Task GoogleLeftOutAsync()
     {
-        var google = new RefusingFeed(); var messenger = new Feed();
+        var google = new RefusingFeed(); var messenger = new QueuedFeed();
         var received = new ConcurrentQueue<RealtimeEvent>();
         using (var lifetime = new CancellationTokenSource())
         {
@@ -89,7 +89,7 @@ internal static class FirstRunChecks
         var paired = new RefusingFeed(); var heard = new ConcurrentQueue<RealtimeEvent>();
         using (var lifetime = new CancellationTokenSource())
         {
-            var composite = new CompositeRealtimeFeed(() => true, ("google-direct:", paired), ("messenger:", new Feed()));
+            var composite = new CompositeRealtimeFeed(() => true, ("google-direct:", paired), ("messenger:", new QueuedFeed()));
             var pump = composite.RunAsync((change, _) => { heard.Enqueue(change); return Task.CompletedTask; }, lifetime.Token);
             await Until(() => heard.Any(change => change.Kind == RealtimeKind.AuthenticationRequired && change.Scope == "google-direct:"));
             lifetime.Cancel();
@@ -153,12 +153,12 @@ internal static class FirstRunChecks
     // a configured service, and the stream's own failure, are still reported.
     private static async Task SyncIgnoresWhatIsNotSetUpAsync()
     {
-        var feed = new Feed(); var backend = new Backend();
+        var feed = new QueuedFeed(); var backend = new Backend();
         using var chats = new ChatListViewModel(new InboxState(backend));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var applied = 0; var lines = new ConcurrentQueue<string>();
         sync.BatchApplied += (_, _) => Interlocked.Increment(ref applied);
         sync.Allocated += (_, line) => lines.Enqueue(line);
@@ -242,23 +242,9 @@ internal static class FirstRunChecks
         Console.WriteLine("PASS First run: Settings reports no connection for a Google Messages never paired; New chat with no account points to Settings");
     }
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
     private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"First-run regression at FirstRunChecks.cs:{line}{(what is null ? "" : " " + what)}"); }
 
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        private readonly Channel<RealtimeEvent> events = Channel.CreateUnbounded<RealtimeEvent>();
-        public void Emit(RealtimeEvent change) => events.Writer.TryWrite(change);
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken token)
-        { await foreach (var change in events.Reader.ReadAllAsync(token)) await receive(change, token); }
-    }
     // A Google Messages feed that behaves as an unpaired backend: refused at once, every time it is run.
     private sealed class RefusingFeed : IRealtimeFeed
     {

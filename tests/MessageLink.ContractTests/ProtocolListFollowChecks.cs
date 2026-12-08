@@ -55,8 +55,8 @@ internal static class ProtocolListFollowChecks
             using var composed = ClientComposition.Compose(ports, new ClientRows.Replica(link.Client, new ScheduledProxy(link.Client)),
                 ClientLayout.Window(root, link.ServerId), new ClientHost
                 {
-                    Protector = new Scrambling(),
-                    Dispatcher = new Loop(),
+                    Protector = new UnmarkedXorProtector(),
+                    Dispatcher = new OneAtATimeDispatcher(),
                     Log = _ => { },
                     Reading = () => new PrivateReading(PrivateReading.All),
                     List = new(ReadsAhead: false, ReadHere: ReadHereRole.Keeps),
@@ -188,7 +188,7 @@ internal static class ProtocolListFollowChecks
             host.Provider.Chats = [.. Enumerable.Range(0, Rows).Select(i => Row(i, now)), Instagram(now)];
             host.Provider.FirstPage = FirstPage;
             var mlinkLines = new LogLines();
-            var context = new MlinkContext(Path.Combine(root, "mlink"), new Scrambling(), mlinkLines.Add, "0.0.0-test", new StringWriter(), _ => null);
+            var context = new MlinkContext(Path.Combine(root, "mlink"), new UnmarkedXorProtector(), mlinkLines.Add, "0.0.0-test", new StringWriter(), _ => null);
             Directory.CreateDirectory(context.Folder);
             var window = await Window.StartAsync(host, Path.Combine(root, "window"));
             var link = host.Link();
@@ -317,18 +317,6 @@ internal static class ProtocolListFollowChecks
         if (!value) throw new Exception($"Assertion failed at ProtocolListFollowChecks.cs:{line} {what}");
     }
 
-    // The window's interface thread: one action at a time.
-    private sealed class Loop : IUiDispatcher
-    {
-        private readonly SemaphoreSlim turn = new(1, 1);
-        public async Task InvokeAsync(Func<Task> action)
-        {
-            await turn.WaitAsync();
-            try { await action(); }
-            finally { turn.Release(); }
-        }
-    }
-
     // The window as a client of a server: the client composition over a server's proxies, the list over the composition's reader with its follower,
     // and the feed batcher the window's sync runs (with no open conversation), taking a reconnect as the window does.
     private sealed class Window : IAsyncDisposable
@@ -337,7 +325,7 @@ internal static class ProtocolListFollowChecks
         private readonly ComposedClient composed;
         private readonly FeedBatcher batcher;
         private readonly StateIdentity identity;
-        private readonly Loop loop = new();
+        private readonly OneAtATimeDispatcher loop = new();
         public LogLines Lines { get; } = new();
         public ChatListViewModel List { get; }
 
@@ -354,7 +342,7 @@ internal static class ProtocolListFollowChecks
             composed = ClientComposition.Compose(ports, new ClientRows.Replica(client, new ScheduledProxy(client)), ClientLayout.Window(folder, link.ServerId),
                 new ClientHost
                 {
-                    Protector = new Scrambling(),
+                    Protector = new UnmarkedXorProtector(),
                     Dispatcher = loop,
                     Log = Lines.Add,
                     Reading = () => new PrivateReading(PrivateReading.All),

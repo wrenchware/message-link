@@ -39,13 +39,6 @@ internal static class InstagramGuardChecks
         catch (Exception ex) { return ex; }
     }
 
-    // Bytes pass through changed, so a sealed file is never its plain text.
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-    }
-
     private sealed class Absent : IAppPresence
     {
         public bool Present => true;
@@ -60,7 +53,7 @@ internal static class InstagramGuardChecks
         public void Dispose() { try { Directory.Delete(Path, true); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
     }
 
-    private static InstagramBackend Backend(Scratch scratch) => new(new Xor(), new Absent(), new InstagramSessionStore(scratch.Path, new Xor()));
+    private static InstagramBackend Backend(Scratch scratch) => new(new UnmarkedXorProtector(), new Absent(), new InstagramSessionStore(scratch.Path, new UnmarkedXorProtector()));
 
     // A send or a reply over the helper's maxSendLength in UTF-8 bytes is refused here, in words that say so, before
     // any helper is asked, whichever client sent it: 2,049 emoji are 8,196 bytes in 4,098 UTF-16 units.
@@ -78,7 +71,7 @@ internal static class InstagramGuardChecks
     }
 
     private static async Task Saved(Scratch scratch) =>
-        await new InstagramSessionStore(scratch.Path, new Xor()).SaveSessionAsync(Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{Account}\",\"seqID\":1}}"));
+        await new InstagramSessionStore(scratch.Path, new UnmarkedXorProtector()).SaveSessionAsync(Encoding.UTF8.GetBytes($"{{\"accountKey\":\"{Account}\",\"seqID\":1}}"));
 
     // ---- The directory search ----
 
@@ -231,7 +224,7 @@ internal static class InstagramGuardChecks
         using var nowhere = new Scratch();
         var blocked = Path.Combine(nowhere.Path, "root-is-a-file");
         File.WriteAllText(blocked, "x");
-        var unsaved = new InstagramBackend(new Xor(), new Absent(), new InstagramSessionStore(blocked, new Xor()));
+        var unsaved = new InstagramBackend(new UnmarkedXorProtector(), new Absent(), new InstagramSessionStore(blocked, new UnmarkedXorProtector()));
         Check(unsaved.OwnReadBudget.TryTake(DateTimeOffset.UtcNow));
         await unsaved.PersistGuardAsync();
         Check(!unsaved.OwnReadBudget.TryTake(DateTimeOffset.UtcNow), "reads went on with the budget unsaved");
@@ -252,7 +245,7 @@ internal static class InstagramGuardChecks
 
     private static void Sources()
     {
-        string Read(params string[] parts) => File.ReadAllText(Path.Combine([Root(), .. parts])).ReplaceLineEndings("\n");
+        string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
         var backends = Path.Combine("src", "MessageLink.Backends", "Services");
         // Both providers answer a search through the pacing, and Instagram's helper refuses a short query itself.
         Check(Read(backends, "Instagram", "InstagramBackend.Directory.cs").Contains("directorySearch.SearchAsync(", StringComparison.Ordinal)
@@ -273,12 +266,5 @@ internal static class InstagramGuardChecks
             && unsend.IndexOf("knowledge.Unsent(messageId)", StringComparison.Ordinal) > called
             && unsend.IndexOf("new(RealtimeKind.MessageDeleted, chatId, [messageId]", StringComparison.Ordinal) > called, "an Instagram unsend is not announced as a deletion");
         Console.WriteLine("PASS An Instagram unsend that worked is announced as a deletion and forgotten");
-    }
-
-    private static string Root()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 }

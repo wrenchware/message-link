@@ -135,14 +135,7 @@ internal static class TailnetDoorChecks
         if (!value) throw new Exception($"Assertion failed at TailnetDoorChecks.cs:{line}{(what is null ? "" : " " + what)}");
     }
 
-    private static string RepoRoot()
-    {
-        var folder = new DirectoryInfo(AppContext.BaseDirectory);
-        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) folder = folder.Parent;
-        return folder?.FullName ?? throw new InvalidOperationException("Repository root not found.");
-    }
-
-    private static string RepoSource(params string[] parts) => File.ReadAllText(Path.Combine([RepoRoot(), .. parts]));
+    private static string RepoSource(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts]));
 
     private sealed class Lines
     {
@@ -150,12 +143,6 @@ internal static class TailnetDoorChecks
         public void Add(string line) { lock (lines) lines.Add(line); }
         public string[] All() { lock (lines) return [.. lines]; }
         public int Count(string pattern) => All().Count(line => Regex.IsMatch(line, pattern));
-    }
-
-    private sealed class Xor : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.Select(b => (byte)(b ^ 0x5A)).ToArray());
     }
 
     private static void Options()
@@ -272,7 +259,7 @@ internal static class TailnetDoorChecks
         var board = new TailnetBoard(true);
         board.Set(new TailnetView("Running", Name: "messages-server", DnsName: "messages-server.tail1234.ts.net."));
         var host = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9",
-            new NetworkServerOptions(Path.Combine(root, "data"), new Xor(), log.Add)
+            new NetworkServerOptions(Path.Combine(root, "data"), new UnmarkedXorProtector(), log.Add)
             {
                 BindAddress = "127.0.0.1", Port = 0, KeysFolder = Path.Combine(root, "keys"), PagePassword = password, PasswordGrace = TimeSpan.Zero, MaxPending = 8, MaxPendingPerAddress = 2, RelaySocket = socket,
                 Tailnet = board,
@@ -318,7 +305,7 @@ internal static class TailnetDoorChecks
                 var untrustedSocket = Path.Combine(untrustedRoot, "run", "relay.sock");
                 Directory.CreateDirectory(Path.Combine(untrustedRoot, "run"));
                 await using var untrusted = await NetworkServer.StartAsync(All(new Fake()), new OperationJournal(), "9.9.9",
-                    new NetworkServerOptions(Path.Combine(untrustedRoot, "data"), new Xor(), _ => { })
+                    new NetworkServerOptions(Path.Combine(untrustedRoot, "data"), new UnmarkedXorProtector(), _ => { })
                     {
                         BindAddress = "127.0.0.1", Port = 0, KeysFolder = Path.Combine(untrustedRoot, "keys"), PagePassword = password, PasswordGrace = TimeSpan.Zero, RelaySocket = untrustedSocket,
                         Tailnet = untrustedBoard,
@@ -676,7 +663,7 @@ internal static class TailnetDoorChecks
                 reset.Contains("if (ResetLeavesTailnet)", StringComparison.Ordinal), "the reset does not leave the tailnet before it is staged");
             Check(RepoSource("src", "MessageLink.Server.Windows", "ServerNetwork.cs").Contains("DesktopTrust = true, ResetLeavesTailnet = true,", StringComparison.Ordinal) &&
                 RepoSource("src", "MessageLink.Server.Network", "NetworkServerOptions.cs").Contains("public bool ResetLeavesTailnet { get; init; }", StringComparison.Ordinal) &&
-                !Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src", "MessageLink.Server.Linux"), "*.cs", SearchOption.AllDirectories).Any(file => File.ReadAllText(file).Contains("ResetLeavesTailnet", StringComparison.Ordinal)),
+                !Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", "MessageLink.Server.Linux"), "*.cs", SearchOption.AllDirectories).Any(file => File.ReadAllText(file).Contains("ResetLeavesTailnet", StringComparison.Ordinal)),
                 "only the PC's own server leaves the tailnet on a reset");
             // On Windows, the default launcher places the door in HelperJob so it ends with MessageLinkServer.exe
             // however the server exits, and logs if job assignment fails.
@@ -715,7 +702,7 @@ internal static class TailnetDoorChecks
 
     private static void Packaging()
     {
-        static string Read(params string[] parts) => File.ReadAllText(Path.Combine([TestKit.AppSourceRoot(), .. parts])).ReplaceLineEndings("\n");
+        static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepositoryRoot(), .. parts])).ReplaceLineEndings("\n");
         foreach (var image in new[] { "Dockerfile" })
         {
             var dockerfile = Read("docker", "messages-server", image);
@@ -723,7 +710,7 @@ internal static class TailnetDoorChecks
                 && dockerfile.Contains("COPY --from=tailnet-door /out/messages-tailnet /app/messages-tailnet", StringComparison.Ordinal)
                 && dockerfile.Contains("COPY --from=tailnet-door /out/licenses/ /app/licenses/tailnet/", StringComparison.Ordinal), image + " does not build the tailnet door with its licences");
         }
-        var template = System.Xml.Linq.XDocument.Load(Path.Combine(TestKit.AppSourceRoot(), "docker", "messages-server", "unraid", "messages-server.xml"));
+        var template = System.Xml.Linq.XDocument.Load(Path.Combine(RepositoryRoot(), "docker", "messages-server", "unraid", "messages-server.xml"));
         Check(template.Descendants("Config").SingleOrDefault(config => (string?)config.Attribute("Target") == "MESSAGES_TAILNET") is { } field && field.Value == "0"
             && (string?)field.Attribute("Default") == "0", "the Unraid template has no tailnet switch, or it is on by default");
         var install = Read("docker", "messages-server", "install-unraid.sh");

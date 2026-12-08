@@ -28,7 +28,7 @@ internal static class LocalStoreChecks
     private static async Task CacheTrimAsync(string directory)
     {
         var path = Path.Combine(directory, "state.db");
-        var store = new SqlitePrivateStateStore(path, new Identity());
+        var store = new SqlitePrivateStateStore(path, new CopyingProtector());
         var snapshot = RandomNumberGenerator.GetBytes(256 * 1024);
         for (var i = 0; i < 64; i++) await store.WriteAsync("cache:full" + i, snapshot);
         var (writesBefore, _) = SqlitePrivateStateStore.WriteTotals;
@@ -60,7 +60,7 @@ internal static class LocalStoreChecks
     private static async Task MediaRenewalAsync(string directory)
     {
         var path = Path.Combine(directory, "media.db");
-        var cache = new MediaDiskCache(path, new Identity()) { TouchDelay = TimeSpan.FromMilliseconds(100) };
+        var cache = new MediaDiskCache(path, new CopyingProtector()) { TouchDelay = TimeSpan.FromMilliseconds(100) };
         await cache.WriteAsync("profile", "kept", [1, 2, 3], TimeSpan.FromDays(1));
         var before = Count(path, "SELECT expires FROM media");
         cache.Renew("profile", "kept", TimeSpan.FromDays(30));
@@ -78,7 +78,7 @@ internal static class LocalStoreChecks
     private static async Task UnreadablePreferencesAsync(string directory)
     {
         var folder = Path.Combine(directory, "preferences");
-        var tokens = new Tokens();
+        var tokens = new FakeTokens("synthetic-local-store");
         var profile = (await NotificationIdentity.ProfileAsync(tokens))!;
         var store = new LocalChatPreferenceStore(folder);
         foreach (var id in new[] { "zeros", "oversized", "future", "good" }) await store.SetAsync(profile, id, ChatSetting.Pinned, true);
@@ -169,15 +169,6 @@ internal static class LocalStoreChecks
     }
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Local store assertion failed at LocalStoreChecks.cs:{line}"); }
-    private sealed class Identity : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value.ToArray());
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value.ToArray());
-    }
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-local-store");
-    }
     private sealed class Chats(string[] ids) : IChatReader
     {
         private static ChatSummary Chat(string id) => new(id, "account", "Title", "Network", "single", null, 0, false, false, false, false,

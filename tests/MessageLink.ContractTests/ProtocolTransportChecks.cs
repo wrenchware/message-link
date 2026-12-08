@@ -238,7 +238,7 @@ internal static class ProtocolTransportChecks
             var client = Protocol.Client;
             if (seamed)
             {
-                Seams = ProtocolSeams.Over(client, State, new ClientProtector(), new MessageLink.Presentation.Services.PrivateReading());
+                Seams = ProtocolSeams.Over(client, State, new CopyingProtector(), new MessageLink.Presentation.Services.PrivateReading());
                 // The port set's own proxies, under the types the fixture's callers read.
                 var ports = Seams.Ports;
                 Messaging = Seams.Messaging; Directory = (DirectoryProxy)ports.Contacts; Media = (MediaProxy)ports.MediaReader;
@@ -258,13 +258,6 @@ internal static class ProtocolTransportChecks
             Seams?.Dispose();
             Protocol.Dispose();
         }
-    }
-
-    /// <summary>Bytes in, the same bytes out: a protector for the files a client half keeps its memory in.</summary>
-    internal sealed class ClientProtector : IStateProtector
-    {
-        public Task<byte[]> ProtectAsync(byte[] value) => Task.FromResult(value);
-        public Task<byte[]> UnprotectAsync(byte[] value) => Task.FromResult(value);
     }
 
     // One call per catalogue method, written against the ports only, so the same line runs on the fake and on the

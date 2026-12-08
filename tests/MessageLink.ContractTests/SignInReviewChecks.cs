@@ -255,6 +255,4 @@ internal static class SignInReviewChecks
         Check(window.Contains("var extra = collectProfileCookies ? await CollectProfileCookiesAsync(sender) : null;", StringComparison.Ordinal) && window.Contains("GoogleSignInBinding.RtsWord(taken)", StringComparison.Ordinal));
         return Task.CompletedTask;
     }
-
-    private static string RepositoryRoot() => RemoteSignInChecks.RepositoryRoot();
 }

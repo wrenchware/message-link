@@ -171,7 +171,7 @@ internal static class LaunchRestoreChecks
         }
 
         public string Root { get; } = Path.Combine(Path.GetTempPath(), "messages-launch-restore-" + Guid.NewGuid().ToString("N"));
-        public TestKit.XorProtector Protector { get; } = new();
+        public XorProtector Protector { get; } = new();
         public FakeHelper Helpers { get; }
         public ManualClock Clock { get; } = new();
         public int Logins => Volatile.Read(ref logins);

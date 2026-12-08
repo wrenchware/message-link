@@ -19,7 +19,7 @@ internal static class ProtocolDocChecks
 
     public static void Run()
     {
-        var path = Path.Combine(FixtureFiles.RepositoryRoot(), "docs", "protocol.md");
+        var path = Path.Combine(RepositoryRoot(), "docs", "protocol.md");
         var named = Regex.Matches(File.ReadAllText(path), "`([^`\n]+)`").Select(match => match.Groups[1].Value).ToHashSet(StringComparer.Ordinal);
 
         var methods = ProtocolMethods.Catalog.Select(entry => entry.Name)

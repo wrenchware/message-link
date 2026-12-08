@@ -44,7 +44,7 @@ internal static class GoogleRepairChecks
 
         // The decision is taken inside the backend, after the sign-in has its turn, and the page asks for it rather
         // than deciding.
-        var repo = FindRepository();
+        var repo = RepositoryRoot();
         var backend = File.ReadAllText(Path.Combine(repo, "src", "MessageLink.Backends", "Services", "GoogleMessages", "GoogleMessagesBackend.Authentication.cs"));
         var page = File.ReadAllText(Path.Combine(repo, "src", "MessageLink.Server.Windows", "WindowsServerStartup.Accounts.cs"));
         var gate = backend.IndexOf("await Helper.EnterAsync(token);", StringComparison.Ordinal);
@@ -79,12 +79,5 @@ internal static class GoogleRepairChecks
     private static void Check(bool condition, string what)
     {
         if (!condition) throw new Exception("Google repair: " + what);
-    }
-
-    private static string FindRepository()
-    {
-        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
-            if (File.Exists(Path.Combine(dir.FullName, "MessageLink.slnx"))) return dir.FullName;
-        throw new Exception("Repository not found.");
     }
 }

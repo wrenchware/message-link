@@ -175,14 +175,14 @@ internal static partial class ServerAdminChecks
     // page, and each service's card opens that service on the page, or in the sample says nothing connects there.
     private static void AccountsOnServerPage()
     {
-        string Source(string file) => Regex.Replace(File.ReadAllText(Path.Combine(AppSourceRoot(), "src", "MessageLink.App", file)), "//[^\r\n]*", "");
+        string Source(string file) => Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", file)), "//[^\r\n]*", "");
         foreach (var file in new[] { "MainWindow.Messenger.cs", "MainWindow.Instagram.cs", "MainWindow.GoogleVoice.cs", "MainWindow.Hermes.cs", "MainWindow.Settings.cs" })
         {
             var source = Source(file);
             foreach (var change in new[] { ".ConnectAsync(", ".SignOutAsync(", ".EnableEncryptedAsync(", ".AddAsync(", ".ConfigureAsync(", ".SignInAsync(", ".RestoreAsync(" })
                 Check(!source.Contains(change, StringComparison.Ordinal), $"{file} changes an account ({change})");
         }
-        Check(!File.Exists(Path.Combine(AppSourceRoot(), "src", "MessageLink.App", "MainWindow.GoogleSignIn.cs")), "the Google pairing dialog came back");
+        Check(!File.Exists(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "MainWindow.GoogleSignIn.cs")), "the Google pairing dialog came back");
         var view = Source("SettingsView.xaml");
         foreach (var gone in new[] { "GoogleReconnectButton", "GoogleSignInButton", "MessengerConnectButton", "MessengerSignOutButton", "MessengerEncryptedButton",
             "GoogleVoiceAddButton", "InstagramConnectButton", "InstagramSignOutButton", "HermesSetUpButton" })

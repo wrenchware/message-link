@@ -12,7 +12,7 @@ internal static class MergedRowChecks
 
     public static async Task RunAsync()
     {
-        var path = Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "merged-row-cases.json");
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "merged-row-cases.json");
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();
         Check(cases.Length >= 20, "the table is there");
@@ -20,7 +20,7 @@ internal static class MergedRowChecks
         {
             var name = item.GetProperty("name").GetString()!;
             var members = item.GetProperty("members").EnumerateArray().Select(m => (Chat: Member(m), ReadHere: Time(m, "readHere"))).ToArray();
-            var merges = new MergedConversations(new PrivateState(new TestKit.Rows(), new TestKit.Fixed(TestKit.LocalKey)));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), new FakeTokens(TestKit.LocalKey)));
             // Merged as the service listed them; spam is the service's filing since, which no merge is refused for.
             var id = await merges.MergeAsync("Synthetic merge", [.. members.Select(m => m.Chat with { IsSpam = false })]);
             if (item.TryGetProperty("merge", out var merge) && Flag(merge, "markedUnread")) await merges.SetAsync(id, group => group with { MarkedUnread = true });

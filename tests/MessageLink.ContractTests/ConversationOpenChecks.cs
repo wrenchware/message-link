@@ -189,7 +189,7 @@ internal static class ConversationOpenChecks
         var inside = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         catalog.ChatsObserved += _ => { inside.TrySetResult(); indexing.Task.Wait(Patience); };
         var logged = new List<string>();
-        var searched = new LocalSearchChatReader(new Reader(), catalog, new Tokens(), line => { lock (logged) logged.Add(line); });
+        var searched = new LocalSearchChatReader(new Reader(), catalog, new FakeTokens(null), line => { lock (logged) logged.Add(line); });
         var read = searched.GetChatAsync("google:7");
         // Half the time the indexing is held, so a read that waited for it cannot pass.
         var answered = await Task.WhenAny(read, Task.Delay(Patience / 2)) == read;
@@ -200,7 +200,7 @@ internal static class ConversationOpenChecks
         var failing = new LocalSearchCatalog();
         failing.ChatsObserved += _ => throw new InvalidOperationException("synthetic");
         var noted = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var failingReader = new LocalSearchChatReader(new Reader(), failing, new Tokens(), line => noted.TrySetResult(line));
+        var failingReader = new LocalSearchChatReader(new Reader(), failing, new FakeTokens(null), line => noted.TrySetResult(line));
         await failingReader.GetChatAsync("google:8");
         var line = await Task.WhenAny(noted.Task, Task.Delay(Patience)) == noted.Task ? noted.Task.Result : "";
         Check(line.StartsWith("search observe failed", StringComparison.Ordinal) && line.Contains("InvalidOperationException", StringComparison.Ordinal), $"logged: {line}");
@@ -284,11 +284,6 @@ internal static class ConversationOpenChecks
         public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatSummary>([], false, null, null));
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chat(chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
     }
 
     private sealed class Store : IPrivateStateStore

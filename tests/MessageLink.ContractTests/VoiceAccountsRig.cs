@@ -120,7 +120,7 @@ internal sealed class VoiceAccountsRig : IAsyncDisposable
     // paused while it reads one.
     internal sealed class VoiceProtector : IStateProtector
     {
-        private readonly TestKit.XorProtector inner = new();
+        private readonly XorProtector inner = new();
         private TaskCompletionSource? holding, release;
 
         public Task HoldNextRead()

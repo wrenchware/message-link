@@ -118,8 +118,8 @@ internal static class PrivateReadingChecks
         Check(router.Reads.SequenceEqual(["messenger:1"]) && router.Refused == 0 && reading.ExplicitReads == 1 && reading.WithheldReads == 0);
         // The console's /read (ExplicitRead) over the explicit writer: every unread member marked through its newest.
         router.CanRead = true;
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens());
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens("synthetic-private-reading-profile"));
         var merges = new MergedConversations(state);
         var reader = new Reader([Chat("messenger:2", "Messenger", 2, 1), Chat("instagram:acct:chat:2", "Instagram", 3, 2)]);
         using var chats = new ChatListViewModel(new InboxState(reader, state, merges));
@@ -181,8 +181,8 @@ internal static class PrivateReadingChecks
         var reading = new PrivateReading([ReadService.Messenger]);
         var router = new StandInRouter(reading);
         var gate = new PrivateReadingGate(router, router, reading);
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens());
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens("synthetic-private-reading-profile"));
         var watermark = Base.AddMinutes(-5);
         var chat = Chat("messenger:7", "Messenger", 10, 3) with { ReadUpTo = watermark };
         var reader = new Reader([chat]);
@@ -233,7 +233,7 @@ internal static class PrivateReadingChecks
         var open = new PrivateReading();
         var openRouter = new StandInRouter(open);
         var openGate = new PrivateReadingGate(openRouter, openRouter, open);
-        var openMarks = new ReadHereMarks(new PrivateState(new Store(), new Tokens()), open);
+        var openMarks = new ReadHereMarks(new PrivateState(new MemoryState(), new FakeTokens("synthetic-private-reading-profile")), open);
         var plain = Chat("messenger:8", "Messenger", 10, 2);
         using (var chats = new ChatListViewModel(new InboxState(new Reader([plain]), readHere: openMarks)))
         {
@@ -249,8 +249,8 @@ internal static class PrivateReadingChecks
         var reading = new PrivateReading([ReadService.Messenger]);
         var router = new StandInRouter(reading);
         var gate = new PrivateReadingGate(router, router, reading);
-        var store = new Store();
-        var state = new PrivateState(store, new Tokens());
+        var store = new MemoryState();
+        var state = new PrivateState(store, new FakeTokens("synthetic-private-reading-profile"));
         var merges = new MergedConversations(state);
         var google = Chat("google-direct:p", "Google Messages", 5, 1);
         var messenger = Chat("messenger:p", "Messenger", 6, 2);
@@ -419,28 +419,6 @@ internal static class PrivateReadingChecks
         public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(Chats.Single(c => c.Id == chatId));
         public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) =>
             Task.FromResult(new Page<ChatMessage>([], false, null, null));
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-private-reading-profile");
-    }
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal))]);
-    }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
     }
 
     private static void Check(bool condition, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

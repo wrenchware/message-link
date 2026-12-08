@@ -7,13 +7,6 @@ internal static class FixtureFiles
 {
     public static string Folder => Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "Composition");
 
-    public static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     /// <summary> Holds <paramref name="actual"/> to the recorded file <paramref name="name"/>, line for line. A
     /// difference names the first lines that differ each way, and the whole of what was found when there is no file
     /// yet.

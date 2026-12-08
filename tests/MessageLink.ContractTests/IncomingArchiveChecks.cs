@@ -133,7 +133,7 @@ internal static class IncomingArchiveChecks
                 if (mode == "muted") f.Backend.Chat = f.Backend.Chat with { IsMuted = true };
                 if (mode == "failure") f.Backend.BeforeMutation = () => throw new SendException(true, $"Synthetic failure");
                 var presenter = new Presenter();
-                var notifications = new NotificationObserver(f.Backend, f.Backend, f.Backend, new Credentials(), new NotificationStore(), presenter, preferences);
+                var notifications = new NotificationObserver(f.Backend, f.Backend, f.Backend, new FakeTokens("synthetic-profile"), new NotificationStore(), presenter, preferences);
                 var inner = new Feed();
                 var feed = new NotificationRealtimeFeed(inner, notifications, f.Observer);
                 using var stop = new CancellationTokenSource(Patience);
@@ -171,12 +171,11 @@ internal static class IncomingArchiveChecks
         public Clock Clock { get; } = new();
         public IncomingMessageUnarchiver Observer;
         public Fixture(string id = "messenger:c") { Backend = new(id); Observer = CreateObserver(); }
-        public IncomingMessageUnarchiver CreateObserver() => new(Backend, Backend, new PrivateState(Store, new Credentials()), Clock);
+        public IncomingMessageUnarchiver CreateObserver() => new(Backend, Backend, new PrivateState(Store, new FakeTokens("synthetic-profile")), Clock);
         public RealtimeEvent Event => new(RealtimeKind.MessageChanged, Backend.Chat.Id, ["m"], true);
         public Task<bool> ConnectAsync(string? scope = null) => Observer.ObserveAsync(new(RealtimeKind.Connected, ReceivedAt: Now.AddMinutes(-1), Scope: scope ?? Backend.Chat.Id.Split(':')[0] + ":"), default);
     }
     private sealed class Clock : TimeProvider { public DateTimeOffset Now = IncomingArchiveChecks.Now; public override DateTimeOffset GetUtcNow() => Now; }
-    private sealed class Credentials : IAccessTokenStore { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
     private sealed class Store : IPrivateStateStore
     {
         public readonly Dictionary<string, byte[]> Values = [];

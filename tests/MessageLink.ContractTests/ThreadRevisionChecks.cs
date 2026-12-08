@@ -8,7 +8,7 @@ internal static class ThreadRevisionChecks
 {
     public static void Run()
     {
-        var path = Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "thread-copy-cases.json");
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "thread-copy-cases.json");
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var changes = file.RootElement.GetProperty("changes").EnumerateArray().ToArray();
         var answers = file.RootElement.GetProperty("answers").EnumerateArray().ToArray();
@@ -31,7 +31,7 @@ internal static class ThreadRevisionChecks
             Check(ThreadRevision.Ahead(item.GetProperty("copy").GetString(), item.GetProperty("answer").GetString()!) == item.GetProperty("ahead").GetBoolean(), name);
         }
         // Every copy on the PC takes changes by it: the copies follow the one rule, and nothing else compares revisions.
-        var copies = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Protocol", "ThreadCopies.cs"));
+        var copies = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.Protocol", "ThreadCopies.cs"));
         Check(copies.Contains("ThreadRevision.Take(", StringComparison.Ordinal), "the copies take changes by a rule of their own");
         Console.WriteLine($"PASS A thread copy takes a change by the one table the phone holds too ({changes.Length} changes, {answers.Length} sync answers)");
     }

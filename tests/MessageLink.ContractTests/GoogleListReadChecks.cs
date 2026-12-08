@@ -37,13 +37,6 @@ internal static class GoogleListReadChecks
 
     private static string Source(string relative) => File.ReadAllText(Path.Combine(RepositoryRoot(), relative.Replace('/', Path.DirectorySeparatorChar))).Replace("\r\n", "\n", StringComparison.Ordinal);
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static async Task UnchangedRowsAsync()
     {
         var folder = Path.Combine(Path.GetTempPath(), "native-messages-google-rows-" + Guid.NewGuid().ToString("N"));

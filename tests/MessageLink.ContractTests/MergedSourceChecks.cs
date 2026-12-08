@@ -481,7 +481,7 @@ internal static class MergedSourceChecks
 
     private sealed class Fixture
     {
-        public Tokens Tokens = new(); public Store Store = new(); public Backend Backend = new(); public Clock Clock = new();
+        public FakeTokens Tokens = new("synthetic-profile"); public MemoryState Store = new(); public Backend Backend = new(); public Clock Clock = new();
         public PrivateState State; public MergedConversations Merges; public MergedChatReader Reader;
         public Fixture() { State = new(Store, Tokens); Merges = new(State, GoogleVoiceModels.TextRouteForCall, Clock); Reader = new(Backend, Merges); }
         // A Google Messages, a Messenger and an Instagram conversation with the same synthetic person, known to the
@@ -494,19 +494,7 @@ internal static class MergedSourceChecks
             return chats;
         }
     }
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
     private sealed class Clock : TimeProvider { public DateTimeOffset Now = At.AddMinutes(10); public override DateTimeOffset GetUtcNow() => Now; }
-    private sealed class Store : IPrivateStateStore
-    {
-        public Dictionary<string, byte[]> Values = [];
-        public int Writes;
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(Values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { Writes++; Values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { Values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(Values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
     // Merged pages read, counted.
     private sealed class Counting(IChatReader inner) : IChatReader
     {

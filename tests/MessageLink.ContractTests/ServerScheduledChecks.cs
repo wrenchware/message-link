@@ -315,7 +315,7 @@ internal static partial class ServerScheduledChecks
             if (liveKey is not null) LiveKey = liveKey;
             server = new(new HarnessServerOptions
             {
-                Provider = Provider, Feed = Feed, Identity = new Identity(this), Clock = Clock, JournalStore = journalStore, Protector = new FileSeal(), ScheduledFilesCapacity = filesCapacity,
+                Provider = Provider, Feed = Feed, Identity = new Identity(this), Clock = Clock, JournalStore = journalStore, Protector = new UnmarkedXorProtector(), ScheduledFilesCapacity = filesCapacity,
                 Log = Lines.Add,
             });
             if (!schedules) server.Serve = services => services with { Scheduled = null };
@@ -700,7 +700,7 @@ internal static partial class ServerScheduledChecks
         // Match the app's DI construction; older NotificationObserver constructors can still run this contract when its
         // fix is reverted.
         var observer = ActivatorUtilities.CreateInstance<NotificationObserver>(new MarkerServices(secondMarks), host.Provider, host.Provider, host.Provider,
-            new Tokens(LocalKey), notifications, notifications, new NotificationPreferences { RequireUnreadSnapshot = false });
+            new FakeTokens(LocalKey), notifications, notifications, new NotificationPreferences { RequireUnreadSnapshot = false });
         await observer.ObserveAsync(new(RealtimeKind.Connected), default);
         var arrival = DateTimeOffset.UtcNow.AddSeconds(1);
         host.Provider.Chats[Chat] = new(Chat, "a", "Synthetic", "Google Messages", "single", arrival, 1, false, false, false, false, null, null, [], null, null, ChatCapabilities.Unknown, [], 0);
@@ -2237,7 +2237,7 @@ internal static partial class ServerScheduledChecks
         var clock = new ManualClock(Start);
         var sender = new LocalSender();
         using var outbox = new Outbox(sender, []);
-        using var scheduled = new ScheduledSends(outbox, sender, sender, new PrivateState(state, new Tokens(LocalKey)), null, clock);
+        using var scheduled = new ScheduledSends(outbox, sender, sender, new PrivateState(state, new FakeTokens(LocalKey)), null, clock);
         await scheduled.StartAsync();
         var item = await scheduled.ScheduleAsync(Chat, Words, Start.AddMinutes(5));
         Check(item.Id.StartsWith("local:scheduled:", StringComparison.Ordinal) && item.Attempt == 0);
@@ -2254,13 +2254,6 @@ internal static partial class ServerScheduledChecks
     }
 
     // ---- Who is given the schedule ----
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static string Clean(string path) => Regex.Replace(File.ReadAllText(Path.Combine(RepositoryRoot(), path.Replace('/', Path.DirectorySeparatorChar))), "//[^\\r\\n]*", "");
 

@@ -35,7 +35,7 @@ internal static class GoogleMediaRelearnChecks
         try
         {
             var path = Path.Combine(directory, "google-archive.db");
-            var protector = new Protector();
+            var protector = new AesProtector();
             var archive = new GoogleArchive(new MessageArchive(path, protector));
             Check(await archive.LoadAsync("account"));
             archive.RememberMessages("account", [
@@ -88,7 +88,7 @@ internal static class GoogleMediaRelearnChecks
         Directory.CreateDirectory(directory);
         try
         {
-            var archive = new GoogleArchive(new MessageArchive(Path.Combine(directory, "google-archive.db"), new Protector()));
+            var archive = new GoogleArchive(new MessageArchive(Path.Combine(directory, "google-archive.db"), new AesProtector()));
             Check(await archive.LoadAsync("account"));
             archive.RememberMessages("account", [new("old", "chat", "p1", "", Now.AddDays(-5), "OUTGOING_COMPLETE", Media: [Video("video-id")])]);
             var asked = new List<JsonElement>();
@@ -203,20 +203,5 @@ internal static class GoogleMediaRelearnChecks
     private static void Check(bool value, [CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Google media relearn assertion failed at line {line}");
-    }
-
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] value)
-        {
-            var output = new byte[value.Length + 28]; RandomNumberGenerator.Fill(output.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(output.AsSpan(0, 12), value, output.AsSpan(28), output.AsSpan(12, 16)); return Task.FromResult(output);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] value)
-        {
-            var output = new byte[value.Length - 28]; using var aes = new AesGcm(key, 16);
-            aes.Decrypt(value.AsSpan(0, 12), value.AsSpan(28), value.AsSpan(12, 16), output); return Task.FromResult(output);
-        }
     }
 }

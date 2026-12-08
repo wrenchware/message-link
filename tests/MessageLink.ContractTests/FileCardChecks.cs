@@ -75,9 +75,7 @@ internal static class FileCardChecks
 
         // The window's half is WinUI: its source is held to building from those lists and refreshing videos and files
         // in place.
-        var root = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(root, "MessageLink.slnx"))) root = Path.GetDirectoryName(root.TrimEnd(Path.DirectorySeparatorChar))!;
-        var views = Path.Combine(root, "src", "MessageLink.App", "Views");
+        var views = Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "Views");
         var bubble = File.ReadAllText(Path.Combine(views, "MessageBubble.xaml.cs"));
         var reuse = bubble[bubble.IndexOf("var recordings = BubbleMedia.Recordings(message.Attachments);", StringComparison.Ordinal)..];
         reuse = reuse[..reuse.IndexOf("return;", StringComparison.Ordinal)];

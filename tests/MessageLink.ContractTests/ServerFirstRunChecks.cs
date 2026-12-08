@@ -185,13 +185,13 @@ internal static class ServerFirstRunChecks
             var site = new Site { Root = root, Clock = clock };
             Directory.CreateDirectory(root);
             site.Host = await NetworkServer.StartAsync(new ProtocolServices() with { Admin = new Admin(accounts) }, new OperationJournal(), "9.9.9",
-                new NetworkServerOptions(Path.Combine(root, "data"), new TestKit.XorProtector(), site.Lines.Add)
+                new NetworkServerOptions(Path.Combine(root, "data"), new XorProtector(), site.Lines.Add)
                 {
                     BindAddress = "127.0.0.1", Port = 0, KeysFolder = site.Keys, PagePassword = password, PasswordGrace = TimeSpan.Zero, Time = clock, MaxPendingPerAddress = 4, Tailnet = tailnet, FirstRun = true,
                     ShowCode = site.Shown.Add, TailscaleHandler = tailscale,
                     DesktopTrust = desktop, PushFolder = push ? Path.Combine(root, "push") : null,
                     Backups = withBackups ? new ServerPageBackups(new ServerBackupService(new ServerBackupPaths(Path.Combine(root, "data"), site.Keys),
-                        new TestKit.XorProtector(), null, null, "9.9.9", site.Lines.Add), _ => Task.FromResult(accounts),
+                        new XorProtector(), null, null, "9.9.9", site.Lines.Add), _ => Task.FromResult(accounts),
                         _ => throw new InvalidOperationException("not_in_test"), _ => false) : null,
                     // 127.0.0.2 stands for an address outside the home network.
                     HomeCheck = address => address is not null && !address.Equals(IPAddress.Parse("127.0.0.2")) && ServerPage.FromHome(address, []),
@@ -769,7 +769,7 @@ internal static class ServerFirstRunChecks
         var api = new TailscaleStandIn();
         try
         {
-            var admin = new TailscaleAdmin(root, new TestKit.XorProtector(), lines.Add, api);
+            var admin = new TailscaleAdmin(root, new XorProtector(), lines.Add, api);
             Check(TailscaleAdmin.LooksRight(ClientId, ClientSecret) && !TailscaleAdmin.LooksRight(ClientId, "tskey-auth-kAbc123CNTRL-0123456789") && !TailscaleAdmin.LooksRight("a b", ClientSecret),
                 "the client's shapes");
             var nothing = await admin.FixAsync(Seen, 8787, CancellationToken.None);

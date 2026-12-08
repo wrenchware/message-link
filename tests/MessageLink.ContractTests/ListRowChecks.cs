@@ -388,7 +388,7 @@ internal static class ListRowChecks
     private static async Task<Fixture> FixtureAsync(bool holdPage = false)
     {
         var store = new Store();
-        var state = new PrivateState(store, new ProfileTokens());
+        var state = new PrivateState(store, new FakeTokens("synthetic-list-rows"));
         var chats = new[] { Chat("gm:a", 1), Chat("gm:b", 2), Chat("gm:c", 3), Chat("ms:d", 4, "Messenger"), Chat("gm:e", 5) };
         var merges = new MergedConversations(state);
         var merged = await merges.MergeAsync("Dana", [chats[3], chats[4]]);
@@ -430,10 +430,6 @@ internal static class ListRowChecks
         // Never asked in these checks: a lookup would mean something treated a send as uncertain.
         public Task<ChatMessage> ResolveMessageAsync(string chatId, string messageId, CancellationToken cancellationToken = default) =>
             throw new MessageLink.Core.Backend.BackendException(MessageLink.Core.Backend.BackendFailure.Unavailable, $"not in these checks");
-    }
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-list-rows");
     }
     private sealed class Store : IPrivateStateStore
     {

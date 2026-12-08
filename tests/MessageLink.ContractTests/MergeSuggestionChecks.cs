@@ -69,8 +69,8 @@ internal static class MergeSuggestionChecks
         Check(MergeSuggestions.Find([anchor, voiceText], [voiceCall, twin]).Select(s => s.Chat.Id).SequenceEqual([twin.Id]));
         Console.WriteLine("PASS Merge suggestions asked directly leave out groups, spam, merged conversations, the anchor and its Voice calls");
 
-        var store = new Store();
-        var merges = new MergedConversations(new PrivateState(store, new Tokens()));
+        var store = new MemoryState();
+        var merges = new MergedConversations(new PrivateState(store, new FakeTokens("synthetic-profile")));
         await merges.EnsureLoadedAsync();
         await merges.MergeAsync("Existing", [Chat("google-direct:s1", "Google Messages", "Pat Lee"), Chat("messenger:s2", "Messenger", "Pat Lee")]);
         var writes = store.Writes; var groups = merges.GroupIds.ToArray();
@@ -117,24 +117,4 @@ internal static class MergeSuggestionChecks
         false, null, null, [], null, null, ChatCapabilities.Unknown, [new(id + ":person", name)], 1);
     private static ChatMessage Message(string chat, string id) => new(id, chat, "sender", "Synthetic", At, id, null, "text", false, false, false, null, null, [], [],
         new(null, null, null, null, new Dictionary<string, bool?>()));
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
-    private sealed class Tokens : IAccessTokenStore
-    { public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("synthetic-profile"); }
-    private sealed class Store : IPrivateStateStore
-    {
-        public int Writes;
-        private readonly Dictionary<string, byte[]> values = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(values.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { Writes++; values[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>(values.Keys.Where(k => k.StartsWith(prefix, StringComparison.Ordinal)).ToArray());
-    }
 }

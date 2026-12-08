@@ -325,13 +325,6 @@ internal static class GoogleStartupSignInChecks
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Google startup sign-in regression at line {line}{(what is null ? "" : ": " + what)}"); }
 }

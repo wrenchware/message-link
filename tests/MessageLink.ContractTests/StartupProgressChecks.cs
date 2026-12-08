@@ -197,12 +197,12 @@ internal static class StartupProgressChecks
     {
         foreach (var failFirst in new[] { false, true })
         {
-            var feed = new Feed(); var backend = new Backend { FailFirst = failFirst };
+            var feed = new QueuedFeed(); var backend = new Backend { FailFirst = failFirst };
             using var chats = new ChatListViewModel(new InboxState(backend));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var resyncs = new List<(TimeSpan Began, TimeSpan Heard)>();
             var taps = 0;
             sync.ListResynced += (_, began) => { lock (resyncs) resyncs.Add((began, ProgressIndicator.SinceLaunch)); };
@@ -229,12 +229,12 @@ internal static class StartupProgressChecks
         }
         {
             // A throwing listener leaves the sync live and is reported by its type alone.
-            var feed = new Feed(); var backend = new Backend();
+            var feed = new QueuedFeed(); var backend = new Backend();
             using var chats = new ChatListViewModel(new InboxState(backend));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.ListResynced += (_, _) => throw new InvalidOperationException("listener");
@@ -296,25 +296,9 @@ internal static class StartupProgressChecks
 
     private static string Source(string path) => File.ReadAllText(Path.Combine(RepositoryRoot(), path));
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!value) throw new Exception($"Startup progress assertion failed at StartupProgressChecks.cs:{line}"); }
 
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        public Channel<RealtimeEvent> Events { get; } = Channel.CreateUnbounded<RealtimeEvent>();
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
-        {
-            await foreach (var change in Events.Reader.ReadAllAsync(cancellationToken)) await receive(change, cancellationToken);
-        }
-    }
     private sealed class Backend : IChatReader, IMessageSender
     {
         public bool FailFirst { get; init; }

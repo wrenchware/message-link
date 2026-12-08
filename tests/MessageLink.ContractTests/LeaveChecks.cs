@@ -152,13 +152,6 @@ internal static class LeaveChecks
         Console.WriteLine("PASS Leaving: every way of leaving asks the one rule over the one snapshot, and every dialog takes the lease");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool condition, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     { if (!condition) throw new Exception($"Leaving regression at LeaveChecks.cs:{line}{(what is null ? "" : ": " + what)}"); }
 }

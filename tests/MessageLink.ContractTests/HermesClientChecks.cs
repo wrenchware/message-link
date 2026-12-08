@@ -166,13 +166,6 @@ internal static class HermesClientChecks
         Check(HermesThreads.Problem("Brief", RepeatRule.Weekdays, 19) is null && HermesThreads.Problem(new string('a', 2000), RepeatRule.Everyday, 0) is null, "allowed");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     // The window cannot be built here, so its Hermes wiring is read as text: the ports, the server page's section, the
     // picker, the menus.
     private static void Wiring()

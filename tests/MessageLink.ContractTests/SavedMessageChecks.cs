@@ -16,7 +16,7 @@ internal static class SavedMessageChecks
         var count = 0;
         try
         {
-            var protector = new Protector();
+            var protector = new AesProtector();
             var store = new SqlitePrivateStateStore(path, protector);
             var bookmarks = new SavedMessages(store);
             var chat = Chat("messenger:synthetic-thread", "messenger:me", "Messenger");
@@ -96,20 +96,4 @@ internal static class SavedMessageChecks
         [new("synthetic-picture.jpg", "img", "image/jpeg", 200, false, false, false, Id: "synthetic-media", Link: "https://example.test/photo")],
         [new("like", "synthetic-reader")], new(null, null, null, null, new Dictionary<string, bool?>()));
     private static void Check(bool condition) { if (!condition) throw new Exception("Saved message assertion failed."); }
-    private sealed class Protector : IStateProtector
-    {
-        private readonly byte[] key = RandomNumberGenerator.GetBytes(32);
-        public Task<byte[]> ProtectAsync(byte[] plain)
-        {
-            var result = new byte[plain.Length + 28]; RandomNumberGenerator.Fill(result.AsSpan(0, 12));
-            using var aes = new AesGcm(key, 16); aes.Encrypt(result.AsSpan(0, 12), plain, result.AsSpan(28), result.AsSpan(12, 16));
-            return Task.FromResult(result);
-        }
-        public Task<byte[]> UnprotectAsync(byte[] bytes)
-        {
-            var plain = new byte[bytes.Length - 28];
-            using var aes = new AesGcm(key, 16); aes.Decrypt(bytes.AsSpan(0, 12), bytes.AsSpan(28), bytes.AsSpan(12, 16), plain);
-            return Task.FromResult(plain);
-        }
-    }
 }

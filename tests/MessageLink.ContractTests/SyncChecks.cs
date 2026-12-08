@@ -10,12 +10,12 @@ internal static class SyncChecks
     {
         foreach (var failFirst in new[] { false, true })
         {
-            var feed = new Feed(); var backend = new Backend { FailFirst = failFirst };
+            var feed = new QueuedFeed(); var backend = new Backend { FailFirst = failFirst };
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
             await Until(() => composer.IsLive && chats.Chats.Count == 1);
@@ -32,12 +32,12 @@ internal static class SyncChecks
                 : "PASS Coordinator gates sends through connect/disconnect/authentication and resnapshots after reconnect");
         }
         {
-            var feed = new Feed(); var backend = new Backend { Hold = new() };
+            var feed = new QueuedFeed(); var backend = new Backend { Hold = new() };
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var loading = chats.RefreshCommand.ExecuteAsync(null);
             sync.Start();
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected));
@@ -53,12 +53,12 @@ internal static class SyncChecks
             // resync as the only way back, and a full resync re-reads every conversation from every provider —
             // eighteen megabytes, measured, to recover events that were still in hand. Both full resyncs in one
             // measured session were this.
-            var feed = new Feed(); var backend = new Backend();
+            var feed = new QueuedFeed(); var backend = new Backend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             // Connect and settle first, so the held batch below is an ordinary one rather than a full resync — a
             // full resync replaces the whole list from a snapshot and never looks at the events at all.
@@ -85,12 +85,12 @@ internal static class SyncChecks
             // A linked conversation waiting on a service that cannot connect stays busy for as long as that service
             // takes to give up. Its events must not cost a full resync every second meanwhile — every conversation
             // re-read from every provider, 1.7 s apart for minutes — when only the conversation is behind.
-            var feed = new Feed(); var backend = new LinkedBackend();
+            var feed = new QueuedFeed(); var backend = new LinkedBackend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.Start();
@@ -120,12 +120,12 @@ internal static class SyncChecks
         {
             // A service that needs pairing or signing in again says so, instead of "unavailable … check connection
             // settings", which reads as something to wait out.
-            var feed = new Feed(); var backend = new ScopedBackend();
+            var feed = new QueuedFeed(); var backend = new ScopedBackend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             sync.Start();
             backend.Google = AccountHealth.OfGoogle(GoogleLink.NotPaired);
             await feed.Events.Writer.WriteAsync(new(RealtimeKind.Connected, Scope: "messenger:"));
@@ -142,12 +142,12 @@ internal static class SyncChecks
             Console.WriteLine("PASS A service that needs pairing again says so, and one that is only unreachable says that");
         }
         {
-            var feed = new Feed(); var backend = new Backend();
+            var feed = new QueuedFeed(); var backend = new Backend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             using var window = new ConversationViewModel(backend, new());
             using var windowComposer = new ComposerViewModel(backend, outbox);
             sync.Attach(window, windowComposer);
@@ -166,12 +166,12 @@ internal static class SyncChecks
         {
             // Arrival to applied is logged as counts and milliseconds only, once per batch, and never for a history
             // snapshot.
-            var feed = new Feed(); var backend = new Backend();
+            var feed = new QueuedFeed(); var backend = new Backend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             var lines = new List<string>();
             sync.Allocated += (_, line) => { lock (lines) lines.Add(line); };
             sync.Start();
@@ -198,12 +198,12 @@ internal static class SyncChecks
             // The launch stops sync before its first start (MainWindow's connect), and again later. A stop must not
             // leave the batcher's wake complete: the next start's loop would return from every wait at once, about
             // one core and 1.3 GB a second for the whole session.
-            var feed = new Feed(); var backend = new Backend();
+            var feed = new QueuedFeed(); var backend = new Backend();
             using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
             using var history = new ConversationViewModel(backend, new());
             using var outbox = new Outbox(backend);
             using var composer = new ComposerViewModel(backend, outbox);
-            using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+            using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
             foreach (var round in new[] { "before the first start", "after a run" })
             {
                 await sync.StopAsync();
@@ -221,15 +221,6 @@ internal static class SyncChecks
             }
             await sync.StopAsync();
             Console.WriteLine("PASS A feed stopped before its start, or between runs, waits idle and still takes the next event");
-        }
-    }
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        public Channel<RealtimeEvent> Events { get; } = Channel.CreateUnbounded<RealtimeEvent>();
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
-        {
-            await foreach (var change in Events.Reader.ReadAllAsync(cancellationToken)) await receive(change, cancellationToken);
         }
     }
     private sealed class Backend : IChatReader, IMessageSender

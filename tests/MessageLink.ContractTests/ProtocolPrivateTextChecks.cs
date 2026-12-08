@@ -75,7 +75,7 @@ internal static class ProtocolPrivateTextChecks
         var folder = Path.Combine(Path.GetTempPath(), "messagelink-private-text-" + Guid.NewGuid().ToString("N"));
         try
         {
-            var store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new ClientProtector());
+            var store = new SharedStateStore(Path.Combine(folder, SharedStateStore.FileName), new CopyingProtector());
             Exception failure = new InvalidOperationException(Private);
             store.Attach(null, _ => Task.FromException<string?>(failure));
             var fake = new Fake();

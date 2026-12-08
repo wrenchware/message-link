@@ -27,7 +27,7 @@ internal static class LinkPreviewChecks
             Check(outgoingSource.Requests.Count == 1 && outgoingSource.Requests[0].SequenceEqual(["canonical"]));
         }
         var source = new Reader();
-        var wrapped = new LocalPreferenceChatReader(source, new Preferences(), new Tokens());
+        var wrapped = new LocalPreferenceChatReader(source, new Preferences(), new FakeTokens(null));
         using (var list = new ChatListViewModel(new InboxState(wrapped)))
         {
             await list.RefreshCommand.ExecuteAsync(null);
@@ -243,13 +243,6 @@ internal static class LinkPreviewChecks
         Console.WriteLine("PASS Load preview sits where the card goes and asks for that message; private reading changes reach the open conversation");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value) { if (!value) throw new Exception("Link preview selection check failed"); }
     private static void Check(bool value, string what) { if (!value) throw new Exception("Link preview check failed: " + what); }
 
@@ -303,9 +296,4 @@ internal static class LinkPreviewChecks
         public Task<LocalChatPreferences> GetAsync(string profile, string chatId, CancellationToken cancellationToken = default) => Task.FromResult(new LocalChatPreferences());
         public Task SetAsync(string profile, string chatId, ChatSetting setting, bool value, CancellationToken cancellationToken = default) => throw new NotSupportedException();
     }
-    private sealed class Tokens(string? value = null) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult(value);
-    }
-
 }

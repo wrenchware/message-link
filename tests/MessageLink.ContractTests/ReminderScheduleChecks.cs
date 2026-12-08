@@ -235,7 +235,7 @@ internal static class ReminderScheduleChecks
         // The click, cold: the same record the app's own reminder has, and the account checks every notification has.
         var router = new NotificationActionRouter(pc.Records, pc.Tokens, null!, null!, pc.Presenter, null!);
         Check(await router.OpenAsync(id) is { IsReminder: true, ChatId: Chat } opened && opened.MessageId == "incoming-1");
-        var other = new NotificationActionRouter(pc.Records, new FixedTokens("synthetic-other-account"), null!, null!, pc.Presenter, null!);
+        var other = new NotificationActionRouter(pc.Records, new FakeTokens("synthetic-other-account"), null!, null!, pc.Presenter, null!);
         Check(await other.OpenAsync(id) is null);
         pc.Clock.Advance(TimeSpan.FromHours(2));
         using (var second = pc.Launch(TimeSpan.FromSeconds(10)))
@@ -516,8 +516,8 @@ internal static class ReminderScheduleChecks
         {
             var source = new PhotoSource();
             var photos = new NotificationPhotos(directory, source);
-            var tokens = new FixedTokens("synthetic-photo-token");
-            var state = new PrivateState(new MemoryStore(), tokens);
+            var tokens = new FakeTokens("synthetic-photo-token");
+            var state = new PrivateState(new MemoryState(), tokens);
             var merges = new MergedConversations(state);
             var preferences = new NotificationPreferences { RequireUnreadSnapshot = false };
             var presenter = new Presenter();
@@ -592,13 +592,13 @@ internal static class ReminderScheduleChecks
     private sealed class Pc
     {
         public readonly ManualClock Clock = new(Start);
-        public readonly MemoryStore Store = new();
+        public readonly MemoryState Store = new();
         public readonly SavedMessages Saved;
         public readonly Records Records = new();
         public readonly FakeWindows Windows;
         public readonly Presenter Presenter = new();
         public readonly NotificationPreferences Preferences = new() { RequireUnreadSnapshot = false };
-        public readonly FixedTokens Tokens = new("synthetic-schedule-token");
+        public readonly FakeTokens Tokens = new("synthetic-schedule-token");
         public readonly Dictionary<string, string> Accounts = new() { ["messenger:me"] = "scope-a" };
         private readonly List<string> log = [];
 
@@ -731,21 +731,6 @@ internal static class ReminderScheduleChecks
             lock (Asked) Asked.Add(chat.Id);
             return Task.FromResult(Next);
         }
-    }
-
-    private sealed class FixedTokens(string token) : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(token);
-    }
-
-    private sealed class MemoryStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> values = new(StringComparer.Ordinal);
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) { lock (values) return Task.FromResult(values.TryGetValue(key, out var value) ? value.ToArray() : null); }
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { lock (values) values[key] = value.ToArray(); return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { lock (values) values.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default)
-        { lock (values) return Task.FromResult<IReadOnlyList<string>>([.. values.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]); }
     }
 
     // Time moves only when a check advances it; a timer fires when its moment is passed.

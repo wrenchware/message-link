@@ -22,11 +22,4 @@ internal static partial class RealizedRowsChecks
             throw new Exception("A list's cards read from ItemsPanelRoot.Children, which includes recycled ones; use RealizedRows.Of: " + string.Join(", ", offenders));
         Console.WriteLine("PASS Lists: every read of a list's cards skips recycled ones (RealizedRows.Of)");
     }
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 }

@@ -39,13 +39,6 @@ internal static class SendExceptionSentenceChecks
         Console.WriteLine("PASS Refusals that say a first message was sent or a group was created live only in the directory and group methods, which the outbox never calls (" + found.Count + " found)");
     }
 
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
-
     private static void Check(bool value, string what, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {
         if (!value) throw new Exception($"Failed-means-not-done regression at SendExceptionSentenceChecks.cs:{line}: {what}");

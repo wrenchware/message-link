@@ -65,7 +65,7 @@ internal static class MlinkFixtureChecks
         var folder = Path.Combine(Path.GetTempPath(), "mlink-fixture-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var lines = new LogLines();
-        var protector = new Scrambling();
+        var protector = new UnmarkedXorProtector();
         var context = new MlinkContext(folder, protector, lines.Add, "0.0.0-test", new StringWriter(), _ => null);
         try
         {

@@ -217,7 +217,7 @@ internal static class NotificationChecks
             var f = await Fixture.CreateAsync(); f.Store.Record = null;
             var a = f.Backend.Chat with { Id = "google-direct:a", Network = "Google Messages", Participants = [new("synthetic-a", "Synthetic")] };
             var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
-            var merges = new MergedConversations(new PrivateState(new PrivateStore(), f.Tokens));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), f.Tokens));
             var mergedId = await merges.MergeAsync("Synthetic linked person", [a, b]);
             var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new(), merges);
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
@@ -243,7 +243,7 @@ internal static class NotificationChecks
             var a = f.Backend.Chat with { Id = "google-direct:a", Network = "Google Messages", Participants = [new("synthetic-a", "Synthetic")] };
             var b = a with { Id = "messenger:b", Network = "Messenger", AccountId = "second" };
             var c = a with { Id = "instagram:c", Network = "Instagram", AccountId = "third" };
-            var merges = new MergedConversations(new PrivateState(new PrivateStore(), f.Tokens));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), f.Tokens));
             var mergedId = await merges.MergeAsync("Synthetic linked person", [a, b]);
             var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new(), merges);
             await observer.ObserveAsync(new(RealtimeKind.Connected), default);
@@ -502,7 +502,7 @@ internal static class NotificationChecks
             var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15) };
             var a = f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Participants = [new("synthetic-a", "Synthetic")] };
             var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
-            var merges = new MergedConversations(new PrivateState(new PrivateStore(), f.Tokens));
+            var merges = new MergedConversations(new PrivateState(new MemoryState(), f.Tokens));
             await merges.MergeAsync("Synthetic linked person", [a, b]);
             f.Backend.Chats[a.Id] = a; f.Backend.Chats[b.Id] = b;
             f.Backend.Messages[(a.Id, "m")] = f.Backend.Message with { ChatId = a.Id, Timestamp = DateTimeOffset.UtcNow.AddSeconds(1) };
@@ -527,7 +527,7 @@ internal static class NotificationChecks
                 var preferences = new NotificationPreferences { RepeatInterval = TimeSpan.FromMinutes(15) };
                 var a = f.Backend.Chat with { Id = "messenger:a", Network = "Messenger", Participants = [new("synthetic-a", "Synthetic")] };
                 var b = a with { Id = "instagram:b", Network = "Instagram", AccountId = "second" };
-                var merges = new MergedConversations(new PrivateState(new PrivateStore(), f.Tokens));
+                var merges = new MergedConversations(new PrivateState(new MemoryState(), f.Tokens));
                 var mergedId = await merges.MergeAsync("Synthetic linked person", [a, b]);
                 f.Backend.Chats[a.Id] = a; f.Backend.Chats[b.Id] = b;
                 f.Backend.Messages[(a.Id, "m")] = f.Backend.Message with { ChatId = a.Id, Timestamp = DateTimeOffset.UtcNow.AddSeconds(1) };
@@ -701,7 +701,7 @@ internal static class NotificationChecks
     private sealed class Fixture
     {
         public string Id { get; } = new('A', 64);
-        public Store Store { get; } = new(); public Credentials Tokens { get; } = new(); public Backend Backend { get; } = new(); public Presenter Presenter { get; } = new();
+        public Store Store { get; } = new(); public FakeTokens Tokens { get; } = new("credential"); public Backend Backend { get; } = new(); public Presenter Presenter { get; } = new();
         public Snoozes Snoozes { get; } = new();
         public LocalPreferences Local { get; } = new();
         public AccountScopes Scopes { get; } = new();
@@ -744,11 +744,6 @@ internal static class NotificationChecks
         public Task ShowResultAsync(NotificationRecord record, string status) { LastResult = status; return Task.CompletedTask; }
         public readonly List<string> Removed = [];
         public Task RemoveAsync(string id) { Removed.Add(id); return Task.CompletedTask; }
-    }
-    private sealed class Credentials : IAccessTokenStore
-    {
-        public string Value = "credential";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Value);
     }
     private sealed class HintBackend : Backend, INotificationActionHints
     {
@@ -799,14 +794,6 @@ internal static class NotificationChecks
                 return Task.FromResult(result);
             }
         }
-    }
-    private sealed class PrivateStore : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = [];
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(rows.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyList<string>>(rows.Keys.Where(key => key.StartsWith(prefix)).ToArray());
     }
     private sealed class LocalPreferences : ILocalChatPreferences
     {

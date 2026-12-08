@@ -108,14 +108,7 @@ internal static class LaunchPlanChecks
         Console.WriteLine("PASS The first launch, the redirect and the update's restart word read one launch plan");
     }
 
-    private static string Source(string file) => File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", file));
-
-    private static string Root()
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-            if (File.Exists(Path.Combine(directory.FullName, "MessageLink.slnx"))) return directory.FullName;
-        throw new DirectoryNotFoundException("MessageLink.slnx");
-    }
+    private static string Source(string file) => File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", file));
 
     private static void Check(bool value, string? what = null, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)
     {

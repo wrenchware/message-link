@@ -64,8 +64,8 @@ internal static class ServerViewFixtureChecks
             var name = $"heard {heard}, highest {peak?.ToString() ?? "unkept"}";
             using var server = new ViewServer();
             var path = Path.Combine(server.Folder.Path, "client", ReplicatedStateStore.FolderName, ReplicatedStateStore.LocalServer, ReplicatedStateStore.FileName);
-            var tokens = new Tokens(LocalKey);
-            var protector = new ClientProtector();
+            var tokens = new FakeTokens(LocalKey);
+            var protector = new CopyingProtector();
             // The files say muted and the rows say pinned, so what is shown tells which it came from.
             var files = new LocalChatPreferenceStore(Path.Combine(server.Folder.Path, "preferences"));
             await files.SetAsync(Profile, Chat, ChatSetting.Muted, true);
@@ -212,8 +212,8 @@ internal static class ServerViewFixtureChecks
     {
         using var server = new ViewServer();
         var path = Path.Combine(server.Folder.Path, "client", ReplicatedStateStore.FolderName, ReplicatedStateStore.LocalServer, ReplicatedStateStore.FileName);
-        var tokens = new Tokens(LocalKey);
-        var protector = new ClientProtector();
+        var tokens = new FakeTokens(LocalKey);
+        var protector = new CopyingProtector();
         if (scenario.From is { } from)
         {
             // The last run: its replica settled on `from`, which it keeps as the last version heard.

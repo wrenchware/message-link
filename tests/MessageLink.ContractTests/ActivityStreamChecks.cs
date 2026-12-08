@@ -470,12 +470,12 @@ internal static class ActivityStreamChecks
     // 12. The sync coordinator's tap: once per applied batch, late but once for a held one, on the offline path too.
     private static async Task SyncTap()
     {
-        var feed = new Feed(); var backend = new Backend();
+        var feed = new QueuedFeed(); var backend = new Backend();
         using var chats = new ChatListViewModel(new InboxState(backend, follower: new NamedRows()));
         using var history = new ConversationViewModel(backend, new());
         using var outbox = new Outbox(backend);
         using var composer = new ComposerViewModel(backend, outbox);
-        using var sync = new SyncViewModel(feed, backend, new Dispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
+        using var sync = new SyncViewModel(feed, backend, new AtOnceDispatcher(), chats.Inbox, history, composer, outbox) { ResyncDelay = Quick.Resync, HistoryRetry = Quick.HistoryRetry };
         var taps = new List<AppliedBatch>();
         var lines = new List<string>();
         sync.BatchApplied += (_, batch) => { lock (taps) taps.Add(batch); };
@@ -577,8 +577,8 @@ internal static class ActivityStreamChecks
     // something changes it.
     private static async Task MergedTimedMute()
     {
-        var store = new Store();
-        var tokens = new Tokens();
+        var store = new MemoryState();
+        var tokens = new FakeTokens("activity-profile");
         var merges = new MergedConversations(new PrivateState(store, tokens), clock: new InstantClock(T0));
         await merges.EnsureLoadedAsync();
         var a = Chat("messenger:pa", type: "single", title: "Pat");
@@ -627,7 +627,7 @@ internal static class ActivityStreamChecks
     private sealed class Run : IAsyncDisposable
     {
         public readonly PeekFake Peek = new();
-        public readonly Tokens Tokens = new();
+        public readonly FakeTokens Tokens = new("activity-profile");
         public readonly InstantClock Clock = new(T0);
         public readonly ActivityStream Stream;
         private readonly CancellationTokenSource stop = new();
@@ -677,22 +677,6 @@ internal static class ActivityStreamChecks
         { Interlocked.Increment(ref Reads); throw new Exception("must not be called"); }
     }
 
-    private sealed class Tokens : IAccessTokenStore
-    {
-        public volatile string Value = "activity-profile";
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(Value);
-    }
-
-    private sealed class Store : IPrivateStateStore
-    {
-        private readonly Dictionary<string, byte[]> rows = new(StringComparer.Ordinal);
-        public Task<byte[]?> ReadAsync(string key, CancellationToken cancellationToken = default) => Task.FromResult(rows.GetValueOrDefault(key));
-        public Task WriteAsync(string key, byte[] value, CancellationToken cancellationToken = default) { rows[key] = value; return Task.CompletedTask; }
-        public Task DeleteAsync(string key, CancellationToken cancellationToken = default) { rows.Remove(key); return Task.CompletedTask; }
-        public Task<IReadOnlyList<string>> KeysAsync(string prefix, CancellationToken cancellationToken = default) =>
-            Task.FromResult<IReadOnlyList<string>>([.. rows.Keys.Where(key => key.StartsWith(prefix, StringComparison.Ordinal))]);
-    }
-
     // Now is set by hand; every timer fires at once, so the stream's waits cost the checks nothing.
     private sealed class InstantClock(DateTimeOffset start) : TimeProvider
     {
@@ -721,16 +705,6 @@ internal static class ActivityStreamChecks
         { Interlocked.Increment(ref Resolves); return Resolve(chatId, messageId); }
     }
 
-    // Copied from SyncChecks, whose fakes are private to it.
-    private sealed class Dispatcher : IUiDispatcher { public Task InvokeAsync(Func<Task> action) => action(); }
-    private sealed class Feed : IRealtimeFeed
-    {
-        public Channel<RealtimeEvent> Events { get; } = Channel.CreateUnbounded<RealtimeEvent>();
-        public async Task RunAsync(Func<RealtimeEvent, CancellationToken, Task> receive, CancellationToken cancellationToken)
-        {
-            await foreach (var change in Events.Reader.ReadAllAsync(cancellationToken)) await receive(change, cancellationToken);
-        }
-    }
     private sealed class Backend : IChatReader, IMessageSender
     {
         public TaskCompletionSource<Page<ChatSummary>>? Hold { get; set; }

@@ -221,7 +221,7 @@ internal static class SharedRowWireChecks
             await HeldAsync(host, LabelsKey, Seam(client).Writes.All, "the label book");
         }
         var local = new Local();
-        var made = await Within(ChangeLabelsAsync(new LabelStore(new PrivateState(local, new Tokens(LocalKey)))));
+        var made = await Within(ChangeLabelsAsync(new LabelStore(new PrivateState(local, new FakeTokens(LocalKey)))));
         Same("the label book over state.db", local.Writes.All, LabelsFixture, made);
         Console.WriteLine("PASS The label book writes the fixture's key and bytes for a create, an assignment, a rename, a recolor, a merge's move and a delete, over a replica and over state.db alike");
     }
@@ -277,7 +277,7 @@ internal static class SharedRowWireChecks
             await HeldAsync(host, MergesKey, Seam(client).Writes.All, "the merges");
         }
         var local = new Local();
-        var made = await Within(ChangeMergesAsync(new MergedConversations(new PrivateState(local, new Tokens(LocalKey)), clock: new FixedClock(MergeNow))));
+        var made = await Within(ChangeMergesAsync(new MergedConversations(new PrivateState(local, new FakeTokens(LocalKey)), clock: new FixedClock(MergeNow))));
         Same("the merges over state.db", local.Writes.All, MergesFixture, made);
         Console.WriteLine("PASS The merges write the fixture's key and bytes for a merge, a timed mute, a sending choice, an added and a removed member, a rename and an unmerge, over a replica and over state.db alike");
     }
@@ -332,7 +332,7 @@ internal static class SharedRowWireChecks
             await HeldAsync(host, ReadHereKey, Seam(client).Writes.All, "the read-here marks");
         }
         var local = new Local();
-        await Within(ChangeReadHereAsync(new ReadHereMarks(new PrivateState(local, new Tokens(LocalKey)), writeDelay: TimeSpan.Zero)));
+        await Within(ChangeReadHereAsync(new ReadHereMarks(new PrivateState(local, new FakeTokens(LocalKey)), writeDelay: TimeSpan.Zero)));
         Same("the read-here marks over state.db", local.Writes.All, ReadHereFixture, none);
         Console.WriteLine("PASS The read-here marks write the fixture's key and bytes for three reads, a later and an earlier read again, a mark the service caught up with and a forgotten service, over a replica and over state.db alike");
     }

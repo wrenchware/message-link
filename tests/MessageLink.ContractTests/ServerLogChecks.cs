@@ -332,7 +332,7 @@ internal static class ServerLogChecks
 
     private static void Wiring()
     {
-        var protocol = File.ReadAllText(Path.Combine(Root(), "src", "MessageLink.App", "App.Protocol.cs"));
+        var protocol = File.ReadAllText(Path.Combine(RepositoryRoot(), "src", "MessageLink.App", "App.Protocol.cs"));
         var start = protocol[protocol.IndexOf("private static void StartLocalProtocol(", StringComparison.Ordinal)..];
         start = start[..start.IndexOf("\n    }", StringComparison.Ordinal)];
         Check(start.Contains("if (!LocalRequested) return;", StringComparison.Ordinal)
@@ -377,12 +377,5 @@ internal static class ServerLogChecks
         }
         finally { Directory.Delete(Path.GetDirectoryName(copy.Path)!, true); }
         Console.WriteLine("PASS Message Link keeps the server's logs in remote mode only, once its link is ready, the Linux host gives them, and the log viewer lists each log that exists once, with its previous run beside it");
-    }
-
-    private static string Root()
-    {
-        var folder = AppContext.BaseDirectory;
-        while (!File.Exists(Path.Combine(folder, "MessageLink.slnx"))) folder = Path.GetDirectoryName(folder) ?? throw new InvalidOperationException("No repository root.");
-        return folder;
     }
 }

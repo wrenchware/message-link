@@ -48,16 +48,11 @@ internal static class InstagramSendSafetyChecks
         { Creates++; throw afterSending; }
     }
 
-    private sealed class NoTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>(null);
-    }
-
     private static ContactPerson Person(string id, string name) => new(Account, id, name, null, null, null, false);
 
     private static async Task<NewChatViewModel> PaneAsync(Starter backend)
     {
-        var model = new NewChatViewModel(backend, new NoTokens(), backend, () => []);
+        var model = new NewChatViewModel(backend, new FakeTokens(null), backend, () => []);
         model.SetAvailableAccounts([new(Account, "Instagram", "Instagram", "Connected", "", "instagram")]);
         await model.SelectAllServicesAsync();
         await model.SearchLocalAsync("ann");
@@ -185,11 +180,6 @@ internal static class InstagramSendSafetyChecks
         public Task DeleteAsync(string chatId, string messageId, bool forEveryone, CancellationToken cancellationToken = default) { Deletes++; throw failure(); }
     }
 
-    private sealed class ProfileTokens : IAccessTokenStore
-    {
-        public ValueTask<string?> GetAsync(CancellationToken cancellationToken = default) => ValueTask.FromResult<string?>("token");
-    }
-
     private static async Task ChangesReachTheViewModelAsync()
     {
         var message = new ChatMessage("m", "c", "me", "Me", DateTimeOffset.UtcNow, "1", "original", "text",
@@ -200,7 +190,7 @@ internal static class InstagramSendSafetyChecks
             var backend = new Changes(() => InstagramRefusal.Change(Answered(code), InstagramRefusal.MessageChange.Edit));
             using var outbox = new Outbox(backend, []);
             using var composer = new ComposerViewModel(backend, outbox, backend);
-            var actions = new MessageActionsViewModel(backend, new ProfileTokens(), composer, backend);
+            var actions = new MessageActionsViewModel(backend, new FakeTokens("token"), composer, backend);
             actions.SetLive(true);
             var (_, profile) = await actions.GetMenuAsync(message);
             var expected = unknown ? MessageMutationOutcome.Unknown : MessageMutationOutcome.Rejected;
@@ -222,13 +212,6 @@ internal static class InstagramSendSafetyChecks
 
     // ---- helpers
     // --------------------------------------------------------------------------------------------------------
-
-    private static string RepositoryRoot()
-    {
-        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
-            if (File.Exists(Path.Combine(folder.FullName, "MessageLink.slnx"))) return folder.FullName;
-        throw new DirectoryNotFoundException("Repository root not found.");
-    }
 
     private static T Check<T>(object value) => value is T typed ? typed : throw new Exception("Instagram send-safety assertion failed: wrong type " + value.GetType().Name);
     private static void Check(bool value, [System.Runtime.CompilerServices.CallerLineNumber] int line = 0)

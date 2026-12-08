@@ -11,7 +11,7 @@ internal static class RowSummaryChecks
 
     public static Task RunAsync()
     {
-        var path = Path.Combine(TestKit.AppSourceRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "row-summary-cases.json");
+        var path = Path.Combine(RepositoryRoot(), "tests", "MessageLink.ContractTests", "Fixtures", "row-summary-cases.json");
         using var file = JsonDocument.Parse(File.ReadAllText(path));
         var cases = file.RootElement.GetProperty("cases").EnumerateArray().ToArray();
         Check(cases.Length >= 15, "the table is there");

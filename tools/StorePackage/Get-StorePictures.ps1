@@ -26,7 +26,7 @@ $members = [ordered]@{
 $faceFolder = Join-Path $PSScriptRoot '..\..\android\app\src\main\resources\sample-faces'
 # The photos sent in the conversations, by the name a line's Photo gives (all landscape, cropped to the same 4:3).
 $photos = [ordered]@{
-    'thai' = '1559314809-0d155014e29e'; 'hike' = '1464822759023-fed622ff2c3b'; 'lake' = '1501785888041-af3ef285b470'
+    'thai' = '1675150277436-9c7348972c11'; 'hike' = '1464822759023-fed622ff2c3b'; 'lake' = '1501785888041-af3ef285b470'
     'biscuit' = '1543466835-00a7907e9de1'; 'wedding' = '1511285560929-80b456fea0bc'; 'flowers' = '1490750967868-88aa4486c946'
 }
 function Get-Picture([string]$id, [string]$query, [string]$path) {

@@ -79,7 +79,7 @@ internal static class HermesSetupChecks
         Check(await Redeem(issued.Code, token) == AgentSetupOutcome.Done && await Redeem(issued.Code, AgentReportRules.NewToken()) == AgentSetupOutcome.AlreadyUsed,
             "the same and another hash after a restart");
         // The command's page, still open, still sees it done: the ids issued are forgotten, the token's row is not.
-        Check(rig.Backend.SetupState("mltest", issued.Id)?.Phase == AgentSetupPhase.Done, "done after a restart");
+        Check(rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Done, "done after a restart");
         var waiting = rig.Backend.IssueSetupCode("mltest");
         await rig.RestartAsync();
         Check(rig.Backend.ProbeSetupCode(AgentReportRules.Hash(waiting.Code)).Outcome == AgentSetupOutcome.Unknown && await Redeem(waiting.Code, AgentReportRules.NewToken()) == AgentSetupOutcome.Unknown,
@@ -103,13 +103,13 @@ internal static class HermesSetupChecks
         var expired = rig.Backend.IssueSetupCode("mltest");
         rig.Clock.Now += TimeSpan.FromMinutes(10);
         Check((await ProbeAsync(door, expired.Code)).Refused && (await RedeemAsync(door, expired.Code, AgentReportRules.NewToken())).Refused, "a code past 10 minutes");
-        Check(rig.Backend.SetupState("mltest", expired.Id)?.Phase == AgentSetupPhase.Expired, "the page sees it expired");
+        Check(rig.Backend.SetupState(expired.Id)?.Phase == AgentSetupPhase.Expired, "the page sees it expired");
 
         var first = rig.Backend.IssueSetupCode("mltest");
         var second = rig.Backend.IssueSetupCode("mltest");
-        Check((await ProbeAsync(door, first.Code)).Refused && rig.Backend.SetupState("mltest", first.Id)?.Phase == AgentSetupPhase.Replaced, "a newer code replaces the older");
-        Check(rig.Backend.SetupState("mltest", second.Id)?.Phase == AgentSetupPhase.Waiting && rig.Backend.SetupState("second", second.Id) is null && rig.Backend.SetupState("mltest", "00000000") is null,
-            "the page's view of a code is its profile's only");
+        Check((await ProbeAsync(door, first.Code)).Refused && rig.Backend.SetupState(first.Id)?.Phase == AgentSetupPhase.Replaced, "a newer code replaces the older");
+        Check(rig.Backend.SetupState(second.Id)?.Phase == AgentSetupPhase.Waiting && rig.Backend.SetupState("00000000") is null,
+            "an id never issued");
         await rig.Backend.TurnOffReportsAsync("mltest");
         Check((await ProbeAsync(door, second.Code)).Refused, "turning reports off drops a waiting code");
         var manual = rig.Backend.IssueSetupCode("mltest");
@@ -123,7 +123,7 @@ internal static class HermesSetupChecks
         var token = AgentReportRules.NewToken();
         Check(On(await RedeemAsync(door, theirs.Code, token)), "the second profile's code");
         Check(rig.Backend.ReportsState.Single(s => s.Profile == "second").On && (await door.CheckAsync(mine)).Status == HttpStatusCode.NoContent, "only the second profile changed");
-        Check(rig.Backend.SetupState("second", theirs.Id) is { Phase: AgentSetupPhase.Done, Address: "192.168.1.20:8787", From: "127.0.0.1" }, "the page sees it done");
+        Check(rig.Backend.SetupState(theirs.Id) is { Phase: AgentSetupPhase.Done, Address: "192.168.1.20:8787", From: "127.0.0.1" }, "the page sees it done");
         // A profile removed takes its waiting code with it.
         var gone = rig.Backend.IssueSetupCode("second");
         await rig.Backend.ConfigureAsync("http://hermes.test:8642", [new("mltest", "key-one")]);
@@ -245,7 +245,7 @@ internal static class HermesSetupChecks
             Check((await Post(Body(body))).Error(HttpStatusCode.BadRequest, "invalid"), what);
         Check((await Post(new ByteArrayContent(Encoding.UTF8.GetBytes("{not json")) { Headers = { ContentType = new("application/json") } })).Error(HttpStatusCode.BadRequest, "invalid"), "not JSON");
         Check((await Post(new ByteArrayContent(new byte[5000]) { Headers = { ContentType = new("application/json") } })).Error(HttpStatusCode.BadRequest, "invalid"), "over 4 KiB");
-        Check(rig.Backend.SetupState("mltest", issued.Id)?.Phase == AgentSetupPhase.Waiting && !rig.Backend.ReportsState.Single().On, "nothing used up by a bad body");
+        Check(rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting && !rig.Backend.ReportsState.Single().On, "nothing used up by a bad body");
         Check(On(await Post(Body(new { token_sha256 = hash, address = "[fd00::5]:8787" }))) && rig.Backend.ReportsState.Single().Address == "[fd00::5]:8787", "an IPv6 address");
         Console.WriteLine("PASS Hermes setup redemption: JSON only, a 64-character lowercase hash and a host:port address, at most 4 KiB; a bad body uses nothing up");
     }
@@ -306,12 +306,13 @@ internal static class HermesSetupChecks
     }
 
     /// <summary>The command a signed-in page shows for the profile, after the password (none on the Windows server's
-    /// own PC).</summary>
+    /// own PC), for Hermes on <paramref name="system"/> (the server's own kind when not given: the form presets
+    /// none).</summary>
     internal static async Task<(string Command, string Id, string Body)> CommandAsync(Door door, string cookie, string form, string profile = "mltest", string? system = null, string? where = null)
     {
         door.PageClock.Now += PairingCodes.LongestWait;
-        var fields = new Dictionary<string, string> { ["form"] = form, ["profile"] = profile, ["password"] = HermesReportChecks.Password };
-        if (system is not null) fields["system"] = system;
+        var fields = new Dictionary<string, string> { ["form"] = form, ["profile"] = profile, ["password"] = HermesReportChecks.Password,
+            ["system"] = system ?? (door.Desktop ? "windows" : "unix") };
         if (where is not null) fields["where"] = where;
         var (shown, body) = await HermesReportChecks.PostFormAsync(door, "/hermes/reports", fields, cookie);
         Check(shown.StatusCode == HttpStatusCode.OK && shown.Headers.CacheControl?.NoStore == true, "the command page: " + shown.StatusCode);
@@ -330,12 +331,17 @@ internal static class HermesSetupChecks
         Check(card.Contains(">Allow…</a>", StringComparison.Ordinal), "Allow on the line");
         var (_, ask) = await HermesReportChecks.GetAsync(door, "/hermes/reports?profile=mltest", cookie);
         Check(ask.Contains("type=\"password\"", StringComparison.Ordinal) && !ask.Contains("mls1_", StringComparison.Ordinal) && !ask.Contains("name=\"address\"", StringComparison.Ordinal), "the password asked first");
-        // What does Hermes run on? on the Linux server: Linux, macOS or WSL first and chosen; no Where does Hermes
+        // What does Hermes run on? on the Linux server: Linux, macOS or WSL first, neither chosen; no Where does Hermes
         // run?.
-        Check(ask.Contains("<legend>What does Hermes run on?</legend><label><input type=\"radio\" name=\"system\" value=\"unix\" checked> Linux, macOS or WSL</label>"
-            + "<label><input type=\"radio\" name=\"system\" value=\"windows\"> Windows</label>", StringComparison.Ordinal) && !ask.Contains("Where does Hermes run?", StringComparison.Ordinal), "the Linux server's form: " + ask);
+        Check(ask.Contains("<legend>What does Hermes run on?</legend><label><input type=\"radio\" name=\"system\" value=\"unix\" required> Linux, macOS or WSL</label>"
+            + "<label><input type=\"radio\" name=\"system\" value=\"windows\" required> Windows</label>", StringComparison.Ordinal) && !ask.Contains("Where does Hermes run?", StringComparison.Ordinal), "the Linux server's form: " + ask);
+        // Nothing guesses what Hermes runs on: without an answer the form asks for one, and no code is made.
         door.PageClock.Now += PairingCodes.LongestWait;
-        var (wrong, wrongBody) = await HermesReportChecks.PostFormAsync(door, "/hermes/reports", new() { ["form"] = form, ["profile"] = "mltest", ["password"] = "nope" }, cookie);
+        var (unchosen, unchosenBody) = await HermesReportChecks.PostFormAsync(door, "/hermes/reports", new() { ["form"] = form, ["profile"] = "mltest", ["password"] = HermesReportChecks.Password }, cookie);
+        Check(unchosen.StatusCode == HttpStatusCode.BadRequest && unchosenBody.Contains("Choose what Hermes runs on.", StringComparison.Ordinal) && !unchosenBody.Contains("mls1_", StringComparison.Ordinal),
+            "no system chosen: " + unchosen.StatusCode);
+        door.PageClock.Now += PairingCodes.LongestWait;
+        var (wrong, wrongBody) = await HermesReportChecks.PostFormAsync(door, "/hermes/reports", new() { ["form"] = form, ["profile"] = "mltest", ["system"] = "unix", ["password"] = "nope" }, cookie);
         Check(wrong.StatusCode == HttpStatusCode.Unauthorized && !wrongBody.Contains("mls1_", StringComparison.Ordinal), "a wrong password shows no command");
 
         var (command, id, body) = await CommandAsync(door, cookie, form);
@@ -388,7 +394,7 @@ internal static class HermesSetupChecks
         // A wrong password shows the form again with the answer kept.
         door.PageClock.Now += PairingCodes.LongestWait;
         var (_, retry) = await HermesReportChecks.PostFormAsync(door, "/hermes/reports", new() { ["form"] = form, ["profile"] = "mltest", ["system"] = "windows", ["password"] = "nope" }, cookie);
-        Check(retry.Contains("value=\"windows\" checked>", StringComparison.Ordinal) && !retry.Contains("value=\"unix\" checked>", StringComparison.Ordinal), "the answer kept after a wrong password");
+        Check(retry.Contains("value=\"windows\" required checked>", StringComparison.Ordinal) && !retry.Contains("value=\"unix\" required checked>", StringComparison.Ordinal), "the answer kept after a wrong password");
         // The page opened at the container name, with the profile's code at a LAN address: PowerShell downloads from
         // that address, never the name.
         var (_, lanId, lanBody) = await CommandAsync(door, cookie, form);
@@ -409,13 +415,14 @@ internal static class HermesSetupChecks
                 && !byNameCommand.Contains(ServerPage.ContainerName, StringComparison.Ordinal), "PowerShell from a page opened at the container name: " + byNameCommand);
         }
 
-        // The Windows server: PowerShell with curl.exe and install.py, to this PC, by default.
+        // The Windows server: PowerShell with curl.exe and install.py, to this PC, by default; What does Hermes run on?
+        // with Windows first, neither chosen.
         await using var desktop = await Door.StartAsync(rig, page: true, desktop: true);
         var (desktopCookie, desktopForm) = await SignInAsync(desktop);
         var (_, desktopAsk) = await HermesReportChecks.GetAsync(desktop, "/hermes/reports?profile=mltest", desktopCookie);
         Check(desktopAsk.Contains("value=\"pc\" checked> This PC", StringComparison.Ordinal) && desktopAsk.Contains("value=\"other\" disabled>", StringComparison.Ordinal)
-            && desktopAsk.Contains("<legend>What does Hermes run on?</legend><label><input type=\"radio\" name=\"system\" value=\"windows\" checked> Windows</label>"
-                + "<label><input type=\"radio\" name=\"system\" value=\"unix\"> Linux, macOS or WSL</label>", StringComparison.Ordinal), "the Windows server's form: " + desktopAsk);
+            && desktopAsk.Contains("<legend>What does Hermes run on?</legend><label><input type=\"radio\" name=\"system\" value=\"windows\" required> Windows</label>"
+                + "<label><input type=\"radio\" name=\"system\" value=\"unix\" required> Linux, macOS or WSL</label>", StringComparison.Ordinal), "the Windows server's form: " + desktopAsk);
         var (windows, _, windowsBody) = await CommandAsync(desktop, desktopCookie, desktopForm);
         Check(windows.StartsWith("$env:MLSETUP='mls1_", StringComparison.Ordinal) && windows.Contains("curl.exe -q ", StringComparison.Ordinal)
             && windows.Contains($"'https://127.0.0.1:{desktop.Host.Port}{NetworkServer.SetupPythonPath}'", StringComparison.Ordinal)

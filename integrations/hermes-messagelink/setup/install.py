@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
-"""Sets up Message Link reports for one Hermes profile, where Hermes runs.
+"""Sets up Message Link reports for one Hermes profile, or adds Hermes profiles to Message Link, where Hermes runs.
 
 Run by the command the Message Link server's page shows (through install.sh on Linux and macOS, or directly on
 Windows), with the Python Hermes itself uses:
 
-    MLSETUP=<setup code> python3 -I install.py [--hermes <path>] [--no-shared-network]
-        [--add [--reach <host:port>]... [--published <port>]] <profile> <sha256> <address>...
+    MLSETUP=<setup code> python3 -I install.py [--hermes <path>] [--no-shared-network] [--container] <profile> <sha256> <address>...
+    MLSETUP=<setup code> python3 -I install.py [--hermes <path>] [--no-shared-network] [--container]
+        --add [--reach <host:port>]... [--published <port>] [--choice <answer>] <sha256> <address>...
 
 ``<sha256>`` is the SHA-256 of the server's certificate, which every connection pins before it sends a byte, and each
 ``<address>`` (host:port) is one the server may be reached at. The setup code is read from the environment only, so it
@@ -24,14 +25,21 @@ What it does, in order, stopping at the first problem:
    ``config.yaml`` (keeping its comments), then checks the new code once.
 5. Restarts Hermes's gateway, which commands need before they see the code, unless a chat or job is running in it.
 
-With --add (add an assistant in one command), before step 3 it also gives the profile an API key when it has none Hermes
-can use (one it has is kept), checks the key with Hermes's API server here, and sends it with the setup code; the server
-adds the profile once Hermes takes the key at an address the server reaches, and otherwise changes nothing.
+With --add (add assistants in one command) it names no profile: it lists the profiles Hermes serves here (its home and
+every folder under profiles/) that the server doesn't have yet, adds the one left without asking, or asks which ones
+(numbers, or all). Before step 3 it gives each chosen profile an API key when it has none Hermes can use (one it has is
+kept), checks the keys with Hermes's API server here, and sends them with the setup code; the server adds the profiles
+once Hermes takes every key at an address the server reaches, and otherwise changes nothing. When Hermes runs outside a
+container and its API server listens on this computer only, it sets API_SERVER_HOST=0.0.0.0 in Hermes's .env and
+restarts Hermes first. Steps 4 and 5 then run for each profile, with one restart at the end. Run from standard input
+(install.sh), it can't ask: it lists the profiles and exits 3, and install.sh asks in the terminal and runs it again
+with --choice.
 
 Running it again with a new setup code replaces the code and changes nothing else. Standard library only.
 """
 
 import base64
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -85,11 +93,20 @@ EXECUTABLE = {"ml-report"}
 
 
 class Stop(Exception):
-    """A problem to tell the person, in their words. ``exit_code`` 2 is something to fix in the setup."""
+    """A problem to tell the person, in their words. ``exit_code`` 2 is something to fix in the setup; CHOOSE asks
+    install.sh to ask which profiles, with nothing to print."""
 
     def __init__(self, message, exit_code=1):
         super().__init__(message)
         self.exit_code = exit_code
+
+
+class Unsure(Stop):
+    """The server's answer was lost: the setup may or may not have been taken, and the same command finishes it."""
+
+
+CHOOSE = 3
+PROMPT = "Enter one or more numbers, or all: "
 
 
 def say(line=""):
@@ -457,7 +474,7 @@ def ask_api(host, port, profile, key):
         connection.close()
 
 
-def profile_key(folder, profile, env_text):
+def profile_key(profile, env_text):
     """The profile's key as Hermes reads it: its own .env, and for the default profile the environment too."""
     key = env_value(env_text, KEY_ENV)
     if key is None and profile == "default":
@@ -476,64 +493,105 @@ def wait_for_api(host, port, profile, key, seconds):
         time.sleep(3)
 
 
-def ensure_key(folder, profile, env_path, hermes, local_server):
-    """The profile's API key, checked with Hermes on this computer: the one it has when Hermes can use it (other clients
-    of the profile keep working), otherwise a new one written to its .env. Stops with what to change when Hermes's API
-    server can't be reached or won't take the key."""
-    host, port, loopback = api_listen()
-    key = profile_key(folder, profile, read_text(env_path))
+def plan_key(profile, env_path):
+    """The profile's API key when Hermes can use it (kept: other clients of the profile keep working), or None when it
+    gets a new one. Nothing is written: it stops first when Message Link can't send the key it has, or when Hermes runs
+    with a default key this command can't see."""
+    host, port, _ = api_listen()
+    key = profile_key(profile, read_text(env_path))
     if usable_key(key) and not sendable_key(key):
         # Hermes takes it, so other clients may use it: never replaced, and nothing is changed.
-        raise Stop("The profile's API key has spaces or other characters Message Link can't send. Change it in the "
+        raise Stop("The API key of %s has spaces or other characters Message Link can't send. Change it in the "
                    "profile's .env to letters, digits and punctuation only (16 or more), update any other app that uses "
-                   "it, then run the command again.", 2)
-    made = not usable_key(key)
-    if made and profile == "default" and ask_api(host, port, profile, "") is not None:
+                   "it, then run the command again." % profile, 2)
+    if usable_key(key):
+        return key
+    if profile == "default" and ask_api(host, port, profile, "") is not None:
         # Hermes's API server runs, so the default profile has a key, one this command can't see (from the environment of
         # the service that starts Hermes, say). A new one in .env would win over it at the next start and break whatever uses it.
         raise Stop("Hermes's API server is running with an API key this command can't see. Put that key in Hermes's own "
                    ".env file (%s) as API_SERVER_KEY, then run the command again." % os.path.join(hermes_home(), ".env"), 2)
-    if made:
-        if key:
-            say("The profile's API key is one Hermes can't use (it needs 16 characters or more), so it gets a new one.")
-        key = secrets.token_hex(32)
-        write_atomic(env_path, env_with(read_text(env_path), KEY_ENV, key).encode("utf-8"), private_mode(env_path))
-        say(".env: %s set to a new key." % KEY_ENV)
-    else:
-        say("The profile already has an API key; it is kept.")
-    status = ask_api(host, port, profile, key)
-    # The default profile's key is read when Hermes starts: a new one, or one changed since, needs a restart. Without a
-    # usable one the API server doesn't run at all.
-    if profile == "default" and (made or status == 401):
-        say("Restarting Hermes so its API server uses the key.")
+    return None
+
+
+def write_key(profile, env_path, planned):
+    """The profile's key: the one planned, or a new one written to its .env; and whether it is new."""
+    if planned:
+        say("%s: it already has an API key; it is kept." % profile)
+        return planned, False
+    if profile_key(profile, read_text(env_path)):
+        say("%s: its API key is one Hermes can't use (it needs 16 characters or more), so it gets a new one." % profile)
+    key = secrets.token_hex(32)
+    write_atomic(env_path, env_with(read_text(env_path), KEY_ENV, key).encode("utf-8"), private_mode(env_path))
+    say("%s: .env: %s set to a new key." % (profile, KEY_ENV))
+    return key, True
+
+
+HOST_ENV = "API_SERVER_HOST"
+
+
+def open_listen(local_server, container):
+    """Whether this run set API_SERVER_HOST=0.0.0.0 in Hermes's own .env, because Hermes's API server listens on this
+    computer only and Message Link's server is elsewhere. Only outside a container: in one, the listen address belongs to
+    the container's settings, so it stops, with nothing changed, saying what to change there. Hermes reads it when it
+    starts, its .env over the environment."""
+    _, _, loopback = api_listen()
+    if not loopback or local_server:
+        return False
+    if container:
+        raise Stop("Hermes's API server only listens inside its container, so Message Link can't reach it. Set "
+                   "API_SERVER_HOST=0.0.0.0 in the container's settings, restart the container, then run the command "
+                   "again.", 2)
+    path = os.path.join(hermes_home(), ".env")
+    plain_file(path)
+    write_atomic(path, env_with(read_text(path), HOST_ENV, "0.0.0.0").encode("utf-8"), private_mode(path))
+    say("Hermes's API server listened on this computer only. Hermes's .env: %s set to 0.0.0.0, so Message Link's "
+        "server can reach it from your network." % HOST_ENV)
+    return True
+
+
+def check_keys(keys, made, hermes, opened):
+    """Checks each profile's key with Hermes on this computer, restarting Hermes once first when it must: for a listen
+    address this run set, or for the default profile's key, which Hermes reads when it starts (without a usable one the
+    API server doesn't run at all). Stops with what to change when Hermes's API server can't be reached or won't take a
+    key; Hermes's API port."""
+    host, port, _ = api_listen()
+    status = {profile: ask_api(host, port, profile, key) for profile, key in keys.items()}
+    key_restart = "default" in keys and (made["default"] or status["default"] == 401)
+    restarted = False
+    if opened or key_restart:
+        say("Restarting Hermes so its API server %s." % " and ".join(
+            ([HOST_ENV + " takes effect"] if opened else []) + (["uses the default profile's key"] if key_restart else [])))
         if not restart_hermes(hermes):
-            raise Stop("The key is in place, but Hermes needs a restart to use it. Restart Hermes when nothing is running "
-                       "in it, or restart its container, then run the command again.", 2)
-        status = wait_for_api(host, port, profile, key, 90)
-    elif status == 404:
-        # A profile made since Hermes started is picked up within about 30 seconds.
-        status = wait_for_api(host, port, profile, key, 40)
-    if status is None:
-        if profile == "default":
-            raise Stop("Hermes's API server isn't answering on port %d here. Check Hermes's log for why it didn't start, "
-                       "then run the command again." % port, 2)
-        raise Stop("Hermes's API server isn't answering on port %d here. Check that Hermes is running and that its API "
-                   "server is on: it starts only when Hermes's own .env (%s) has an API_SERVER_KEY, which adding the "
-                   "profile named default sets up. Then run the command again." % (port, os.path.join(hermes_home(), ".env")), 2)
-    if status == 404:
-        raise Stop("Hermes doesn't serve the profile %s through its API server yet. Restart Hermes, then run the command "
-                   "again. A profile set to run its own gateway (gateway.standalone) can't be added." % profile, 2)
-    if status in (401, 403):
-        raise Stop("Hermes refused the profile's API key. If the profile's API key comes from somewhere other than its "
-                   ".env file, remove it there, then run the command again.", 2)
-    if status != 200:
-        raise Stop("Hermes's API server answered %d. Run the command again in a minute." % status)
-    if loopback and not local_server:
-        raise Stop("Hermes's API server only listens on this computer, so Message Link can't reach it. Set "
-                   "API_SERVER_HOST=0.0.0.0 where Hermes runs (in its container's settings, with Docker), restart Hermes, "
-                   "then run the command again.", 2)
-    say("Hermes's API server took the key.")
-    return key, port
+            raise Stop("%s, but Hermes needs a restart to use %s. Restart Hermes when nothing is running in it, or "
+                       "restart its container, then run the command again." % (
+                           "The key and API_SERVER_HOST are in place" if opened and key_restart
+                           else "API_SERVER_HOST is set" if opened else "The key is in place", "them" if opened and key_restart else "it"), 2)
+        restarted = True
+    for profile, key in keys.items():
+        answer = status[profile]
+        if restarted:
+            answer = wait_for_api(host, port, profile, key, 90)
+        elif answer == 404:
+            # A profile made since Hermes started is picked up within about 30 seconds.
+            answer = wait_for_api(host, port, profile, key, 40)
+        if answer is None:
+            if profile == "default" or restarted:
+                raise Stop("Hermes's API server isn't answering on port %d here. Check Hermes's log for why it didn't "
+                           "start, then run the command again." % port, 2)
+            raise Stop("Hermes's API server isn't answering on port %d here. Check that Hermes is running and that its "
+                       "API server is on: it starts only when Hermes's own .env (%s) has an API_SERVER_KEY, which adding "
+                       "the profile named default sets up. Then run the command again." % (port, os.path.join(hermes_home(), ".env")), 2)
+        if answer == 404:
+            raise Stop("Hermes doesn't serve the profile %s through its API server yet. Restart Hermes, then run the "
+                       "command again. A profile set to run its own gateway (gateway.standalone) can't be added." % profile, 2)
+        if answer in (401, 403):
+            raise Stop("Hermes refused the API key of %s. If the profile's API key comes from somewhere other than its "
+                       ".env file, remove it there, then run the command again." % profile, 2)
+        if answer != 200:
+            raise Stop("Hermes's API server answered %d. Run the command again in a minute." % answer)
+        say("%s: Hermes's API server took the key." % profile)
+    return port
 
 
 # ---- config.yaml, edited as text so its comments and layout stay ----
@@ -890,10 +948,15 @@ def restart_hermes(hermes):
 class Options:
     """--add and where Message Link's server might reach Hermes's API server: --reach host:port (Hermes's container name
     on a Docker network both share), --published <port> (the port Docker publishes it on, at the address the server sees
-    the setup come from; 0 for none)."""
+    the setup come from; 0 for none). --container: this runs in Hermes's container. --choice: the profiles chosen, as
+    the person typed them in install.sh's terminal. ``asks``: whether this run can ask itself (run from a file, so
+    standard input is the person's)."""
     add = False
     reach = ()
     published = None
+    container = False
+    choice = None
+    asks = False
 
 
 def parse(argv):
@@ -909,6 +972,8 @@ def parse(argv):
             index += 1
         elif arg == "--no-shared-network":
             shared_network = False
+        elif arg == "--container":
+            options.container = True
         elif arg == "--add":
             options.add = True
         elif arg == "--reach" and index + 1 < len(argv):
@@ -921,16 +986,25 @@ def parse(argv):
                 raise Stop("Run the command the Message Link server's page shows.", 2)
             options.published = int(argv[index + 1])
             index += 1
+        elif arg == "--choice" and index + 1 < len(argv):
+            options.choice = argv[index + 1]
+            index += 1
         elif arg.startswith("-"):
             raise Stop("Unknown option %s." % arg, 2)
         else:
             words.append(arg)
         index += 1
-    if len(words) < 3:
+    # An add names no profile: it lists them.
+    profile = None
+    if not options.add:
+        if not words:
+            raise Stop("Run the command the Message Link server's page shows.", 2)
+        profile = words.pop(0)
+        if not _PROFILE.fullmatch(profile):
+            raise Stop("That isn't a Hermes profile name.", 2)
+    if len(words) < 2:
         raise Stop("Run the command the Message Link server's page shows.", 2)
-    profile, pin, addresses = words[0], words[1], words[2:]
-    if not _PROFILE.fullmatch(profile):
-        raise Stop("That isn't a Hermes profile name.", 2)
+    pin, addresses = words[0], words[1:]
     if not _SHA256.fullmatch(pin):
         raise Stop("Run the command the Message Link server's page shows (its certificate fingerprint is missing).", 2)
     if any(split_address(address) is None for address in addresses):
@@ -956,7 +1030,7 @@ def choose_address(candidates, pin, setup, shared_network):
     refused = []
     for address in candidates:
         try:
-            status, response, _ = exchange(address, pin, setup, "GET", PROBE_PATH)
+            status, _, body = exchange(address, pin, setup, "GET", PROBE_PATH)
         except Unreachable as error:
             say("  %s: can't connect (%s)." % (address, error))
             continue
@@ -967,7 +1041,18 @@ def choose_address(candidates, pin, setup, shared_network):
             say("  %s: no answer." % address)
             continue
         if status == 204:
-            return address
+            return address, None
+        if status == 200:
+            # A pending add code: the profiles the server has, and how many more fit.
+            try:
+                data = json.loads(body.decode("utf-8"))
+                added, room = data["added"], data["room"]
+                if isinstance(added, list) and all(isinstance(name, str) for name in added) and isinstance(room, int):
+                    return address, (set(added), room)
+            except (ValueError, KeyError, TypeError, AttributeError):
+                pass
+            say("  %s: the server's answer wasn't readable." % address)
+            continue
         if status == 429:
             raise Stop("Too many tries with this command. Wait a minute, then run it again.")
         if status == 404:
@@ -988,40 +1073,49 @@ def choose_address(candidates, pin, setup, shared_network):
     raise Stop(hint + " " + fix, 2)
 
 
-def token_for(folder, setup):
-    """This setup's token: the one a run of this same command already made (its answer was lost), else a new one."""
-    setup_hash = hashlib.sha256(setup.encode("ascii")).hexdigest()
-    path = os.path.join(folder, PENDING)
+def pending_token(folder, setup):
+    """The token a run of this same command already made in the profile (its answer was lost, or it stopped after the
+    server took it), or None."""
     try:
-        with open(path, "r", encoding="utf-8") as file:
+        with open(os.path.join(folder, PENDING), "r", encoding="utf-8") as file:
             kept = json.load(file)
-        if kept.get("setup") == setup_hash and re.fullmatch(r"mlr1_[A-Za-z0-9_-]{43}", kept.get("token", "")):
-            return kept["token"], path
+        if kept.get("setup") == hashlib.sha256(setup.encode("ascii")).hexdigest() and re.fullmatch(r"mlr1_[A-Za-z0-9_-]{43}", kept.get("token", "")):
+            return kept["token"]
     except (OSError, ValueError, AttributeError):
         pass
+    return None
+
+
+def token_for(folder, setup):
+    """This setup's token: the one a run of this same command already made (its answer was lost), else a new one."""
+    path = os.path.join(folder, PENDING)
+    token = pending_token(folder, setup)
+    if token:
+        return token, path
     token = "mlr1_" + base64.urlsafe_b64encode(secrets.token_bytes(32)).decode("ascii").rstrip("=")
-    write_atomic(path, json.dumps({"setup": setup_hash, "token": token}).encode("utf-8"), 0o600)
+    write_atomic(path, json.dumps({"setup": hashlib.sha256(setup.encode("ascii")).hexdigest(), "token": token}).encode("utf-8"), 0o600)
     return token, path
 
 
-def redeem(address, pin, setup, token, add=None):
-    """Uses the setup code. ``add``: (key, addresses, peer port) for an add code, whose redemption also hands the server
-    the profile's API key; the server asks Hermes with it (at each address, for a few seconds) before it answers, and
-    answers where it reaches Hermes."""
-    fields = {"token_sha256": hashlib.sha256(token.encode("ascii")).hexdigest(), "address": address}
-    if add:
-        fields.update({"api_key": add[0], "hermes": list(add[1]), "peer_port": add[2]})
+def token_sha256(token):
+    return hashlib.sha256(token.encode("ascii")).hexdigest()
+
+
+def redeem(address, pin, setup, fields, add=None):
+    """Uses the setup code with ``fields``. ``add``: (reach, peer port) for an add code, whose redemption also hands the
+    server each profile's API key; the server asks Hermes with them (at each address, for a few seconds) before it
+    answers, and answers where it reaches Hermes. A lost answer raises Unsure; any other refusal changed nothing."""
     body = json.dumps(fields).encode()
     for attempt in range(3):
         try:
             status, _, answer = exchange(address, pin, setup, "POST", REDEEM_PATH, body, timeout=60 if add else TIMEOUT)
         except (Unreachable, OtherServer, NoAnswer):
-            # The same token's hash again is safe: the server finishes the same setup or says it was already done.
+            # The same tokens' hashes again are safe: the server finishes the same setup or says it was already done.
             if attempt < 2:
                 time.sleep(1)
                 continue
-            raise Stop("No answer from the server, so %s may or may not be on. Run the same command again within 10 "
-                       "minutes to finish." % ("the assistant" if add else "reports")) from None
+            raise Unsure("No answer from the server, so %s may or may not be on. Run the same command again within 10 "
+                         "minutes to finish." % ("the assistants" if add else "reports")) from None
         if status == 200:
             try:
                 return json.loads(answer.decode("utf-8")).get("hermes")
@@ -1034,9 +1128,7 @@ def redeem(address, pin, setup, token, add=None):
                        "used.")
         if status == 404:
             raise Stop("The server doesn't know this command any more: it works for 10 minutes, and a newer one "
-                       "replaces it. Make a new one on the server's page." + (
-                           " If the assistant shows there already, choose Allow under it to let it message you first."
-                           if add else ""))
+                       "replaces it. Make a new one on the server's page.")
         if status == 503:
             raise Stop("The server isn't ready. Run the command again in a minute.")
         raise Stop("The server answered %d.%s" % (status, "" if add else " Nothing in Hermes changed."))
@@ -1070,37 +1162,42 @@ def wsl_nat():
 
 
 def hermes_refused(answer, add):
-    """What to change when the server couldn't use the key: it reached no Hermes, or Hermes refused it there. Nothing
-    changed on the server, and the command still works."""
+    """What to change when the server didn't add the profiles: it reached no Hermes, Hermes refused a key there, or a
+    profile can't be added. Nothing changed on the server, and the command still works."""
     try:
         data = json.loads(answer.decode("utf-8"))
         error, tried = data.get("error"), [t for t in data.get("tried") or [] if isinstance(t, str)]
+        profile = data.get("profile") if isinstance(data.get("profile"), str) else None
     except (ValueError, AttributeError):
-        error, tried = None, []
+        error, tried, profile = None, [], None
     where = ", ".join(tried) or "the addresses it had"
+    if error == "already_added":
+        return ("%s is already in Message Link. Run the command again to choose again." % (profile or "A profile you chose"))
+    if error == "too_many":
+        return "Message Link can't take that many more assistants. Run the command again and choose fewer profiles."
     if error == "hermes_saved_unreachable":
         return ("Message Link's server couldn't reach Hermes at %s, where it reaches your other assistants. If Hermes is "
                 "restarting, run the command again in a minute. If Hermes moved, change where it runs with Change "
                 "assistants on the server's page first." % where)
     if error == "hermes_key_rejected":
-        return ("Message Link reached Hermes at %s, but Hermes there refused the profile's API key. If Message Link's "
-                "other assistants are on another Hermes, change where Hermes runs on the server's page. Then run the "
-                "command again." % where)
+        return ("Message Link reached Hermes at %s, but Hermes there refused the API key of %s. If Message Link's other "
+                "assistants are on another Hermes, change where Hermes runs on the server's page. Then run the command "
+                "again." % (where, profile or "a profile"))
     if error == "hermes_error":
         return ("Message Link reached Hermes at %s, but Hermes answered with an error. Run the command again in a minute."
                 % where)
     if error == "hermes_no_profile":
-        return ("Message Link reached Hermes at %s, but Hermes there doesn't have this profile. If Message Link's other "
+        return ("Message Link reached Hermes at %s, but Hermes there doesn't have the profile %s. If Message Link's other "
                 "assistants are on another Hermes, change where Hermes runs on the server's page. Then run the command "
-                "again." % where)
+                "again." % (where, profile or "you chose"))
     if wsl_nat():
         fix = WSL_MIRRORED
-    elif add[1]:
+    elif add[0]:
         fix = ("Hermes's container is on a Docker network with Message Link's, so check that Hermes's API server listens "
                "on all addresses (API_SERVER_HOST=0.0.0.0) and restart Hermes.")
-    elif add[2]:
+    elif add[1]:
         fix = ("Check that this computer lets Message Link's server connect to port %d, and that Hermes's API server "
-               "listens on all addresses (API_SERVER_HOST=0.0.0.0)." % add[2])
+               "listens on all addresses (API_SERVER_HOST=0.0.0.0)." % add[1])
     else:
         fix = ("Publish Hermes's API server port (8642) in its container's settings, or put the Hermes and Message Link "
                "containers on one Docker network.")
@@ -1122,30 +1219,70 @@ def run(argv):
     profile, pin, addresses, hermes, shared_network, options = parse(argv)
     if not _SETUP.fullmatch(setup):
         raise Stop("The setup code is missing. Run the command the Message Link server's page shows.", 2)
+    # Run from a file, standard input is the person's; from standard input (install.sh), install.sh asks.
+    options.asks = bool(sys.argv) and sys.argv[0] not in ("-", "")
+    if options.add:
+        return add_profiles(setup, pin, addresses, hermes, shared_network, options)
     folder = profile_folder(profile)
     if not os.path.isdir(folder):
         # A profile is made in Hermes, never by this setup.
         raise Stop("Hermes has no profile named %s here (no folder %s).%s Make it in Hermes first (hermes profile create "
                    "%s), then run the command again." % (profile, folder, known_profiles(), profile), 2)
     owner_check(folder)
-    if options.add:
-        say("Adding the Hermes profile %s to Message Link." % profile)
-    else:
-        say("Setting up Message Link reports for the Hermes profile %s." % profile)
+    say("Setting up Message Link reports for the Hermes profile %s." % profile)
     with ProfileLock(folder):
-        install(folder, profile, setup, pin, addresses, hermes, shared_network, options)
+        install(folder, profile, setup, pin, addresses, hermes, shared_network)
     return 0
+
+
+def discover_profiles():
+    """The profiles Hermes serves here: its home (the profile named default) and every folder under profiles/ whose name
+    Hermes would take. None without a home."""
+    home = hermes_home()
+    if not os.path.isdir(home):
+        return []
+    names = ["default"]
+    try:
+        names += sorted(name for name in os.listdir(os.path.join(home, "profiles"))
+                        if _PROFILE.fullmatch(name) and name != "default" and os.path.isdir(os.path.join(home, "profiles", name)))
+    except OSError:
+        pass
+    return names
 
 
 def known_profiles():
     """" Its profiles are: ..." for a profile name that isn't one, so a typing slip shows."""
-    names = ["default"]
-    try:
-        names += sorted(name for name in os.listdir(os.path.join(hermes_home(), "profiles"))
-                        if _PROFILE.fullmatch(name) and os.path.isdir(os.path.join(hermes_home(), "profiles", name)))
-    except OSError:
-        pass
-    return " Its profiles are: %s." % ", ".join(names)
+    return " Its profiles are: %s." % ", ".join(discover_profiles() or ["default"])
+
+
+def together(names):
+    """"a", "a and b", "a, b and c"."""
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def pick(left, choice, asks):
+    """The profiles to add, of those left: the one there is, or those the person chose by number, or all."""
+    if len(left) == 1:
+        return list(left)
+    say("Hermes has these profiles that aren't in Message Link yet:")
+    for number, name in enumerate(left, 1):
+        say("  %d. %s" % (number, name))
+    if choice is None:
+        if not asks:
+            # Standard input is this installer: install.sh asks in the terminal, then runs it again with --choice.
+            raise Stop("", CHOOSE)
+        sys.stdout.write(PROMPT)
+        sys.stdout.flush()
+        choice = sys.stdin.readline()
+        if not choice:
+            raise Stop("Run the command in a terminal to choose the profiles. Nothing changed.", 2)
+    words = [word for word in re.split(r"[\s,]+", choice.strip()) if word]
+    if [word.lower() for word in words] == ["all"]:
+        return list(left)
+    if not words or not all(word.isdigit() and 1 <= int(word) <= len(left) for word in words):
+        raise Stop("That isn't one of the numbers. Nothing changed.", 2)
+    chosen = {left[int(word) - 1] for word in words}
+    return [name for name in left if name in chosen]
 
 
 class ProfileLock:
@@ -1175,85 +1312,171 @@ class ProfileLock:
         self.file.close()
 
 
-def install(folder, profile, setup, pin, addresses, hermes, shared_network, options=Options()):
-    # Everything that could refuse is checked before anything changes.
-    files = bundle_files()
+def preflight(folder):
+    """Everything in a profile that could refuse, before anything changes."""
     env_path = os.path.join(folder, ".env")
     config_path = os.path.join(folder, "config.yaml")
     for path in (env_path, config_path):
         plain_file(path)
-    env_text = read_text(env_path)
-    env_with_code(env_text, "")
+    env_with_code(read_text(env_path), "")
     config_edit(config_path)
+
+
+def place(folder, profile, files, address, pin, token, hermes):
+    """Puts the files, the code and the settings in the profile, enables the plugin and checks the new code once."""
+    env_path = os.path.join(folder, ".env")
+    config_path = os.path.join(folder, "config.yaml")
+    for name, places in PLACES.items():
+        for spot in places:
+            write_atomic(os.path.join(folder, *spot.split("/")), files[name], 0o755 if name in EXECUTABLE else 0o644)
+    say("Files: scripts/ml-report, skills/message-link-reports/SKILL.md and plugins/messagelink/.")
+
+    write_atomic(env_path, env_with_code(read_text(env_path), build_code(address, pin, token)).encode("utf-8"),
+                 private_mode(env_path))
+    say(".env: %s and %s set." % OURS)
+
+    # The settings go in before the plugin is enabled, so it never runs without the restart notices off; enabling
+    # may write config.yaml itself, so they are checked again after it.
+    settled = configure(config_path)
+    enable_plugin(hermes, profile)
+    say("Plugin enabled.")
+    settled = configure(config_path) or settled
+    say("config.yaml: " + ("commands can see %s, and Hermes's restart notices stay out of Message Link." % COMMAND_ENV
+                           if settled else "already set."))
+
+    check(address, pin, token)
+    say("Check passed.")
+
+
+def finish(places, address, pin, hermes, files, again):
+    """Steps 4 and 5 for each (folder, profile, token, pending file): the server already has their tokens, which wait in
+    the profiles until the end, so running the same command again finishes with them."""
+    try:
+        for folder, profile, token, _ in places:
+            if len(places) > 1:
+                say("%s:" % profile)
+            place(folder, profile, files, address, pin, token, hermes)
+    except Stop as stop:
+        raise Stop(str(stop) + " " + again, stop.exit_code) from None
+    except OSError as error:
+        raise Stop("Setup stopped: %s (%s). %s" % (error.strerror or type(error).__name__, os.path.basename(error.filename or ""),
+                                                  again)) from None
+    for _, _, _, pending in places:
+        try:
+            os.unlink(pending)
+        except OSError:
+            pass
+
+
+def install(folder, profile, setup, pin, addresses, hermes, shared_network):
+    # Everything that could refuse is checked before anything changes.
+    files = bundle_files()
+    preflight(folder)
     hermes = hermes_command(hermes)
 
     candidates = []
-    for address in [code_address(env_code(env_text))] + addresses:
+    for address in [code_address(env_code(read_text(os.path.join(folder, ".env"))))] + addresses:
         if address and address not in candidates:
             candidates.append(address)
     say("Looking for the server:")
-    address = choose_address(candidates, pin, setup, shared_network)
+    address, _ = choose_address(candidates, pin, setup, shared_network)
     say("  Hermes reaches the server at %s." % address)
 
-    add = None
-    if options.add:
-        # A server on this computer (the Windows server) reaches Hermes here too, even when its API server listens on
-        # this computer only.
-        key, port = ensure_key(folder, profile, env_path, hermes, split_address(address)[0] in ("127.0.0.1", "localhost", "::1"))
-        # Where the server might reach Hermes: by name on a shared Docker network, or at the address it sees this setup
-        # come from, on the port Docker publishes (in Docker) or Hermes's own (installed directly).
-        peer = None if options.reach else (options.published if options.published is not None else port) or None
-        add = (key, options.reach, peer)
-
     token, pending = token_for(folder, setup)
-    reached = redeem(address, pin, setup, token, add)
-    if add:
-        say("Message Link added %s%s." % (profile, " and reaches Hermes at %s" % reached if reached else ""))
+    redeem(address, pin, setup, {"token_sha256": token_sha256(token), "address": address})
     say("The server took the new code. Any earlier code for this profile stopped working.")
-
-    # From here the server has the new code. The token waits in the profile until the end, so running the same command
-    # again finishes the setup with it.
-    try:
-        for name, places in PLACES.items():
-            for place in places:
-                write_atomic(os.path.join(folder, *place.split("/")), files[name], 0o755 if name in EXECUTABLE else 0o644)
-        say("Files: scripts/ml-report, skills/message-link-reports/SKILL.md and plugins/messagelink/.")
-
-        write_atomic(env_path, env_with_code(read_text(env_path), build_code(address, pin, token)).encode("utf-8"),
-                     private_mode(env_path))
-        say(".env: %s and %s set." % OURS)
-
-        # The settings go in before the plugin is enabled, so it never runs without the restart notices off; enabling
-        # may write config.yaml itself, so they are checked again after it.
-        settled = configure(config_path)
-        enable_plugin(hermes, profile)
-        say("Plugin enabled.")
-        settled = configure(config_path) or settled
-        say("config.yaml: " + ("commands can see %s, and Hermes's restart notices stay out of Message Link." % COMMAND_ENV
-                               if settled else "already set."))
-
-        check(address, pin, token)
-        say("Check passed.")
-    except Stop as stop:
-        raise Stop(str(stop) + " The server already has this profile's new code: run the same command again to finish.",
-                   stop.exit_code) from None
-    except OSError as error:
-        raise Stop("Setup stopped: %s (%s). The server already has this profile's new code: run the same command again "
-                   "to finish." % (error.strerror or type(error).__name__, os.path.basename(error.filename or ""))) from None
-    try:
-        os.unlink(pending)
-    except OSError:
-        pass
+    finish([(folder, profile, token, pending)], address, pin, hermes, files,
+           "The server already has this profile's new code: run the same command again to finish.")
     say("Restarting Hermes so %s can use the new settings." % profile)
     if restart_hermes(hermes):
         say("Hermes restarted.")
-        if options.add:
-            say("Done. %s is ready in Message Link and can message you first." % profile)
-        else:
-            say("Done. %s can now message you first." % profile)
+        say("Done. %s can now message you first." % profile)
     else:
-        say("Setup is done%s. Restart Hermes when nothing is running in it, or restart its container. Until then, %s "
-            "can't message you first." % (" and you can chat with %s in Message Link" % profile if options.add else "", profile))
+        say("Setup is done. Restart Hermes when nothing is running in it, or restart its container. Until then, %s "
+            "can't message you first." % profile)
+
+
+def add_profiles(setup, pin, addresses, hermes, shared_network, options):
+    """Adds the Hermes profiles chosen here to Message Link (--add)."""
+    files = bundle_files()
+    hermes = hermes_command(hermes)
+    found = discover_profiles()
+    if not found:
+        raise Stop("Hermes has no profiles here (no folder %s). Run this on the computer that runs Hermes." % hermes_home(), 2)
+    say("Looking for the server:")
+    address, offer = choose_address(addresses, pin, setup, shared_network)
+    say("  Hermes reaches the server at %s." % address)
+
+    # A run of this same command that the server may have taken already is finished with the profiles it chose.
+    chosen = [profile for profile in found if pending_token(profile_folder(profile), setup)]
+    if chosen:
+        say("Finishing this command's earlier run for %s." % together(chosen))
+    elif offer is None:
+        raise Stop("This command was already used. Make a new one on the server's page, which shows where it was used.")
+    else:
+        added, room = offer
+        left = [profile for profile in found if profile not in added]
+        if not left:
+            say("Every Hermes profile here is already in Message Link. Nothing changed.")
+            return 0
+        if room <= 0:
+            raise Stop("Message Link has as many assistants as it can take. Remove one on the server's page first. "
+                       "Nothing changed.", 2)
+        chosen = pick(left, options.choice, options.asks)
+        if len(chosen) > room:
+            raise Stop("Message Link can add %d more assistant%s. Run the command again and choose fewer. Nothing changed."
+                       % (room, "" if room == 1 else "s"), 2)
+        say("Adding %s to Message Link." % together(chosen))
+
+    folders = {profile: profile_folder(profile) for profile in chosen}
+    env_paths = {profile: os.path.join(folders[profile], ".env") for profile in chosen}
+    for profile in chosen:
+        owner_check(folders[profile])
+        preflight(folders[profile])
+    with contextlib.ExitStack() as locks:
+        for profile in chosen:
+            locks.enter_context(ProfileLock(folders[profile]))
+        # Nothing is written until every key is known to be one Message Link can send.
+        planned = {profile: plan_key(profile, env_paths[profile]) for profile in chosen}
+        # A server on this computer (the Windows server) reaches Hermes here too, even when its API server listens on
+        # this computer only.
+        opened = open_listen(split_address(address)[0] in ("127.0.0.1", "localhost", "::1"), options.container)
+        keys, made = {}, {}
+        for profile in chosen:
+            keys[profile], made[profile] = write_key(profile, env_paths[profile], planned[profile])
+        port = check_keys(keys, made, hermes, opened)
+        # Where the server might reach Hermes: by name on a shared Docker network, or at the address it sees this setup
+        # come from, on the port Docker publishes (in Docker) or Hermes's own (installed directly).
+        peer = None if options.reach else (options.published if options.published is not None else port) or None
+
+        tokens = {profile: token_for(folders[profile], setup) for profile in chosen}
+        fields = {"address": address, "hermes": list(options.reach), "peer_port": peer,
+                  "profiles": [{"name": profile, "api_key": keys[profile], "token_sha256": token_sha256(tokens[profile][0])}
+                               for profile in chosen]}
+        try:
+            reached = redeem(address, pin, setup, fields, (options.reach, peer))
+        except Unsure:
+            raise
+        except Stop:
+            # The server took nothing: the next run of this command asks again.
+            for _, pending in tokens.values():
+                try:
+                    os.unlink(pending)
+                except OSError:
+                    pass
+            raise
+        say("Message Link added %s%s." % (together(chosen), " and reaches Hermes at %s" % reached if reached else ""))
+        finish([(folders[profile], profile, tokens[profile][0], tokens[profile][1]) for profile in chosen], address, pin, hermes,
+               files, "The server already has the new codes: run the same command again to finish.")
+    who = together(chosen)
+    say("Restarting Hermes so %s can use the new settings." % who)
+    if restart_hermes(hermes):
+        say("Hermes restarted.")
+        say("Done. %s %s ready in Message Link and can message you first." % (who, "is" if len(chosen) == 1 else "are"))
+    else:
+        say("Setup is done and you can chat with %s in Message Link. Restart Hermes when nothing is running in it, or "
+            "restart its container. Until then, %s can't message you first." % (who, who))
+    return 0
 
 
 def configure(config_path):
@@ -1269,7 +1492,8 @@ def main(argv):
     try:
         return run(argv)
     except Stop as stop:
-        say(str(stop))
+        if str(stop):
+            say(str(stop))
         return stop.exit_code
     except KeyboardInterrupt:
         say("Stopped.")

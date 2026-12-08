@@ -866,15 +866,26 @@ Reports let Hermes post to its thread outside a turn.
 
 #### Adding an assistant
 
-- "Add an assistant" on the page issues a setup code for a profile that isn't set up yet, and the same installer runs
-  with `--add`.
-- On the computer where Hermes runs, the installer reads the profile's key. For the default profile, it uses the
-  environment's key when `.env` has none. It keeps the key when Hermes can use it, so the profile's other clients keep
-  working. Otherwise it writes a new 64-hex key to the profile's `.env`. It checks the key at Hermes's API server on
-  that computer, and a new key for the default profile restarts Hermes first.
-- The installer never creates a profile. When the profile is missing, it stops, lists the profiles that exist and
-  names `hermes profile create`.
-- The redemption also carries `api_key`, `hermes` and `peer_port`. `hermes` lists up to four `host:port` addresses;
+- "Add an assistant" on the page issues a setup code that names no profile, and the same installer runs with `--add`.
+  The page never asks for a profile's name: the command sees the real ones. A newer add code replaces an earlier one
+  that hasn't started adding.
+- The probe answers 200 `{added, room}` for an add code: the profiles already added and how many more fit. The
+  installer lists Hermes's home (the profile `default`) and each valid folder under `profiles/`, inside the container
+  when Hermes runs in Docker, and leaves out those already added. One left is added without asking. Several are listed
+  by number, and the person enters numbers or `all`. In sh and in Docker the installer's standard input is the script,
+  so it exits 3 after listing them, and install.sh asks on `/dev/tty` and runs it again with `--choice`. None left
+  changes nothing.
+- On the computer where Hermes runs, the installer reads each chosen profile's key. For the default profile, it uses
+  the environment's key when `.env` has none. It keeps the key when Hermes can use it, so the profile's other clients
+  keep working. Otherwise it writes a new 64-hex key to the profile's `.env`. Nothing is written until every key is one
+  Message Link can send. It checks the keys at Hermes's API server on that computer.
+- When Hermes's API server listens on loopback only and the server isn't on the same computer, the installer sets
+  `API_SERVER_HOST=0.0.0.0` in Hermes's own `.env` and says so, outside containers only. In a container it stops and
+  names the container's settings. That change, or a new key for the default profile, restarts Hermes once before the
+  keys are checked.
+- The installer never creates a profile.
+- The redemption carries `profiles`, a list of `{name, api_key, token_sha256}`, one per chosen profile, plus `hermes`
+  and `peer_port`. `hermes` lists up to four `host:port` addresses;
   install.sh fills it with Hermes's container name on a network shared with Message Link's container. `peer_port` is
   the port Docker publishes, or Hermes's own port when Hermes is installed directly. The server tries it at the address
   the request came from.
@@ -883,15 +894,20 @@ Reports let Hermes post to its thread outside a turn.
   done under "Change assistants". When there is no assistant yet, the server tries the other addresses for 5 s each
   and keeps the first that accepts the key. Any answer at the saved address decides the outcome, an error included.
 - A code is spent after 10 uses that added nothing.
-- A failure answers 422 with `tried`. Nothing changes, and the code stays valid. The failure codes are these:
+- The server finds Hermes with the first profile's key, then checks every other key at that address.
+- A failure answers 422. Nothing changes, and the code stays valid. A profile already added, by another code or under
+  Change assistants, answers `already_added` with its `profile`; more profiles than fit answer `too_many`. Hermes's
+  failures carry `tried` and the `profile` concerned:
   - `hermes_key_rejected`: the key was refused.
   - `hermes_no_profile`: Hermes doesn't serve the profile.
   - `hermes_error`: Hermes answered with an error.
   - `hermes_saved_unreachable`: nothing answered at the address the other assistants use.
   - `hermes_unreachable`: nothing answered anywhere.
-- On success, the profile is added and its reports are turned on, as in Setup in one command. The 200 answer carries
-  `hermes`, the address used. The profile is saved under the settings' lock, built on the settings as they are at that
-  moment. The code then stays valid until reports are on, even past its 10 minutes.
+- On success, the profiles are added together, with no name of their own (renaming is under Change assistants), and
+  their reports are turned on, as in Setup in one command. The 200 answer carries `hermes`, the address used. The
+  profiles are saved under the settings' lock, built on the settings as they are at that moment. A definite refusal
+  clears the installer's pending tokens, so its next run asks again; a lost answer keeps them, and the next run
+  finishes the same profiles. The code then stays valid until reports are on, even past its 10 minutes.
 
 #### Approval cards
 

@@ -1,13 +1,16 @@
 #!/bin/sh
 # Copyright (c) 2026 Wrenchware. MIT License; see LICENSE.
 #
-# Sets up Message Link reports for one Hermes profile, on the computer that runs Hermes. Run by the command the
-# Message Link server's page shows, which checks this file's SHA-256 before running it:
+# Sets up Message Link reports for one Hermes profile, or adds Hermes profiles to Message Link, on the computer that
+# runs Hermes. Run by the command the Message Link server's page shows, which checks this file's SHA-256 before running
+# it:
 #
-#   MLSETUP=<setup code> sh install.sh [--port <port>] [--add] <profile> <sha256> <address>...
+#   MLSETUP=<setup code> sh install.sh [--port <port>] <profile> <sha256> <address>...
+#   MLSETUP=<setup code> sh install.sh [--port <port>] --add <sha256> <address>...
 #
-# With --add it also adds the profile to Message Link as an assistant: it gives the profile an API key when it has none
-# and tells the Python part where Message Link's server might reach Hermes's API server.
+# With --add it names no profile: the Python part lists the profiles Hermes has and asks which to add, through this
+# script's terminal (it exits 3 to ask, and runs again with the answer). It also tells the Python part where Message
+# Link's server might reach Hermes's API server.
 #
 # With Hermes in Docker, it finds Hermes's container (asking when there are several) and runs the Python part, after
 # the marker line at the end of this file, inside it: as the owner of the profile's folder and with Hermes's own Python.
@@ -23,21 +26,32 @@ fail() {
     exit "${2:-1}"
 }
 
+# Whether there's a terminal to ask in. In a subshell: a failed redirection of a special builtin such as : ends a POSIX
+# shell outright.
+has_tty() {
+    ( : </dev/tty ) 2>/dev/null
+}
+
 port=
 if [ "${1:-}" = --port ]; then
     port=${2:-}
     shift 2 || fail "Run the command the Message Link server's page shows." 2
     case $port in '' | *[!0-9]*) fail "Run the command the Message Link server's page shows." 2 ;; esac
 fi
-# --add: add the profile as an assistant (its API key too), not only its reports.
+# --add: add Hermes profiles as assistants (their API keys too), chosen where Hermes runs; otherwise one profile's
+# reports.
 add=
+profile=
 if [ "${1:-}" = --add ]; then
     add=--add
     shift
+    [ $# -ge 2 ] || fail "Run the command the Message Link server's page shows." 2
+else
+    [ $# -ge 3 ] || fail "Run the command the Message Link server's page shows." 2
+    profile=$1
+    case $profile in '' | [!a-z0-9]* | *[!a-z0-9_-]*) fail "That isn't a Hermes profile name." 2 ;; esac
+    shift
 fi
-[ $# -ge 3 ] || fail "Run the command the Message Link server's page shows." 2
-profile=$1
-case $profile in '' | [!a-z0-9]* | *[!a-z0-9_-]*) fail "That isn't a Hermes profile name." 2 ;; esac
 [ -n "$code" ] || fail "The setup code is missing. Run the command the Message Link server's page shows." 2
 [ -r "$0" ] || fail "Run the command the Message Link server's page shows: it saves this installer to a file first." 2
 
@@ -71,6 +85,20 @@ pick_python() {
 '
 eval "$pick_python"
 
+# Runs the installer given by "$@". When it lists profiles to choose from (exit 3), its standard input was the installer
+# itself, so the answer is read here, from the terminal, and it runs again with it.
+with_choice() {
+    "$@"
+    status=$?
+    [ "$status" -eq 3 ] || return "$status"
+    if ! has_tty; then
+        fail "Run the command in a terminal to choose the profiles. Nothing changed." 2
+    fi
+    printf 'Enter one or more numbers, or all: ' >/dev/tty
+    read -r pick </dev/tty || pick=
+    "$@" --choice "$pick"
+}
+
 # ---- Hermes in Docker ----
 
 container=
@@ -90,10 +118,14 @@ if [ "$count" -eq 1 ]; then
 elif [ "$count" -gt 1 ]; then
     printf 'Hermes runs in more than one container here:\n'
     printf '%s\n' "$found" | awk '{ printf "  %d. %s\n", NR, $0 }'
-    if ! { : </dev/tty; } 2>/dev/null; then
+    if ! has_tty; then
         fail "Run the command in a terminal to choose one." 2
     fi
-    printf 'Which one has the profile %s? Enter its number: ' "$profile" >/dev/tty
+    if [ -n "$profile" ]; then
+        printf 'Which one has the profile %s? Enter its number: ' "$profile" >/dev/tty
+    else
+        printf 'Which one has the profiles to add? Enter its number: ' >/dev/tty
+    fi
     read -r pick </dev/tty || pick=
     case $pick in '' | *[!0-9]*) fail "That isn't one of the numbers. Nothing changed." 2 ;; esac
     container=$(printf '%s\n' "$found" | sed -n "${pick}p")
@@ -101,11 +133,12 @@ elif [ "$count" -gt 1 ]; then
 fi
 
 if [ -n "$container" ]; then
-    # Hermes's home and the profile's folder, its owner, Hermes's command and its Python, as the container sees them.
+    # Hermes's home and the profile's folder (its home, adding profiles), its owner, Hermes's command and its Python, as
+    # the container sees them.
     info=$(docker exec "$container" sh -c "$pick_python"'
         profile=$1
         home=${HERMES_HOME:-$HOME/.hermes}
-        if [ "$profile" = default ]; then folder=$home; else folder=$home/profiles/$profile; fi
+        if [ -z "$profile" ] || [ "$profile" = default ]; then folder=$home; else folder=$home/profiles/$profile; fi
         [ -d "$folder" ] || { printf "missing\n%s\n" "$folder"; exit 0; }
         owner=$(stat -c %u:%g "$folder" 2>/dev/null) || owner=
         hermes=$(command -v hermes 2>/dev/null) || hermes=
@@ -115,6 +148,9 @@ if [ -n "$container" ]; then
         printf "ok\n%s\n%s\n%s\n%s\n%s\n" "$home" "$owner" "$python" "$hermes" "${api:-${API_SERVER_PORT:-}}"
     ' sh "$profile" 2>/dev/null) || fail "Couldn't look inside the container $container. Nothing changed."
     state=$(printf '%s\n' "$info" | sed -n 1p)
+    if [ "$state" = missing ] && [ -z "$profile" ]; then
+        fail "The container $container has no Hermes home ($(printf '%s\n' "$info" | sed -n 2p) isn't there). Run this where Hermes runs. Nothing changed." 2
+    fi
     if [ "$state" = missing ]; then
         fail "The container $container has no Hermes profile named $profile ($(printf '%s\n' "$info" | sed -n 2p) isn't there). Make it in Hermes first (hermes profile create $profile), then run the command again. Nothing changed." 2
     fi
@@ -127,8 +163,8 @@ if [ -n "$container" ]; then
 
     # Message Link's own container, when it runs on this computer too: on a Docker network it shares with Hermes's,
     # Hermes reaches it by its container name. The page can't know that name; Docker does.
-    pin=$2
-    shift 2
+    pin=$1
+    shift
     first=
     network=
     server=$(printf '%s\n' "$list" | awk -F '\t' 'NF == 2 && tolower($2) ~ /messages-server/ { print $1; exit }')
@@ -165,8 +201,11 @@ if [ -n "$container" ]; then
             case $published in '' | *[!0-9]*) reach="--published 0" ;; *) reach="--published $published" ;; esac
         fi
     fi
-    python_part | MLSETUP=$code docker exec -i -u "$owner" -e MLSETUP -e HERMES_HOME="$home" "$container" \
-        "$python" -I - --hermes "$hermes" $apart $add $reach "$profile" "$pin" "$@"
+    in_container() {
+        python_part | MLSETUP=$code docker exec -i -u "$owner" -e MLSETUP -e HERMES_HOME="$home" "$container" \
+            "$python" -I - --hermes "$hermes" --container $apart $add $reach "$@"
+    }
+    with_choice in_container $profile "$pin" "$@"
     exit $?
 fi
 
@@ -178,6 +217,9 @@ if [ -z "$hermes" ]; then
 fi
 python=$(pick_python "$hermes") || python=
 [ -n "$python" ] || fail "There's no Python here for the setup to run with. Nothing changed." 2
-python_part | MLSETUP=$code "$python" -I - --hermes "$hermes" $add "$@"
+here() {
+    python_part | MLSETUP=$code "$python" -I - --hermes "$hermes" $add "$@"
+}
+with_choice here $profile "$@"
 exit $?
 #__ML_SETUP_PY__

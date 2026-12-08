@@ -47,13 +47,14 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     private string[] profiles = [];
     private string? address;
 
-    // A code waiting to be used, by its hash (hex). An add code (Add) names a profile not set up yet: Added once its
-    // use saved the profile, so a lost answer or a failed token save can finish with the same code; Problem and Tried
-    // say why its last use didn't, for the page.
+    // A code waiting to be used, by its hash (hex). An add code names no profile when issued: a use binds it to the
+    // profiles its command chose (Profiles) while it adds them, and keeps them once Added, so a lost answer or a failed
+    // token save can finish with the same code; a use that adds nothing lets them go. Problem, Tried and ProblemProfile
+    // say why its last use didn't add them, for the page.
     private readonly Dictionary<string, Code> pending = new(StringComparer.Ordinal);
-    // The ids issued, with their profile and order, so the page can tell an expired or replaced code from one it never
-    // made.
-    private readonly Dictionary<string, (string Profile, long Order)> setupIds = new(StringComparer.Ordinal);
+    // The ids issued, with their profile (none for an add code) and order, so the page can tell an expired or replaced
+    // code from one it never made.
+    private readonly Dictionary<string, (string? Profile, long Order)> setupIds = new(StringComparer.Ordinal);
     private long issued;
     // Probes by the code's hash (hex).
     private readonly Dictionary<string, Probes> probes = new(StringComparer.Ordinal);
@@ -68,24 +69,29 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     // forgets them, as it does the checks).
     private readonly Dictionary<string, List<DateTimeOffset>> filesRefused = new(StringComparer.Ordinal);
 
-    internal sealed class Code(string hex, string profile, string id, DateTimeOffset expires, bool add, string? title)
+    /// <summary>A code waiting to be used: a reports code for its <see cref="Profile"/>, or an add code (no profile
+    /// until a use binds it to <see cref="Profiles"/>).</summary>
+    internal sealed class Code(string hex, string? profile, string id, DateTimeOffset expires)
     {
         public string Hex { get; } = hex;
-        public string Profile { get; } = profile;
+        public string? Profile { get; } = profile;
         public string Id { get; } = id;
         public DateTimeOffset Expires { get; } = expires;
-        public bool Add { get; } = add;
-        public string? Title { get; } = title;
+        public bool Add => Profile is null;
+        public IReadOnlyList<string> Profiles { get; set; } = [];
         public bool Added { get; set; }
         public bool Adding { get; set; }
         public int Tries { get; set; }
         public string? Problem { get; set; }
+        public string? ProblemProfile { get; set; }
         public IReadOnlyList<string>? Tried { get; set; }
+        // The profiles this code is for now.
+        public IEnumerable<string> Names => Profile is { } one ? [one] : Profiles;
     }
 
-    private sealed class Probes(string profile)
+    private sealed class Probes(IReadOnlyList<string> profiles)
     {
-        public string Profile { get; } = profile;
+        public IReadOnlyList<string> Profiles { get; } = profiles;
         public List<DateTimeOffset> Recent { get; } = [];
         public int Total { get; set; }
     }
@@ -128,9 +134,9 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     // Everything held for a profile, but its token row (ProfilesGoneAsync saves that).
     private void ForgetLocked(string profile)
     {
-        foreach (var hex in pending.Where(p => p.Value.Profile == profile).Select(p => p.Key).ToArray()) pending.Remove(hex);
+        foreach (var hex in pending.Where(p => p.Value.Names.Contains(profile)).Select(p => p.Key).ToArray()) pending.Remove(hex);
         foreach (var id in setupIds.Where(p => p.Value.Profile == profile).Select(p => p.Key).ToArray()) setupIds.Remove(id);
-        foreach (var hex in probes.Where(p => p.Value.Profile == profile).Select(p => p.Key).ToArray()) probes.Remove(hex);
+        foreach (var hex in probes.Where(p => p.Value.Profiles.Contains(profile)).Select(p => p.Key).ToArray()) probes.Remove(hex);
         refusals.Remove(profile);
         tooManyNoted.Remove(profile);
         checks.Remove(profile);
@@ -316,13 +322,13 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
     // ---- setup and add codes ----
 
     /// <summary>A setup code for a profile set up here; replaces any it has waiting.</summary>
-    public AgentSetupIssue IssueSetupCode(string profile) => Issue(profile, add: false, null);
+    public AgentSetupIssue IssueSetupCode(string profile) => Issue(profile);
 
-    /// <summary>An add code for <paramref name="name"/>, already checked for shape by the backend: refused while it is
-    /// set up, while the profiles are full, or while a command is adding it.</summary>
-    public AgentSetupIssue IssueAddCode(string name, string? title) => Issue(name, add: true, title);
+    /// <summary>An add code: no profile yet, refused while the profiles are full. It replaces any earlier add code no
+    /// command is using.</summary>
+    public AgentSetupIssue IssueAddCode() => Issue(null);
 
-    private AgentSetupIssue Issue(string profile, bool add, string? title)
+    private AgentSetupIssue Issue(string? profile)
     {
         var code = AgentReportRules.NewSetupCode();
         var hash = AgentReportRules.Hash(code);
@@ -330,32 +336,34 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
         var expires = clock.GetUtcNow() + AgentReportRules.SetupLifetime;
         lock (sync)
         {
-            // Asked here, under the lock where the profiles change: asked against the settings outside it, a code could
-            // land after a removal dropped the profile's codes and before the new settings took effect, and the same
-            // name added again within ten minutes would take it.
-            if (!add && !HasLocked(profile)) throw new ArgumentException("This Hermes profile isn't set up.");
-            if (add)
+            if (profile is not null)
             {
-                if (HasLocked(profile)) throw new ArgumentException("That profile is already an assistant here.");
-                if (profiles.Length >= maxProfiles) throw new ArgumentException($"Hermes can have up to {maxProfiles} profiles here.");
-                // Not while a command for the name is adding it: replacing its code then would leave the profile added
-                // with reports off.
-                if (pending.Values.Any(p => p.Profile == profile && p.Adding)) throw new ArgumentException("A command is adding this profile now. Try again in a minute.");
+                // Asked here, under the lock where the profiles change: asked against the settings outside it, a code
+                // could land after a removal dropped the profile's codes and before the new settings took effect, and
+                // the same name added again within ten minutes would take it.
+                if (!HasLocked(profile)) throw new ArgumentException("This Hermes profile isn't set up.");
+                DropCodesLocked(profile);
             }
-            DropCodesLocked(profile);
-            var hex = Convert.ToHexStringLower(hash);
-            pending[hex] = new(hex, profile, id, expires, add, title);
+            else
+            {
+                if (profiles.Length >= maxProfiles) throw new ArgumentException($"Hermes can have up to {maxProfiles} profiles here.");
+                // An add code a command is using stays: replacing it then would leave its profiles added with reports
+                // off.
+                foreach (var hex in pending.Where(p => p.Value is { Add: true, Adding: false, Added: false }).Select(p => p.Key).ToArray()) Remove(hex);
+            }
+            var hexHash = Convert.ToHexStringLower(hash);
+            pending[hexHash] = new(hexHash, profile, id, expires);
             setupIds[id] = (profile, ++issued);
             if (setupIds.Count > SetupIdsKept) setupIds.Remove(setupIds.MinBy(p => p.Value.Order).Key);
         }
-        log($"hermes setup outcome=issued{(add ? " kind=add" : "")} profile={HermesBackend.Tag(profile)} id={id}");
+        log($"hermes setup outcome=issued{(profile is null ? " kind=add" : " profile=" + HermesBackend.Tag(profile))} id={id}");
         return new(code, id, expires);
     }
 
     // A profile's waiting codes stop: a newer one, a token made by hand, or reports turned off.
     private void DropCodesLocked(string profile)
     {
-        foreach (var hex in pending.Where(p => p.Value.Profile == profile).Select(p => p.Key).ToArray()) Remove(hex);
+        foreach (var hex in pending.Where(p => p.Value.Names.Contains(profile)).Select(p => p.Key).ToArray()) Remove(hex);
     }
 
     private void Remove(string hex)
@@ -364,20 +372,23 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
         probes.Remove(hex);
     }
 
-    // A pending code still usable: not expired, and its profile still set up; for an add code, its profile not set up
-    // yet until this code adds it (one added by hand meanwhile isn't this code's to finish), and set up after.
+    // A pending code still usable: not expired, and its profile still set up; for an add code, the profiles it is adding
+    // not set up yet until this code adds them (one added by hand meanwhile isn't this code's to finish), and every one
+    // set up after.
     private Code? PendingLocked(string hex)
     {
         if (!pending.TryGetValue(hex, out var code)) return null;
-        // An add code that has added its profile does not run out: what remains is turning reports on, and a code
-        // dropped then would leave the profile added with reports off and its command unable to finish.
-        if ((clock.GetUtcNow() < code.Expires || code.Added || code.Adding) && HasLocked(code.Profile) == (!code.Add || code.Added)) return code;
+        // An add code that has added its profiles does not run out: what remains is turning reports on, and a code
+        // dropped then would leave them added with reports off and its command unable to finish.
+        var live = clock.GetUtcNow() < code.Expires || code.Added || code.Adding;
+        var fits = code.Profile is { } one ? HasLocked(one) : code.Added ? code.Profiles.All(HasLocked) : !code.Profiles.Any(HasLocked);
+        if (live && fits) return code;
         Remove(hex);
         return null;
     }
 
-    // The token row a code was used for, while its profile is set up.
-    private HermesReportToken? UsedForLocked(string hex) => tokens.Rows.FirstOrDefault(r => r.SetupHash == hex && HasLocked(r.Profile));
+    // The token rows a code was used for, while their profiles are set up.
+    private HermesReportToken[] UsedForLocked(string hex) => [.. tokens.Rows.Where(r => r.SetupHash == hex && HasLocked(r.Profile))];
 
     public AgentSetupResult Probe(byte[] codeHash)
     {
@@ -387,117 +398,157 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
         var now = clock.GetUtcNow();
         lock (sync)
         {
-            var profile = PendingLocked(hex)?.Profile ?? UsedForLocked(hex)?.Profile;
-            if (profile is null) return new(AgentSetupOutcome.Unknown);
-            if (!probes.TryGetValue(hex, out var seen)) probes[hex] = seen = new(profile);
+            var code = PendingLocked(hex);
+            string[] names = code is not null ? [.. code.Names] : [.. UsedForLocked(hex).Select(r => r.Profile)];
+            if (code is null && names.Length == 0) return new(AgentSetupOutcome.Unknown);
+            if (!probes.TryGetValue(hex, out var seen)) probes[hex] = seen = new(names);
             seen.Recent.RemoveAll(at => now - at >= SetupProbeLimit.Window);
             if (seen.Total >= SetupProbeLimit.Life) return new(AgentSetupOutcome.Unknown, Tag: id);
             if (seen.Recent.Count >= SetupProbeLimit.Most)
                 return new(AgentSetupOutcome.Limited, Wait(seen.Recent.Order().ToArray()[^SetupProbeLimit.Most], SetupProbeLimit.Window, now), id);
             seen.Recent.Add(now);
             seen.Total++;
+            // A pending add code's command lists only the profiles not set up here, and no more than fit.
+            return code is { Add: true }
+                ? new(AgentSetupOutcome.Ready, Tag: id, Added: [.. profiles], Room: Math.Max(0, maxProfiles - profiles.Length))
+                : new(AgentSetupOutcome.Ready, Tag: id);
         }
-        return new(AgentSetupOutcome.Ready, Tag: id);
     }
 
-    /// <summary>What a code's use must do before its token is saved: refuse (an add code used without a key, or a key
-    /// sent with a reports code), add its profile first (<paramref name="toAdd"/>: an add code that hasn't), or
-    /// neither.</summary>
-    public AgentSetupResult? BeforeRedeem(byte[] codeHash, bool withKey, out Code? toAdd)
+    /// <summary>The pending code with this hash, when there is one (a used, unknown or run-out code has none).</summary>
+    public Code? Pending(byte[] codeHash)
     {
-        toAdd = null;
-        Code? code;
-        lock (sync) code = PendingLocked(Convert.ToHexStringLower(codeHash));
-        if (code is not null && code.Add != withKey) return new(AgentSetupOutcome.Unknown, Tag: code.Id);
-        if (code is { Add: true, Added: false }) toAdd = code;
-        return null;
+        if (codeHash.Length != 32) return null;
+        lock (sync) return PendingLocked(Convert.ToHexStringLower(codeHash));
     }
 
     /// <summary>
-    /// One use of an add code that hasn't added its profile: <paramref name="addProfile"/> asks Hermes and saves the
-    /// profile, and answers null once it is saved, otherwise why not. One use at a time (two at once would both ask
-    /// Hermes and both save the profile), and at most <see cref="MaxAddTries"/>.
+    /// One use of an add code that hasn't added its profiles: binds it to <paramref name="chosen"/> (each a valid name,
+    /// none set up or being added by another command, all fitting), then <paramref name="addProfiles"/> asks Hermes and
+    /// saves them, and answers null once they are saved, otherwise why not; a use that adds nothing lets the profiles
+    /// go. One use at a time (two at once would both ask Hermes and both save the profiles), and at most
+    /// <see cref="MaxAddTries"/> that reach Hermes.
     /// </summary>
-    public async Task<AgentSetupResult?> AddAsync(Code code, string key, Func<string, Task<AgentSetupResult?>> addProfile)
+    public async Task<AgentSetupResult?> AddAsync(Code code, IReadOnlyList<AgentAddProfile> chosen, Func<Task<AgentSetupResult?>> addProfiles)
     {
-        key = key.Trim();
-        if (key.Length is 0 or > 512 || key.Any(c => c is < '!' or > '~')) return new(AgentSetupOutcome.Unknown, Tag: code.Id);
+        var names = chosen.Select(p => p.Name).ToArray();
+        if (names.Length == 0 || names.Distinct(StringComparer.Ordinal).Count() != names.Length || !names.All(HermesClient.ValidProfile)
+            || chosen.Any(p => p.Key.Length is 0 or > 512 || p.Key.Any(c => c is < '!' or > '~')))
+            return new(AgentSetupOutcome.Unknown, Tag: code.Id);
         lock (sync)
         {
             if (code.Adding) return new(AgentSetupOutcome.Unavailable, Tag: code.Id);
+            // Another command adding one of them: both would ask Hermes and save it.
+            if (pending.Values.Any(other => other != code && (other.Adding || other.Added) && other.Profiles.Intersect(names).Any()))
+                return new(AgentSetupOutcome.Unavailable, Tag: code.Id);
+            if (names.FirstOrDefault(HasLocked) is { } taken) return RefusedLocked(code, "already_added", taken);
+            if (profiles.Length + names.Length > maxProfiles) return RefusedLocked(code, "too_many", null);
             if (++code.Tries > MaxAddTries)
             {
                 // Used up for good: the command then says to make a new one.
                 if (pending.GetValueOrDefault(code.Hex) == code) Remove(code.Hex);
-                log($"hermes setup outcome=add_tries_spent profile={HermesBackend.Tag(code.Profile)} id={code.Id}");
+                log($"hermes setup outcome=add_tries_spent id={code.Id}");
                 return new(AgentSetupOutcome.Unknown, Tag: code.Id);
             }
-            code.Adding = true;
+            (code.Profiles, code.Adding) = (names, true);
         }
-        try { return await addProfile(key).ConfigureAwait(false); }
-        finally { lock (sync) code.Adding = false; }
+        AgentSetupResult? failed = null;
+        try { return failed = await addProfiles().ConfigureAwait(false); }
+        catch { failed = new(AgentSetupOutcome.Unknown); throw; }
+        finally
+        {
+            lock (sync)
+            {
+                code.Adding = false;
+                if (failed is not null && !code.Added) code.Profiles = [];
+            }
+        }
     }
 
-    /// <summary>Why an add code's last use didn't add its profile, for the page.</summary>
-    public void AddFailed(Code code, string problem, IReadOnlyList<string> tried)
+    // A chosen profile this code can't add: nothing changes, and the page says why.
+    private AgentSetupResult RefusedLocked(Code code, string problem, string? profile)
     {
-        lock (sync) (code.Problem, code.Tried) = (problem, tried);
+        (code.Problem, code.ProblemProfile, code.Tried) = (problem, profile, null);
+        log($"hermes setup outcome=add_refused problem={problem} id={code.Id}");
+        return new(AgentSetupOutcome.ProfileRefused, Tag: code.Id, Problem: problem, Profile: profile);
     }
 
-    /// <summary>Whether <paramref name="code"/> is still its profile's to add (not replaced, run out or added by hand
-    /// meanwhile).</summary>
+    /// <summary>Why an add code's last use didn't add its profiles, for the page.</summary>
+    public void AddFailed(Code code, string problem, IReadOnlyList<string> tried, string? profile)
+    {
+        lock (sync) (code.Problem, code.ProblemProfile, code.Tried) = (problem, profile, tried);
+    }
+
+    /// <summary>Whether <paramref name="code"/> may still add its profiles: not replaced, run out, or any of them
+    /// added by hand meanwhile, and all of them fitting.</summary>
     public bool StillPending(Code code)
     {
-        lock (sync) return PendingLocked(code.Hex) == code;
+        lock (sync) return PendingLocked(code.Hex) == code && profiles.Length + code.Profiles.Count <= maxProfiles;
     }
 
-    /// <summary>The add code's profile is saved: called inside the <see cref="Commit"/> that sets it up, so the code is
-    /// never seen with its profile there and not yet its own (a page's look in between would drop the code).</summary>
+    /// <summary>The add code's profiles are saved: called inside the <see cref="Commit"/> that sets them up, so the
+    /// code is never seen with its profiles there and not yet its own (a page's look in between would drop the
+    /// code).</summary>
     public void Added(Code code)
     {
-        lock (sync) (code.Added, code.Problem, code.Tried) = (true, null, null);
+        lock (sync) (code.Added, code.Problem, code.ProblemProfile, code.Tried) = (true, null, null, null);
     }
 
     /// <summary>
-    /// Uses a code: the profile's token becomes the one whose hash is <paramref name="tokenHash"/>. Used already, the
-    /// same token's hash is the same setup (its answer was lost), done again with nothing changed; any other was
-    /// someone else. Under the backend's gate.
+    /// Uses a code: each profile's token becomes the one whose hash is given beside it (a reports code gives one, with
+    /// no profile: its own). An add code is used only once it added its profiles, with each of them named once. Used
+    /// already, the same tokens' hashes are the same setup (its answer was lost), done again with nothing changed; any
+    /// other was someone else. Under the backend's gate.
     /// </summary>
-    public async Task<AgentSetupResult> RedeemAsync(byte[] codeHash, byte[] tokenHash, string named, string? peer, AgentReportPlace? place)
+    public async Task<AgentSetupResult> RedeemAsync(byte[] codeHash, IReadOnlyList<(string? Profile, byte[] TokenHash)> sent, string named, string? peer, AgentReportPlace? place)
     {
         var hex = Convert.ToHexStringLower(codeHash);
-        var tokenHex = Convert.ToHexStringLower(tokenHash);
         var id = AgentReportRules.SetupTag(codeHash);
-        string profile;
+        var hashes = sent.Select(s => Convert.ToHexStringLower(s.TokenHash)).ToArray();
+        (string Profile, string Hash)[] rows;
         HermesReportTokens next;
         lock (sync)
         {
-            if (UsedForLocked(hex) is { } used)
+            if (UsedForLocked(hex) is { Length: > 0 } used)
             {
-                var same = used.Hash == tokenHex;
-                log($"hermes setup outcome={(same ? "repeat" : "already_used")} profile={HermesBackend.Tag(used.Profile)} id={id}");
+                var same = used.Length == sent.Count && sent.Select((s, i) => (s.Profile, Hash: hashes[i])).All(s => used.Any(r => r.Hash == s.Hash && (s.Profile is null || s.Profile == r.Profile)));
+                log($"hermes setup outcome={(same ? "repeat" : "already_used")} profiles={used.Length} id={id}");
                 return new(same ? AgentSetupOutcome.Done : AgentSetupOutcome.AlreadyUsed, Tag: id, Hermes: same ? address : null);
             }
             if (PendingLocked(hex) is not { } code) return new(AgentSetupOutcome.Unknown, Tag: id);
-            profile = code.Profile;
-            // A token's hash already in use (another profile's, or this one's current) is refused: each profile's token
-            // is its own.
-            if (tokens.Rows.Any(r => r.Hash == tokenHex)) return new(AgentSetupOutcome.AlreadyUsed, Tag: id);
-            next = new([.. tokens.Rows.Where(r => r.Profile != profile),
-                new(profile, ReportSource, tokenHex, AgentReportRules.TagOfHash(tokenHash), clock.GetUtcNow(), named, hex, code.Id, peer,
-                    place is AgentReportPlace.TailnetDevice device ? [.. device.Addresses.Select(address => address.ToString())] : null)]);
+            if (code.Profile is { } one)
+            {
+                if (sent.Count != 1 || sent[0].Profile is not null) return new(AgentSetupOutcome.Unknown, Tag: id);
+                rows = [(one, hashes[0])];
+            }
+            else
+            {
+                // Each profile the code added, once, and no other.
+                if (!code.Added || sent.Any(s => s.Profile is null) || sent.Count != code.Profiles.Count
+                    || !sent.Select(s => s.Profile!).Order(StringComparer.Ordinal).SequenceEqual(code.Profiles.Order(StringComparer.Ordinal)))
+                    return new(AgentSetupOutcome.Unknown, Tag: id);
+                rows = [.. sent.Select((s, i) => (s.Profile!, hashes[i]))];
+            }
+            // A token's hash already in use (another profile's, or this one's current), or given twice, is refused: each
+            // profile's token is its own.
+            if (hashes.Distinct(StringComparer.Ordinal).Count() != hashes.Length || tokens.Rows.Any(r => hashes.Contains(r.Hash))) return new(AgentSetupOutcome.AlreadyUsed, Tag: id);
+            var now = clock.GetUtcNow();
+            var device = place is AgentReportPlace.TailnetDevice tailnetDevice ? tailnetDevice.Addresses.Select(a => a.ToString()).ToArray() : null;
+            next = new([.. tokens.Rows.Where(r => !rows.Any(row => row.Profile == r.Profile)),
+                .. rows.Select(row => new HermesReportToken(row.Profile, ReportSource, row.Hash, AgentReportRules.TagOfHash(Convert.FromHexString(row.Hash)), now, named, hex, code.Id, peer,
+                    device is null ? null : [.. device]))]);
         }
-        // The old token keeps working until this is on disk; a failed save leaves the code waiting and the old token as
-        // it was.
+        // The old tokens keep working until this is on disk; a failed save leaves the code waiting and the old tokens as
+        // they were.
         await store.SaveReportTokensAsync(next).ConfigureAwait(false);
         lock (sync)
         {
             tokens = next;
-            pending.Remove(hex);
-            probes.Remove(hex);
-            refusals.Remove(profile);
+            Remove(hex);
+            foreach (var row in rows) refusals.Remove(row.Profile);
         }
-        log($"hermes setup outcome=done profile={HermesBackend.Tag(profile)} id={id} tag={AgentReportRules.TagOfHash(tokenHash)}");
+        foreach (var row in rows)
+            log($"hermes setup outcome=done profile={HermesBackend.Tag(row.Profile)} id={id} tag={AgentReportRules.TagOfHash(Convert.FromHexString(row.Hash))}");
         return new(AgentSetupOutcome.Done, Tag: id, Hermes: HermesAddress);
     }
 
@@ -506,20 +557,22 @@ internal sealed class HermesReportAccess(HermesStore store, TimeProvider clock, 
         get { lock (sync) return address; }
     }
 
-    public AgentSetupState? SetupState(string profile, string id)
+    public AgentSetupState? SetupState(string id)
     {
         lock (sync)
         {
-            // Done is read from the token's row first: it outlives a restart, which forgets the ids issued.
-            if (tokens.Rows.FirstOrDefault(r => r.Profile == profile) is { } row && row.SetupId == id && HasLocked(profile))
-                return new(AgentSetupPhase.Done, At: row.Created, Address: row.Address, From: row.SetupFrom, Hermes: address);
-            if (!setupIds.TryGetValue(id, out var issuedFor) || issuedFor.Profile != profile) return null;
+            // Done is read from the token rows first: they outlive a restart, which forgets the ids issued.
+            if (profiles.Select(name => tokens.Rows.FirstOrDefault(r => r.Profile == name && r.SetupId == id)).OfType<HermesReportToken>().ToArray() is { Length: > 0 } done)
+                return new(AgentSetupPhase.Done, At: done[0].Created, Address: done[0].Address, From: done[0].SetupFrom, Hermes: address, Profiles: [.. done.Select(r => r.Profile)]);
+            if (!setupIds.TryGetValue(id, out var issuedFor)) return null;
             var waiting = pending.FirstOrDefault(p => p.Value.Id == id);
             if (waiting.Value is { } code)
-                return PendingLocked(waiting.Key) is not null ? new(AgentSetupPhase.Waiting, code.Expires, Problem: code.Problem, Tried: code.Tried) : new(AgentSetupPhase.Expired);
-            // Gone without being used here: replaced when the profile has a newer code waiting or a token made since;
-            // otherwise it ran out.
-            return pending.Values.Any(p => p.Profile == profile) ? new(AgentSetupPhase.Replaced) : new(AgentSetupPhase.Expired);
+                return PendingLocked(waiting.Key) is not null
+                    ? new(AgentSetupPhase.Waiting, code.Expires, Problem: code.Problem, Tried: code.Tried, Profile: code.ProblemProfile)
+                    : new(AgentSetupPhase.Expired);
+            // Gone without being used here: replaced when a newer code of its kind is waiting (for its profile, or
+            // another add code), or a token was made since; otherwise it ran out.
+            return pending.Values.Any(p => p.Profile == issuedFor.Profile) ? new(AgentSetupPhase.Replaced) : new(AgentSetupPhase.Expired);
         }
     }
 }

@@ -83,7 +83,7 @@ internal static class HermesAccessChecks
         Check(access.Token(hash) is null && !access.State.Any(s => s.Profile == "mltest"), "the token is gone with its profile");
         Check((await rig.Store.ReadReportTokensAsync()).Rows.Select(r => r.Profile).SequenceEqual(["other"]), "and gone on disk, the other profile's kept");
         Check(access.Token(AgentReportRules.Hash(otherToken)) is not null, "the other profile's token still works");
-        Check(!Ready(access, code.Code) && access.SetupState("mltest", code.Id) is null, "its code is gone, and the page no longer knows its id");
+        Check(!Ready(access, code.Code) && access.SetupState(code.Id) is null, "its code is gone, and the page no longer knows its id");
 
         // The same name added again starts from nothing: no token, its own limits and note again.
         access.Commit(Rig.Settings("http://hermes.test:8642/", "other", "mltest"));
@@ -109,7 +109,7 @@ internal static class HermesAccessChecks
         // Hermes moved and the key changed: the token is the profile's, so it, the waiting code and what is remembered
         // stay.
         access.Commit(new HermesSettings("http://hermes.other:8642/", [new("mltest", "a-new-key", "Named")]));
-        Check(access.Token(hash) is not null && Ready(access, code.Code) && access.SetupState("mltest", code.Id)?.Phase == AgentSetupPhase.Waiting, "token and code kept");
+        Check(access.Token(hash) is not null && Ready(access, code.Code) && access.SetupState(code.Id)?.Phase == AgentSetupPhase.Waiting, "token and code kept");
         Check(!access.ClaimTooManyNote("mltest"), "the note's hour kept");
         Check(access.HermesAddress == "http://hermes.other:8642/", "the new address taken");
         Console.WriteLine("PASS Hermes access: a changed address or key keeps the profile's token, its waiting code and its limits");
@@ -128,7 +128,7 @@ internal static class HermesAccessChecks
         access.Commit(Rig.Settings("http://hermes.test:8642/"));
         Check(!Ready(access, late.Code), "dropped as the removal took effect");
         access.Commit(Rig.Settings("http://hermes.test:8642/", "mltest"));
-        Check(!Ready(access, late.Code) && access.SetupState("mltest", late.Id) is null, "not revived by the same name added again");
+        Check(!Ready(access, late.Code) && access.SetupState(late.Id) is null, "not revived by the same name added again");
         var refused = false;
         try { access.IssueSetupCode("gone"); }
         catch (ArgumentException) { refused = true; }
@@ -157,7 +157,7 @@ internal static class HermesAccessChecks
             await Within(removing);
             await backend.ConfigureAsync("http://hermes.test:8642", [new("second", null), new("mltest", "key-one")]);
             Check(late is null || backend.ProbeSetupCode(AgentReportRules.Hash(late.Code)).Outcome == AgentSetupOutcome.Unknown, "the code issued mid-removal is dead");
-            Check(late is null || backend.SetupState("mltest", late.Id) is null, "and unknown to the page");
+            Check(late is null || backend.SetupState(late.Id) is null, "and unknown to the page");
             Check(backend.ProbeSetupCode(AgentReportRules.Hash(backend.IssueSetupCode("mltest").Code)).Outcome == AgentSetupOutcome.Ready, "a new code works");
         }
         finally
@@ -174,10 +174,10 @@ internal static class HermesAccessChecks
         var access = rig.Access;
         access.Commit(Rig.Settings("http://hermes.test:8642/", "mltest"));
         var ids = Enumerable.Range(0, HermesReportAccess.SetupIdsKept + 10).Select(_ => access.IssueSetupCode("mltest").Id).ToArray();
-        Check(access.SetupState("mltest", ids[0]) is null && access.SetupState("mltest", ids[9]) is null, "the oldest ids forgotten");
-        Check(access.SetupState("mltest", ids[10])?.Phase == AgentSetupPhase.Replaced && access.SetupState("mltest", ids[^2])?.Phase == AgentSetupPhase.Replaced,
+        Check(access.SetupState(ids[0]) is null && access.SetupState(ids[9]) is null, "the oldest ids forgotten");
+        Check(access.SetupState(ids[10])?.Phase == AgentSetupPhase.Replaced && access.SetupState(ids[^2])?.Phase == AgentSetupPhase.Replaced,
             "the kept ones still read as replaced");
-        Check(access.SetupState("mltest", ids[^1])?.Phase == AgentSetupPhase.Waiting, "the newest waiting");
+        Check(access.SetupState(ids[^1])?.Phase == AgentSetupPhase.Waiting, "the newest waiting");
         Console.WriteLine($"PASS Hermes access: the page's setup ids are the newest {HermesReportAccess.SetupIdsKept}, older ones forgotten");
     }
 

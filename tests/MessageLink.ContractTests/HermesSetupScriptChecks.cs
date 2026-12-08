@@ -195,7 +195,7 @@ sys.exit(code)
         Check(env.StartsWith("OPENAI_API_KEY=sk-test-not-real\n", StringComparison.Ordinal) && !env.Contains("mlrc1.old", StringComparison.Ordinal), ".env's other lines kept, the old code gone: " + env.Length);
         var (url, sha, token) = EnvCode(scratch);
         Check(url.AbsoluteUri == $"https://127.0.0.1:{door.Host.Port}/v1/reports" && sha == door.Host.Fingerprint, "the code's address and pin");
-        Check((await door.CheckAsync(token)).Status == HttpStatusCode.NoContent && rig.Backend.SetupState(Profile, issued.Id)?.Phase == AgentSetupPhase.Done, "the token is the server's");
+        Check((await door.CheckAsync(token)).Status == HttpStatusCode.NoContent && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Done, "the token is the server's");
         var config = scratch.Read("config.yaml");
         Check(config.StartsWith(Config.Replace("    - GITHUB_TOKEN  # for git\n", "    - GITHUB_TOKEN  # for git\n    - MESSAGE_LINK_REPORTS\n", StringComparison.Ordinal), StringComparison.Ordinal)
             && config.EndsWith("\nmessagelink:\n  gateway_restart_notification: false\n", StringComparison.Ordinal), "config.yaml kept its comments: " + config);
@@ -246,7 +246,7 @@ sys.exit(code)
             var run = await InstallAsync(python, scratch, issued.Code, door);
             Check(run.Exit == 2 && run.Out.Contains("config.yaml wasn't changed: it uses tabs for indentation", StringComparison.Ordinal) && run.Out.Contains("gateway_restart_notification: false", StringComparison.Ordinal),
                 $"tabs: {run.Exit} {run.Out}");
-            Check(scratch.Read(".env") == envBefore && !scratch.Has("scripts/ml-report") && scratch.Calls.Length == 0 && rig.Backend.SetupState(Profile, issued.Id)?.Phase == AgentSetupPhase.Waiting
+            Check(scratch.Read(".env") == envBefore && !scratch.Has("scripts/ml-report") && scratch.Calls.Length == 0 && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting
                 && (await door.CheckAsync(working)).Status == HttpStatusCode.NoContent, "nothing changed, the code still waits, the working code still works");
             File.WriteAllText(Path.Combine(scratch.Folder(), "config.yaml"), "terminal:\n  a: 1\nterminal:\n  b: 2\n");
             var twice = await InstallAsync(python, scratch, issued.Code, door);
@@ -311,7 +311,7 @@ sys.exit(code)
             var issued = rig.Backend.IssueSetupCode(Profile);
             var run = await InstallAsync(python, scratch, issued.Code, door);
             Check(run.Exit == 1 && run.Out.Contains("Another setup is running for this profile", StringComparison.Ordinal) && !scratch.Has("scripts/ml-report")
-                && rig.Backend.SetupState(Profile, issued.Id)?.Phase == AgentSetupPhase.Waiting, $"while another runs: {run.Exit} {run.Out}");
+                && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting, $"while another runs: {run.Exit} {run.Out}");
         }
         Console.WriteLine("PASS Hermes setup installer: a second setup of the same profile at once is refused before anything changes");
     }
@@ -341,7 +341,7 @@ sys.exit(code)
         Check(run.Exit == 2 && run.Out.Contains($"127.0.0.1:{away.Host.Port}: the server answered but refused this connection.", StringComparison.Ordinal)
             && run.Out.Contains($"127.0.0.1:{door.Host.Port}: another server answered.", StringComparison.Ordinal)
             && run.Out.Contains(dead + ": can't connect", StringComparison.Ordinal) && run.Out.Contains("put both containers on one Docker network", StringComparison.Ordinal), $"no address: {run.Exit} {run.Out}");
-        Check(!scratch.Has(".env") && !scratch.Has("scripts/ml-report") && rig.Backend.SetupState(Profile, issued.Id)?.Phase == AgentSetupPhase.Waiting, "nothing changed");
+        Check(!scratch.Has(".env") && !scratch.Has("scripts/ml-report") && rig.Backend.SetupState(issued.Id)?.Phase == AgentSetupPhase.Waiting, "nothing changed");
         var unshared = await StartAsync(python, ["-I", "-B", scratch.Installer, "--hermes", scratch.Hermes, "--no-shared-network", Profile, door.Host.Fingerprint, dead],
             new Dictionary<string, string?> { ["MLSETUP"] = issued.Code, ["HERMES_HOME"] = scratch.Home });
         Check(unshared.Exit == 2 && unshared.Out.Contains("don't share a Docker network", StringComparison.Ordinal), "the host's finding: " + unshared.Out);
@@ -510,10 +510,18 @@ sys.exit(code)
         return value.Length >= 16 ? value : "\0no usable key";
     }
 
-    private static Task<Ran> AddRunAsync(string python, Scratch scratch, Door door, string code, string profile, int apiPort, string? environmentKey = null) =>
-        StartAsync(python, ["-I", "-B", scratch.Installer, "--hermes", scratch.Hermes, "--add", profile, door.Host.Fingerprint, $"127.0.0.1:{door.Host.Port}"],
+    // Runs install.py --add as install.sh would hand it the server's address: from its file (it asks on standard input,
+    // which gets `answer`), or from standard input itself, as install.sh runs it (it can't ask then). Its output has
+    // Python's own line ends, as on Linux, so a list reads the same here.
+    private static async Task<Ran> AddRunAsync(string python, Scratch scratch, Door door, string code, int apiPort, string? answer = null, string? environmentKey = null,
+        bool fromStdin = false, params string[] extra)
+    {
+        var ran = await StartAsync(python, [.. fromStdin ? new[] { "-I", "-B", "-" } : ["-I", "-B", scratch.Installer], "--hermes", scratch.Hermes, "--add", .. extra, door.Host.Fingerprint, $"127.0.0.1:{door.Host.Port}"],
             new Dictionary<string, string?> { ["MLSETUP"] = code, ["HERMES_HOME"] = scratch.Home, ["API_SERVER_PORT"] = apiPort.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["API_SERVER_KEY"] = environmentKey });
+                ["API_SERVER_KEY"] = environmentKey },
+            fromStdin ? Encoding.UTF8.GetString(ReportInstaller.Python) : answer);
+        return ran with { Out = ran.Out.Replace("\r\n", "\n", StringComparison.Ordinal) };
+    }
 
     private static void MakeProfile(Scratch scratch, string profile, string env)
     {
@@ -524,92 +532,161 @@ sys.exit(code)
 
     private static async Task AddAsync(string python, Rig rig, Door door)
     {
-        using var scratch = new Scratch(python);
-        string[] ours = ["addtest", "keeper", "short", "quiet", "elsewhere", "spaced", "commented"];
-        // Hermes (the server's view of it) reads the same .env; the profile "elsewhere" is another Hermes's, with
-        // another key.
-        rig.Hermes.KeyOf = profile => profile == "elsewhere" ? "another-hermes-key-0123" : ours.Contains(profile) ? KeyIn(scratch, profile) : null;
-        await using var api = new LocalApi(profile => KeyIn(scratch, profile));
+        // The server has mltest and default; each scratch Hermes has those two and the profiles made in it.
+        string[] Agents() => [.. rig.Backend.State.Agents.Select(a => a.Name)];
+        // Hermes (the server's view of it) reads the scratch's .env files; the profile "elsewhere" is another Hermes's,
+        // with another key.
+        LocalApi Serve(Scratch scratch)
+        {
+            rig.Hermes.KeyOf = profile => profile == "elsewhere" ? "another-hermes-key-0123" : KeyIn(scratch, profile);
+            return new LocalApi(profile => KeyIn(scratch, profile));
+        }
         try
         {
-            // No such profile: it says how to make one, listing those there are, and changes nothing.
-            var missing = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode("nosuch", null).Code, "nosuch", api.Port);
-            Check(missing.Exit == 2 && missing.Out.Contains("Its profiles are: default, mltest.", StringComparison.Ordinal)
-                && missing.Out.Contains("(hermes profile create nosuch)", StringComparison.Ordinal), $"no such profile: {missing.Exit} {missing.Out}");
+            // One profile left: added without asking. A profile without a key gets one in its .env (its other lines
+            // kept), Hermes takes it, the server adds the profile and turns reports on, and Hermes restarts once.
+            using (var one = new Scratch(python))
+            {
+                MakeProfile(one, "addtest", "OPENAI_API_KEY=sk-test-not-real\n");
+                await using var api = Serve(one);
+                var issued = rig.Backend.IssueAddCode();
+                var run = await AddRunAsync(python, one, door, issued.Code, api.Port);
+                Check(run.Exit == 0 && run.Out.TrimEnd().EndsWith("Done. addtest is ready in Message Link and can message you first.", StringComparison.Ordinal)
+                    && run.Out.Contains("Adding addtest to Message Link.", StringComparison.Ordinal) && !run.Out.Contains(PromptText, StringComparison.Ordinal)
+                    && run.Out.Contains("addtest: .env: API_SERVER_KEY set to a new key.", StringComparison.Ordinal)
+                    && run.Out.Contains("Message Link added addtest and reaches Hermes at http://hermes.test:8642/", StringComparison.Ordinal), $"one left: {run.Exit} {run.Out}");
+                var env = one.Read(".env", "addtest");
+                var key = Regex.Match(env, "^API_SERVER_KEY=([0-9a-f]{64})$", RegexOptions.Multiline).Groups[1].Value;
+                Check(key.Length == 64 && env.StartsWith("OPENAI_API_KEY=sk-test-not-real\nAPI_SERVER_KEY=", StringComparison.Ordinal) && !run.Out.Contains(key, StringComparison.Ordinal), "the new key in .env, never printed");
+                Check(rig.Backend.State.Agents.Single(a => a.Name == "addtest") is { HasKey: true, Title: "Addtest" } && rig.Backend.ReportsState.Single(s => s.Profile == "addtest").On
+                    && (await door.CheckAsync(EnvCode(one, "addtest").Token)).Status == HttpStatusCode.NoContent && rig.Backend.SetupState(issued.Id)?.Profiles?.SequenceEqual(["addtest"]) == true,
+                    "added, reports on");
+                Check(one.Calls == "-p addtest plugins enable messagelink\n" + RestartCall && !one.Has(".messagelink-setup", "addtest"), "one restart: " + one.Calls);
+                Console.WriteLine("PASS Hermes add installer: the one profile not in Message Link is added without asking: a key made in its .env, Hermes takes it, reports on, one restart");
+            }
 
-            // A profile without a key: one is made in its .env (its other lines kept), Hermes takes it, the server adds
-            // the profile and turns reports on.
-            MakeProfile(scratch, "addtest", "OPENAI_API_KEY=sk-test-not-real\n");
-            var issued = rig.Backend.IssueAddCode("addtest", "Research");
-            var run = await AddRunAsync(python, scratch, door, issued.Code, "addtest", api.Port);
-            Check(run.Exit == 0 && run.Out.TrimEnd().EndsWith("Done. addtest is ready in Message Link and can message you first.", StringComparison.Ordinal)
-                && run.Out.Contains(".env: API_SERVER_KEY set to a new key.", StringComparison.Ordinal) && run.Out.Contains("Message Link added addtest and reaches Hermes at http://hermes.test:8642/", StringComparison.Ordinal),
-                $"added: {run.Exit} {run.Out}");
-            var env = scratch.Read(".env", "addtest");
-            var key = Regex.Match(env, "^API_SERVER_KEY=([0-9a-f]{64})$", RegexOptions.Multiline).Groups[1].Value;
-            Check(key.Length == 64 && env.StartsWith("OPENAI_API_KEY=sk-test-not-real\nAPI_SERVER_KEY=", StringComparison.Ordinal) && !run.Out.Contains(key, StringComparison.Ordinal), "the new key in .env, never printed");
-            Check(rig.Backend.State.Agents.Single(a => a.Name == "addtest") is { HasKey: true, Title: "Research" } && rig.Backend.ReportsState.Single(s => s.Profile == "addtest").On
-                && (await door.CheckAsync(EnvCode(scratch, "addtest").Token)).Status == HttpStatusCode.NoContent && rig.Backend.SetupState("addtest", issued.Id)?.Phase == AgentSetupPhase.Done,
-                "added with its name, reports on");
-            // A named profile's key is read on every request: one restart, at the end, for the reports' settings.
-            Check(scratch.Calls == "-p addtest plugins enable messagelink\n" + RestartCall, "one restart: " + scratch.Calls);
-            Console.WriteLine("PASS Hermes add installer: a profile without a key gets one in its .env, Hermes takes it, the server adds the profile with its name and reports on, one restart; no profile says how to make one");
+            // Several left: it lists them and asks. A number not listed changes nothing; the chosen ones are added (a key
+            // a profile has is kept, one Hermes can't use replaced), the other is left as it was, and Hermes restarts once.
+            using (var several = new Scratch(python))
+            {
+                MakeProfile(several, "keeper", "API_SERVER_KEY=existing-key-0123456789\n");
+                MakeProfile(several, "short", "API_SERVER_KEY=tooshort\n");
+                MakeProfile(several, "unpicked", "");
+                await using var api = Serve(several);
+                var issued = rig.Backend.IssueAddCode();
+                var stray = await AddRunAsync(python, several, door, issued.Code, api.Port, "9\n");
+                Check(stray.Exit == 2 && stray.Out.Contains("That isn't one of the numbers. Nothing changed.", StringComparison.Ordinal) && several.Read(".env", "short") == "API_SERVER_KEY=tooshort\n"
+                    && several.Calls.Length == 0, $"a number not listed: {stray.Exit} {stray.Out}");
+                var run = await AddRunAsync(python, several, door, issued.Code, api.Port, "1, 2\n");
+                Check(run.Exit == 0 && run.Out.Contains("aren't in Message Link yet:\n  1. keeper\n  2. short\n  3. unpicked\n" + PromptText, StringComparison.Ordinal)
+                    && run.Out.Contains("Adding keeper and short to Message Link.", StringComparison.Ordinal)
+                    && run.Out.TrimEnd().EndsWith("Done. keeper and short are ready in Message Link and can message you first.", StringComparison.Ordinal), $"two chosen: {run.Exit} {run.Out}");
+                Check(run.Out.Contains("keeper: it already has an API key; it is kept.", StringComparison.Ordinal) && several.Read(".env", "keeper").StartsWith("API_SERVER_KEY=existing-key-0123456789\n", StringComparison.Ordinal)
+                    && run.Out.Contains("short: its API key is one Hermes can't use", StringComparison.Ordinal) && !several.Read(".env", "short").Contains("tooshort", StringComparison.Ordinal), "keys kept or replaced");
+                Check(Agents().Contains("keeper") && Agents().Contains("short") && !Agents().Contains("unpicked") && several.Read(".env", "unpicked") == "" && !several.Has("scripts/ml-report", "unpicked")
+                    && several.Calls == "-p keeper plugins enable messagelink\n-p short plugins enable messagelink\n" + RestartCall, "only the chosen, one restart: " + several.Calls);
 
-            // A key it has is kept, so other clients of the profile keep working; one Hermes can't use (under 16
-            // characters) is replaced.
-            MakeProfile(scratch, "keeper", "API_SERVER_KEY=existing-key-0123456789\n");
-            var kept = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode("keeper", null).Code, "keeper", api.Port);
-            Check(kept.Exit == 0 && kept.Out.Contains("already has an API key; it is kept", StringComparison.Ordinal)
-                && scratch.Read(".env", "keeper").StartsWith("API_SERVER_KEY=existing-key-0123456789\n", StringComparison.Ordinal), $"kept: {kept.Exit} {kept.Out}");
-            MakeProfile(scratch, "short", "API_SERVER_KEY=tooshort\n");
-            var replaced = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode("short", null).Code, "short", api.Port);
-            Check(replaced.Exit == 0 && replaced.Out.Contains("one Hermes can't use", StringComparison.Ordinal) && !scratch.Read(".env", "short").Contains("tooshort", StringComparison.Ordinal),
-                $"a short key replaced: {replaced.Exit} {replaced.Out}");
-            // A key Hermes takes but Message Link can't send (a space in it): never replaced, and nothing changes.
-            MakeProfile(scratch, "spaced", "API_SERVER_KEY=a passphrase with spaces 0123\n");
-            var spacedCode = rig.Backend.IssueAddCode("spaced", null);
-            var spaced = await AddRunAsync(python, scratch, door, spacedCode.Code, "spaced", api.Port);
-            Check(spaced.Exit == 2 && spaced.Out.Contains("spaces or other characters Message Link can't send", StringComparison.Ordinal)
-                && scratch.Read(".env", "spaced") == "API_SERVER_KEY=a passphrase with spaces 0123\n" && rig.Backend.SetupState("spaced", spacedCode.Id)?.Phase == AgentSetupPhase.Waiting,
-                $"a key with spaces: {spaced.Exit} {spaced.Out}");
+                // `all` adds every one left.
+                MakeProfile(several, "extra", "");
+                var all = await AddRunAsync(python, several, door, rig.Backend.IssueAddCode().Code, api.Port, "all\n");
+                Check(all.Exit == 0 && all.Out.Contains("  1. extra\n  2. unpicked\n", StringComparison.Ordinal) && all.Out.Contains("Done. extra and unpicked are ready", StringComparison.Ordinal)
+                    && Agents().Contains("extra") && Agents().Contains("unpicked"), $"all: {all.Exit} {all.Out}");
+
+                // None left: nothing changes.
+                var calls = several.Calls;
+                var none = await AddRunAsync(python, several, door, rig.Backend.IssueAddCode().Code, api.Port);
+                Check(none.Exit == 0 && none.Out.TrimEnd().EndsWith("Every Hermes profile here is already in Message Link. Nothing changed.", StringComparison.Ordinal) && several.Calls == calls,
+                    $"none left: {none.Exit} {none.Out}");
+            }
+            Console.WriteLine("PASS Hermes add installer: several profiles left are listed and asked for; the numbers chosen, or all, are added with one restart; a number not listed or none left changes nothing");
+
+            // Run from standard input, as install.sh runs it: it lists the profiles and exits 3, changing nothing, and
+            // takes the person's answer from --choice on the next run.
+            using (var piped = new Scratch(python))
+            {
+                MakeProfile(piped, "first", "");
+                MakeProfile(piped, "second", "");
+                await using var api = Serve(piped);
+                var issued = rig.Backend.IssueAddCode();
+                var asked = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true);
+                Check(asked.Exit == 3 && asked.Out.TrimEnd().EndsWith("  1. first\n  2. second", StringComparison.Ordinal) && piped.Read(".env", "first") == "" && piped.Calls.Length == 0,
+                    $"asks through install.sh: {asked.Exit} {asked.Out}");
+                var chosen = await AddRunAsync(python, piped, door, issued.Code, api.Port, fromStdin: true, extra: ["--choice", "2"]);
+                Check(chosen.Exit == 0 && chosen.Out.Contains("Done. second is ready", StringComparison.Ordinal) && Agents().Contains("second") && !Agents().Contains("first"),
+                    $"the answer from install.sh: {chosen.Exit} {chosen.Out}");
+            }
+            Console.WriteLine("PASS Hermes add installer: run from standard input it lists the profiles and exits 3 with nothing changed, then adds those --choice names");
+
             // A quoted key with a comment after a tab is read as Hermes reads it, and kept.
-            MakeProfile(scratch, "commented", "API_SERVER_KEY=\"existing-key-0123456789\"\t# for the phone\n");
-            var commented = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode("commented", null).Code, "commented", api.Port);
-            Check(commented.Exit == 0 && commented.Out.Contains("already has an API key; it is kept", StringComparison.Ordinal)
-                && scratch.Read(".env", "commented").StartsWith("API_SERVER_KEY=\"existing-key-0123456789\"\t# for the phone\n", StringComparison.Ordinal),
-                $"a quoted key with a comment: {commented.Exit} {commented.Out}");
-            Console.WriteLine("PASS Hermes add installer: a key the profile has is kept, read as Hermes reads .env; one Hermes can't use is replaced; one Message Link can't send stops with nothing changed");
+            using (var commented = new Scratch(python))
+            {
+                MakeProfile(commented, "commented", "API_SERVER_KEY=\"existing-key-0123456789\"\t# for the phone\n");
+                await using var api = Serve(commented);
+                var run = await AddRunAsync(python, commented, door, rig.Backend.IssueAddCode().Code, api.Port);
+                Check(run.Exit == 0 && run.Out.Contains("commented: it already has an API key; it is kept", StringComparison.Ordinal)
+                    && commented.Read(".env", "commented").StartsWith("API_SERVER_KEY=\"existing-key-0123456789\"\t# for the phone\n", StringComparison.Ordinal),
+                    $"a quoted key with a comment: {run.Exit} {run.Out}");
+            }
+            // A key Hermes takes but Message Link can't send (a space in it): never replaced, and nothing changes.
+            using (var spacedScratch = new Scratch(python))
+            {
+                MakeProfile(spacedScratch, "spaced", "API_SERVER_KEY=a passphrase with spaces 0123\n");
+                await using var api = Serve(spacedScratch);
+                var spacedCode = rig.Backend.IssueAddCode();
+                var spaced = await AddRunAsync(python, spacedScratch, door, spacedCode.Code, api.Port);
+                Check(spaced.Exit == 2 && spaced.Out.Contains("spaces or other characters Message Link can't send", StringComparison.Ordinal)
+                    && spacedScratch.Read(".env", "spaced") == "API_SERVER_KEY=a passphrase with spaces 0123\n" && rig.Backend.SetupState(spacedCode.Id)?.Phase == AgentSetupPhase.Waiting,
+                    $"a key with spaces: {spaced.Exit} {spaced.Out}");
+            }
+            Console.WriteLine("PASS Hermes add installer: a key the profile has is kept, read as Hermes reads .env; one Message Link can't send stops with nothing changed");
 
             // Hermes's API server not answering here: it says so, and the server adds nothing.
-            using var hangUp = new TcpListener(IPAddress.Loopback, 0);
-            hangUp.Start();
-            using var stopHangUp = new CancellationTokenSource();
-            var hanging = Task.Run(async () =>
+            using (var quietScratch = new Scratch(python))
             {
-                while (!stopHangUp.IsCancellationRequested)
-                    try { (await hangUp.AcceptTcpClientAsync(stopHangUp.Token)).Dispose(); }
-                    catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException) { return; }
-            });
-            MakeProfile(scratch, "quiet", "");
-            var quietCode = rig.Backend.IssueAddCode("quiet", null);
-            var quiet = await AddRunAsync(python, scratch, door, quietCode.Code, "quiet", ((IPEndPoint)hangUp.LocalEndpoint).Port);
-            stopHangUp.Cancel();
-            hangUp.Stop();
-            await hanging;
-            Check(quiet.Exit == 2 && quiet.Out.Contains("isn't answering on port", StringComparison.Ordinal) && quiet.Out.Contains("Check that Hermes is running", StringComparison.Ordinal)
-                && rig.Backend.SetupState("quiet", quietCode.Id)?.Phase == AgentSetupPhase.Waiting && !scratch.Has("scripts/ml-report", "quiet"), $"no API server: {quiet.Exit} {quiet.Out}");
+                MakeProfile(quietScratch, "quiet", "");
+                using var hangUp = new TcpListener(IPAddress.Loopback, 0);
+                hangUp.Start();
+                using var stopHangUp = new CancellationTokenSource();
+                var hanging = Task.Run(async () =>
+                {
+                    while (!stopHangUp.IsCancellationRequested)
+                        try { (await hangUp.AcceptTcpClientAsync(stopHangUp.Token)).Dispose(); }
+                        catch (Exception ex) when (ex is OperationCanceledException or SocketException or ObjectDisposedException) { return; }
+                });
+                var quietCode = rig.Backend.IssueAddCode();
+                var quiet = await AddRunAsync(python, quietScratch, door, quietCode.Code, ((IPEndPoint)hangUp.LocalEndpoint).Port);
+                stopHangUp.Cancel();
+                hangUp.Stop();
+                await hanging;
+                Check(quiet.Exit == 2 && quiet.Out.Contains("isn't answering on port", StringComparison.Ordinal) && quiet.Out.Contains("Check that Hermes is running", StringComparison.Ordinal)
+                    && rig.Backend.SetupState(quietCode.Id)?.Phase == AgentSetupPhase.Waiting && !quietScratch.Has("scripts/ml-report", "quiet"), $"no API server: {quiet.Exit} {quiet.Out}");
+            }
 
-            // The server reaches a Hermes that refuses the key: it says what to change, and nothing is added or placed.
-            MakeProfile(scratch, "elsewhere", "");
-            var elsewhereCode = rig.Backend.IssueAddCode("elsewhere", null);
-            var elsewhere = await AddRunAsync(python, scratch, door, elsewhereCode.Code, "elsewhere", api.Port);
-            Check(elsewhere.Exit == 2 && elsewhere.Out.Contains("Hermes there refused the profile's API key", StringComparison.Ordinal) && elsewhere.Out.Contains("hermes.test:8642", StringComparison.Ordinal)
-                && rig.Backend.State.Agents.All(a => a.Name != "elsewhere") && !scratch.Has("scripts/ml-report", "elsewhere") && scratch.Has(".messagelink-setup", "elsewhere"),
-                $"refused by the server's Hermes: {elsewhere.Exit} {elsewhere.Out}");
-            Console.WriteLine("PASS Hermes add installer: no API server here, or a Hermes at the server's address refusing the key, stops with what to change and adds nothing");
+            // The server reaches a Hermes that refuses the key: it says what to change, nothing is added or placed, and
+            // the next run asks again rather than finishing this one.
+            using (var elsewhereScratch = new Scratch(python))
+            {
+                MakeProfile(elsewhereScratch, "elsewhere", "");
+                await using var api = Serve(elsewhereScratch);
+                var elsewhere = await AddRunAsync(python, elsewhereScratch, door, rig.Backend.IssueAddCode().Code, api.Port);
+                Check(elsewhere.Exit == 2 && elsewhere.Out.Contains("Hermes there refused the API key of elsewhere", StringComparison.Ordinal) && elsewhere.Out.Contains("hermes.test:8642", StringComparison.Ordinal)
+                    && !Agents().Contains("elsewhere") && !elsewhereScratch.Has("scripts/ml-report", "elsewhere") && !elsewhereScratch.Has(".messagelink-setup", "elsewhere"),
+                    $"refused by the server's Hermes: {elsewhere.Exit} {elsewhere.Out}");
+            }
+
+            // No Hermes home here at all.
+            using (var empty = new Scratch(python))
+            {
+                Directory.Delete(empty.Home, true);
+                var nothing = await AddRunAsync(python, empty, door, rig.Backend.IssueAddCode().Code, 1);
+                Check(nothing.Exit == 2 && nothing.Out.Contains("Hermes has no profiles here", StringComparison.Ordinal), $"no Hermes home: {nothing.Exit} {nothing.Out}");
+            }
+            Console.WriteLine("PASS Hermes add installer: no API server here, a Hermes at the server's address refusing the key, or no Hermes home stops with what to change and adds nothing");
         }
         finally { rig.Hermes.KeyOf = null; }
     }
+
+    private const string PromptText = "Enter one or more numbers, or all: ";
 
     private static async Task AddDefaultAsync(string python, Rig rig, Door door)
     {
@@ -622,8 +699,8 @@ sys.exit(code)
         try
         {
             File.WriteAllText(Path.Combine(scratch.Home, "config.yaml"), Config);
-            var run = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode("default", null).Code, "default", api.Port);
-            Check(run.Exit == 0 && run.Out.Contains("Restarting Hermes so its API server uses the key.", StringComparison.Ordinal)
+            var run = await AddRunAsync(python, scratch, door, rig.Backend.IssueAddCode().Code, api.Port);
+            Check(run.Exit == 0 && run.Out.Contains("Restarting Hermes so its API server uses the default profile's key.", StringComparison.Ordinal)
                 && run.Out.TrimEnd().EndsWith("Done. default is ready in Message Link and can message you first.", StringComparison.Ordinal), $"default: {run.Exit} {run.Out}");
             Check(scratch.Calls == RestartCall + "-p default plugins enable messagelink\n" + RestartCall && KeyIn(scratch, "default")!.Length == 64
                 && rig.Backend.State.Agents.Any(a => a.Name == "default"), "restarted for the key, then for the reports: " + scratch.Calls);
@@ -636,7 +713,7 @@ sys.exit(code)
             const string templateKey = "template-key-0123456789abcdef";
             rig.Hermes.KeyOf = profile => profile == "default" ? templateKey : null;
             await using var templateApi = new LocalApi(profile => profile == "default" ? templateKey : null);
-            var fromEnvironment = await AddRunAsync(python, templated, door, rig.Backend.IssueAddCode("default", null).Code, "default", templateApi.Port, templateKey);
+            var fromEnvironment = await AddRunAsync(python, templated, door, rig.Backend.IssueAddCode().Code, templateApi.Port, environmentKey: templateKey);
             Check(fromEnvironment.Exit == 0 && fromEnvironment.Out.Contains("already has an API key; it is kept", StringComparison.Ordinal)
                 && templated.Calls == "-p default plugins enable messagelink\n" + RestartCall && !templated.Read(".env", "default").Contains("API_SERVER_KEY", StringComparison.Ordinal),
                 $"the environment's key: {fromEnvironment.Exit} {fromEnvironment.Out} {templated.Calls}");
@@ -646,7 +723,7 @@ sys.exit(code)
             using var hidden = new Scratch(python, env: null);
             File.WriteAllText(Path.Combine(hidden.Home, "config.yaml"), Config);
             await using var hiddenApi = new LocalApi(profile => profile == "default" ? "service-key-0123456789abcdef" : null);
-            var unseen = await AddRunAsync(python, hidden, door, rig.Backend.IssueAddCode("default", null).Code, "default", hiddenApi.Port);
+            var unseen = await AddRunAsync(python, hidden, door, rig.Backend.IssueAddCode().Code, hiddenApi.Port);
             Check(unseen.Exit == 2 && unseen.Out.Contains("running with an API key this command can't see", StringComparison.Ordinal) && !File.Exists(Path.Combine(hidden.Home, ".env"))
                 && hidden.Calls.Length == 0, $"a key it can't see: {unseen.Exit} {unseen.Out}");
             Console.WriteLine("PASS Hermes add installer: the default profile gets a key and Hermes restarts before it is checked; a key in Hermes's environment is kept with no extra restart; one it can't see stops it");
@@ -787,7 +864,7 @@ sys.exit(code)
                 $"in Docker: {inDocker.Exit} {inDocker.Out} {inDocker.Err}");
             // The address found from Docker (the server's container on the shared network, at the server's own port)
             // comes before the page's.
-            Check(Regex.IsMatch(calls, $@"^exec -i -u \S+ -e MLSETUP -e HERMES_HOME=\S+ hermes-agent .*python\S* -I - --hermes \S+ mltest {door.Host.Fingerprint} 127\.0\.0\.1:{door.Host.Port} 127\.0\.0\.1:{door.Host.Port}$", RegexOptions.Multiline),
+            Check(Regex.IsMatch(calls, $@"^exec -i -u \S+ -e MLSETUP -e HERMES_HOME=\S+ hermes-agent .*python\S* -I - --hermes \S+ --container mltest {door.Host.Fingerprint} 127\.0\.0\.1:{door.Host.Port} 127\.0\.0\.1:{door.Host.Port}$", RegexOptions.Multiline),
                 "the container's command line: " + calls);
             Check(!calls.Contains("mls1_", StringComparison.Ordinal) && dockerScratch.Calls == "-p mltest plugins enable messagelink\n" + RestartCall &&(await door.CheckAsync(EnvCode(dockerScratch).Token)).Status == HttpStatusCode.NoContent,
                 "set up through Docker, the code never on a command line");
@@ -795,17 +872,20 @@ sys.exit(code)
         Console.WriteLine("PASS Hermes setup command (sh, Docker): install.sh finds the Hermes container, tries the server's container name on their shared network first, and runs the installer inside it with the code only in its environment");
         var (unshared, unsharedScratch, unsharedCalls) = await InDocker(shared: false);
         using (unsharedScratch)
-            Check(unshared.Exit == 0 && Regex.IsMatch(unsharedCalls, $@" --no-shared-network mltest {door.Host.Fingerprint} 127\.0\.0\.1:{door.Host.Port}$", RegexOptions.Multiline),
+            Check(unshared.Exit == 0 && Regex.IsMatch(unsharedCalls, $@" --container --no-shared-network mltest {door.Host.Fingerprint} 127\.0\.0\.1:{door.Host.Port}$", RegexOptions.Multiline),
                 $"no shared network: {unshared.Exit} {unsharedCalls}");
         Console.WriteLine("PASS Hermes setup command (sh, Docker): with no network shared by the two containers, the installer is told so, to name it if no address works");
 
         // Add an assistant through Docker: install.sh tells the installer where the server might reach Hermes's API
         // server: by Hermes's container name on the network both share, at the API port inside it; otherwise at the
-        // port Docker publishes it on.
-        async Task<(Ran Run, string Calls, int Port)> AddInDocker(bool shared, string profile, bool portInEnv = false, bool published = true)
+        // port Docker publishes it on. The server has the profiles mltest and default, so each scratch Hermes has one
+        // profile left, added without asking.
+        await rig.Backend.ConfigureAsync("http://hermes.test:8642", [new(Profile, "key-one"), new("default", "key-default")]);
+        async Task<(Ran Run, string Calls, int Port)> AddInDocker(bool shared, string profile, bool portInEnv = false, bool published = true, string? another = null)
         {
             using var scratch = new Scratch(python);
             MakeProfile(scratch, profile, "");
+            if (another is not null) MakeProfile(scratch, another, "");
             rig.Hermes.KeyOf = name => name == profile ? KeyIn(scratch, name) : null;
             await using var api = new LocalApi(name => KeyIn(scratch, name));
             // The port in Hermes's own .env wins over the environment's, as when Hermes starts.
@@ -815,7 +895,7 @@ sys.exit(code)
             var log = Path.Combine(scratch.Bin, "docker.txt").Replace('\\', '/');
             door.PageClock.Now += PairingCodes.LongestWait;
             var (_, body) = await HermesReportChecks.PostFormAsync(door, ServerPage.AddPath,
-                new() { ["form"] = form, ["profile"] = profile, ["title"] = "", ["password"] = HermesReportChecks.Password }, cookie);
+                new() { ["form"] = form, ["system"] = "unix", ["password"] = HermesReportChecks.Password }, cookie);
             var command = WebUtility.HtmlDecode(Regex.Match(body, "data-copy-code=\"([^\"]+)\"").Groups[1].Value);
             var run = await StartAsync(sh, [], new Dictionary<string, string?>
             {
@@ -825,19 +905,28 @@ sys.exit(code)
             }, command + "\n", TimeSpan.FromSeconds(4.5));
             rig.Hermes.KeyOf = null;
             var calls = File.Exists(log) ? File.ReadAllText(log) : "";
-            Check(run.Exit == 0 && run.Out.TrimEnd().EndsWith($"Done. {profile} is ready in Message Link and can message you first.", StringComparison.Ordinal)
-                && rig.Backend.State.Agents.Any(a => a.Name == profile), $"added through Docker: {run.Exit} {run.Out} {run.Err}");
+            if (another is null)
+                Check(run.Exit == 0 && run.Out.TrimEnd().EndsWith($"Done. {profile} is ready in Message Link and can message you first.", StringComparison.Ordinal)
+                    && rig.Backend.State.Agents.Any(a => a.Name == profile), $"added through Docker: {run.Exit} {run.Out} {run.Err}");
             return (run, calls, api.Port);
         }
         var (_, sharedCalls, sharedPort) = await AddInDocker(shared: true, "indocker", portInEnv: true);
-        Check(Regex.IsMatch(sharedCalls, $@" --add --reach hermes-agent:{sharedPort} indocker ", RegexOptions.Multiline) && !sharedCalls.Contains("port hermes-agent", StringComparison.Ordinal),
+        Check(Regex.IsMatch(sharedCalls, $@" --container --add --reach hermes-agent:{sharedPort} {door.Host.Fingerprint} ", RegexOptions.Multiline) && !sharedCalls.Contains("port hermes-agent", StringComparison.Ordinal),
             "by name on the shared network: " + sharedCalls);
         var (_, publishedCalls, _) = await AddInDocker(shared: false, "published");
-        Check(Regex.IsMatch(publishedCalls, @"^port hermes-agent \d+/tcp$", RegexOptions.Multiline) && Regex.IsMatch(publishedCalls, " --no-shared-network --add --published 18642 published ", RegexOptions.Multiline),
+        Check(Regex.IsMatch(publishedCalls, @"^port hermes-agent \d+/tcp$", RegexOptions.Multiline) && Regex.IsMatch(publishedCalls, $" --container --no-shared-network --add --published 18642 {door.Host.Fingerprint} ", RegexOptions.Multiline),
             "at the published port: " + publishedCalls);
         var (_, unpublishedCalls, _) = await AddInDocker(shared: false, "unpublished", published: false);
-        Check(Regex.IsMatch(unpublishedCalls, " --add --published 0 unpublished ", RegexOptions.Multiline), "published nowhere: " + unpublishedCalls);
+        Check(Regex.IsMatch(unpublishedCalls, $" --add --published 0 {door.Host.Fingerprint} ", RegexOptions.Multiline), "published nowhere: " + unpublishedCalls);
         Console.WriteLine("PASS Hermes setup command (sh, Docker): Add an assistant names Hermes's container on a shared network at the API port Hermes takes (its .env over the environment), or the port Docker publishes, or that it publishes none");
+        // Two left: the installer in the container lists them and can't ask (its standard input is itself); install.sh
+        // asks in its terminal, and without one says so, with nothing changed.
+        var (several, severalCalls, _) = await AddInDocker(shared: true, "pickone", another: "picktwo");
+        Check(several.Exit == 2 && several.Out.Replace("\r\n", "\n", StringComparison.Ordinal).Contains("  1. pickone\n  2. picktwo", StringComparison.Ordinal)
+            && several.Err.Contains("Run the command in a terminal to choose the profiles. Nothing changed.", StringComparison.Ordinal)
+            && !severalCalls.Contains("--choice", StringComparison.Ordinal) && !rig.Backend.State.Agents.Any(a => a.Name is "pickone" or "picktwo"),
+            $"several left, no terminal: {several.Exit} {several.Out} {several.Err} {severalCalls}");
+        Console.WriteLine("PASS Hermes setup command (sh, Docker): Add an assistant with two profiles left and no terminal to ask in says to run it in one, and changes nothing");
     }
 
     // Stands in for docker on a host running Hermes and Message Link: `ps` lists both (the server's container named so

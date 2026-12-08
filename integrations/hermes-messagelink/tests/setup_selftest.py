@@ -252,7 +252,7 @@ class Wsl(unittest.TestCase):
             open(setup.CONTAINER_MARKERS[0], "w").close()
 
     def refused(self, published=8642):
-        return setup.hermes_refused(b'{"error":"hermes_unreachable","tried":["192.168.1.20:8642"]}', ("key", (), published))
+        return setup.hermes_refused(b'{"error":"hermes_unreachable","tried":["192.168.1.20:8642"]}', ((), published))
 
     def test_nat_names_mirrored_networking(self):
         for mode in ("nat", None):
@@ -279,6 +279,79 @@ class Wsl(unittest.TestCase):
                 self.computer(kernel, mode, container)
                 self.assertFalse(setup.wsl_nat())
                 self.assertIn("Check that this computer lets Message Link's server connect to port 8642", self.refused())
+
+
+class Profiles(unittest.TestCase):
+    """Add an assistant: the profiles Hermes has here, the person's choice of them, and the listen address."""
+
+    def setUp(self):
+        self.home = os.path.join(tempfile.mkdtemp(), "hermes")
+        os.makedirs(self.home)
+        self.env = mock.patch.dict(os.environ, {"HERMES_HOME": self.home})
+        self.env.start()
+        for name in ("API_SERVER_HOST", "API_SERVER_PORT"):
+            os.environ.pop(name, None)
+
+    def tearDown(self):
+        self.env.stop()
+        shutil.rmtree(os.path.dirname(self.home), ignore_errors=True)
+
+    def test_the_profiles_are_its_home_and_the_folders_under_profiles(self):
+        for name in ("zeta", "alpha", "Not_A_Name", "default"):
+            os.makedirs(os.path.join(self.home, "profiles", name))
+        open(os.path.join(self.home, "profiles", "afile"), "w").close()
+        self.assertEqual(setup.discover_profiles(), ["default", "alpha", "zeta"])
+        shutil.rmtree(self.home)
+        self.assertEqual(setup.discover_profiles(), [])
+
+    def test_the_one_left_is_taken_without_asking(self):
+        self.assertEqual(setup.pick(["only"], None, False), ["only"])
+
+    def test_numbers_or_all(self):
+        left = ["a", "b", "c"]
+        with mock.patch.object(setup, "say"):
+            self.assertEqual(setup.pick(left, "3 1", False), ["a", "c"])
+            self.assertEqual(setup.pick(left, "2,2", False), ["b"])
+            self.assertEqual(setup.pick(left, " ALL\n", False), left)
+            for wrong in ("", "0", "4", "1 x", "all 1"):
+                with self.subTest(wrong=wrong), self.assertRaises(setup.Stop) as stop:
+                    setup.pick(left, wrong, False)
+                self.assertEqual(stop.exception.exit_code, 2)
+
+    def test_it_asks_on_standard_input_or_hands_the_question_to_install_sh(self):
+        with mock.patch.object(setup, "say"), mock.patch("sys.stdout"):
+            with mock.patch("sys.stdin") as stdin:
+                stdin.readline.return_value = "2\n"
+                self.assertEqual(setup.pick(["a", "b"], None, True), ["b"])
+            with self.assertRaises(setup.Stop) as stop:
+                setup.pick(["a", "b"], None, False)
+        self.assertEqual((str(stop.exception), stop.exception.exit_code), ("", setup.CHOOSE))
+
+    def listen(self, env, local_server=False, container=False):
+        path = os.path.join(self.home, ".env")
+        if env is not None:
+            with open(path, "w", encoding="utf-8", newline="") as file:
+                file.write(env)
+        with mock.patch.object(setup, "say"):
+            opened = setup.open_listen(local_server, container)
+        return opened, setup.read_text(path) if os.path.exists(path) else None
+
+    def test_a_loopback_api_server_is_opened_outside_containers(self):
+        self.assertEqual(self.listen("A=1\n"), (True, "A=1\nAPI_SERVER_HOST=0.0.0.0\n"))
+        self.assertEqual(self.listen("API_SERVER_HOST=localhost\n"), (True, "API_SERVER_HOST=0.0.0.0\n"))
+        self.assertEqual(self.listen(None), (False, "API_SERVER_HOST=0.0.0.0\n"))
+
+    def test_the_listen_address_is_left_alone_when_it_need_not_change(self):
+        # Already listening wider, or the server on this computer, which reaches loopback.
+        self.assertEqual(self.listen("API_SERVER_HOST=0.0.0.0\n"), (False, "API_SERVER_HOST=0.0.0.0\n"))
+        self.assertEqual(self.listen("API_SERVER_HOST=192.168.1.20\n"), (False, "API_SERVER_HOST=192.168.1.20\n"))
+        self.assertEqual(self.listen("A=1\n", local_server=True), (False, "A=1\n"))
+
+    def test_in_a_container_it_says_what_to_change_and_changes_nothing(self):
+        with self.assertRaises(setup.Stop) as stop:
+            self.listen("A=1\n", container=True)
+        self.assertIn("API_SERVER_HOST=0.0.0.0 in the container's settings", str(stop.exception))
+        self.assertEqual(setup.read_text(os.path.join(self.home, ".env")), "A=1\n")
 
 
 class Shells(unittest.TestCase):

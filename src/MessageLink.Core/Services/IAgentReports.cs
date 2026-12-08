@@ -57,7 +57,9 @@ public interface IAgentReports
     AgentSetupIssue IssueSetupCode(string profile);
 
     /// <summary>Whether a setup code can be used, without using it up: a pending code, or one already used (so a setup
-    /// whose answer was lost can finish). Probes have a small allowance per code.</summary>
+    /// whose answer was lost can finish). Probes have a small allowance per code. A pending add code's answer also
+    /// carries the profiles set up here and how many more fit (<see cref="AgentSetupResult.Added"/>,
+    /// <see cref="AgentSetupResult.Room"/>), so its command lists only the others.</summary>
     AgentSetupResult ProbeSetupCode(byte[] codeHash);
 
     /// <summary>Uses a setup code: the profile's token becomes the one whose hash is <paramref name="tokenHash"/>, made
@@ -65,59 +67,77 @@ public interface IAgentReports
     /// (where the server saw the request come from) kept beside it. The same code with the same token's hash again is
     /// the same setup, done; with another hash it was already used. Nothing changes unless the token is saved.
     /// <paramref name="place"/> is where the token will be taken from: a setup through the tailnet door ties it to that
-    /// device (<see cref="AgentReportPlace"/>).</summary>
-    /// <remarks>An add code (<see cref="IssueAddCode"/>) also needs <paramref name="add"/>: the profile is added with
-    /// that key, at the first Hermes address that answers with it, before its token is saved. When none does, nothing
-    /// changes and the code keeps waiting.</remarks>
-    Task<AgentSetupResult> RedeemSetupCodeAsync(byte[] codeHash, byte[] tokenHash, string address, string? peer, CancellationToken cancellationToken = default,
-        AgentAddRequest? add = null, AgentReportPlace? place = null);
+    /// device (<see cref="AgentReportPlace"/>). An add code is refused here.</summary>
+    Task<AgentSetupResult> RedeemSetupCodeAsync(byte[] codeHash, byte[] tokenHash, string address, string? peer, AgentReportPlace? place = null,
+        CancellationToken cancellationToken = default);
 
-    /// <summary>Where the setup code <paramref name="id"/> of <paramref name="profile"/> stands, for the page that
-    /// shows its command; null for an id not issued.</summary>
-    AgentSetupState? SetupState(string profile, string id);
+    /// <summary>Uses an add code (<see cref="IssueAddCode"/>): the code binds to the profiles <paramref name="add"/>
+    /// names, each added with its key once Hermes takes every key at the first address that answers, then each one's
+    /// token saved as <see cref="RedeemSetupCodeAsync"/> saves one. A profile already set up, an invalid name, more
+    /// profiles than fit, or a key Hermes refuses changes nothing, and the code keeps waiting. The same profiles with
+    /// the same tokens' hashes again are the same use, done. A reports code is refused here.</summary>
+    Task<AgentSetupResult> RedeemAddCodeAsync(byte[] codeHash, AgentAddRequest add, string address, string? peer, AgentReportPlace? place = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Where the setup or add code <paramref name="id"/> stands, for the page that shows its command; null for
+    /// an id not issued.</summary>
+    AgentSetupState? SetupState(string id);
 
     /// <summary>
-    /// A setup code that adds <paramref name="profile"/>, not set up here yet, as an assistant (add an assistant in one
-    /// command): the command makes or reads its API key where Hermes runs, sends it with the code, and turns reports on
-    /// in the same run. Works once, for <see cref="AgentReportRules.SetupLifetime"/>, and replaces any earlier code for
-    /// that name. <paramref name="title"/> names its conversation (blank or null: the profile's own name). Throws
-    /// <see cref="ArgumentException"/> with a sentence for a person for a name that can't be added.
+    /// A setup code that adds Hermes profiles not set up here yet as assistants (add an assistant in one command): the
+    /// command lists the profiles where Hermes runs, makes or reads each chosen one's API key there, sends them with the
+    /// code, and turns their reports on in the same run. Works once, for <see cref="AgentReportRules.SetupLifetime"/>,
+    /// and replaces any earlier add code no command is using. Throws <see cref="ArgumentException"/> with a sentence for
+    /// a person while no more profiles fit.
     /// </summary>
-    AgentSetupIssue IssueAddCode(string profile, string? title);
+    AgentSetupIssue IssueAddCode();
 }
 
-/// <summary>What an add code's command sends besides the report token: the profile's API key, and where the server
-/// might reach Hermes (each <c>host:port</c>, tried after any address already saved), with <paramref name="PeerPort"/>
-/// the port to try at the address the request came from, when Hermes is reached there.</summary>
-public sealed record AgentAddRequest(string Key, IReadOnlyList<string> Addresses, int? PeerPort)
+/// <summary>What an add code's command sends: each chosen profile with its API key and report token's hash, and where
+/// the server might reach Hermes (each <c>host:port</c>, tried after any address already saved), with
+/// <paramref name="PeerPort"/> the port to try at the address the request came from, when Hermes is reached
+/// there.</summary>
+public sealed record AgentAddRequest(IReadOnlyList<AgentAddProfile> Profiles, IReadOnlyList<string> Addresses, int? PeerPort)
+{
+    public override string ToString() => $"AgentAddRequest {{ Profiles = {Profiles.Count}, Addresses = {Addresses.Count}, PeerPort = {PeerPort} }}";
+}
+
+/// <summary>One profile an add code's command chose: its name as Hermes has it, its API key and its report token's
+/// hash.</summary>
+public sealed record AgentAddProfile(string Name, string Key, byte[] TokenHash)
 {
     // The key never reaches a string: a log line, debugger view or exception that prints the record shows the rest.
-    public override string ToString() => $"AgentAddRequest {{ Addresses = {Addresses.Count}, PeerPort = {PeerPort} }}";
+    public override string ToString() => $"AgentAddProfile {{ Name = {Name} }}";
 }
 
 /// <summary>A setup code as issued: the code (shown once), its one-way id and when it stops working.</summary>
 public sealed record AgentSetupIssue(string Code, string Id, DateTimeOffset Expires);
 
-/// <summary><c>HermesRefused</c>: an add code's key didn't work at any address tried, so nothing changed
-/// (<see cref="AgentSetupResult.Problem"/> says how).</summary>
-public enum AgentSetupOutcome { Ready, Done, AlreadyUsed, Unknown, Limited, Unavailable, HermesRefused }
+/// <summary><c>HermesRefused</c>: an add code's keys didn't all work at any address tried; <c>ProfileRefused</c>: a
+/// profile its command chose can't be added here. Either way nothing changed (<see cref="AgentSetupResult.Problem"/>
+/// says how).</summary>
+public enum AgentSetupOutcome { Ready, Done, AlreadyUsed, Unknown, Limited, Unavailable, HermesRefused, ProfileRefused }
 
 /// <summary>What a probe or a use of a setup code came to. <paramref name="Tag"/> is the code's id when it was known.
 /// <paramref name="Problem"/>, for <see cref="AgentSetupOutcome.HermesRefused"/>: <c>unreachable</c>,
 /// <c>key_rejected</c>, <c>no_profile</c>, <c>error</c> (Hermes answered with an error) or <c>saved_unreachable</c>
-/// (nothing answered at the address the other assistants use), and <paramref name="Tried"/> the addresses tried.
-/// <paramref name="Hermes"/>, for a done add: the address the server reaches Hermes at.</summary>
+/// (nothing answered at the address the other assistants use), and <paramref name="Tried"/> the addresses tried; for
+/// <see cref="AgentSetupOutcome.ProfileRefused"/>: <c>already_added</c> or <c>too_many</c>. <paramref name="Profile"/>
+/// is the profile it concerns, when one. <paramref name="Hermes"/>, for a done add: the address the server reaches
+/// Hermes at. <paramref name="Added"/> and <paramref name="Room"/>, for a probe of a pending add code: the profiles set
+/// up here and how many more fit.</summary>
 public sealed record AgentSetupResult(AgentSetupOutcome Outcome, TimeSpan? RetryAfter = null, string? Tag = null, string? Problem = null,
-    IReadOnlyList<string>? Tried = null, string? Hermes = null);
+    IReadOnlyList<string>? Tried = null, string? Hermes = null, string? Profile = null, IReadOnlyList<string>? Added = null, int? Room = null);
 
 public enum AgentSetupPhase { Waiting, Done, Expired, Replaced }
 
 /// <summary>A setup code's state on the page: waiting until <paramref name="Expires"/>, or done at
 /// <paramref name="At"/> with the address Hermes uses and the address the server saw it come from. While an add code
-/// waits, <paramref name="Problem"/> is why its last use didn't add the profile, with <paramref name="Tried"/>; once
-/// done, <paramref name="Hermes"/> is where the server reaches Hermes.</summary>
+/// waits, <paramref name="Problem"/> is why its last use didn't add its profiles, with <paramref name="Tried"/> and the
+/// <paramref name="Profile"/> it concerns; once done, <paramref name="Hermes"/> is where the server reaches Hermes and
+/// <paramref name="Profiles"/> the profiles it set up, in the settings' order.</summary>
 public sealed record AgentSetupState(AgentSetupPhase Phase, DateTimeOffset? Expires = null, DateTimeOffset? At = null, string? Address = null, string? From = null,
-    string? Problem = null, IReadOnlyList<string>? Tried = null, string? Hermes = null);
+    string? Problem = null, IReadOnlyList<string>? Tried = null, string? Hermes = null, string? Profile = null, IReadOnlyList<string>? Profiles = null);
 
 /// <summary><c>SpaceFull</c>: a file the space kept for the agent's files can't hold (nothing old is removed to make
 /// room).</summary>

@@ -198,8 +198,8 @@ internal sealed partial class ServerPage
                 "<a href=\"" + HermesInstallDocs + "\" target=\"_blank\" rel=\"noopener noreferrer\">Learn more</a>"))
             .Append(Row("2. Choose where Hermes runs", where, null,
                 DesktopTrust && tailnet is not null ? "<a class=\"button quiet\" href=\"/manage/tailscale\">Remote access…</a>" : null))
-            .Append(Row("3. Add the assistant", "Run the command Add an assistant shows on the computer that runs Hermes. It gives the profile an API key, connects it to "
-                + "this server and lets it message you first.", null, "<a class=\"button\" href=\"" + AddPath + "\">Add an assistant…</a>"))
+            .Append(Row("3. Add the assistant", "Run the command Add an assistant shows on the computer that runs Hermes, and choose the profiles to add. It gives "
+                + "each an API key, connects it to this server and lets it message you first.", null, "<a class=\"button\" href=\"" + AddPath + "\">Add an assistant…</a>"))
             .Append("</div><div class=\"box settings\"><details class=\"how\"><summary>4. Set up manually<span class=\"chev\" aria-hidden=\"true\"></span></summary>")
             .Append(Row("Enter the address and API keys yourself", null, null, "<a class=\"button quiet\" href=\"/hermes\">Enter…</a>"))
             .Append(Row("Download the Message Link plugin for Hermes", "Lets scheduled jobs and hermes send deliver here.", null,
@@ -221,8 +221,8 @@ internal sealed partial class ServerPage
             .Append("<section class=\"sec\"><div class=\"sh\"><h2>Where Hermes runs</h2></div><div class=\"box\"><div class=\"hf\">")
             .Append("<label for=\"address\">Address</label><input id=\"address\" name=\"address\" type=\"text\" value=\"").Append(Html(address))
             .Append("\" placeholder=\"http://192.168.1.20:8642\" autocomplete=\"off\" spellcheck=\"false\"><p class=\"hint\">Hermes listens on port 8642 by default.</p></div>")
-            // How to make Hermes reachable by hand: folded, as Add an assistant's command does it
-            // (ServerPage.HermesAdd.cs).
+            // How to make Hermes reachable by hand, folded: Add an assistant's command (ServerPage.HermesAdd.cs) gives each
+            // profile its key, and sets the listen address too when Hermes runs outside a container.
             .Append("<details class=\"how\"><summary>Set up Hermes yourself<span class=\"chev\" aria-hidden=\"true\"></span></summary>")
             .Append("<ol class=\"steps\"><li>On the machine that runs Hermes, set <span class=\"copy\">API_SERVER_HOST=0.0.0.0</span> so its API server can be reached from your home network.</li>")
             .Append("<li>Give each profile its own key with <span class=\"copy\">API_SERVER_KEY</span>, then start Hermes again.</li></ol></details></div></section>")

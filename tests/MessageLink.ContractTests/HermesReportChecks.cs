@@ -140,11 +140,13 @@ internal static partial class HermesReportChecks
         public HttpClient Client { get; private set; } = null!;
         public string Origin => $"https://127.0.0.1:{Host.Port}";
         public string? Relay { get; private set; }
+        // The page's own kind: the Windows server's (DesktopTrust) or the Linux one's.
+        public bool Desktop { get; private set; }
 
         public static async Task<Door> StartAsync(Rig rig, Func<IPAddress?, bool>? home = null, bool relay = false, bool page = false, bool desktop = false, bool container = false, Func<bool>? loseRedeem = null,
             TailnetBoard? tailnet = null)
         {
-            var door = new Door();
+            var door = new Door { Desktop = desktop };
             Directory.CreateDirectory(door.Root);
             if (relay)
             {

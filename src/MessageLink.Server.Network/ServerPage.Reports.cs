@@ -102,7 +102,7 @@ internal sealed partial class ServerPage
         }
         if (path == SetupWatchPath)
         {
-            await SetupWatchAsync(context, profile).ConfigureAwait(false);
+            await SetupWatchAsync(context).ConfigureAwait(false);
             return;
         }
         if (path == "/hermes/reports/off")

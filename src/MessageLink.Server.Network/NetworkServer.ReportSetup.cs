@@ -19,9 +19,9 @@ internal sealed partial class NetworkServer
     internal const string SetupPrefix = AgentReportCode.Path + "/setup/";
     internal const string SetupShellPath = SetupPrefix + ReportInstaller.ShellName, SetupPythonPath = SetupPrefix + ReportInstaller.PythonName;
     internal const string SetupProbePath = SetupPrefix + "probe", SetupRedeemPath = SetupPrefix + "redeem";
-    // A report token's hash and an address; an add code's command also sends the API key (512 characters at most) and
-    // up to four addresses.
-    private const int MaxRedeemBody = 4096;
+    // A report token's hash and an address; an add code's command sends a name, an API key (512 characters at most) and
+    // a token's hash for each profile it chose, and up to eight addresses.
+    private const int MaxRedeemBody = 2048 + 800 * MessageLink.App.Services.Hermes.HermesBackend.MaxProfiles;
 
     // The setup command's own paths on the door (the page's first-run and walkthrough screens are its routes,
     // ServerPage.Setup.cs).
@@ -96,7 +96,8 @@ internal sealed partial class NetworkServer
             return;
         }
         if (context.Features.Get<IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit) limit.MaxRequestBodySize = MaxRedeemBody;
-        string? tokenHex = null, address = null, key = null;
+        string? tokenHex = null, address = null;
+        List<AgentAddProfile>? chosen = null;
         List<string>? hermes = null;
         int? peerPort = null;
         var shaped = true;
@@ -113,9 +114,15 @@ internal sealed partial class NetworkServer
                 {
                     tokenHex = root.TryGetProperty("token_sha256", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
                     address = root.TryGetProperty("address", out var a) && a.ValueKind == JsonValueKind.String ? a.GetString() : null;
-                    // An add code's: the profile's API key, where the server might reach Hermes, and the port Hermes
-                    // answers on at the address this request came from.
-                    if (root.TryGetProperty("api_key", out var k)) { key = k.ValueKind == JsonValueKind.String ? k.GetString() : null; shaped &= key is not null; }
+                    // An add code's: each profile chosen, with its API key and its token's hash; where the server might
+                    // reach Hermes; and the port Hermes answers on at the address this request came from. The backend
+                    // decides which names may be added.
+                    if (root.TryGetProperty("profiles", out var ps))
+                    {
+                        shaped &= ps.ValueKind == JsonValueKind.Array && ps.GetArrayLength() is > 0 and <= MessageLink.App.Services.Hermes.HermesBackend.MaxProfiles;
+                        if (shaped) chosen = [.. ps.EnumerateArray().Select(ChosenProfile).TakeWhile(p => p is not null).Select(p => p!)];
+                        shaped &= chosen?.Count == ps.GetArrayLength();
+                    }
                     if (root.TryGetProperty("hermes", out var h))
                     {
                         shaped &= h.ValueKind == JsonValueKind.Array && h.GetArrayLength() <= 8;
@@ -127,8 +134,9 @@ internal sealed partial class NetworkServer
             catch (Exception failure) when (failure is OperationCanceledException or IOException or BadHttpRequestException or JsonException) { }
         }
         // The address is kept as the code the installer writes names it (host and port), so a new code starts from it.
-        if (!shaped || key is null && (hermes is not null || peerPort is not null)
-            || tokenHex is not { Length: 64 } || !tokenHex.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f')
+        // A reports code's use names one token's hash; an add code's names one for each profile instead.
+        if (!shaped || chosen is null && (hermes is not null || peerPort is not null) || (chosen is null) == (tokenHex is null)
+            || tokenHex is not null && !TokenHex(tokenHex)
             || address is not { Length: > 0 and <= 255 } || !address.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or ':' or '-' or '_' or '[' or ']')
             || AgentReportCode.Url(address) is null)
         {
@@ -138,8 +146,12 @@ internal sealed partial class NetworkServer
         // Where the server saw it come from, never what the installer says.
         var from = peer is null ? null : (peer.IsIPv4MappedToIPv6 ? peer.MapToIPv4() : peer).ToString();
         AgentSetupResult outcome;
-        try { outcome = await reports.RedeemSetupCodeAsync(hash, Convert.FromHexString(tokenHex), address, from, context.RequestAborted,
-            key is null ? null : new AgentAddRequest(key, hermes ?? [], peerPort), place).ConfigureAwait(false); }
+        try
+        {
+            outcome = chosen is null
+                ? await reports.RedeemSetupCodeAsync(hash, Convert.FromHexString(tokenHex!), address, from, place, context.RequestAborted).ConfigureAwait(false)
+                : await reports.RedeemAddCodeAsync(hash, new AgentAddRequest(chosen, hermes ?? [], peerPort), address, from, place, context.RequestAborted).ConfigureAwait(false);
+        }
         catch (Exception failure) when (failure is not OperationCanceledException)
         {
             log($"hermes setup outcome=failed error={failure.GetType().Name} id={id}");
@@ -153,10 +165,26 @@ internal sealed partial class NetworkServer
         await SetupOutcomeAsync(context, outcome, "redeem").ConfigureAwait(false);
     }
 
+    private static bool TokenHex(string? value) => value is { Length: 64 } && value.All(c => char.IsAsciiDigit(c) || c is >= 'a' and <= 'f');
+
+    // One profile an add code's command chose, in shape: a name, an API key and a token's hash, each a string; null
+    // otherwise.
+    private static AgentAddProfile? ChosenProfile(JsonElement element) =>
+        element.ValueKind == JsonValueKind.Object
+        && element.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String && name.GetString() is { Length: > 0 and <= 64 } named
+        && element.TryGetProperty("api_key", out var key) && key.ValueKind == JsonValueKind.String && key.GetString() is { Length: > 0 and <= 512 } apiKey
+        && element.TryGetProperty("token_sha256", out var token) && token.ValueKind == JsonValueKind.String && token.GetString() is { } hex && TokenHex(hex)
+            ? new(named, apiKey, Convert.FromHexString(hex))
+            : null;
+
     private async Task SetupOutcomeAsync(HttpContext context, AgentSetupResult outcome, string step)
     {
         switch (outcome.Outcome)
         {
+            case AgentSetupOutcome.Ready when outcome.Added is { } added:
+                // A pending add code: the profiles set up here, which its command leaves out, and how many more fit.
+                await ReportJsonAsync(context, StatusCodes.Status200OK, new { added, room = outcome.Room ?? 0 }).ConfigureAwait(false);
+                break;
             case AgentSetupOutcome.Ready:
                 await ReportAnswerAsync(context, StatusCodes.Status204NoContent, "ready", null, outcome.Tag).ConfigureAwait(false);
                 break;
@@ -168,7 +196,13 @@ internal sealed partial class NetworkServer
                 // Nothing changed and the code still waits: the command says what to change, with the addresses tried
                 // (names and ports the command itself sent, or saved here).
                 ReportLog("hermes_" + outcome.Problem, outcome.Tag);
-                await ReportJsonAsync(context, StatusCodes.Status422UnprocessableEntity, new { error = "hermes_" + outcome.Problem, tried = outcome.Tried ?? [] }).ConfigureAwait(false);
+                await ReportJsonAsync(context, StatusCodes.Status422UnprocessableEntity, new { error = "hermes_" + outcome.Problem, tried = outcome.Tried ?? [], profile = outcome.Profile }).ConfigureAwait(false);
+                break;
+            case AgentSetupOutcome.ProfileRefused:
+                // A profile the command chose is already here, or they don't all fit: nothing changed, and the code
+                // still waits.
+                ReportLog(outcome.Problem ?? "refused", outcome.Tag);
+                await ReportJsonAsync(context, StatusCodes.Status422UnprocessableEntity, new { error = outcome.Problem, profile = outcome.Profile }).ConfigureAwait(false);
                 break;
             case AgentSetupOutcome.AlreadyUsed:
                 await ReportErrorAsync(context, StatusCodes.Status409Conflict, "already_used", outcome.Tag).ConfigureAwait(false);

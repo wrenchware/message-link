@@ -34,7 +34,7 @@ Your accounts are connected on your Message Link Server's page, whether the serv
 - **Messenger**: sign in to Facebook, then choose **Done**. Encrypted conversations turn on after each new sign-in.
 - **Instagram**: sign in with your Instagram username and password. *Log in with Facebook* isn't supported.
 - **Google Voice**: sign in at voice.google.com. Add more numbers with **Add a number** in a number's **⋯** menu on the server page; each signs in separately.
-- **Hermes**: on your Message Link Server's page, select **Add an assistant**, enter a Hermes profile's name and run the command it shows where Hermes runs. There's no sign-in. See [Hermes](#service-hermes).
+- **Hermes**: on your Message Link Server's page, select **Add an assistant** and run the command it shows where Hermes runs. The command lists your Hermes profiles and adds the ones you choose. There's no sign-in. See [Hermes](#service-hermes).
 
 How a sign-in on the server looks is in [Signing in on the server](#server-sign-in).
 
@@ -1171,24 +1171,24 @@ The server's Hermes page has **Connect Hermes step by step**, which covers insta
 
 Before you add an assistant:
 
-- Make the profile in Hermes (`hermes profile create <name>`).
-- Make Hermes's API server listen on your network: set `API_SERVER_HOST=0.0.0.0` where Hermes runs. If Hermes runs in Docker and Message Link's server runs on another computer, publish Hermes's port (8642).
+- Make the profiles in Hermes (`hermes profile create <name>`).
+- If Hermes runs in Docker, make its API server listen on your network: set `API_SERVER_HOST=0.0.0.0` in the container's settings. If Message Link's server runs on another computer, also publish Hermes's port (8642). When Hermes is installed directly, the command sets `API_SERVER_HOST=0.0.0.0` in Hermes's `.env` itself if Message Link's server needs it, and says so.
 - If Hermes runs in WSL, turn on mirrored networking: in WSL Settings, under Networking, choose Mirrored. Adding an assistant needs it, and so does setting up Hermes on a PC that runs its own server.
 
 To add an assistant:
 
 1. On the server's Hermes page, select **Add an assistant**.
-2. Enter the Hermes profile's name (**default** is Hermes's own) and, if you like, a **Name** for its conversation. Enter the server's password.
-3. Choose what Hermes runs on: **Windows** (the command is for PowerShell) or **Linux, macOS or WSL**. On a PC that runs its own server, also choose **This PC** or **Another computer** (see Hermes on another computer, below).
-4. The page shows one command. Run it on the computer that runs Hermes, within 10 minutes; it works once. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console. If Hermes runs in Docker Desktop, run it in a WSL terminal.
+2. Choose what Hermes runs on: **Windows** (the command is for PowerShell) or **Linux, macOS or WSL**. On a PC that runs its own server, also choose **This PC** or **Another computer** (see Hermes on another computer, below). Enter the server's password.
+3. The page shows one command. Run it on the computer that runs Hermes, within 10 minutes; it works once. If Hermes runs in Docker, run it in that computer's terminal, not in the container's console. If Hermes runs in Docker Desktop, run it in a WSL terminal.
+4. The command lists the Hermes profiles there that aren't assistants yet (**default** is Hermes's own). Enter the numbers of the ones to add, separated by spaces, or **all**. When only one is left, it adds that one without asking. When every profile is already an assistant, it says so and changes nothing.
 
-The command gives the profile an API key if it doesn't have one, and keeps a key it already has. It checks that Hermes accepts the key, connects the assistant to the server, turns on **Can message you first**, then restarts Hermes. The page shows when the assistant is added. If something is in the way, the command says what to change; fix it and run the same command again.
+The command gives each profile an API key if it doesn't have one, and keeps a key it already has. It checks that Hermes accepts each key, connects the assistants to the server, turns on **Can message you first**, then restarts Hermes. The page shows when they're added. If something is in the way, the command says what to change; fix it and run the same command again.
 
 To type Hermes's address and an API key yourself, select **Set up manually instead**. **Change assistants** renames or removes an assistant, or changes its key.
 
 #### Chatting with an assistant
 
-- Each assistant has one conversation, named after its Hermes profile, such as **Research**, or **Hermes** for the default profile, unless you give it a **Name** on the server's page. **Set custom name…** gives it another name.
+- Each assistant has one conversation, named after its Hermes profile, such as **Research**, or **Hermes** for the default profile, unless you give it a **Name** under **Change assistants** on the server's page. **Set custom name…** gives it another name.
 - The conversation starts with "Connected to Hermes." the first time the server reaches the assistant, so it appears at the top of your conversations.
 - Replies appear as Hermes writes them, each new word fading in. The typing dots show while Hermes works; point at them to see that Hermes is working.
 - You can send pictures and files.

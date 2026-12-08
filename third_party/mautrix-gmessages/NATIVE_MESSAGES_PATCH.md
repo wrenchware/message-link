@@ -1,13 +1,25 @@
 # Pinned Google Messages library source
 
-This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261203155623-fd59202d5b5c` (upstream `main` at
-`fd59202`, 2026-12-03, 35 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
+This is `pkg/libgm` of `go.mau.fi/mautrix-gmessages v0.2611.1-0.20261208094518-b5d7feafff6c` (upstream `main` at
+`b5d7fea`, 2026-12-08, 40 commits after the `v0.2611.0` tag), with that module's `go.mod`, `go.sum`, `LICENSE` and
 `LICENSE.exceptions`, exported from the upstream repository at that commit. It remains AGPL-3.0. The bridge's
 `pkg/connector` is left out because the helper does not import it. The helper's `go.mod` requires that version and
 replaces the module with this directory so fresh clones build the same patched source.
 
-Synced 2026-12-04 (before that 2026-12-02 at `c213afe`, 2026-12-01 at `5c40ab9`, 2026-11-29 at `5dee805`, 2026-11-26
-at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12-04 sync took five commits; none touches a file with a local
+Synced 2026-12-08 (before that 2026-12-04 at `fd59202`, 2026-12-02 at `c213afe`, 2026-12-01 at `5c40ab9`, 2026-11-29
+at `5dee805`, 2026-11-26 at `6d8ba56`, and 2026-11-22 at `ed5dc19`). The 2026-12-08 sync took five commits, three in
+`pkg/libgm`; none changes a request libgm sends. A phone answering a request with only an account change (field 11;
+some QR-paired phones answer every request so) now gets `ErrResponseWasAccountChange` (`2ab2378`) instead of an empty
+answer of the expected type. In the helper that answer used to read as an empty list, an `unknown_chat` lookup, no
+photo, or a send with status 0 left pending; each is now a failure: `history_failed`, a failed photo the app backs off
+from, a send reported `unknown`. Such a pairing now fails the connect check, so the app reconnects on its usual
+schedule (15 s up to every 5 minutes) where it used to stay connected with an empty list. `GET_FULL_SIZE_IMAGE`'s answer now carries the message (`c1e8f69`); the
+helper still discards it and waits for the message update. Google-account pairing's newer-phone fallback now takes only
+a phone registered after the current pairing (`452e224`), from `DestPairedAt`, which `FinishGaiaPairing` sets and the
+saved session keeps as `dest_paired_at`. The helper pairs from a fresh `AuthData`, where it is zero, so its choice of
+phone is unchanged. Upstream's `go.mod` made `golang.org/x/sync` direct for the connector; `pkg/libgm` does not import
+it. `session_handler.go` (a local change) took upstream's new check above our `postMessage` change unaltered.
+The 2026-12-04 sync took five commits; none touches a file with a local
 change, and upstream's `go.mod` and `go.sum` did not move. The long poll (`9df4e49`) now tries a failed listen request
 or token refresh once more after 2 seconds before it reports `ListenTemporaryError`; a second failure reports it and
 backs off as before (15 s, then 20 s and up), and a background poll still gives up after two failures. A single failed
@@ -91,4 +103,4 @@ upstream gains equivalents. Check any action upstream added against the list abo
 helper's `go.mod` require line, its hello `library` string (`main.go`, `main_test.go`) and the mautrix-gmessages
 paragraph in `THIRD_PARTY_NOTICES.md`.
 
-Source: https://github.com/mautrix/gmessages/tree/fd59202d5b5c
+Source: https://github.com/mautrix/gmessages/tree/b5d7feafff6c

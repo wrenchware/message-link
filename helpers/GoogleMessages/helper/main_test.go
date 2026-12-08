@@ -32,7 +32,7 @@ func TestUnauthenticatedProtocol(t *testing.T) {
 	var b bytes.Buffer
 	serve(strings.NewReader("{\"id\":1,\"method\":\"hello\"}\n{\"id\":2,\"method\":\"chats\"}\n{\"id\":3,\"method\":\"send\"}\n{\"id\":4,\"method\":\"hello\"}\n"), &b)
 	s := b.String()
-	if !strings.Contains(s, "pairing_required") || !strings.Contains(s, "unsupported_method") || !strings.Contains(s, "v0.2611.1-0.20261203155623-fd59202d5b5c") {
+	if !strings.Contains(s, "pairing_required") || !strings.Contains(s, "unsupported_method") || !strings.Contains(s, "v0.2611.1-0.20261208094518-b5d7feafff6c") {
 		t.Fatal("protocol guards")
 	}
 	// The app refuses a helper that says any other number (GoogleMessagesBackend).

@@ -34,8 +34,10 @@ internal static class InboxStateChecks
         var row = Row(inbox, merged);
         Check(snapshot.ShownThroughParent(Row(inbox, "gm:a")) && snapshot.ShownThroughParent(Row(inbox, "ms:b")), "a merge's members are shown through its row");
         Check(!snapshot.ShownThroughParent(row) && !snapshot.ShownThroughParent(Row(inbox, "plain")), "the merged row and a plain one are listed on their own");
-        Check(Ids(inbox.Sources(row)).SequenceEqual(["gm:a", "ms:b"]) && Ids(inbox.Sources(Row(inbox, "plain"))).SequenceEqual(["plain"]),
-            "a merged row stands for its members, any other row for itself");
+        bool Messenger(ChatSummary chat) => chat.Network == "Messenger";
+        Check(inbox.Matches(row, Messenger) && !inbox.Matches(Row(inbox, "plain"), Messenger) && !inbox.Matches(row, chat => chat.Id == merged),
+            "a filter matches a merged row by any member, never by the merged row itself");
+        Check(inbox.Matches(Row(inbox, "plain"), chat => chat.Id == "plain"), "any other row by itself");
         Check(inbox.ShownAs("ms:b") == merged && inbox.ShownAs("plain") == "plain", "a member is shown as its merge");
         Check(InboxState.StandsFor(row, "ms:b") && InboxState.StandsFor(row, merged) && !InboxState.StandsFor(row, "plain") &&
             InboxState.StandsFor(Row(inbox, "plain"), "plain"), "an event naming a member is about its merged row");

@@ -13,7 +13,7 @@ public sealed class InboxSnapshot(ChatSummary[] rows, HashSet<string>? parents, 
     public IReadOnlyList<ChatSummary> Rows => rows;
     /// <summary>
     /// A merged conversation's member whose merged row is among <see cref="Rows"/>, so is shown through that row and never listed on its own, whatever
-    /// a view's filters (the merged row is listed when a member matches, <see cref="InboxState.Sources"/>).
+    /// a view's filters (the merged row is listed when a member matches, <see cref="InboxState.Matches"/>).
     /// </summary>
     public bool ShownThroughParent(ChatSummary chat) => chat.MergedIntoChatId is { } parent && parents?.Contains(parent) == true;
     /// <summary>A pinned conversation's place among the pinned (<see cref="InboxOrder"/>).</summary>

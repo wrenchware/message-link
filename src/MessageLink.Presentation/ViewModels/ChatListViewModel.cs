@@ -310,13 +310,12 @@ public sealed partial class ChatListViewModel : ObservableObject, IDisposable, I
         Advisory(summary);
     }
     // The service and kind filters, matched by any conversation the row stands for; the labels are the view's (InboxViews).
-    private bool MatchesFilters(ChatSummary chat)
-    {
-        bool Match(ChatSummary source) => (!HasAccountFilter || selectedFilters.Any(filter =>
-            (filter.AccountId is not { } account || source.AccountId == account) &&
-            (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
-        return Inbox.Sources(chat).Any(Match);
-    }
+    private bool MatchesFilters(ChatSummary chat) => Inbox.Matches(chat, matchesSource ??= MatchesSource);
+    // Made once, not per row per rebuild.
+    private Func<ChatSummary, bool>? matchesSource;
+    private bool MatchesSource(ChatSummary source) => (!HasAccountFilter || selectedFilters.Any(filter =>
+        (filter.AccountId is not { } account || source.AccountId == account) &&
+        (filter.Network is not { } network || string.Equals(source.Network, network, StringComparison.OrdinalIgnoreCase)))) && Matches(Kind, source.Preview?.CallKind);
 
     // Reported rather than logged: this view model is shared presentation and knows nothing about where a log lives.
     public event EventHandler<string>? Allocated;

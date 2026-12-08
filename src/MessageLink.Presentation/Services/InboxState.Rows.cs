@@ -10,10 +10,15 @@ public sealed partial class InboxState
     public ComposerDrafts? Drafts => drafts;
 
     /// <summary>
-    /// The conversations a row stands for: a merged conversation's members as the merges hold them (<see cref="MergedConversations.Sources"/>), any other
-    /// row itself. A service or kind filter lists a merged row when one of these matches.
+    /// Whether a service or kind filter matches a row: any conversation it stands for passes <paramref name="test"/>, a merged conversation's members as
+    /// the merges hold them (<see cref="MergedConversations.Sources"/>), any other row itself.
     /// </summary>
-    public IReadOnlyList<ChatSummary> Sources(ChatSummary row) => merges?.Sources(row) ?? [row];
+    public bool Matches(ChatSummary row, Func<ChatSummary, bool> test)
+    {
+        if (merges is null || !MergedConversations.IsMerged(row.Id)) return test(row);
+        foreach (var member in merges.Sources(row)) if (test(member)) return true;
+        return false;
+    }
 
     /// <summary>The row a conversation is shown through: the merged conversation holding it, otherwise itself.</summary>
     public string ShownAs(string chatId) => merges?.DisplayId(chatId) ?? chatId;

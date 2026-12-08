@@ -173,6 +173,10 @@ class CarConversationsTest {
         // Nothing unread is told nothing, the car's own read included; the merge's own mark is cleared by the read's clearing (ReadClears).
         val allRead = kept.copy(chats = listOf(older.copy(unreadCount = 0), read, newest))
         assertEquals(emptyList<ReadState.Ask>(), CarConversations.pick(OfflineInbox(allRead)).single().reads)
+        // A member with nothing to tell has its kept copy, read from storage, left closed: only the member shown and the one still unread are opened.
+        val opened = ArrayList<String>()
+        CarConversations.pick(OfflineInbox(kept)) { opened += it; null }
+        assertEquals(setOf(newest.id, older.id), opened.toSet())
         assertEquals(listOf(older.id), CarConversations.pick(OfflineInbox(kept), readHere = mapOf(older.id to at(1), newest.id to at(3))).single().reads.map { it.chatId })
     }
 

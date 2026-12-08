@@ -57,12 +57,13 @@ object CarConversations {
     private fun askOf(chat: ChatSummary, kept: KeptConversation?): ReadState.Ask? =
         lines(chat, kept?.messages).lastOrNull { !it.isOutgoing }?.let { ReadState.Ask(chat.id, it.id) }
 
-    // The members a read of the merge reaches, each up to the message the car reads it to (MergedConversation), that have something to tell. The car's
-    // own marks are left out: they stand for the merge in the car alone, and the service still has the member unread.
+    // The members a read of the merge reaches that have something to tell, each up to the message the car reads it to (MergedConversation). Only those
+    // have their kept copy opened, which is read from storage. The car's own marks are left out: they stand for the merge in the car alone, and the
+    // service still has the member unread.
     private fun mergeReads(merge: MergedConversation, inbox: OfflineInbox, keptOf: (String) -> KeptConversation?): List<ReadState.Ask> =
-        merge.reads(MergedConversation.Reader.Car) { keptOf(it)?.messages }
-            .filter { !ReadState.isRead(it.chat, inbox.unread(it.chat)) }
-            .mapNotNull { read -> read.upTo?.let { ReadState.Ask(read.chat.id, it.id) } }
+        merge.toRead.filter { !ReadState.isRead(it, inbox.unread(it)) }.mapNotNull { member ->
+            MergedConversation.upTo(member, keptOf(member.id)?.messages, MergedConversation.Reader.Car)?.let { ReadState.Ask(member.id, it.id) }
+        }
 
     // Unread as the phone's list counts it (ListState). The car cannot take a mark as unread off (only the app writes shared rows), so its own Mark as
     // read sets one aside in the car alone, until something newer arrives.

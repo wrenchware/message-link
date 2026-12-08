@@ -22,7 +22,7 @@ internal static class HermesRunChecks
         await LostAsync();
         await StartLostAsync();
         await StopAsync();
-        Console.WriteLine("PASS Hermes runs: a cut stream resumes from its cursor; narration before a tool goes when it starts;dropped events are polled and the whole output replaces what showed; a server restart follows the run again; an unknown run is resolved; a lost or outlasted run is uncertain; a start the server never heard back from is uncertain at the next start; Stop asks exactly the run shown");
+        Console.WriteLine("PASS Hermes runs: a cut stream resumes from its cursor; narration before a tool goes when it starts; dropped events are polled and the whole output replaces what showed; a server restart follows the run again; an unknown run is resolved; a lost or outlasted run is uncertain; a start the server never heard back from is uncertain at the next start; Stop asks exactly the run shown");
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)

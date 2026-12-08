@@ -385,6 +385,8 @@ internal static class HermesChecks
         Check(truncated is [HermesEventsGap, HermesDelta { Seq: 5 }], "a gap in the events, then the rest");
         Check(HermesClient.ParseRunEvent("{\"event\":\"run.failed\",\"error\":\"admission_conflict\"}", "run_1") is HermesFinished { Error: "admission_conflict" },
             "Hermes's own code is read as its code");
+        Check(HermesClient.ParseRunEvent("{\"event\":\"tool.started\"}", "run_1") is HermesProgress { Status: "" },
+            "a tool started with no name or preview is still a tool: progress with no line");
     }
 
     private static async Task ContinuityAsync()

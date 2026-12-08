@@ -476,8 +476,8 @@ public sealed class HermesClient(HttpClient http)
         {
             "message.delta" => Text(json["delta"]) is { Length: > 0 } words ? new HermesDelta(words) : null,
             // The same label chat completions' tool progress carried (tool.started's preview); a finished tool clears
-            // the line until the next one starts.
-            "tool.started" => ToolWords(Text(json["tool"]), Text(json["preview"])) is { } words ? new HermesProgress(words) : null,
+            // the line until the next one starts. A start naming nothing is still a tool, with no line.
+            "tool.started" => new HermesProgress(ToolWords(Text(json["tool"]), Text(json["preview"])) ?? ""),
             "tool.completed" => new HermesProgress(""),
             "approval.request" => Approval(json, runId),
             "approval.settled" => Id(Text(json["prompt_id"])) is { } prompt ? new HermesApprovalSettled(prompt) : null,

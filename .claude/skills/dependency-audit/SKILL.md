@@ -78,7 +78,7 @@ Short: the table, the splits, the two lists, each line plain.
 - The checks the change needs: `android\Build.ps1` and `android\Test-Protocol.ps1` for `android/` alone. Otherwise
   each changed helper's `Build.ps1`, the solution build, `tools\New-ThirdPartyNotices.ps1` (commit the file when it
   changes) and the full harness, pushing only inside an `if` on its `ALL <n> checks passed` line. A push that builds
-  the server image: report that run's `stable` job.
+  the server image: report that run's `image` job; `latest` moves only at a release (`docs/release.md`).
 - A watch item taken: a vendored copy records its synced commit in its `NATIVE_MESSAGES_PATCH.md`; a Go toolchain move
   changes every go.mod's `go` line, the Dockerfile's Go stages (tag and digest) and the build PC's toolchain.
 - A pull request not landing: close it with its one-line reason. A reason that stays true becomes an `ignore` in

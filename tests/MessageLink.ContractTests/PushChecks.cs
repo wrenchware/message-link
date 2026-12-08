@@ -168,15 +168,15 @@ internal static class PushChecks
         var crew = SampleWorld.Messenger("crew");
         chats.Mutes[crew] = new ServiceMute(null);
         Arrives(crew, "Muted at the service");
-        var maya = SampleWorld.Google("maya");
-        rows.Muted(maya);
-        Arrives(maya, "Muted in Messages");
+        var becca = SampleWorld.Google("becca");
+        rows.Muted(becca);
+        Arrives(becca, "Muted in Messages");
         var pharmacy = SampleWorld.Google("pharmacy");
         rows.Snoozed(pharmacy, DateTimeOffset.UtcNow.AddHours(1));
         Arrives(pharmacy, "Snoozed in Messages");
-        var (sam, nina) = (SampleWorld.Messenger("sam"), SampleWorld.Messenger("nina"));
-        rows.Merged(new MergedConversation("merged:push-check", "Sam and Nina", [await provider.GetChatAsync(sam), await provider.GetChatAsync(nina)], Muted: true));
-        await Handled(Arrives(sam, "In a muted merge"), "the quiet ones");
+        var (danielle, greg) = (SampleWorld.Messenger("danielle"), SampleWorld.Messenger("greg"));
+        rows.Merged(new MergedConversation("merged:push-check", "Danielle and Greg", [await provider.GetChatAsync(danielle), await provider.GetChatAsync(greg)], Muted: true));
+        await Handled(Arrives(danielle, "In a muted merge"), "the quiet ones");
         Check(transport.Sent.Count == 1, $"no push for a receipt, a conversation muted at the service or in Message Link, snoozed, or in a muted merge, got {transport.Sent.Count}");
         Console.WriteLine("PASS A new message goes to a phone not in front as one urgent push of one size sealed to its key, and not for a receipt, a mute at the service or in Message Link, a snooze or a muted merge, each judged with the phone in the background");
 
@@ -188,10 +188,10 @@ internal static class PushChecks
         var landlord = SampleWorld.Google("landlord");
         Check(world.Find(landlord)!.Archived, "the landlord is archived at the service");
         await Handled(Arrives(landlord, "Rent is due"), "the archived conversation's push");
-        var priya = SampleWorld.Instagram("priya");
-        rows.ArchivedHere(priya, DateTimeOffset.UtcNow.AddMinutes(-5));
-        await Handled(Arrives(priya, "Are you around?"), "the Instagram conversation's push");
-        Check(transport.Sent.Count == 4 && Opened(1).ChatId == crew && Opened(2).ChatId == landlord && Opened(3).ChatId == priya,
+        var jess = SampleWorld.Instagram("jess");
+        rows.ArchivedHere(jess, DateTimeOffset.UtcNow.AddMinutes(-5));
+        await Handled(Arrives(jess, "Are you around?"), "the Instagram conversation's push");
+        Check(transport.Sent.Count == 4 && Opened(1).ChatId == crew && Opened(2).ChatId == landlord && Opened(3).ChatId == jess,
             $"a set-aside service mute, a service archive and an archive in Message Link give way to an arrival, got {transport.Sent.Count}");
 
         // Nothing while the phone is in front.
@@ -209,10 +209,10 @@ internal static class PushChecks
         // With the snooze gone and the merge no longer muted, the same conversations notify: it was those that held
         // them. A merge's own name is the title.
         rows.Clear();
-        rows.Merged(new MergedConversation("merged:push-check", "Sam and Nina", [await provider.GetChatAsync(sam), await provider.GetChatAsync(nina)]));
+        rows.Merged(new MergedConversation("merged:push-check", "Danielle and Greg", [await provider.GetChatAsync(danielle), await provider.GetChatAsync(greg)]));
         await Handled(Arrives(pharmacy, "No longer snoozed"), "the unsnoozed push");
-        await Handled(Arrives(sam, "No longer muted"), "the unmuted merge's push");
-        Check(transport.Sent.Count == 7 && Opened(5).ChatId == pharmacy && Opened(6) is { Title: "Sam and Nina" } merged && merged.ChatId == sam,
+        await Handled(Arrives(danielle, "No longer muted"), "the unmuted merge's push");
+        Check(transport.Sent.Count == 7 && Opened(5).ChatId == pharmacy && Opened(6) is { Title: "Danielle and Greg" } merged && merged.ChatId == danielle,
             $"the snoozed and the merged conversation notify once their rows go, got {transport.Sent.Count}");
 
         // A voicemail says it is one, so the phone files it under its own notification category; a message says nothing
@@ -225,7 +225,7 @@ internal static class PushChecks
         // A long message is cut to fit; a token Firebase says is gone is forgotten.
         rows.Clear();
         transport.Outcome = PushOutcome.Gone;
-        await Handled(Arrives(maya, new string('é', 2000)), "the long push");
+        await Handled(Arrives(becca, new string('é', 2000)), "the long push");
         Check(transport.Sent.Count == 9 && Opened(8).Text is { Length: > 100 and <= 601 } text && text.EndsWith('…'), "cut to fit");
         Check(!Opened(8).Whole, "a cut message's push not whole");
         Check(registry.All().Count == 0, "the gone token forgotten");
@@ -255,22 +255,22 @@ internal static class PushChecks
             JsonSerializer.Deserialize<PushMessage>(PushCryptoChecks.Open(transport.Sent[index].Push, phone, WebPushEncryption.Point(phone), auth), ProtocolJson.Options)!;
         Task Handled(long seq, string what) => Until(() => notifier.Through >= seq && notifier.Settled, what);
         var dad = SampleWorld.Google("dad");
-        var sam = SampleWorld.Messenger("sam");
+        var danielle = SampleWorld.Messenger("danielle");
 
         await Handled(events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, dad, [Arrive(world, dad, "First stop").Id], IsNewMessage: true)), "the arrival");
         Check(transport.Sent.Count == 1, "the arrival's push");
-        await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, sam)), "a conversation never told of going");
+        await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, danielle)), "a conversation never told of going");
         Check(transport.Sent.Count == 1, "a conversation the phone was never told of was withdrawn");
         await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, dad)), "the conversation going");
         Check(transport.Sent.Count == 2 && !transport.Sent[1].Urgent && Opened(1) is { Kind: "read" } gone && gone.ChatId == dad, "a conversation gone left its notification");
         await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, dad)), "the conversation going again");
         Check(transport.Sent.Count == 2, "a conversation already withdrawn was withdrawn again");
 
-        await Handled(events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, sam, [Arrive(world, sam, "Behind").Id], IsNewMessage: true)), "an arrival behind");
+        await Handled(events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, danielle, [Arrive(world, danielle, "Behind").Id], IsNewMessage: true)), "an arrival behind");
         Check(transport.Sent.Count == 3, "the second arrival's push");
         inFront = true;
-        await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, sam)), "the conversation going with the phone in front");
-        Check(transport.Sent.Count == 4 && Opened(3) is { Kind: "read" } shown && shown.ChatId == sam, "a phone in front kept the notification of a conversation gone");
+        await Handled(events.Append(new RealtimeEvent(RealtimeKind.ChatDeleted, danielle)), "the conversation going with the phone in front");
+        Check(transport.Sent.Count == 4 && Opened(3) is { Kind: "read" } shown && shown.ChatId == danielle, "a phone in front kept the notification of a conversation gone");
         inFront = false;
         await Handled(events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, dad, [Arrive(world, dad, "Filed later").Id], IsNewMessage: true)), "an arrival later filed as spam");
         Check(transport.Sent.Count == 5, "the arrival's push before spam");
@@ -420,35 +420,35 @@ internal static class PushChecks
                 var seq = events.Append(new RealtimeEvent(RealtimeKind.MessageChanged, chatId, [message.Id], IsNewMessage: true));
                 await Until(() => notifier.Through >= seq && notifier.Settled, what);
             }
-            var sam = SampleWorld.Messenger("sam");
+            var danielle = SampleWorld.Messenger("danielle");
 
-            var link = Arrive(world, sam, "https://example.com/menu");
-            await Announce(sam, link, "the link's arrival");
-            await Announce(sam, link, "the link announced with its card");
+            var link = Arrive(world, danielle, "https://example.com/menu");
+            await Announce(danielle, link, "the link's arrival");
+            await Announce(danielle, link, "the link announced with its card");
             Check(transport.Sent.Count == 1 && Opened(0).MessageId == link.Id, $"a message announced again pushed again, got {transport.Sent.Count}");
-            var next = Arrive(world, sam, "See you there");
-            await Announce(sam, next, "the next message");
+            var next = Arrive(world, danielle, "See you there");
+            await Announce(danielle, next, "the next message");
             Check(transport.Sent.Count == 2 && Opened(1).MessageId == next.Id, "the next message in the same conversation pushes");
 
-            var maya = SampleWorld.Google("maya");
-            rows.Muted(maya);
-            var muted = Arrive(world, maya, "While muted");
-            await Announce(maya, muted, "the muted arrival");
+            var becca = SampleWorld.Google("becca");
+            rows.Muted(becca);
+            var muted = Arrive(world, becca, "While muted");
+            await Announce(becca, muted, "the muted arrival");
             rows.Clear();
-            await Announce(maya, muted, "the muted arrival announced again after unmuting");
+            await Announce(becca, muted, "the muted arrival announced again after unmuting");
             front = true;
-            var shown = Arrive(world, maya, "While the app is open");
-            await Announce(maya, shown, "the arrival in front");
+            var shown = Arrive(world, becca, "While the app is open");
+            await Announce(becca, shown, "the arrival in front");
             front = false;
-            await Announce(maya, shown, "the arrival in front announced again in the background");
+            await Announce(becca, shown, "the arrival in front announced again in the background");
             Check(transport.Sent.Count == 2, $"a message judged quiet once pushed when announced again, got {transport.Sent.Count}");
 
-            var lost = Arrive(world, sam, "Not there yet");
+            var lost = Arrive(world, danielle, "Not there yet");
             sender.Failing = lost.Id;
-            await Announce(sam, lost, "the arrival that can't be resolved");
+            await Announce(danielle, lost, "the arrival that can't be resolved");
             Check(transport.Sent.Count == 2, "a message that can't be resolved pushed");
             sender.Failing = null;
-            await Announce(sam, lost, "the arrival resolved at its next announcement");
+            await Announce(danielle, lost, "the arrival resolved at its next announcement");
             Check(transport.Sent.Count == 3 && Opened(2).MessageId == lost.Id, "a message whose resolve failed did not push at its next announcement");
             Console.WriteLine("PASS A message announced again after it arrived (a preview card attached) pushes once; one judged quiet (muted, or every phone in front) stays quiet, and one whose resolve failed pushes at its next announcement");
         }

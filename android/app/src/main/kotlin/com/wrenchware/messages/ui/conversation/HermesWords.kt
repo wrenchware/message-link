@@ -29,6 +29,14 @@ import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.constrainHeight
+import kotlinx.coroutines.delay
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.roundToInt
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -42,8 +50,8 @@ import com.wrenchware.messages.ui.theme.Grid
 
 /**
  * A Hermes message's words in its bubble: its Markdown drawn ([HermesMarkdown]), and a reply that is still coming in revealed at an even pace rather than in
- * the server's lumps. The server sends the whole reply so far about every 300 ms under the same message; each lump is shown over the next
- * [StreamReveal.PACE_MILLIS], a word at a time, each word fading in. Only words that grow while the bubble is on screen ([live]) move: opening the thread or
+ * the server's lumps ([StreamReveal]): the words come out a frame at a time at a speed that eases rather than jumps, each word fading in, and the bubble
+ * grows onto each new line over a few frames. Only words that grow while the bubble is on screen ([live]) move: opening the thread or
  * scrolling back to a reply shows it whole, and with the phone's animations off it simply shows what came.
  */
 @Composable
@@ -54,10 +62,20 @@ fun HermesWords(id: String, text: String, ink: Color, live: Boolean, modifier: M
     val animates = live && remember { ValueAnimator.areAnimatorsEnabled() }
     val reveal = if (animates) remember(id) { StreamReveal(text, length) } else null
     if (reveal != null) LaunchedEffect(reveal, text, length) {
-        reveal.take(text, length)
+        reveal.take(text, length, System.nanoTime() / 1_000_000)
         while (reveal.moving) withFrameMillis(reveal::advance)
+        // A second at rest with no more words: the reply is done, or stood still long enough to count as a new start.
+        delay(1000)
+        reveal.ended()?.let { android.util.Log.i("MessageLink", it) }
     }
-    Column(modifier.padding(horizontal = Grid.bubblePadH, vertical = Grid.bubblePadV), verticalArrangement = Arrangement.spacedBy(BlockGap)) {
+    // While a reveal runs, its words are held to the height it gives them ([StreamReveal.held]) and cut off below it.
+    val hold = if (reveal == null) Modifier else Modifier
+        .drawWithContent { clipRect(-size.width, -size.height, size.width * 2, size.height) { this@drawWithContent.drawContent() } }
+        .layout { measurable, constraints ->
+            val words = measurable.measure(constraints)
+            layout(words.width, constraints.constrainHeight(reveal.held(words.height, density))) { words.place(0, 0) }
+        }
+    Column(modifier.padding(horizontal = Grid.bubblePadH, vertical = Grid.bubblePadV).then(hold), verticalArrangement = Arrangement.spacedBy(BlockGap)) {
         Blocks(blocks, 0, reveal, ink)
     }
 }
@@ -120,10 +138,16 @@ private val BlockGap = 8.dp
 private val QuoteBar = 3.dp
 
 /**
- * How far a growing reply has been revealed, counted in the characters its blocks show ([HermesMarkdown.lengthOf]). Each new lump of words is revealed over
- * [PACE_MILLIS] from when it came, so a reply keeps an even pace while lumps keep coming at about that rate, and catches up faster when they come quicker;
- * it never trails the words that came by more than [MOST_BEHIND] characters. Every character remembers the frame it was reached in, and fades in over
- * [FADE_MILLIS] from it.
+ * How far a growing reply has been revealed, counted in the characters its blocks show ([HermesMarkdown.lengthOf]), and how tall its words are let be.
+ *
+ * The server sends the whole reply so far about every 300 ms, unevenly. The reveal trails what has come by about the time between changes ([lead], learned
+ * as they come), and its speed eases toward the one that would close that gap ([SPEED_EASE_MILLIS]) rather than jumping with each change, never slower than
+ * [SLOWEST] so the end of a change never crawls; so a late change slows it rather than stopping it. It never trails the words that came by more than
+ * [MOST_BEHIND] characters. Every character remembers the frame it was reached in, and fades in over [FADE_MILLIS] from it.
+ *
+ * Only revealed words are laid out, so their height steps by a line (or a block and its gap) the frame the reveal starts one. While it runs the words are
+ * held to a height that follows theirs on a critically damped spring ([held], [GROW_RATE]): a new line comes in over a few frames, and the list, which keeps
+ * the newest message at the bottom, slides up instead of jumping.
  */
 @Stable
 class StreamReveal(private var words: String, length: Int) {
@@ -138,57 +162,171 @@ class StreamReveal(private var words: String, length: Int) {
     /** Every character before this is fully drawn. */
     var settled = length
         private set
+    // Characters a millisecond, and how far behind the changes the reveal runs, in milliseconds.
     private var rate = 0f
+    private var lead = LEAD_FIRST
+    private var lastTake = -1L
     private var lastFrame = -1L
     // The frames that revealed characters and are still fading: up to which character each reached, and when.
     private val reachedUpTo = ArrayList<Int>()
     private val reachedAt = ArrayList<Long>()
+    // The height the words are given while a reveal runs, NaN when they take their own; how fast it is growing (pixels a millisecond); the height they
+    // were last laid out at.
+    private var height by mutableFloatStateOf(Float.NaN)
+    private var growth = 0f
+    private var laidOut = -1
+    private var pixelsPerDp = 1f
 
-    /** Still revealing or fading: frames are wanted. */
-    val moving get() = shown < length || reachedAt.isNotEmpty()
+    private val revealing get() = shown < length || reachedAt.isNotEmpty()
+
+    /** Still revealing, fading or growing: frames are wanted. */
+    val moving get() = revealing || !height.isNaN()
 
     /**
-     * The message's words are now [text], showing [newLength] characters. Words that carry on from the last ones are revealed; anything else (an edit, or a
-     * different message in the row) is shown at once. The end of a reply trims the trailing space the lumps before it had, and stays as it is.
+     * The message's words are now [text], showing [newLength] characters, as of [atMillis] on the frame clock. Words that carry on from the last ones are
+     * revealed; anything else (an edit, or a different message in the row) is shown at once. The end of a reply trims the trailing space the lumps before it
+     * had, and stays as it is.
      */
-    fun take(text: String, newLength: Int) {
+    fun take(text: String, newLength: Int, atMillis: Long) {
+        if (text != words) takes++
         val before = words
         words = text
         if (text == before && newLength == length) return
         if (!text.startsWith(before.trimEnd())) {
             length = newLength; shown = newLength.toFloat(); settled = newLength; rate = 0f
             reachedUpTo.clear(); reachedAt.clear()
+            height = Float.NaN; growth = 0f
             return
         }
         if (newLength <= shown) {
             length = newLength; shown = newLength.toFloat(); settled = minOf(settled, newLength)
             return
         }
+        if (lastTake >= 0) lead = (lead * 0.7f + (atMillis - lastTake) * 0.3f).coerceIn(LEAD_SHORTEST, LEAD_LONGEST)
+        lastTake = atMillis
         // From rest, the clock starts with the next frame rather than counting the time it stood still.
-        if (shown >= length) lastFrame = -1L
+        if (shown >= length) {
+            lastFrame = -1L
+            if (restAt >= 0) stood += atMillis - restAt
+            largestJump = maxOf(largestJump, stopped)
+        }
+        stopped = 0f
+        restAt = -1L
         length = newLength
         if (length - shown > MOST_BEHIND) {
             shown = (length - MOST_BEHIND).toFloat()
             reachedUpTo += shown.toInt(); reachedAt += now
         }
-        rate = (length - shown) / PACE_MILLIS
+        // The first words set off at the speed they came at; after that the speed only eases.
+        if (rate == 0f) { rate = maxOf(SLOWEST, (length - shown) / lead); settingOff = true }
+        if (height.isNaN() && laidOut >= 0) { height = laidOut.toFloat(); growth = 0f }
     }
 
-    /** One frame at [frameMillis]: the reveal moves on, and fades that are done let go. */
+    /** One frame at [frameMillis]: the reveal moves on, the height follows the words, and fades that are done let go. */
     fun advance(frameMillis: Long) {
         now = frameMillis
-        val elapsed = if (lastFrame < 0) 0L else frameMillis - lastFrame
+        // A frame that came late moves things on as one at most 100 ms long, so a stall never ends in a leap.
+        val elapsed = if (lastFrame < 0) 0L else minOf(100L, frameMillis - lastFrame)
         lastFrame = frameMillis
         if (shown < length) {
             val was = shown.toInt()
+            val from = shown
+            val wanted = maxOf(SLOWEST, (length - shown) / lead)
+            rate = maxOf(SLOWEST, rate + (wanted - rate) * (1 - exp(-elapsed / SPEED_EASE_MILLIS)))
             shown = minOf(length.toFloat(), shown + rate * elapsed)
             if (shown.toInt() > was) { reachedUpTo += shown.toInt(); reachedAt += frameMillis }
+            if (elapsed > 0) {
+                val pace = (shown - from) / elapsed
+                when {
+                    // The first words setting off from a standing start are not a change of speed while words come.
+                    settingOff -> speed = pace
+                    // Caught up: a stop, which counts once more words come (the end of a reply is not one).
+                    shown >= length -> { stopped = speed; speed = 0f }
+                    else -> speedChanged(pace)
+                }
+                settingOff = false
+            }
+            if (shown >= length) restAt = frameMillis
         }
+        frames++
+        late = elapsed > 25
+        if (late) lateFrames++
         while (reachedAt.isNotEmpty() && frameMillis - reachedAt[0] >= FADE_MILLIS) {
             settled = maxOf(settled, reachedUpTo.removeAt(0))
             reachedAt.removeAt(0)
         }
+        grow(elapsed)
     }
+
+    // The held height moves toward the words' own on a critically damped spring, solved exactly for the frame, so it starts and ends a line gently and
+    // never overshoots into blank space. Words that got shorter are followed at once.
+    private fun grow(elapsed: Long) {
+        val from = height
+        if (from.isNaN() || laidOut < 0) return
+        val target = laidOut.toFloat()
+        if (target <= from) {
+            height = target; growth = 0f
+        } else if (elapsed > 0) {
+            val off = from - target
+            val decay = exp(-GROW_RATE * elapsed)
+            val pull = growth + GROW_RATE * off
+            // Lines that come close together (a short heading, then its paragraph) would add up their speeds; the growth is held to [FASTEST_GROWTH].
+            val fastest = FASTEST_GROWTH * pixelsPerDp
+            height = minOf(target, target + (off + pull * elapsed) * decay, from + fastest * elapsed)
+            growth = minOf(fastest, (growth - GROW_RATE * pull * elapsed) * decay)
+        }
+        if (!revealing && target - height < 0.5f) { height = Float.NaN; growth = 0f }
+    }
+
+    /** The height the words are given, in pixels, when laid out they take [measured]: their own, or less while they are still growing into it. */
+    fun held(measured: Int, density: Float): Int {
+        laidOut = measured
+        pixelsPerDp = density
+        val hold = height
+        val given = if (hold.isNaN()) measured else minOf(measured, hold.roundToInt())
+        if (reported >= 0 && given != reported && moving) {
+            grewFrames++
+            if (given < reported) largestDrop = maxOf(largestDrop, reported - given) else if (!late) largestStep = maxOf(largestStep, given - reported)
+        }
+        mostHidden = maxOf(mostHidden, measured - given)
+        reported = given
+        return given
+    }
+
+    /** The line that says how the reveal went since the last one, once it has taken words; null when it has not. */
+    fun ended(): String? {
+        if (takes == 0) return null
+        val line = "hermes reveal ended takes=$takes frames=$frames late_frames=$lateFrames stood_ms=$stood largest_speed_jump_cps=${(largestJump * 1000).toInt()} " +
+            "lead_ms=${lead.toInt()} grew_frames=$grewFrames largest_step_px=$largestStep largest_drop_px=$largestDrop most_hidden_px=$mostHidden"
+        takes = 0; frames = 0; lateFrames = 0; stood = 0; largestJump = 0f; stopped = 0f; grewFrames = 0; largestStep = 0; largestDrop = 0; mostHidden = 0
+        return line
+    }
+
+    // For the line ended() writes: changes taken; frames run, and those more than 25 ms after the one before (dropped frames, whose steps are left out of
+    // largestStep); time spent caught up while words were still coming (and when it caught up, -1 while it has not); the largest change of speed from one
+    // frame to the next (a stop counts once words follow it); frames the height changed in, the most it grew in a frame on time and shrank in any; and the
+    // most it fell short of the words laid out.
+    private var takes = 0
+    private var frames = 0
+    private var late = false
+    private var lateFrames = 0
+    private var stood = 0L
+    private var restAt = -1L
+    private var speed = 0f
+    private var settingOff = false
+    private var stopped = 0f
+    private var largestJump = 0f
+    private var grewFrames = 0
+    private var largestStep = 0
+    private var largestDrop = 0
+    private var mostHidden = 0
+    private var reported = -1
+
+    private fun speedChanged(to: Float) {
+        largestJump = maxOf(largestJump, abs(to - speed))
+        speed = to
+    }
+
 
     /** How far character [index] has faded in, 0 to 1. */
     fun opacity(index: Int): Float {
@@ -234,7 +372,18 @@ class StreamReveal(private var words: String, length: Int) {
     }
 
     companion object {
-        const val PACE_MILLIS = 300f
+        // How far behind the changes the reveal runs at first, and the bounds of what it learns (milliseconds).
+        const val LEAD_FIRST = 300f
+        const val LEAD_SHORTEST = 120f
+        const val LEAD_LONGEST = 600f
+        // How quickly the speed eases to a new one (time constant, milliseconds), and the slowest it goes while words are left (40 characters a second).
+        const val SPEED_EASE_MILLIS = 300f
+        const val SLOWEST = 0.04f
+        // The held height's spring, per millisecond: a line comes in over about 200 ms, its largest step about an eighth of it.
+        const val GROW_RATE = 0.02f
+        // The fastest the held height grows, in dp a millisecond: about 3 dp a frame at 60 Hz, well above a fast reveal's average growth, so it never
+        // falls far behind the words.
+        const val FASTEST_GROWTH = 0.2f
         const val FADE_MILLIS = 200L
         const val MOST_BEHIND = 400
 

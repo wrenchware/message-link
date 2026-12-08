@@ -181,6 +181,13 @@ public static class Program
             _ = MessageBoxW(IntPtr.Zero, refusal.RefusalText, "Message Link", 0x40);
             return 0;
         }
+        // What the Share sheet handed over, read now so the sheet can close before the window opens (ShareSheet): after the data folder is settled,
+        // since copies go under it, and read the same as a share reaching a running copy (App.Redirected).
+        if (Activation is { Kind: ExtendedActivationKind.ShareTarget, Data: Windows.ApplicationModel.Activation.IShareTargetActivatedEventArgs sheet })
+        {
+            (var shared, ShareSheetLine) = ShareSheet.Read(sheet.ShareOperation, AppPaths.DataRoot);
+            Launch = MessageLink.Presentation.Services.LaunchPlan.For(Environment.GetCommandLineArgs()[1..], ProgramFileName, shareSheet: shared);
+        }
         PreviousExit = RunMarker.Begin(RunMarkerPath);
         Application.Start(parameters =>
         {
@@ -256,6 +263,8 @@ public static class Program
 
     // What ApplyServerRestore did, for App to log once it can (Main writes nothing before the log has the user's diagnostics choice).
     internal static IReadOnlyList<string> ServerRestoreLines { get; private set; } = [];
+    // How reading a Share sheet's share went, for App to log the same way.
+    internal static string? ShareSheetLine { get; private set; }
 
     // How Windows started this process, read once by Main; null when it could not be read, which App treats as a plain launch.
     internal static AppActivationArguments? Activation { get; private set; }
@@ -319,7 +328,8 @@ public static class Program
             catch (Exception) { }
             finally { done.Set(); }
         });
-        done.Wait(TimeSpan.FromSeconds(10));
+        // The running copy reads a Share sheet's share through this process, so this one stays until it has (ShareSheet).
+        done.Wait(activation.Kind == ExtendedActivationKind.ShareTarget ? ShareSheet.ReadLimit + TimeSpan.FromSeconds(5) : TimeSpan.FromSeconds(10));
     }
 
     [DllImport("user32.dll")]

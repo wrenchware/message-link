@@ -6,14 +6,14 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App;
 
-// Files and web links shared into Message Link from outside it: Explorer's Send to → Message Link (a shortcut the installer
-// puts in the user's SendTo folder), or files dropped on MessageLink.exe. The Windows Share sheet lists only apps that
-// declare a Share Target, and Message Link declares none, so it does not appear there. A share reaches this window from the launch that
-// started Message Link or, redirected, from a later one (App.Redirected); a closed Message Link handles it after its first show.
+// Files, web links and text shared into Message Link from outside it: Windows' Share sheet (ShareSheet), Explorer's Send to
+// → Message Link (the shortcut SendToShortcut keeps in the user's SendTo folder), or files dropped on MessageLink.exe. A
+// share reaches this window from the launch that started Message Link or, redirected, from a later one (App.Redirected); a
+// closed Message Link handles it after its first show.
 //
 // The user picks the conversation (the Forward… picker: this PC's loaded conversations, never a remote search), which
 // then opens as the user's own navigation, so its ordinary read rule applies, and the files are staged in its composer as
-// a drop stages them. Nothing is sent. The startup conversation is never opened for a share, so the launch itself reads
+// a drop stages them, with any links and text after them in the message box. Nothing is sent. The startup conversation is never opened for a share, so the launch itself reads
 // nothing the user did not choose. app.log has counts and kinds only, never a name or a path.
 public sealed partial class MainWindow
 {
@@ -65,7 +65,7 @@ public sealed partial class MainWindow
         ChatSummary? chosen;
         try
         {
-            chosen = await ChooseForwardTargetAsync(Root.XamlRoot, check.Links > 0 && check.AttachmentPaths.Count == 0 ? "Add to" : "Attach to",
+            chosen = await ChooseForwardTargetAsync(Root.XamlRoot, check.AttachmentPaths.Count == 0 ? "Add to" : "Attach to",
                 $"{check.Describe()} will wait in the message box until you press Send.");
         }
         finally { dialogLease.Dispose(); }

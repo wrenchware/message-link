@@ -246,6 +246,8 @@ public partial class App : Application
         catch (Exception failure) { MessageLink.App.Services.AppLog.Write($"launch redirects unavailable hresult=0x{failure.HResult:X8}"); }
         if (Program.ActivationFailure is { } unread) MessageLink.App.Services.AppLog.Write($"launch activation unreadable {unread}");
         foreach (var line in Program.ServerRestoreLines) MessageLink.App.Services.AppLog.Write("launch " + line);
+        if (Program.ShareSheetLine is { } shareSheet) MessageLink.App.Services.AppLog.Write(shareSheet);
+        _ = Task.Run(EnsureSendTo);
         switch (FirstLaunch)
         {
             case LaunchPlan.Notification when Program.Activation?.Data is AppNotificationActivatedEventArgs notification:
@@ -286,7 +288,7 @@ public partial class App : Application
             }
             case LaunchPlan.Share { Request: var share }:
             {
-                // Files from Send to open no first conversation: the user is about to pick one for them (MainWindow.Share).
+                // A share (the Share sheet, Send to, files dropped on the program) opens no first conversation: the user is about to pick one for it (MainWindow.Share).
                 var main = ShowWindow(openFirstOnLaunch: false, origin: "launch");
                 Took("window");
                 main.RunShare(share, "launch");
@@ -306,6 +308,16 @@ public partial class App : Application
 
     // This process's own start, as Program.Main read it.
     private static LaunchPlan FirstLaunch => Program.Launch;
+
+    // Send to → Message Link, for the installed package only: never a development copy, the welcome's sample or a probe.
+    private static void EnsureSendTo()
+    {
+        if (!AppPaths.IsPackaged || WindowsStoreUpdates.AliasPath() is not { } alias) return;
+        var outcome = SendToShortcut.Ensure(Environment.GetFolderPath(Environment.SpecialFolder.SendTo), SendToShortcut.For(alias, AppContext.BaseDirectory),
+            developmentCopy: AppPaths.IsIsolated || Program.NoServer);
+        if (outcome is not (SendToShortcut.Outcome.Current or SendToShortcut.Outcome.Skipped))
+            MessageLink.App.Services.AppLog.Write($"send_to shortcut {outcome.ToString().ToLowerInvariant()}");
+    }
 
     // Extension points. Each is implemented at most once, in the file named beside it; one with no file has no implementation.
     // Add* run just before the container is built; Start* right after the dispatcher is resolved.
@@ -388,7 +400,15 @@ public partial class App : Application
     {
         var arguments = args.Data is Windows.ApplicationModel.Activation.ILaunchActivatedEventArgs launch ? launch.Arguments : null;
         var notification = args.Kind == ExtendedActivationKind.AppNotification ? args.Data as AppNotificationActivatedEventArgs : null;
-        switch (LaunchPlan.ForCommandLine(arguments, Program.ProgramFileName, startupTask: args.Kind == ExtendedActivationKind.StartupTask, notification: notification is not null))
+        // Read here, before this handler returns, while the process Windows started for it still holds it (ShareSheet).
+        ShareRequest? shareSheet = null;
+        if (args.Kind == ExtendedActivationKind.ShareTarget && args.Data is Windows.ApplicationModel.Activation.IShareTargetActivatedEventArgs sheet)
+        {
+            (shareSheet, var line) = ShareSheet.Read(sheet.ShareOperation, AppPaths.DataRoot);
+            MessageLink.App.Services.AppLog.Write(line);
+        }
+        switch (LaunchPlan.ForCommandLine(arguments, Program.ProgramFileName, startupTask: args.Kind == ExtendedActivationKind.StartupTask, notification: notification is not null,
+            shareSheet: shareSheet))
         {
             // A tool asking this Message Link to quit before a build or an install (tools\Stop-MessageLink.ps1). Never relaunched once
             // this one has closed, as a launch arriving then is. Nothing is shown.

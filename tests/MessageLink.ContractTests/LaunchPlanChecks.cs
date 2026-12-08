@@ -75,6 +75,14 @@ internal static class LaunchPlanChecks
         // Files from Send to, or dropped on the program: no first conversation opens.
         Check(First(ShareRequest.Argument, @"C:\Files\a.jpg") is LaunchPlan.Share { Request.Paths: [@"C:\Files\a.jpg"] });
         Check(First(@"C:\Files\a.jpg") is LaunchPlan.Share && Redirected($"\"{Exe}\" \"D:\\Photos from May\\b c.png\"") is LaunchPlan.Share { Request.Paths: [@"D:\Photos from May\b c.png"] });
+        // The Share sheet starts it with no arguments, or reaches the running copy with none: what it handed over is the share,
+        // cold or redirected, even unreadable (refused once the window shows, rather than opening the last conversation).
+        var sheet = ShareRequest.FromSheet(new([], Text: "See you at 6"));
+        Check(LaunchPlan.For([], Program, shareSheet: sheet) is LaunchPlan.Share { Request.Text: "See you at 6" } &&
+            LaunchPlan.ForCommandLine(null, Program, shareSheet: sheet) is LaunchPlan.Share { Request: var redirected } && redirected == sheet);
+        var unread = ShareRequest.FromSheet(SheetContent.Unread);
+        Check(LaunchPlan.For([], Program, shareSheet: unread) is LaunchPlan.Share { Request.Unreadable: 1 } &&
+            LaunchPlan.ForCommandLine($"\"{Exe}\"", Program, shareSheet: unread) is LaunchPlan.Share);
         // The jump list's commands, and nothing at all: the window, which with no command opens the last conversation.
         Check(Redirected($"\"{Exe}\" --open-chat=google-direct:42") is LaunchPlan.Open { Command: { Action: LaunchAction.OpenChat, ChatId: "google-direct:42" } });
         Check(First(LaunchCommand.OpenChatArgument("messenger:5")) is LaunchPlan.Open { Command: { Action: LaunchAction.OpenChat, ChatId: "messenger:5" } });

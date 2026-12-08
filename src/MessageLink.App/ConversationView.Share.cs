@@ -4,7 +4,7 @@ using Windows.Storage;
 
 namespace MessageLink.App;
 
-// Files shared into Message Link from Explorer's Send to menu (MainWindow.Share) are staged here exactly as a drop is:
+// Files shared into Message Link (the Share sheet, Send to: MainWindow.Share) are staged here exactly as a drop is:
 // the same transfer, limits and composer notice. Nothing is sent.
 public sealed partial class ConversationView
 {

@@ -355,7 +355,8 @@ Message Link never sends anything twice on its own.
 
 ### Attaching {#attaching}
 
-- The **paperclip** button, **drag and drop** onto the conversation ("Drop to attach"), <kbd>Ctrl+V</kbd> for a picture or for files copied in File Explorer, the GIF tab, or **Send to → Message Link** in File Explorer, which waits in the conversation you choose without sending.
+- The **paperclip** button, **drag and drop** onto the conversation ("Drop to attach"), <kbd>Ctrl+V</kbd> for a picture or for files copied in File Explorer, or the GIF tab.
+- From other apps: **Share → Message Link** in File Explorer, Edge, Snipping Tool, Photos and any app that shares, or **Send to → Message Link** in File Explorer. Choose the conversation, and what you shared waits there without sending: files attached, and shared links and text in the message box. A picture with no file of its own, such as a Snipping Tool capture, is attached as *Screenshot* with the date and time.
 - Up to **10 photos** at once, or one video or file. Each item up to 50 MB (100 MB to Hermes), a photo set up to 100 MB. Photos can wait unsent in up to four conversations at a time.
 - An attachment can't go with a reply: cancel the reply first.
 
@@ -1074,7 +1075,7 @@ The reset clears what Message Link keeps for Google Messages (pins, labels, draf
 
 ### Where your data lives {#data-folder}
 
-Everything is in Message Link's own folder on your PC. Uninstalling Message Link removes it, with your sign-ins and saved conversations; backups stay in the folder you chose for them. If this PC's server was on your Tailscale network, remove it from Tailscale's admin console too.
+Everything is in Message Link's own folder on your PC. Uninstalling Message Link removes it, with your sign-ins and saved conversations; backups stay in the folder you chose for them. If this PC's server was on your Tailscale network, remove it from Tailscale's admin console too. Windows leaves **Send to → Message Link** behind: to remove it, type `shell:sendto` in File Explorer's address bar and delete *Message Link*.
 
 ## 19. Troubleshooting {#troubleshooting}
 

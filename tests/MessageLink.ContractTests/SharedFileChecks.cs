@@ -18,11 +18,15 @@ internal static class SharedFileChecks
         Splitting();
         Parsing();
         Links();
+        FromSheet();
         var folder = Path.Combine(Path.GetTempPath(), "messagelink-share-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
             Inspection(folder);
+            SheetInspection(folder);
+            Staging(folder);
+            SendTo(folder);
             await HandOffAsync(folder);
         }
         finally { try { Directory.Delete(folder, recursive: true); } catch (Exception) { } }
@@ -75,6 +79,106 @@ internal static class SharedFileChecks
         Console.WriteLine("PASS Share: an internet shortcut gives its web address; any other scheme, or a URL outside its section, gives nothing");
     }
 
+    // What the Share sheet handed over, once the app read it, as the request the rest of a share reads.
+    private static void FromSheet()
+    {
+        var copied = ShareRequest.FromSheet(new([new(@"C:\data\Shared\1\from an app.jpg"), new(@"D:\Photos\two.png")]));
+        Check(copied.Paths.SequenceEqual([@"C:\data\Shared\1\from an app.jpg", @"D:\Photos\two.png"]) && copied.Offered == 2 &&
+            copied.Links.Count == 0 && copied.Text is null && copied.Unreadable == 0);
+        // An item with no path that couldn't be copied, or a read that failed or ran out of time, is unreadable.
+        Check(ShareRequest.FromSheet(new([new(@"D:\a.png"), new(null)])) is { Paths: [@"D:\a.png"], Unreadable: 1, Offered: 2 });
+        Check(ShareRequest.FromSheet(SheetContent.Unread) is { Paths.Count: 0, Unreadable: 1 });
+        Check(ShareRequest.FromSheet(new([new(null, Oversized: true)])) is { Oversized: 1, Unreadable: 0 });
+        // A web link alone, text alone.
+        Check(ShareRequest.FromSheet(new([], WebLink: "https://example.com/a")) is { Paths.Count: 0, Links: ["https://example.com/a"], Text: null });
+        Check(ShareRequest.FromSheet(new([], Text: "See you at 6")) is { Paths.Count: 0, Links.Count: 0, Text: "See you at 6" });
+        // Text that only repeats the link is not added twice; text that is nothing but a web address is a link.
+        Check(ShareRequest.FromSheet(new([], WebLink: "https://example.com/a", Text: " https://example.com/a\r\n")) is { Links: ["https://example.com/a"], Text: null });
+        Check(ShareRequest.FromSheet(new([], Text: "https://example.com/b")) is { Links: ["https://example.com/b"], Text: null });
+        Check(ShareRequest.FromSheet(new([], WebLink: "https://example.com/a", Text: "A good read")) is { Links: ["https://example.com/a"], Text: "A good read" });
+        Check(ShareRequest.FromSheet(new([], Text: "  \r\n ")) is { Links.Count: 0, Text: null });
+        // A picture with no file behind it is attached from where it was saved, unless files came with it (the same picture).
+        Check(ShareRequest.FromSheet(new([], Picture: @"C:\data\Shared\2\Screenshot 2026-12-08 143005.png")) is { Paths: [@"C:\data\Shared\2\Screenshot 2026-12-08 143005.png"], Offered: 1 });
+        Check(ShareRequest.FromSheet(new([new(@"D:\a.png")], Picture: @"C:\data\Shared\2\x.png")) is { Paths: [@"D:\a.png"], Offered: 1 });
+        Check(SheetContent.PictureName(new DateTime(2026, 12, 8, 14, 30, 5)) == "Screenshot 2026-12-08 143005.png" &&
+            SheetContent.PictureName(new DateTime(2026, 1, 2, 3, 4, 5)) == "Screenshot 2026-01-02 030405.png");
+        Console.WriteLine("PASS Share: what the Share sheet hands over (files, a copied item, a web link, text, a picture) becomes one share request");
+    }
+
+    private static void SheetInspection(string folder)
+    {
+        var photo = Path.Combine(folder, "Screenshot 2026-12-08 143005.png");
+        File.WriteAllBytes(photo, [1, 2, 3]);
+        ShareCheck Inspect(SheetContent content) => ShareInspection.Inspect(ShareRequest.FromSheet(content));
+
+        var linkAndText = Inspect(new([], WebLink: "https://example.com/a", Text: "A good read"));
+        Check(linkAndText is { Refusal: null, Links: 1, Texts: 1, AttachmentPaths.Count: 0 } && linkAndText.Text == "https://example.com/a\rA good read");
+        Check(linkAndText.Describe() == "1 link and the text" && linkAndText.LogFields == "photos=0 files=0 links=1 text=1");
+        var textOnly = Inspect(new([], Text: "See you at 6"));
+        Check(textOnly is { Refusal: null, Texts: 1, Links: 0 } && textOnly.Text == "See you at 6" && textOnly.Describe() == "The text");
+        var picture = Inspect(new([], Text: "Look", Picture: photo));
+        Check(picture is { Refusal: null, Photos: 1 } && picture.AttachmentPaths.SequenceEqual([photo]) && picture.Text == "Look" && picture.Describe() == "1 photo and the text");
+        // Refused before a conversation is picked: a link that isn't a web address, nothing at all, anything unreadable,
+        // something too large to copy, more than ten items.
+        Check(Inspect(new([], WebLink: "ms-settings:privacy")) is { Reason: "link", Refusal: "Message Link can add web links only." });
+        Check(Inspect(new([])) is { Reason: "empty", Refusal: "There was nothing Message Link can add." });
+        Check(Inspect(SheetContent.Unread) is { Reason: "unreadable", Refusal: "Message Link couldn't read what was shared." });
+        Check(Inspect(new([new(photo), new(null)])).Reason == "unreadable");
+        Check(Inspect(new([new(null, Oversized: true)])) is { Reason: "too_large", Refusal: "Share files under 50 MB each." });
+        Check(Inspect(new([.. Enumerable.Range(0, 11).Select(_ => new SheetItem(null))])).Reason == "too_many");
+        Check(!Inspect(SheetContent.Unread).LogFields.Contains('\\') && Inspect(SheetContent.Unread).LogFields.EndsWith("refused=unreadable", StringComparison.Ordinal));
+        Console.WriteLine("PASS Share: links and text from the Share sheet go to the message box after any files; anything unreadable or not a web link is refused plainly");
+    }
+
+    // Items without a path and pictures are copied to a folder of their own under the data root; folders older than a day go
+    // at the next share, and nothing else there is touched.
+    private static void Staging(string folder)
+    {
+        var root = Path.Combine(folder, "data");
+        var now = new DateTime(2026, 12, 8, 19, 0, 0, DateTimeKind.Utc);
+        var shared = Path.Combine(root, ShareStaging.FolderName);
+        var old = Directory.CreateDirectory(Path.Combine(shared, "old")).FullName;
+        File.WriteAllBytes(Path.Combine(old, "a.png"), [1]);
+        Directory.SetCreationTimeUtc(old, now - TimeSpan.FromDays(2));
+        var recent = Directory.CreateDirectory(Path.Combine(shared, "recent")).FullName;
+        Directory.SetCreationTimeUtc(recent, now - TimeSpan.FromHours(3));
+        var next = ShareStaging.Prepare(root, now);
+        Check(Directory.Exists(next) && Path.GetDirectoryName(next) == shared && !Directory.EnumerateFileSystemEntries(next).Any());
+        Check(!Directory.Exists(old) && Directory.Exists(recent));
+        Check(ShareStaging.Prepare(root, now) != next);
+        Console.WriteLine("PASS Share: a share's copies get a folder of their own under the data root, and copies older than a day go at the next share");
+    }
+
+    // Send to → Message Link: the shortcut in the user's SendTo folder, written at each start of the installed package.
+    private static void SendTo(string folder)
+    {
+        var sendTo = Directory.CreateDirectory(Path.Combine(folder, "SendTo")).FullName;
+        var link = Path.Combine(sendTo, SendToShortcut.FileName);
+        var alias = Path.Combine(folder, "Microsoft", "WindowsApps", "MessageLink.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(alias)!);
+        File.WriteAllBytes(alias, []);
+        var wanted = SendToShortcut.For(alias, Path.Combine(folder, "Program"));
+        Check(SendToShortcut.FileName == "Message Link.lnk" && wanted.Target == alias && wanted.Arguments == "--share" &&
+            wanted.Icon == Path.Combine(folder, "Program", "MessageLink.exe"));
+
+        Check(SendToShortcut.Ensure(sendTo, wanted, developmentCopy: true) == SendToShortcut.Outcome.Skipped && !File.Exists(link));
+        Check(SendToShortcut.Ensure(sendTo, wanted, developmentCopy: false) == SendToShortcut.Outcome.Created && File.Exists(link));
+        Check(SendToShortcut.Read(link) == wanted);
+        var written = File.GetLastWriteTimeUtc(link);
+        File.SetLastWriteTimeUtc(link, written - TimeSpan.FromMinutes(5));
+        Check(SendToShortcut.Ensure(sendTo, wanted, developmentCopy: false) == SendToShortcut.Outcome.Current &&
+            File.GetLastWriteTimeUtc(link) == written - TimeSpan.FromMinutes(5));
+        // An update moves the program's folder, which holds the icon: the shortcut is written again.
+        var updated = wanted with { Icon = Path.Combine(folder, "Program 2", "MessageLink.exe") };
+        Check(SendToShortcut.Ensure(sendTo, updated, developmentCopy: false) == SendToShortcut.Outcome.Refreshed && SendToShortcut.Read(link) == updated);
+        // A development copy leaves an existing shortcut alone too.
+        Check(SendToShortcut.Ensure(sendTo, wanted, developmentCopy: true) == SendToShortcut.Outcome.Skipped && SendToShortcut.Read(link) == updated);
+        // No SendTo folder: nothing is made.
+        Check(SendToShortcut.Ensure(Path.Combine(folder, "no SendTo"), wanted, developmentCopy: false) == SendToShortcut.Outcome.Skipped &&
+            !Directory.Exists(Path.Combine(folder, "no SendTo")));
+        Console.WriteLine("PASS Share: the Send to shortcut is made, left alone when current, written again when stale, and never by a development copy");
+    }
+
     private static void Inspection(string folder)
     {
         string Make(string name, long length = 3)
@@ -116,7 +220,7 @@ internal static class SharedFileChecks
         // The log line holds counts and a fixed word only: no name, no folder, no drive.
         foreach (var check in new[] { mixed, Inspect(pdf, photos[0]), Inspect(Path.Combine(folder, "gone.jpg")) })
             Check(!check.LogFields.Contains("holiday") && !check.LogFields.Contains("report") && !check.LogFields.Contains(':') && !check.LogFields.Contains('\\'));
-        Check(mixed.LogFields == "photos=2 files=0 links=1" && Inspect(pdf, other).LogFields == "photos=0 files=0 links=0 refused=mixed");
+        Check(mixed.LogFields == "photos=2 files=0 links=1 text=0" && Inspect(pdf, other).LogFields == "photos=0 files=0 links=0 text=0 refused=mixed");
         Console.WriteLine("PASS Share: up to ten photos, or one other file, or web links; folders, missing files, shortcuts, mixed kinds and oversize files are refused plainly");
     }
 
@@ -166,6 +270,21 @@ internal static class SharedFileChecks
         var textOnly = new FakeComposer("messenger:chosen") { CanAttach = false };
         Check(await ShareHandOff.StageAsync(textOnly, "messenger:chosen", linkOnly, new SteppingClock()) == ShareOutcome.Staged);
         Check(textOnly.Appended.SequenceEqual(["https://example.com/"]) && textOnly.Staged.Count == 0);
+
+        // From the Share sheet: a photo, then the link and the text typed into the message box after it, link first.
+        var sheet = ShareInspection.Inspect(ShareRequest.FromSheet(new([], WebLink: "https://example.com/", Text: "Dinner here?", Picture: photo)));
+        using var sheetComposer = new ComposerViewModel(sender, outbox) { IsLive = true };
+        await sheetComposer.SelectAsync("messenger:chosen");
+        var fromSheet = new FakeComposer("messenger:chosen", sheetComposer);
+        Check(await ShareHandOff.StageAsync(fromSheet, "messenger:chosen", sheet, new SteppingClock()) == ShareOutcome.Staged);
+        Check(fromSheet.Staged.Count == 1 && fromSheet.Staged[0].SequenceEqual([photo]) && sheetComposer.Text == "https://example.com/\rDinner here?");
+        // Text longer than the message box takes is the composer's refusal, as a paste's is; nothing else is sent either.
+        var tooLong = ShareInspection.Inspect(ShareRequest.FromSheet(new([], Text: new string('a', 70_000))));
+        Check(tooLong.Refusal is null);
+        var full = new FakeComposer("messenger:chosen", sheetComposer);
+        Check(await ShareHandOff.StageAsync(full, "messenger:chosen", tooLong, new SteppingClock()) == ShareOutcome.TooLong);
+        await Task.Delay(50);
+        Check(sender.Sends == 0 && !outbox.HasUnsettled);
         Console.WriteLine("PASS Share: staged only into the chosen conversation's composer, once it is ready; refusals said there; nothing is sent");
     }
 

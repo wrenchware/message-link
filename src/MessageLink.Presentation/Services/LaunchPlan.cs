@@ -26,7 +26,8 @@ public abstract record LaunchPlan
     /// <summary>Windows starting this program as the notifications' COM server; the payload follows through the
     /// notification manager once it is registered. No window.</summary>
     public sealed record NotificationServer : LaunchPlan;
-    /// <summary>Files from Send to, or dropped on the program: no first conversation opens, as one is picked for them.</summary>
+    /// <summary>What the Share sheet handed over, files from Send to, or files dropped on the program: no first conversation
+    /// opens, as one is picked for them.</summary>
     public sealed record Share(ShareRequest Request) : LaunchPlan;
     /// <summary>The window, running the jump list's command if there is one; with none, the last conversation opens.</summary>
     public sealed record Open(LaunchCommand? Command) : LaunchPlan;
@@ -36,8 +37,11 @@ public abstract record LaunchPlan
     /// <param name="programFileName">This program's file name, never a shared file.</param>
     /// <param name="startupTask">Windows says the package's startup task started it (with no arguments at all).</param>
     /// <param name="notification">Windows says a notification activated it and carries its payload.</param>
-    public static LaunchPlan For(IReadOnlyList<string> arguments, string programFileName, bool startupTask = false, bool notification = false)
+    /// <param name="shareSheet">Windows' Share sheet started it, and this is what it handed over (ShareRequest.FromSheet).</param>
+    public static LaunchPlan For(IReadOnlyList<string> arguments, string programFileName, bool startupTask = false, bool notification = false,
+        ShareRequest? shareSheet = null)
     {
+        if (shareSheet is not null) return new Share(shareSheet);
         if (notification) return new Notification();
         if (arguments.Any(argument => argument.StartsWith("----AppNotificationActivated:", StringComparison.Ordinal) ||
                 argument.Equals("-Embedding", StringComparison.OrdinalIgnoreCase)))
@@ -56,8 +60,9 @@ public abstract record LaunchPlan
     }
 
     /// <summary>A redirected start's whole command line, with or without the program's path at its head.</summary>
-    public static LaunchPlan ForCommandLine(string? commandLine, string programFileName, bool startupTask = false, bool notification = false) =>
-        For(commandLine is null ? [] : ShareRequest.Split(commandLine), programFileName, startupTask, notification);
+    public static LaunchPlan ForCommandLine(string? commandLine, string programFileName, bool startupTask = false, bool notification = false,
+        ShareRequest? shareSheet = null) =>
+        For(commandLine is null ? [] : ShareRequest.Split(commandLine), programFileName, startupTask, notification, shareSheet);
 
     // The one argument after the program's own path, or null. The path heads the line, split in pieces when it has a space
     // and no quotes: only its first piece is rooted, and none is a flag. A file of the same name later on (shared, beside

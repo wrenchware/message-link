@@ -2,7 +2,7 @@ using MessageLink.Presentation.Services;
 
 namespace MessageLink.App;
 
-// Files shared from Explorer's Send to, from the point the conversation has been picked: a generated photo and a web
+// A share (Send to, the Share sheet), from the point the conversation has been picked: a generated photo and a web
 // link (.url) in a scratch folder go through ShareHandOff into a real conversation view, as MainWindow.Share hands them
 // over. The photo is staged as a drop stages it, the link joins the draft on its own line, and the generated backend is
 // handed nothing. The picker itself is the Forward… dialog, which needs the main window, so it is not driven here.
@@ -44,6 +44,16 @@ internal sealed partial class HistoryLayoutProbe
                     $"A second shared photo ended {again} with {transfers.PhotoPreviews.Count} staged.");
                 transfers.ClearPhotos();
                 report.AppendLine("PASS share: a second shared photo joins the one already staged, still unsent");
+
+                // From the Share sheet: a web link and text, typed into the message box after the draft, link first.
+                composer.Text = "";
+                var sheet = ShareInspection.Inspect(ShareRequest.FromSheet(new([], WebLink: "https://example.com/sheet", Text: "Generated words")));
+                var typed = await ShareHandOff.StageAsync(new ConversationView.ShareComposer(view, shown => history.ActiveChatId == shown), target, sheet, TimeProvider.System);
+                Check(typed == ShareOutcome.Staged && composer.Text == "https://example.com/sheet\rGenerated words" && transfers.PhotoPreviews.Count == 0,
+                    $"The Share sheet's link and text ended {typed} with \"{composer.Text}\".");
+                Check(backend.Submissions == 0 && backend.TextSubmissions == 0 && outbox.ForChat(target).Count == 0, "The Share sheet's text was sent.");
+                composer.Text = "";
+                report.AppendLine("PASS share: a link and text from the Share sheet wait in the message box, unsent");
             });
         }
         finally { try { System.IO.Directory.Delete(folder, recursive: true); } catch (Exception) { } }

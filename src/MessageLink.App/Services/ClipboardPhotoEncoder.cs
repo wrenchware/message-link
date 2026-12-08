@@ -12,12 +12,7 @@ public static class ClipboardPhotoEncoder
 
     public static async Task<(byte[] Bytes, string MimeType)> EncodeAsync(IRandomAccessStream source)
     {
-        if (source.Size > 32 * 1024 * 1024) throw new InvalidOperationException("Clipboard source exceeds 32 MB.");
-        var decoder = await BitmapDecoder.CreateAsync(source);
-        if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 || (ulong)decoder.PixelWidth * decoder.PixelHeight > 16_000_000)
-            throw new InvalidOperationException("Clipboard photo exceeds 16 megapixels.");
-        using var bitmap = await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
-            new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
+        using var bitmap = await DecodeAsync(source);
         var png = await EncodeAsync(bitmap, jpeg: false);
         if (png.Length <= PngLimit) return (png, "image/png");
         using var opaque = SoftwareBitmap.Convert(bitmap, BitmapPixelFormat.Bgra8, BitmapAlphaMode.Ignore);
@@ -25,6 +20,23 @@ public static class ClipboardPhotoEncoder
         if (jpeg.Length < png.Length && jpeg.Length <= EncodedLimit) return (jpeg, "image/jpeg");
         if (png.Length > EncodedLimit) throw new InvalidOperationException("Clipboard photo exceeds 12 MB.");
         return (png, "image/png");
+    }
+
+    // Always PNG, whatever its size: a picture from the Share sheet is attached as the PNG it names (ShareSheet).
+    public static async Task<byte[]> EncodePngAsync(IRandomAccessStream source)
+    {
+        using var bitmap = await DecodeAsync(source);
+        return await EncodeAsync(bitmap, jpeg: false);
+    }
+
+    private static async Task<SoftwareBitmap> DecodeAsync(IRandomAccessStream source)
+    {
+        if (source.Size > 32 * 1024 * 1024) throw new InvalidOperationException("Clipboard source exceeds 32 MB.");
+        var decoder = await BitmapDecoder.CreateAsync(source);
+        if (decoder.PixelWidth == 0 || decoder.PixelHeight == 0 || (ulong)decoder.PixelWidth * decoder.PixelHeight > 16_000_000)
+            throw new InvalidOperationException("Clipboard photo exceeds 16 megapixels.");
+        return await decoder.GetSoftwareBitmapAsync(BitmapPixelFormat.Bgra8, BitmapAlphaMode.Premultiplied,
+            new BitmapTransform(), ExifOrientationMode.RespectExifOrientation, ColorManagementMode.ColorManageToSRgb);
     }
 
     private static async Task<byte[]> EncodeAsync(SoftwareBitmap bitmap, bool jpeg)

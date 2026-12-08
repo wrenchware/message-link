@@ -87,7 +87,7 @@ private fun Blocks(blocks: List<MarkdownBlock>, start: Int, reveal: StreamReveal
         val from = at
         at += HermesMarkdown.lengthOf(listOf(block))
         // What the reveal has not reached yet is not drawn, so the bubble grows as the words come rather than holding the space for them.
-        if (reveal != null && !reveal.reached(from, at - from)) break
+        if (reveal != null && !reveal.reached(from, rule = block == MarkdownBlock.Rule)) break
         when (block) {
             is MarkdownBlock.Words -> Words(block, from, reveal, ink)
             is MarkdownBlock.Quote -> {
@@ -103,7 +103,7 @@ private fun Blocks(blocks: List<MarkdownBlock>, start: Int, reveal: StreamReveal
                 for (item in block.items) {
                     val itemFrom = itemAt
                     itemAt += HermesMarkdown.lengthOf(item.blocks)
-                    if (reveal != null && !reveal.reached(itemFrom, itemAt - itemFrom)) break
+                    if (reveal != null && !reveal.reached(itemFrom)) break
                     Row {
                         // The marker comes in with its item's first word.
                         Text(item.marker, style = MaterialTheme.typography.bodyLarge, color = ink,
@@ -120,7 +120,7 @@ private fun Blocks(blocks: List<MarkdownBlock>, start: Int, reveal: StreamReveal
 
 @Composable
 private fun Words(block: MarkdownBlock.Words, from: Int, reveal: StreamReveal?, ink: Color) {
-    val shown = if (reveal == null) block.text else reveal.visible(block.text, from, ink)
+    val shown = if (reveal == null) block.text else reveal.visible(block, from, ink)
     when (block.kind) {
         // Greedy line breaking, so words added at the end never move the ones before them to another line as the reveal goes on.
         MarkdownBlock.Kind.Text -> Text(shown, style = MaterialTheme.typography.bodyLarge.copy(lineBreak = LineBreak.Simple), color = ink)
@@ -334,26 +334,29 @@ class StreamReveal(private var words: String, length: Int) {
         // part way into its first character (reached, not yet counted) would read nothing, and its layer would keep that 0 for good: the first bullet
         // would go missing.
         val now = now
-        // Something with no characters of its own at the very end (an empty list item) goes with the last character.
-        val at = minOf(index, length - 1)
-        if (at < settled) return 1f
-        for (i in reachedUpTo.indices) if (at < reachedUpTo[i]) return ((now - reachedAt[i]).toFloat() / FADE_MILLIS).coerceIn(0f, 1f)
+        if (index < settled) return 1f
+        for (i in reachedUpTo.indices) if (index < reachedUpTo[i]) return ((now - reachedAt[i]).toFloat() / FADE_MILLIS).coerceIn(0f, 1f)
         return 0f
     }
 
-    /** Whether a block starting at character [from], [size] long, has been reached: one that shows nothing ([MarkdownBlock.Rule]) once the one before is done. */
-    fun reached(from: Int, size: Int) = if (size == 0) shown >= from else shown > from
+    /**
+     * Whether a block or list item starting at character [from] has been reached: once its first character has. A [rule], which shows no characters, comes
+     * once the one before is done. Anything else with no characters yet (a heading or list item only just begun) waits for one, so it never takes a line
+     * that goes again when its first words come.
+     */
+    fun reached(from: Int, rule: Boolean = false) = if (rule) shown >= from else shown > from
 
     /**
-     * What a block of [text] starting at character [from] shows now: up to the reveal, finished to the end of the word it is in (so a word never breaks
-     * across lines half way), with each word still fading drawn in [ink] at its opacity.
+     * What [block], starting at character [from], shows now: up to the reveal, finished to the end of the word it is in (so a word never breaks across lines
+     * half way), with each word still fading drawn in [ink] at its opacity.
      */
-    fun visible(text: AnnotatedString, from: Int, ink: Color): AnnotatedString {
-        val upTo = shown.toInt() - from
-        if (upTo >= text.length && settled >= from + text.length) return text
-        val end = wordEnd(text, upTo.coerceIn(0, text.length))
+    fun visible(block: MarkdownBlock.Words, from: Int, ink: Color): AnnotatedString {
+        val text = block.text
+        val upTo = block.before(shown.toInt() - from)
+        if (upTo >= text.length && settled >= from + block.length) return text
+        val end = wordEnd(text, upTo)
         val cut = if (end < text.length) text.subSequence(0, end) else text
-        val fadesFrom = (settled - from).coerceIn(0, end)
+        val fadesFrom = block.before(settled - from).coerceAtMost(end)
         if (fadesFrom >= end) return cut
         return AnnotatedString.Builder(cut).apply {
             // From the start of the word the fading part begins in.
@@ -364,7 +367,7 @@ class StreamReveal(private var words: String, length: Int) {
                 if (cut[i].isWhitespace()) { i++; continue }
                 var j = i
                 while (j < end && !cut[j].isWhitespace()) j++
-                val opacity = opacity(from + i)
+                val opacity = opacity(from + block.countAt(i))
                 if (opacity < 1f) addStyle(SpanStyle(color = ink.copy(alpha = ink.alpha * opacity)), i, j)
                 i = j
             }

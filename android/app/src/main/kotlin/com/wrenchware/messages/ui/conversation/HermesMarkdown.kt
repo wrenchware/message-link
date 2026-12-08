@@ -80,7 +80,7 @@ object HermesMarkdown {
     /** How many characters the blocks show, in the order [MarkdownBlock.Words] come: what a reply's reveal counts through. */
     fun lengthOf(blocks: List<MarkdownBlock>): Int = blocks.sumOf { block ->
         when (block) {
-            is MarkdownBlock.Words -> block.text.length
+            is MarkdownBlock.Words -> block.length
             is MarkdownBlock.Quote -> lengthOf(block.blocks)
             is MarkdownBlock.Items -> block.items.sumOf { lengthOf(it.blocks) }
             MarkdownBlock.Rule -> 0
@@ -130,7 +130,7 @@ object HermesMarkdown {
             }
             MarkdownBlock.Items(items, node.isTight)
         }
-        is TableBlock -> MarkdownBlock.Words(AnnotatedString(grid(node)), MarkdownBlock.Kind.Table)
+        is TableBlock -> grid(node)
         is ThematicBreak -> MarkdownBlock.Rule
         else -> null
     }
@@ -184,8 +184,12 @@ object HermesMarkdown {
     private fun opens(target: String) =
         target.startsWith("https://", ignoreCase = true) || target.startsWith("http://", ignoreCase = true) || target.startsWith("mailto:", ignoreCase = true)
 
-    /** A table as a monospace grid: each column as wide as its widest cell, the heading row ruled off. */
-    internal fun grid(table: TableBlock): String {
+    /**
+     * A table as a monospace grid: each column as wide as its widest cell, the heading row ruled off. A reply's reveal counts the cells' characters and the
+     * rule as one, never the padding: a wider cell coming in later widens every line above it, and counted padding would put the same count a line
+     * further up the grid, so a table still streaming in would lose a line.
+     */
+    private fun grid(table: TableBlock): MarkdownBlock.Words {
         val rows = ArrayList<List<Pair<String, TableCell.Alignment?>>>()
         var header = -1
         fun walk(node: Node) {
@@ -209,29 +213,45 @@ object HermesMarkdown {
         walk(table)
         val columns = rows.maxOfOrNull { it.size } ?: 0
         val widths = IntArray(columns) { column -> rows.maxOf { it.getOrNull(column)?.first?.length ?: 0 } }
-        return buildString {
-            rows.forEachIndexed { r, cells ->
-                if (r > 0) append('\n')
-                for (column in 0 until columns) {
-                    if (column > 0) append(" | ")
-                    val (words, alignment) = cells.getOrNull(column) ?: ("" to null)
-                    val room = widths[column] - words.length
-                    when (alignment) {
-                        TableCell.Alignment.RIGHT -> append(" ".repeat(room)).append(words)
-                        TableCell.Alignment.CENTER -> append(" ".repeat(room / 2)).append(words).append(" ".repeat(room - room / 2))
-                        else -> append(words).append(" ".repeat(room))
-                    }
-                }
-                if (r == header) {
-                    append('\n')
-                    for (column in 0 until columns) {
-                        if (column > 0) append("-+-")
-                        append("-".repeat(widths[column]))
-                    }
+        val text = StringBuilder()
+        // For each character of the grid: a cell's own, padding that comes with the cell's character after it, or the rule's rest, which comes with its
+        // first character.
+        val marks = StringBuilder()
+        fun put(part: String, mark: Char) { text.append(part); repeat(part.length) { marks.append(mark) } }
+        fun endLine() { while (text.isNotEmpty() && text.last() == ' ') { text.setLength(text.length - 1); marks.setLength(marks.length - 1) } }
+        rows.forEachIndexed { r, cells ->
+            if (r > 0) put("\n", PADDING)
+            for (column in 0 until columns) {
+                if (column > 0) put(" | ", PADDING)
+                val (words, alignment) = cells.getOrNull(column) ?: ("" to null)
+                val room = widths[column] - words.length
+                when (alignment) {
+                    TableCell.Alignment.RIGHT -> { put(" ".repeat(room), PADDING); put(words, CELL) }
+                    TableCell.Alignment.CENTER -> { put(" ".repeat(room / 2), PADDING); put(words, CELL); put(" ".repeat(room - room / 2), PADDING) }
+                    else -> { put(words, CELL); put(" ".repeat(room), PADDING) }
                 }
             }
-        }.lines().joinToString("\n") { it.trimEnd() }
+            endLine()
+            if (r == header) {
+                put("\n", PADDING)
+                val rule = (0 until columns).joinToString("-+-") { "-".repeat(widths[it]) }
+                if (rule.isNotEmpty()) { put(rule.take(1), CELL); put(rule.drop(1), RULE) }
+            }
+        }
+        var counted = 0
+        val at = List(text.length) { i ->
+            when (marks[i]) {
+                CELL -> counted++
+                RULE -> counted - 1
+                else -> counted
+            }
+        }
+        return MarkdownBlock.Words(AnnotatedString(text.toString()), MarkdownBlock.Kind.Table, MarkdownBlock.Counted(at, counted))
     }
+
+    private const val CELL = 'c'
+    private const val PADDING = 'p'
+    private const val RULE = 'r'
 
     private val Bullets = listOf("•", "◦", "▪")
 }
@@ -239,8 +259,32 @@ object HermesMarkdown {
 /** A block of a Hermes message's words, as [HermesMarkdown] reads them. */
 sealed interface MarkdownBlock {
     enum class Kind { Text, Code, Table }
-    /** Words in one style family: a paragraph or heading ([Kind.Text]), a code block, or a table laid out as a grid (both monospace and never wrapped). */
-    data class Words(val text: AnnotatedString, val kind: Kind = Kind.Text) : MarkdownBlock
+    /**
+     * Words in one style family: a paragraph or heading ([Kind.Text]), a code block, or a table laid out as a grid (both monospace and never wrapped).
+     * A reply's reveal counts every character of them, except where [counted] says otherwise (a table's padding).
+     */
+    data class Words(val text: AnnotatedString, val kind: Kind = Kind.Text, private val counted: Counted? = null) : MarkdownBlock {
+        /** How many characters a reply's reveal counts through. */
+        val length get() = counted?.length ?: text.length
+
+        /** Where character [index] of [text] falls in the reveal's count. */
+        fun countAt(index: Int) = counted?.at?.get(index) ?: index
+
+        /** How many characters of [text] come before the reveal's count [count]: those counted before it, and the layout that goes with them. */
+        fun before(count: Int): Int {
+            val at = counted?.at ?: return count.coerceIn(0, text.length)
+            var low = 0
+            var high = at.size
+            while (low < high) {
+                val mid = (low + high) ushr 1
+                if (at[mid] < count) low = mid + 1 else high = mid
+            }
+            return low
+        }
+    }
+
+    /** For each character of a table's grid, where it falls in the reveal's count; [length], how many the grid counts in all. */
+    data class Counted(val at: List<Int>, val length: Int)
     data class Quote(val blocks: List<MarkdownBlock>) : MarkdownBlock
     data class Item(val marker: String, val blocks: List<MarkdownBlock>)
     /** A list; [tight]: its items sit close, as written without blank lines between them. */

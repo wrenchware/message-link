@@ -21,7 +21,7 @@ class StreamRevealTest {
         val reveal = StreamReveal("Hello there", 11)
         assertEquals(11f, reveal.shown)
         assertFalse(reveal.moving)
-        assertEquals("Hello there", reveal.visible(AnnotatedString("Hello there"), 0, Color.Black).text)
+        assertEquals("Hello there", reveal.visible(MarkdownBlock.Words(AnnotatedString("Hello there")), 0, Color.Black).text)
     }
 
     @Test fun theFirstWordsSetOffAtTheirPace() {
@@ -74,7 +74,7 @@ class StreamRevealTest {
         reveal.advance(16)
         reveal.advance(116) // a third of the way: into "two"
         reveal.advance(132)
-        val text = reveal.visible(AnnotatedString("One two three"), 0, Color.Black)
+        val text = reveal.visible(MarkdownBlock.Words(AnnotatedString("One two three")), 0, Color.Black)
         // The word the reveal is inside is drawn whole, never cut part way.
         assertEquals("One two", text.text)
         val fading = text.spanStyles.single()
@@ -82,19 +82,19 @@ class StreamRevealTest {
         assertTrue(fading.item.color.alpha in 0.01f..0.99f)
         reveal.frames(148, 600)
         assertFalse(reveal.moving)
-        assertEquals("One two three", reveal.visible(AnnotatedString("One two three"), 0, Color.Black).text)
-        assertTrue(reveal.visible(AnnotatedString("One two three"), 0, Color.Black).spanStyles.isEmpty())
+        assertEquals("One two three", reveal.visible(MarkdownBlock.Words(AnnotatedString("One two three")), 0, Color.Black).text)
+        assertTrue(reveal.visible(MarkdownBlock.Words(AnnotatedString("One two three")), 0, Color.Black).spanStyles.isEmpty())
     }
 
     @Test fun laterBlocksWaitTheirTurn() {
         val reveal = StreamReveal("ab", 2)
         reveal.advance(0)
         reveal.take("ab\n\ncd", 4, 0)
-        assertTrue(reveal.reached(0, 2))
-        assertFalse(reveal.reached(2, 2))
-        assertTrue(reveal.reached(2, 0))
+        assertTrue(reveal.reached(0))
+        assertFalse(reveal.reached(2))
+        assertTrue(reveal.reached(2, rule = true))
         reveal.frames(16, 400)
-        assertTrue(reveal.reached(2, 2))
+        assertTrue(reveal.reached(2))
     }
 
     @Test fun aMarkerNotYetCountedStillWatchesTheClock() {
@@ -103,7 +103,7 @@ class StreamRevealTest {
         reveal.take("ab cd", 5, 0)
         reveal.advance(16)
         reveal.advance(17) // part way into the first new character: reached, not yet counted
-        assertTrue(reveal.reached(2, 3))
+        assertTrue(reveal.reached(2))
         val reads = HashSet<Any>()
         val snapshot = Snapshot.takeSnapshot { reads += it }
         val opacity = try { snapshot.enter { reveal.opacity(2) } } finally { snapshot.dispose() }

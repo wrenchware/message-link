@@ -1092,7 +1092,6 @@ internal static class ProtocolStateChecks
         }
         Check(System.IO.File.ReadAllText(Path.Combine(root, "src/MessageLink.App/Services/LocalLink.cs")).Contains("State = new ServerStateCache();", StringComparison.Ordinal)
             && host.Contains("BeforeSourceEvent = change => publisher?.Watch(change)", StringComparison.Ordinal) && host.Contains("statePublisher.Start()", StringComparison.Ordinal)
-            && host.Contains("statePublisher.Attach(messengerAccount, instagramAccount, googleAccount, voiceAccounts)", StringComparison.Ordinal)
             && seams.Contains("new MessagingProxy(client, state,", StringComparison.Ordinal) && seams.Contains("new DirectoryProxy(client, state)", StringComparison.Ordinal)
             && seams.Contains("new MediaProxy(client, state,", StringComparison.Ordinal) && seams.Contains("new RealtimeFeedProxy(client, state)", StringComparison.Ordinal)
             && host.Contains("StatePublisher.Dispose()", StringComparison.Ordinal), "the host does not push its state to the proxies' cache");

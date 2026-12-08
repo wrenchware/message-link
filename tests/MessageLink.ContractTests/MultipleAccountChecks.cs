@@ -327,7 +327,7 @@ internal static class MultipleAccountChecks
         // once, as the helper's own refusal answered it before the lock: waiting, it would stop the helper the restore
         // just started and sign in again. A free one goes through holding the lock. The first account's still waits.
         var restarter = new CountingRestarter();
-        var restarts = ProtocolServer.LockRestarts(restarter, pool.FirstLifecycle, pool);
+        var restarts = ServerComposition.LockRestarts(restarter, pool.FirstLifecycle, pool);
         await heardAccount.Lifecycle.WaitAsync();
         try
         {

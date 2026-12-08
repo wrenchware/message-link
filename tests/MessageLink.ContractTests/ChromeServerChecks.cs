@@ -1288,10 +1288,9 @@ internal static class ChromeServerChecks
         Check(json.Contains("\"chromeOutOfDate\":true", StringComparison.Ordinal) && JsonSerializer.Deserialize<ServerLimits>(json, ProtocolJson.Options)!.ChromeOutOfDate);
         var older = "{\"hasLocalActionOptions\":true,\"maxFirstMessageLength\":1000,\"groupNameMaximum\":100,\"addMaximum\":20,\"batchItemLimit\":10,\"googleAbsent\":false,\"voiceAbsent\":false,\"instagramAbsent\":false,\"unarchivesChats\":false,\"firesScheduled\":false,\"remoteGoogleSignIn\":true}";
         Check(!JsonSerializer.Deserialize<ServerLimits>(older, ProtocolJson.Options)!.ChromeOutOfDate);
-        // Asked each time the state is built (a function, not a value read at Create), from the Chrome itself whether
-        // or not the sign-in in it is offered.
-        Check(Read("src", "MessageLink.Server", "ProtocolServer.cs").Contains("ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true", StringComparison.Ordinal)
-            && Read("src", "MessageLink.Protocol", "ServerStateBuilder.cs").Contains("ports.FiresScheduled, ports.ChromeOutOfDate?.Invoke() == true", StringComparison.Ordinal));
+        // Asked each time the state is built (a function, not a value read at composition), from the Chrome itself
+        // whether or not the sign-in in it is offered (VoiceServerChecks, the host composed with its Chrome).
+        Check(Read("src", "MessageLink.Protocol", "ServerStateBuilder.cs").Contains("ports.FiresScheduled, ports.ChromeOutOfDate?.Invoke() == true", StringComparison.Ordinal));
         // The Linux host asks its Chrome's age each time, and has none to ask without it (VoiceServerChecks, the host
         // composed with and without Chrome). The client says one sentence, only for a server that sets the flag.
         const string Sentence = "Message Link Server's Chrome is out of date. Reinstall the server to update it.";

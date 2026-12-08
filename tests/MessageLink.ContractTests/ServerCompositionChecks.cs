@@ -358,83 +358,98 @@ internal static class ServerCompositionChecks
         {
             foreach (var (name, composed) in new[] { ("windows", windows), ("linux", linux) })
             {
-                var options = composed.Options;
+                var core = composed.Core;
                 var services = composed.Services;
                 var layout = composed.Layout;
+                var served = composed.Host.Services;
                 // The server's view of its clients serves client.state, and the routers' private reading, Instagram's
                 // poll and the keeper's busy read it.
                 var clientState = services.GetRequiredService<ServerClientState>();
-                Check(ReferenceEquals(options.ClientState, clientState) && ReferenceEquals(services.GetRequiredService<IClientBusy>(), clientState)
+                Check(ReferenceEquals(served.ClientState, clientState) && ReferenceEquals(services.GetRequiredService<IClientBusy>(), clientState)
                     && ReferenceEquals(services.GetRequiredService<IAppPresence>(), clientState) && Holds(clientState, layout.ClientState), name + ": client state");
                 Check(Holds(services.GetRequiredService<MessagingRouter>(), clientState.Reading) && Holds(services.GetRequiredService<TypingRouter>(), clientState.Reading)
                     && ReferenceEquals(services.GetRequiredService<IChatReader>(), services.GetRequiredService<MessagingRouter>()), name + ": the routers do not read the host's private reading");
                 // The diagnostics, the incoming cards, the unarchive over the server's own state.db rows, the schedule
                 // and the saved photos are the server's.
-                Check(ReferenceEquals(options.Diagnostics, services.GetRequiredService<ServerDiagnosticsSource>())
-                    && ReferenceEquals(options.IncomingCards, services.GetRequiredService<IncomingCardRequester>())
-                    && options.IncomingUnarchive is { } unarchive && Holds(unarchive, services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey))
-                    && options.Scheduled is not null && ReferenceEquals(options.SavedPhotos, services.GetRequiredService<SavedPhotos>()), name + ": a host port is not the server's");
+                Check(ReferenceEquals(served.Diagnostics, services.GetRequiredService<ServerDiagnosticsSource>())
+                    && ReferenceEquals(served.IncomingCards, services.GetRequiredService<IncomingCardRequester>())
+                    && core.IncomingUnarchive is { } unarchive && Holds(unarchive, services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey))
+                    && served.Scheduled is not null && ReferenceEquals(core.SavedPhotos, services.GetRequiredService<SavedPhotos>()), name + ": a host port is not the server's");
                 // One shared state: its rows serve the snoozes, private reading's defaults are given, and it is where
                 // the layout says.
-                Check(ReferenceEquals(options.SharedState, composed.Shared) && Holds(composed.Shared, layout.Shared) && Field<bool>(composed.Shared, "readingDefaults")
-                    && options.Snoozes is SharedChatSnoozes, name + ": the shared state");
+                Check(ReferenceEquals(served.SharedState, composed.Shared) && Holds(composed.Shared, layout.Shared) && Field<bool>(composed.Shared, "readingDefaults")
+                    && served.Snoozes is SharedChatSnoozes, name + ": the shared state");
                 // The journal, the uploads, the whole history and the list's revisions are in the layout's places.
-                Check(options.JournalStore is ProtectedFileJournalStore journal && Holds(journal, layout.Journal) && options.UploadFolder == layout.Uploads
-                    && options.WholeHistory is { } history && Holds(history, layout.History)
-                    && ReferenceEquals(options.ConversationSyncStore, services.GetRequiredService<IPrivateStateStore>()) && Holds(options.ConversationSyncStore!, layout.State)
-                    && composed.Host.Services.ConversationSync?.Persistent == true, name + ": a store is not where the layout says");
+                Check(core.JournalStore is ProtectedFileJournalStore journal && Holds(journal, layout.Journal) && core.UploadFolder == layout.Uploads
+                    && core.WholeHistory is { } history && Holds(history, layout.History)
+                    && ReferenceEquals(core.ConversationSyncStore, services.GetRequiredService<IPrivateStateStore>()) && Holds(core.ConversationSyncStore, layout.State)
+                    && served.ConversationSync?.Persistent == true, name + ": a store is not where the layout says");
                 // Every account's feed through the account set, over Voice's (where it runs) and Hermes' behind the
                 // providers' gate.
-                Check(Typed<IRealtimeFeed>(options.ProviderFeed) is GatedRealtimeFeed held && Typed<IRealtimeFeed>(held) is MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
+                Check(Typed<IRealtimeFeed>(core.ProviderFeed) is GatedRealtimeFeed held && Typed<IRealtimeFeed>(held) is MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
                     && Typed<Func<bool>>(composite)!(), name + ": the providers' feed is not held back, or leaves Google out when it starts");
                 // The first Google account's feed, where Google runs, behind Google's own gate, asking for its saved
                 // pairing each time it would run (FirstRunChecks, ServerLimitsChecks).
-                var google = Typed<GatedRealtimeFeed>(Typed<IRealtimeFeed>(options.ProviderFeed)!);
+                var google = Typed<GatedRealtimeFeed>(Typed<IRealtimeFeed>(core.ProviderFeed)!);
                 var firstGoogle = services.GetRequiredService<ProviderAccounts>().Of(ConnectionScope.Parse(ProviderScopes.Google)!)!;
-                var firstGoogleFeed = Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(options.ProviderFeed)!(firstGoogle, firstGoogle.Google!);
+                var firstGoogleFeed = Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(core.ProviderFeed)!(firstGoogle, firstGoogle.Google!);
                 Check(composed.FeedScopes.Contains(ProviderScopes.Google) == google is not null
                     && (google is null ? firstGoogleFeed is null : firstGoogleFeed is GatedRealtimeFeed gated && SameGate(gated, google)
                         && Typed<IRealtimeFeed>(gated) == (object)composed.Services.GetRequiredService<GoogleMessagesBackend>()
                         && Typed<Func<bool>>(gated) is { } runs && RunsOnlyWhenPaired(runs)), name + ": Google's feed has no gate of its own, or runs unpaired");
                 // The backup reads the layout, and its status, key and imports are the server's.
-                Check(composed.Backup.Paths == layout.BackupPaths && ReferenceEquals(options.Backup, composed.Backup) && composed.Backup.CurrentKey is not null
+                Check(composed.Backup.Paths == layout.BackupPaths && ReferenceEquals(served.Backup, composed.Backup) && composed.Backup.CurrentKey is not null
                     && composed.Backup.ImportBundle is not null, name + ": the backup");
-                // The administration is told of a removal; Messenger's and Instagram's ports are behind the lock the
-                // restore and a removal take.
-                Check(ReferenceEquals(options.Admin, composed.Admin) && composed.Admin.Ended == composed.Host.Services.AccountEnded, name + ": a removal is not told to the host");
+                // The administration is served over every account and told of a removal, as the host's own is.
+                Check(served.Admin is MultipleAccountAdmin accountAdmin && Holds(accountAdmin, composed.Admin) && accountAdmin.Ended == served.AccountEnded
+                    && composed.Admin.Ended == served.AccountEnded, name + ": a removal is not told to the host");
                 // A Voice number's sign-out forgets what the host kept of it itself, before the number can be signed in
                 // again.
-                Check(options.VoiceAccounts.Forget is { } forget && forget("0123456789abcdef")().Wait(TimeSpan.FromSeconds(4)), name + ": a Voice sign-out forgets nothing");
-                Check(options.AccountLocks is { } locks && ReferenceEquals(locks(RestoreOnce.Messenger), composed.LoginGate(RestoreOnce.Messenger))
-                    && ReferenceEquals(locks(RestoreOnce.Instagram), composed.LoginGate(RestoreOnce.Instagram)) && !ReferenceEquals(locks(RestoreOnce.Messenger), locks(RestoreOnce.Instagram))
-                    && composed.Host.Services.MessengerAccount is LockedMessengerAccount && composed.Host.Services.InstagramAccount is LockedInstagramAccount, name + ": the ports are not behind the login lock");
-                Check(ReferenceEquals(options.Restores, composed.Restores) && ReferenceEquals(options.Accounts, services.GetRequiredService<ProviderAccounts>())
-                    && options.Hermes is not null, name + ": restores, accounts or Hermes");
+                Check(services.GetRequiredService<MessageLink.App.Services.GoogleVoice.GoogleVoiceAccounts>().Forget is { } forget && forget("0123456789abcdef")().Wait(TimeSpan.FromSeconds(4)), name + ": a Voice sign-out forgets nothing");
+                // Messenger's and Instagram's ports, and the helpers' restarts, are behind the lock the restore and a
+                // removal take.
+                Check(served.MessengerAccount is LockedMessengerAccount lockedMessenger && Typed<Func<SemaphoreSlim>>(lockedMessenger) is { } messengerLock
+                    && served.InstagramAccount is LockedInstagramAccount lockedInstagram && Typed<Func<SemaphoreSlim>>(lockedInstagram) is { } instagramLock
+                    && ReferenceEquals(messengerLock(), composed.LoginGate(RestoreOnce.Messenger)) && ReferenceEquals(instagramLock(), composed.LoginGate(RestoreOnce.Instagram))
+                    && !ReferenceEquals(messengerLock(), instagramLock()) && served.HelperRestarts is LockedHelperRestarter, name + ": the ports are not behind the login lock");
+                // A client's restore answers the server's own, Hermes runs, and the keeper hears a sign-in.
+                Check(ReferenceEquals(served.Restores, composed.Restores) && composed.Host.HermesSetup is not null && served.HermesAccount is not null
+                    && served.GoogleSignedIn is { Method.Name: nameof(GoogleSignInKeeper.SignedIn) } signedIn
+                    && ReferenceEquals(signedIn.Target, services.GetRequiredService<GoogleSignInKeeper>()), name + ": restores, Hermes or the keeper's sign-in");
+                // The state follows the very account ports the host serves.
+                Check(Field<List<Action>>(composed.Host.StatePublisher, "detach") is [var attached] && Closes(attached, ((LockedMessengerAccount)served.MessengerAccount!).Inner)
+                    && Closes(attached, served.GoogleAccount!) && Closes(attached, served.VoiceAccounts!), name + ": the state does not follow the account ports");
+                // Nothing tells the server of a sign-in, so its identity, over every account, follows the files the key
+                // is read from itself.
+                Check(core.Identity is MultipleAccountIdentity identity && Typed<IServerIdentity>(identity) is ServerIdentityPort port && Field<bool>(port, "followsFiles"),
+                    name + ": the identity does not follow the files");
+                // The kept history is searched over every account.
+                Check(served.KeptHistory is ProviderAccountKeptHistory kept && Holds(kept, typeof(MessengerKeptHistory)), name + ": the kept history");
                 // What the host serves over its routers: a read marker and a typing start under the client's own
                 // admission, the media preparer and incoming cards, the providers' catch-ups announced in the log, and
                 // its journal kept where the layout says.
-                var served = composed.Host.Services;
                 Check(served.ReadState is PrivateReadingServerReadState && served.Typing is PrivateReadingServerTyping
                     && ReferenceEquals(served.ComposerActivity, services.GetRequiredService<TypingRouter>()), name + ": the reading ports are not the server's own");
-                Check(ReferenceEquals(served.MediaPreparer, services.GetRequiredService<MediaRouter>()) && ReferenceEquals(served.IncomingCards, options.IncomingCards)
+                Check(ReferenceEquals(served.MediaPreparer, services.GetRequiredService<MediaRouter>())
                     && Typed<BackendCaughtUp>(composed.Host) is not null, name + ": the incoming media ports, or the catch-ups");
-                Check(Holds(composed.Host.Journal, options.JournalStore), name + ": the journal is not kept in its store");
+                Check(Holds(composed.Host.Journal, core.JournalStore), name + ": the journal is not kept in its store");
                 // The log runs the providers' feed, and the state says the server returns archived conversations to the
                 // inbox.
-                Check(Reachable<IRealtimeFeed>(composed.Host.EventLog).Contains(options.ProviderFeed)
+                Check(Reachable<IRealtimeFeed>(composed.Host.EventLog).Contains(core.ProviderFeed)
                     && composed.Host.StatePublisher.Latest?.State.Limits is { UnarchivesChats: true }, name + ": the log's feed, or the unarchive in the state");
             }
             // What each platform gives.
-            var w = windows.Options;
+            var w = windows.Host.Services;
             Check(FeedsAre(windows, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.VoicePrefix, ProviderScopes.Instagram, ProviderScopes.Hermes),
                 "the PC's feed: " + string.Join(",", windows.FeedScopes));
-            Check(ReferenceEquals(w.Admin, windows.Admin) && (await windows.Admin.StatusAsync()) is { Channel: "windows", Revision: null } && w.Version == Scratch.Version && w.HelperCells is MessengerSealedCells && w.KeptHistory is null && w.Unavailable is null
-                && w.RemoteSignIn is null && w.MetaRemoteSignIn is null && w.BrowserOutOfDate is null && windows.Restores.Owns(RestoreOnce.Google) && windows.Restores.Owns(RestoreOnce.Voice)
+            Check((await windows.Admin.StatusAsync()) is { Channel: "windows", Revision: null } && windows.Host.Version == Scratch.Version && Holds(w.KeptHistory!, typeof(MessengerSealedCells))
+                && windows.Host.StatePublisher.Latest?.State.Limits is { GoogleAbsent: false, VoiceAbsent: false, InstagramAbsent: false, ChromeOutOfDate: false }
+                && w.RemoteSignIn is null && w.MetaRemoteSignIn is null && windows.Restores.Owns(RestoreOnce.Google) && windows.Restores.Owns(RestoreOnce.Voice)
                 && windows.Services.GetService<IVideoFrameExtractor>() is not null && Holds(w.Logs!, ServerLogs.Paths(scratch.Windows).Values.First()), "the PC's parts");
-            var l = linux.Options;
+            var l = linux.Host.Services;
             Check(FeedsAre(linux, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes), "the Linux feed: " + string.Join(",", linux.FeedScopes));
-            Check(ReferenceEquals(l.Admin, linux.Admin) && l.HelperCells is HelperKeyFileCells && l.KeptHistory is MessengerKeptHistory && l.Unavailable is { GoogleAbsent: true }
-                && l.RemoteSignIn is null && l.BrowserOutOfDate is null && linux.Restores.Owns(RestoreOnce.Messenger) && linux.Restores.Owns(RestoreOnce.Instagram) && !linux.Restores.Owns(RestoreOnce.Google)
+            Check(Holds(l.KeptHistory!, typeof(HelperKeyFileCells)) && linux.Host.StatePublisher.Latest?.State.Limits is { GoogleAbsent: true, ChromeOutOfDate: false }
+                && l.RemoteSignIn is null && linux.Restores.Owns(RestoreOnce.Messenger) && linux.Restores.Owns(RestoreOnce.Instagram) && !linux.Restores.Owns(RestoreOnce.Google)
                 && linux.Services.GetRequiredService<IPhotoReencoder>() is SkiaPhotoReencoder && linux.Services.GetRequiredService<IGoogleBrowser>() is UnavailableGoogleBrowser
                 && linux.Services.GetService<IVideoFrameExtractor>() is null
                 && Holds(linux.Shared, typeof(SealedChatSnoozeStore))
@@ -632,17 +647,17 @@ internal static class ServerCompositionChecks
     // Whether the composed server has let its feed go: the providers' gate, and Google's within it where Google runs.
     private static bool Opened(ComposedServer composed)
     {
-        var gate = (GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Options.ProviderFeed)!;
+        var gate = (GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Core.ProviderFeed)!;
         return Typed<TaskCompletionSource>(gate)!.Task.IsCompleted && (Typed<GatedRealtimeFeed>(gate) is not { } google || Typed<TaskCompletionSource>(google)!.Task.IsCompleted);
     }
 
     // Whether every feed but Google's own has gone: the providers' gate.
     private static bool Passive(ComposedServer composed) =>
-        Typed<TaskCompletionSource>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Options.ProviderFeed)!)!.Task.IsCompleted;
+        Typed<TaskCompletionSource>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Core.ProviderFeed)!)!.Task.IsCompleted;
 
     // Whether Google's own gate has let its feed go; never where Google doesn't run.
     private static bool GoogleGone(ComposedServer composed) =>
-        Typed<GatedRealtimeFeed>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Options.ProviderFeed)!) is { } google && Typed<TaskCompletionSource>(google)!.Task.IsCompleted;
+        Typed<GatedRealtimeFeed>((GatedRealtimeFeed)Typed<IRealtimeFeed>(composed.Core.ProviderFeed)!) is { } google && Typed<TaskCompletionSource>(google)!.Task.IsCompleted;
 
     // Whether two holds are let go by one gate.
     private static bool SameGate(GatedRealtimeFeed one, GatedRealtimeFeed other) => ReferenceEquals(Typed<TaskCompletionSource>(one), Typed<TaskCompletionSource>(other));
@@ -860,7 +875,7 @@ internal static class ServerCompositionChecks
     /// </summary>
     internal static bool FeedsAre(ComposedServer composed, params string[] scopes)
     {
-        var feed = composed.Options.ProviderFeed;
+        var feed = composed.Core.ProviderFeed;
         if (Typed<IRealtimeFeed>(feed) is not GatedRealtimeFeed held || Typed<Func<ProviderAccounts.Account, IRealtimeFeed, IRealtimeFeed?>>(feed) is not { } hold
             || Typed<IRealtimeFeed>(held) is not MessageLink.App.Services.Messenger.CompositeRealtimeFeed composite
             || Typed<(string Scope, IRealtimeFeed Feed)[]>(composite) is not { } entries) return false;
@@ -898,7 +913,7 @@ internal static class ServerCompositionChecks
     }
 
     // The one field of exactly this type (a constructor's parameter included), or default.
-    private static T? Typed<T>(object owner) where T : class =>
+    internal static T? Typed<T>(object owner) where T : class =>
         owner.GetType().GetFields(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public).SingleOrDefault(field => field.FieldType == typeof(T))?.GetValue(owner) as T;
 
     private static T Field<T>(object owner, string name) =>

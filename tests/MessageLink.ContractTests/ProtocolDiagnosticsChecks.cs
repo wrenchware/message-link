@@ -236,9 +236,8 @@ internal static class ProtocolDiagnosticsChecks
         // Registered once as the real source on a server, which its server serves, and the proxy over it in a client.
         Check(Read("src/MessageLink.Backends/Services/BackendServices.cs").Contains("AddSingleton<IServerDiagnostics>(sp => sp.GetRequiredService<ServerDiagnosticsSource>())", StringComparison.Ordinal)
             && AppSource.Protocol(root).Contains("ServiceDescriptor.Singleton<IServerDiagnostics>(sp => Ports(sp).Diagnostics)", StringComparison.Ordinal)
-            && AppSource.Seams(root).Contains("new ServerDiagnosticsProxy(client)", StringComparison.Ordinal)
-            // The servers' servers are given that source (ServerCompositionChecks).
-            && Read("src/MessageLink.Server/ProtocolServer.cs").Contains("Diagnostics: options.Diagnostics", StringComparison.Ordinal), "diagnostics do not go from the servers' source through the proxy");
+            // The servers serve that source (ServerCompositionChecks).
+            && AppSource.Seams(root).Contains("new ServerDiagnosticsProxy(client)", StringComparison.Ordinal), "diagnostics do not go from the servers' source through the proxy");
         Console.WriteLine("PASS Only a scope, two exit words and a holding's name can cross, the new code logs nothing, and the window, console, Settings and memory line read the host's half through the port");
     }
 

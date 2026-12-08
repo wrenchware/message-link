@@ -439,7 +439,6 @@ internal static class ProtocolIdentityChecks
             && AppSource.Seams(root).Contains("Identity = identity, AccessTokens = new IdentityAccessTokens(identity)", StringComparison.Ordinal));
         var seams = AppSource.Seams(root);
         Check(seams.Contains("new StateIdentity(state, new LastKnownIdentity(", StringComparison.Ordinal) && !seams.Contains("BackendServices", StringComparison.Ordinal));
-        Check(Source("src/MessageLink.Server/ProtocolServer.cs").Contains("ServerIdentityPort.Over(tokens, options.Messenger, options.Instagram, options.VoiceAccounts, followsFiles: true)", StringComparison.Ordinal));
         // A sign-in (on the server's page; the window opens none) reaches the window through the identity, and the
         // backend invalidates the profile itself where it replaces the session, for a server whose window is not there
         // to say so.

@@ -690,9 +690,8 @@ internal static class ProtocolClientStateChecks
         Check(Regex.Matches(Read("src/MessageLink.Protocol/ClientStateReporter.cs"), "log\\?\\.Invoke\\(").Count == 1 && Read("src/MessageLink.Protocol/ClientStateReporter.cs").Contains("log?.Invoke(\"client state not sent\")", StringComparison.Ordinal));
         Check(!Read("src/MessageLink.Protocol/ProtocolDispatcher.ClientState.cs").Contains("log?.Invoke", StringComparison.Ordinal), "the dispatcher's route logs");
 
-        // The server serves it, and a dispatcher tells the sink when its connection ends.
-        Check(Read("src/MessageLink.Server/ProtocolServer.cs").Contains("ClientState: options.ClientState", StringComparison.Ordinal)
-            && Read("src/MessageLink.Protocol/ProtocolDispatcher.cs").Contains("EndClientState();", StringComparison.Ordinal)
+        // The server serves it (ServerCompositionChecks), and a dispatcher tells the sink when its connection ends.
+        Check(Read("src/MessageLink.Protocol/ProtocolDispatcher.cs").Contains("EndClientState();", StringComparison.Ordinal)
             && Read("src/MessageLink.Protocol/ProtocolDispatcher.ClientState.cs").Contains("services.ClientState?.Disconnected(this)", StringComparison.Ordinal)
             && AppSource.Seams(root).Contains("new ClientStateWiring(client, reading)", StringComparison.Ordinal), "the host does not serve client.state");
 

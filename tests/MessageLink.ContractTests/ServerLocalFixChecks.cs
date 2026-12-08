@@ -360,10 +360,7 @@ internal static class ServerLocalFixChecks
         Check(host.Posted.Count == 1 && gate.Decide(now.AddMinutes(30), true, false, false, false).Verdict == GoogleRecoveryVerdict.Stop && schedule.EarlyOff, "the reset was made off the host's thread");
         host.Posted[0]();
         Check(gate.Decide(now.AddMinutes(30), true, false, false, false).Verdict == GoogleRecoveryVerdict.Run && !schedule.EarlyOff);
-
-        // And the host passes the keeper's SignedIn to the dispatcher that serves the sign-in.
-        var host2 = Source("src", "MessageLink.Server", "ProtocolServer.cs");
-        Check(host2.Contains("GoogleSignedIn: options.Keeper.SignedIn", StringComparison.Ordinal));
+        // The host passes the keeper's SignedIn to the dispatcher that serves the sign-in (ServerCompositionChecks).
         Console.WriteLine("PASS After two failed refreshes and a sign-in by hand the keeper lets the silent refresh and the early renewal run again, on the host's own thread");
     }
 

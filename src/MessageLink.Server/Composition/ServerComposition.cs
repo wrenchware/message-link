@@ -88,45 +88,94 @@ internal static class ServerComposition
         var kept = platform.KeptHistory?.Invoke(backends);
         // The server's own backup: its data and identity, never a sign-in, into the folder chosen for it.
         var backup = new ServerBackupService(layout.BackupPaths, protector, platform.BackupFolder(), new BackendBackupMessenger(messenger, backends.Accounts), platform.Version, log);
-        var options = new ProtocolServerOptions(services.GetRequiredService<MessagingRouter>(), services.GetRequiredService<DirectoryRouter>(),
-            services.GetRequiredService<MediaRouter>(), services.GetRequiredService<TypingRouter>(), google, services.GetRequiredService<GoogleMediaBackend>(),
-            messenger, instagram, voice, feed, SharedChatSnoozes.Over(shared, platform.Snoozes),
-            platform.Version, log, services.GetRequiredService<ServerDiagnosticsSource>(),
-            backends.Keeper, backends.Accounts, services.GetRequiredKeyedService<IAccessTokenStore>(BackendServices.ServerTokensKey),
-            JournalStore: new ProtectedFileJournalStore(layout.Journal, protector),
-            IncomingCards: services.GetRequiredService<IncomingCardRequester>(),
-            ClientState: services.GetRequiredService<ServerClientState>(),
-            UploadFolder: layout.Uploads, Restores: platform.Restores,
-            SharedState: shared,
+        var messaging = services.GetRequiredService<MessagingRouter>();
+        var directory = services.GetRequiredService<DirectoryRouter>();
+        var media = services.GetRequiredService<MediaRouter>();
+        var typing = services.GetRequiredService<TypingRouter>();
+        var incomingCards = services.GetRequiredService<IncomingCardRequester>();
+        // Every account's routes: the first of each service and each added one.
+        var accounts = backends.Accounts;
+        accounts.LoadAsync().GetAwaiter().GetResult();
+        messaging.Accounts = accounts; directory.Accounts = accounts; media.Accounts = accounts; typing.Accounts = accounts; incomingCards.Accounts = accounts;
+        // The account ports as BackendServices registers them, made here rather than asked of the container; the adapters
+        // hold no state of their own.
+        var unavailable = backends.Unavailable;
+        var messengerAccount = new MessengerAccount(messenger);
+        IInstagramAccount instagramAccount = unavailable?.Instagram ?? new InstagramAccountLifecycle(instagram);
+        IGoogleMessagesAccount googleAccount = unavailable?.Google ?? new GoogleMessagesAccountPort(google, services.GetRequiredService<GoogleMediaBackend>());
+        IGoogleVoiceAccounts voiceAccounts = unavailable?.Voice ?? new GoogleVoiceAccountsPort(voice);
+        // Nothing tells the server of a sign-in, so it follows the files the key is read from itself.
+        var tokens = services.GetRequiredKeyedService<IAccessTokenStore>(BackendServices.ServerTokensKey);
+        IServerIdentity identity = new MultipleAccountIdentity(ServerIdentityPort.Over(tokens, messenger, instagram, voice, followsFiles: true), accounts);
+        var accountAdmin = new MultipleAccountAdmin(admin, accounts, messaging.Health);
+        // Each provider's lifecycle lock in front of the ports the page and the clients sign in through, shared with the
+        // start's restore and a removal (LockedAccounts).
+        var locks = backends.LoginGate;
+        var ports = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log),
+            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging),
+            Settings: messaging, Snoozes: SharedChatSnoozes.Over(shared, platform.Snoozes), Deletion: messaging, GroupManagement: directory, Media: media,
+            MessengerAccount: new LockedMessengerAccount(messengerAccount, () => locks(RestoreOnce.Messenger)),
+            InstagramAccount: new LockedInstagramAccount(instagramAccount, () => locks(RestoreOnce.Instagram)),
+            GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, Typing: new PrivateReadingServerTyping(typing), ComposerActivity: typing,
+            Diagnostics: services.GetRequiredService<ServerDiagnosticsSource>(),
+            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, voice, log), locks, accounts),
+            KeptHistory: new ProviderAccountKeptHistory(accounts, kept ?? new MessengerKeptHistory(() => messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null,
+                messenger.KnownChat, log, platform.HelperCells), platform.HelperCells, log),
+            MediaPreparer: media, IncomingCards: incomingCards, ClientState: services.GetRequiredService<ServerClientState>(),
+            // A client's restore of a provider the server's own launch restore covers answers the server's.
+            Restores: platform.Restores,
+            GoogleSignedIn: backends.Keeper.SignedIn,
+            // The server's own logs, by name, for the server's owner's copies (protocol 18): never a path from a client,
+            // and nothing but the fixed-format logs.
+            Logs: platform.Logs, Admin: accountAdmin,
+            // Its status to every device, Back up now and its password to the server's owner (protocol 26).
+            Backup: backup,
+            RemoteSignIn: remoteSignIn.Messages, VoiceRemoteSignIn: remoteSignIn.Voice, MetaRemoteSignIn: remoteSignIn.Meta)
+        { RequiredProtocol = () => accounts.RequiresAccountProtocol ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
+        var core = new ServerCoreOptions(
+            new ServerConversations(messaging, messaging, messaging, messaging, messaging, messaging, messaging, messaging, media, media, directory, typing),
+            ports, feed, identity, shared,
+            // Every conversation kept whole (protocol 24), sealed under the state key like the other stores.
+            new MessageLink.Storage.HistoryDatabase(layout.History, protector),
+            new ProtectedFileJournalStore(layout.Journal, protector),
             // The incoming unarchive is the server's, once for all its clients. Its watermarks are the server's own
             // state.db rows, which an older version's app kept on this root too: a run of either after the other then
             // never asks again for an arrival the other asked for.
-            IncomingUnarchive: new ServerUnarchive(services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey)),
-            // The originals of the clients' saved photos are the server's to keep: its own store, read through its own
-            // media router.
-            SavedPhotos: services.GetRequiredService<SavedPhotos>(),
-            // The scheduled sends are the server's too: kept as rows of the shared state, fired by this server with
-            // every client closed.
-            Scheduled: new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(layout.ScheduledFiles, protector)),
-            // Each provider's lifecycle lock in front of the ports the page and the clients sign in through, shared
-            // with the start's restore and a removal.
-            AccountLocks: backends.LoginGate,
-            // The server's own logs, by name, for the server's owner's copies (protocol 18): never a path from a
-            // client, and nothing but the fixed-format logs.
-            Logs: platform.Logs, Admin: admin,
+            new ServerUnarchive(services.GetRequiredKeyedService<PrivateState>(BackendServices.ServerTokensKey)),
+            // The scheduled sends are the server's too: kept as rows of the shared state, fired by this server with every
+            // client closed.
+            new ServerScheduled(Files: new MessageLink.Storage.ScheduledFileStore(layout.ScheduledFiles, protector)),
             // The conversation list's revisions (protocol 23) in its own protected state.db, so a phone's sync after a
             // restart is a delta, not the whole list again.
-            ConversationSyncStore: services.GetRequiredService<IPrivateStateStore>(),
-            // Every conversation kept whole (protocol 24), sealed under the state key like the other stores.
-            WholeHistory: new MessageLink.Storage.HistoryDatabase(layout.History, protector),
-            // Its status to every device, Back up now and its password to the server's owner (protocol 26).
-            Backup: backup, HelperCells: platform.HelperCells, Hermes: hermes, Tailnet: tailnet)
+            services.GetRequiredService<IPrivateStateStore>(),
+            layout.Uploads,
+            // The originals of the clients' saved photos are the server's to keep: its own store, read through its own
+            // media router.
+            services.GetRequiredService<SavedPhotos>(),
+            hermes,
+            parts => new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory, messengerAccount,
+                instagramAccount, googleAccount, voiceAccounts, typing, parts.Identity,
+                GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
+                UnarchivesChats: true, FiresScheduled: true,
+                // Asked each time the state is built, of the Chrome itself, whether or not the sign-in in it is offered.
+                ChromeOutOfDate: () => remoteSignIn.Messages?.BrowserOutOfDate == true || platform.BrowserOutOfDate?.Invoke() == true,
+                AdditionalScopes: () => accounts.Added.Select(account => account.Scope.ToString()).ToArray(),
+                Hermes: parts.Hermes, Repeats: parts.Repeats),
+                AttachmentBatchRules.ItemLimit).Build,
+            platform.Version, log)
+        { CaughtUp = new BackendCaughtUp(accounts), Tailnet = tailnet };
+        var host = ProtocolServer.Compose(core);
+        var statePublisher = host.StatePublisher;
+        accounts.Changed += () => statePublisher.Refresh();
+        statePublisher.Attach(messengerAccount, instagramAccount, googleAccount, voiceAccounts);
+        accountAdmin.Ended = host.Services.AccountEnded;
+        // A Voice number's is forgotten by its own sign-out, which waits for it before the same number can be signed in
+        // again and keeps what was scheduled after it began, so nobody tells AccountEnded of a number.
+        voice.Forget = key =>
         {
-            Unavailable = backends.Unavailable, KeptHistory = kept,
-            RemoteSignIn = remoteSignIn.Messages, VoiceRemoteSignIn = remoteSignIn.Voice, MetaRemoteSignIn = remoteSignIn.Meta,
-            BrowserOutOfDate = platform.BrowserOutOfDate,
+            var began = host.Scheduled.Now;
+            return () => host.ForgetAsync("voice", key, began);
         };
-        var host = ProtocolServer.Create(options);
         // Each change in how the backup stands is a signal in the server's sequence, so a client of 26 reads the status
         // again.
         backup.Changed += status => host.Services.Events?.AppendSignal(new AccountSignal(AccountSignals.Backup, !status.Stale));
@@ -141,13 +190,19 @@ internal static class ServerComposition
         // An account removed on the server's own page takes what the server kept of it, as a client's sign-out does
         // (the whole history's copies).
         admin.Ended = host.Services.AccountEnded;
-        var server = new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, options, platform, restores);
+        var server = new ComposedServer(layout, services, host, gate, scopes, backup, shared, admin, core, platform, restores);
         // Each added Google Messages account's keeper starts as its account begins: in the start's restore, or as it is
         // added.
         backends.Accounts.StartGoogleKeeper = server.StartKeeper;
         step.Took("host");
         return server;
     }
+
+    // The first Messenger and Instagram accounts' restarts wait for their provider's lock; each added one's takes its own
+    // only when it is free (LockedHelperRestarter).
+    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim> locks, ProviderAccounts accounts) =>
+        new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
+            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? (account.Lifecycle, false) : null);
 
     // Every account's feed, the first of each service and each added one (ProviderAccounts.Over), and Hermes' always.
     // Each Google Messages account's, when Google runs here, is held by Google's gate and runs once its own pairing is
@@ -195,7 +250,7 @@ internal static class ServerComposition
 /// (<see cref="AccountRestores"/>).
 /// </summary>
 internal sealed class ComposedServer(ServerLayout layout, ServiceProvider services, ProtocolServer host, GatedRealtimeFeed feed, IReadOnlyList<string> feedScopes,
-    ServerBackupService backup, SharedStateStore shared, ServerAdmin admin, ProtocolServerOptions options, ServerPlatform platform, AccountRestores accounts) : IDisposable
+    ServerBackupService backup, SharedStateStore shared, ServerAdmin admin, ServerCoreOptions core, ServerPlatform platform, AccountRestores accounts) : IDisposable
 {
     private readonly Action<string> log = platform.Log;
     private Task backingUp = Task.CompletedTask;
@@ -208,7 +263,7 @@ internal sealed class ComposedServer(ServerLayout layout, ServiceProvider servic
     public SharedStateStore Shared => shared;
     public ServerAdmin Admin => admin;
     /// <summary>What the server was made from, for the harness.</summary>
-    internal ProtocolServerOptions Options => options;
+    internal ServerCoreOptions Core => core;
     /// <summary>The providers' feeds, by scope.</summary>
     public IReadOnlyList<string> FeedScopes => feedScopes;
     public RestoreOnce Restores => platform.Restores;

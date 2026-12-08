@@ -271,9 +271,10 @@ separate.
 1. A constant and an `Entry` with its `Since` version in `ProtocolMethods`.
 2. A route in the matching `Add...Routes` of `ProtocolDispatcher`. `ProtocolDispatcher.Mismatches` checks routes
    against the catalogue.
-3. The port in `ProtocolServices`, filled by `ProtocolServer.Compose` or `ProtocolServer.Create` from a positional
-   field of `ServerCoreOptions` or `ProtocolServerOptions`, so a host that leaves it out fails the build. An optional
-   init property is only for a capability one host lacks. `ServerCompositionChecks` holds every host to the same parts.
+3. The port in `ProtocolServices`, filled by `ProtocolServer.Compose` from a positional field of `ServerCoreOptions`,
+   so a server that leaves it out fails the build, or by `ServerComposition.Compose` for the real servers alone. What
+   differs between the PC and the image is a positional part of `ServerPlatform`. An optional init property is only
+   for a capability one host lacks. `ServerCompositionChecks` holds every host to the same parts.
 4. The client's proxy in `Proxies.cs` and its member in `ClientPorts`. A proxy or sample left out fails the build.
 5. The Android client, if the phone uses it.
 6. `docs/protocol.md`, which `ProtocolDocChecks` holds to the catalogue, and the wire fixture when the version

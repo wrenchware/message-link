@@ -626,7 +626,7 @@ internal static class VoiceServerChecks
             // One owner for the three sign-ins, so a Meta, a Voice and a Google sign-in never overlap.
             Check(services.MetaRemoteSignIn is { } meta && ServerCompositionChecks.Holds(meta, withChrome.SignInProfilesRoot) && services.RemoteSignIn is { } owner
                 && ServerCompositionChecks.Holds(meta, owner) && ServerCompositionChecks.Holds(services.VoiceRemoteSignIn!, owner), "the Meta or Voice sign-in is not the Google sign-in's own");
-            Check(host.Options.BrowserOutOfDate is { } outOfDate && outOfDate() == chrome.Build.OutOfDate(DateTimeOffset.UtcNow), "the Chrome's age is not asked");
+            Check(ServerCompositionChecks.Typed<ServerPlatform>(host)!.BrowserOutOfDate is { } outOfDate && outOfDate() == chrome.Build.OutOfDate(DateTimeOffset.UtcNow), "the Chrome's age is not asked");
             Check(await Catch(() => services.GoogleAccount!.SignInAsync(new Dictionary<string, string> { ["SID"] = "synthetic" }, new Progress<string>(), CancellationToken.None))
                 is InvalidOperationException { Message: "sign_in_use_server" }, "the composed Google port takes a client's hand-over beside the server's Chrome");
             // The real restarter answers for an account that is not listed in its own words; "not on this server" is
@@ -657,7 +657,7 @@ internal static class VoiceServerChecks
             composed.Add(plain);
             var plainServices = plain.Host.Services;
             Check(ServerCompositionChecks.FeedsAre(plain, ProviderScopes.Google, ProviderScopes.Messenger, ProviderScopes.Instagram, ProviderScopes.Hermes) && plainServices.MetaRemoteSignIn is null
-                && plain.Options.BrowserOutOfDate is null, "the QR-only Google host: " + string.Join(",", plain.FeedScopes));
+                && ServerCompositionChecks.Typed<ServerPlatform>(plain)!.BrowserOutOfDate is null, "the QR-only Google host: " + string.Join(",", plain.FeedScopes));
             Check(plainServices.VoiceAccounts is UnavailableVoiceAccounts && plainServices.VoiceRemoteSignIn is null && plainServices.Restores is { } plainOwned && !plainOwned.Owns(RestoreOnce.Voice)
                 && plain.Host.StatePublisher.Latest!.Value.State.Limits is { VoiceAbsent: true } && plain.Restoring.SequenceEqual(["messenger", "instagram", "google"]), "Voice runs without the server's Chrome");
             plain.EndRestores();

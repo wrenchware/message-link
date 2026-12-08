@@ -33,9 +33,6 @@ internal static class AccountLockChecks
         // Both servers serve their ports behind the lock their start's restore and a removal take, and the removal
         // itself uses the unlocked port (the lock is not reentrant): asked of the composed servers in
         // ServerCompositionChecks.
-        var host = File.ReadAllText(Path.Combine(TestKit.AppSourceRoot(), "src", "MessageLink.Server", "ProtocolServer.cs"));
-        Check(host.Contains("new LockedMessengerAccount(messengerAccount,", StringComparison.Ordinal) && host.Contains("new LockedInstagramAccount(instagramAccount,", StringComparison.Ordinal)
-            && host.Contains("LockRestarts(", StringComparison.Ordinal), "the host serves an account port or a restart outside the lock");
         Console.WriteLine("PASS The server's Messenger and Instagram sign-ins, restores, restarts and sign-outs wait for a removal on its page, one at a time");
         await SignInHoldAsync();
     }

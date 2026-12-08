@@ -1,96 +1,9 @@
 using MessageLink.App.Services;
-using MessageLink.App.Services.GoogleMessages;
-using MessageLink.App.Services.GoogleVoice;
-using MessageLink.App.Services.Instagram;
-using MessageLink.App.Services.Messenger;
 using MessageLink.Core.Services;
 using MessageLink.Presentation.Services;
 using MessageLink.Protocol;
 
 namespace MessageLink.Server;
-
-/// <summary>
-/// What a server is given: the backends it serves, the stores every server keeps, and the few things only its platform
-/// can supply. What is Windows-only (the state protector, the photo re-encoder) is already inside the backends as a
-/// port; <see cref="Snoozes"/> is the one store the server serves directly, and how it is protected is the platform's
-/// business. Every server has each positional part, so a host that leaves one out does not build. The init-only parts
-/// are what only some servers have; one left null serves none.
-/// </summary>
-/// <param name="ProviderFeed">Every provider's events as one feed, which the server runs once into its event
-/// log.</param>
-/// <param name="Snoozes">The store behind <c>snoozes.*</c>.</param>
-/// <param name="Version">Offered in the handshake; a client refuses a server that is not its own version.</param>
-/// <param name="Log">The server's log; every line any part of the server writes goes through it.</param>
-/// <param name="Diagnostics">The server's helpers and cache sizes, served as <c>host.diagnostics</c>.</param>
-/// <param name="ServerTokens">The store the backends read the Google profile through
-/// (<c>BackendServices.ServerTokensKey</c>); the server puts the identities read through it (Google paired, the local
-/// key, the saved-message scopes) in its state.</param>
-/// <param name="JournalStore">Where the operation journal keeps itself across a restart.</param>
-/// <param name="IncomingCards">What <c>media.requestCard</c> asks (it needs the Google archive, which the composition
-/// root holds).</param>
-/// <param name="ClientState">What the host knows of its clients (<c>client.state</c>); the same object the backends
-/// read presence, busy, private reading and link previews through.</param>
-/// <param name="UploadFolder">Where files on their way to a send spill, encrypted under a key that lives only in this
-/// run (<see cref="UploadStore"/>).</param>
-/// <param name="Restores">The server's own launch restore: a client's restore of a provider it covers answers the
-/// server's.</param>
-/// <param name="SharedState">The shared state behind <c>state.*</c>: <c>Server\shared.db</c>, filed under the key pinned
-/// beside it in <c>Server\space.protected</c>, which the server then serves as its <c>LocalKey</c>.</param>
-/// <param name="IncomingUnarchive">The server returns an archived conversation to the inbox when a message arrives in
-/// it, once for all its clients (<see cref="ServerIncomingUnarchive"/>), with its watermarks in these rows.</param>
-/// <param name="SavedPhotos">The originals of its clients' saved messages' photos, which the host keeps itself and
-/// serves to whichever device opens one (<see cref="ServerSavedPhotos"/>).</param>
-/// <param name="Scheduled">The server keeps its clients' scheduled sends and fires them itself, with every client
-/// closed, and serves <c>scheduled.*</c> (<see cref="ServerScheduledSends"/>).</param>
-/// <param name="AccountLocks">Each provider's lifecycle lock (<see cref="RestoreOnce.Messenger"/>,
-/// <see cref="RestoreOnce.Instagram"/>), the one its start's restore and a removal on the page take: the Messenger and
-/// Instagram ports and their helper restarts are served behind it (LockedAccounts).</param>
-/// <param name="Logs">The server gives its own logs, by a name from a fixed list, to any paired device
-/// (<c>host.logs</c>, protocol 18).</param>
-/// <param name="Admin">The server serves its status, its accounts and their removal (<c>host.status</c>,
-/// <c>host.accounts</c>, <c>host.removeAccount</c>, protocol 20).</param>
-/// <param name="ConversationSyncStore">Where the conversation list's revisions are kept (protocol 23), so a phone's sync
-/// after a restart is a delta.</param>
-/// <param name="WholeHistory">The server keeps every conversation whole in this store
-/// (<see cref="ConversationHistory"/>), answers its clients' history reads from it and serves <c>history.*</c>
-/// (protocol 24).</param>
-/// <param name="Backup">The server serves its own backup (<c>server.backup.*</c>, protocol 26).</param>
-/// <param name="HelperCells">What opens the cells Messenger's helper seals in its kept history.</param>
-/// <param name="Hermes">Hermes as the server's page sets it up; its repeats are the server's.</param>
-/// <param name="Tailnet">The way out through the server's tailnet door, which the door opens for each of its
-/// runs.</param>
-internal sealed record ProtocolServerOptions(
-    MessagingRouter Messaging, DirectoryRouter Directory, MediaRouter Media, TypingRouter Typing,
-    GoogleMessagesBackend Google, GoogleMediaBackend GoogleMedia, MessengerBackend Messenger, InstagramBackend Instagram, GoogleVoiceAccounts VoiceAccounts,
-    IRealtimeFeed ProviderFeed, IChatSnoozes Snoozes, string Version, Action<string> Log, IServerDiagnostics Diagnostics, GoogleSignInKeeper Keeper, ProviderAccounts Accounts,
-    IAccessTokenStore ServerTokens, IOperationJournalStore JournalStore, IncomingCardRequester IncomingCards, ServerClientState ClientState, string UploadFolder,
-    RestoreOnce Restores, SharedStateStore SharedState, ServerUnarchive IncomingUnarchive, SavedPhotos SavedPhotos, ServerScheduled Scheduled,
-    Func<string, SemaphoreSlim> AccountLocks, IServerLogs Logs, IServerAdmin Admin, IPrivateStateStore ConversationSyncStore,
-    MessageLink.Storage.HistoryDatabase WholeHistory, IServerBackup Backup, IHelperCellUnprotector HelperCells,
-    MessageLink.App.Services.Hermes.HermesBackend Hermes, TailnetOutbound Tailnet)
-{
-    /// <summary>What the server serves in place of the providers it does not run (the Linux server). Null runs all
-    /// four.</summary>
-    public ServerUnavailablePorts? Unavailable { get; init; }
-    /// <summary>The kept history behind <c>search.query</c>'s kept source and <c>search.warmKept</c>, in the helper's
-    /// own store (the Linux server). Null searches the default one.</summary>
-    public IKeptHistorySearch? KeptHistory { get; init; }
-    /// <summary>Given (the Linux server run with Google Messages and a headed browser), the host signs Google Messages
-    /// in in a browser of its own, shown on the server's page.</summary>
-    public IRemoteSignInHost? RemoteSignIn { get; init; }
-    /// <summary>Given (the Linux server run with its own Chrome), asked every time the state is built whether that
-    /// Chrome has gone unrenewed past its age (protocol 14), whether or not the sign-in in it is offered. Null, and the
-    /// sign-in port's own answer, say nothing.</summary>
-    public Func<bool>? BrowserOutOfDate { get; init; }
-    /// <summary>Given (the Linux server run with its own Chrome), the host signs Google Voice in in that Chrome on a
-    /// profile of the account's own, shown on the server's page (<c>accounts.voice.remoteSignIn</c>, protocol 15), and
-    /// says so in its state.</summary>
-    public IRemoteSignInHost? VoiceRemoteSignIn { get; init; }
-    /// <summary>Given (the Linux server run with its own Chrome), the host signs Messenger and Instagram in in that
-    /// Chrome on a throwaway profile, shown on the server's page (<c>accounts.remoteSignIn</c>, protocol 27), and says
-    /// which in its state.</summary>
-    public IRemoteCookieSignInHost? MetaRemoteSignIn { get; init; }
-}
 
 /// <summary>
 /// The ports the server's own parts read and write conversations through: the whole history is made over them, the
@@ -105,7 +18,7 @@ internal sealed record ServerConversations(IChatReader Chats, IMessageSender Sen
     IFirstMessageStarter FirstMessage, ITypingService Typing);
 
 /// <summary>
-/// What <see cref="ProtocolServer.Compose"/> assembles a server from. The real server (<see cref="ProtocolServer.Create"/>)
+/// What <see cref="ProtocolServer.Compose"/> assembles a server from. The real servers (<see cref="ServerComposition"/>)
 /// and the sample server both come through it, so the parts every server keeps are wired in one place.
 /// </summary>
 /// <param name="Ports">What the server serves besides its own parts: accounts, contacts, media, the host's
@@ -128,6 +41,12 @@ internal sealed record ServerCoreOptions(ServerConversations Conversations, Prot
     /// <summary>The clock the journal and the records of unsettled sends read; null is the system's. The harness's server
     /// gives its own, to move a schedule's time on.</summary>
     public TimeProvider? Clock { get; init; }
+    /// <summary>The providers' catch-ups, put in the log in the order they happen, ahead of the events that follow them;
+    /// the server owns it from then on. Only the real servers announce them.</summary>
+    public BackendCaughtUp? CaughtUp { get; init; }
+    /// <summary>The way out through the server's tailnet door (<see cref="ProtocolServer.Tailnet"/>). Null where no door
+    /// can open one.</summary>
+    public TailnetOutbound? Tailnet { get; init; }
 }
 
 /// <summary>What a server's state is built from, once the assembly has made it: the identity with its space attached,
@@ -162,21 +81,22 @@ internal sealed class ProtocolServer : IDisposable
     private readonly ServerSavedPhotos savedPhotos;
     private readonly ConversationHistory history;
     // The providers' catch-ups, which only the real server announces.
-    private BackendCaughtUp? caughtUp;
+    private readonly BackendCaughtUp? caughtUp;
 
     /// <summary>Hermes as the server's page sets it up: the backend itself, since the protocol has no way to.
     /// Null where Hermes does not run.</summary>
     internal MessageLink.App.Services.Hermes.HermesBackend? HermesSetup { get; }
     /// <summary>The way out through the server's tailnet door, which the door opens for each of its runs (TailnetDoor).
     /// Null where no server composed it.</summary>
-    internal TailnetOutbound? Tailnet { get; private set; }
+    internal TailnetOutbound? Tailnet { get; }
 
     private ProtocolServer(ProtocolServices services, string version, EventLog eventLog, StatePublisher statePublisher, OperationJournal journal, UploadStore uploads,
         TypingHub typingHub, IServerIdentity identity, ServerScheduledSends scheduled, ServerUnsettledSends unsettled, ServerRepeats? repeats, ServerSavedPhotos savedPhotos, ConversationHistory history,
-        MessageLink.App.Services.Hermes.HermesBackend? hermes)
+        MessageLink.App.Services.Hermes.HermesBackend? hermes, BackendCaughtUp? caughtUp, TailnetOutbound? tailnet)
     {
         Services = services; Version = version; EventLog = eventLog; StatePublisher = statePublisher; Journal = journal; this.uploads = uploads; this.typingHub = typingHub;
         Identity = identity; Scheduled = scheduled; Unsettled = unsettled; Repeats = repeats; this.savedPhotos = savedPhotos; this.history = history; HermesSetup = hermes;
+        this.caughtUp = caughtUp; Tailnet = tailnet;
     }
 
     public ProtocolServices Services { get; private set; }
@@ -198,86 +118,6 @@ internal sealed class ProtocolServer : IDisposable
     internal ServerUnsettledSends Unsettled { get; }
     /// <summary>Hermes's repeats; null where Hermes does not run.</summary>
     internal ServerRepeats? Repeats { get; }
-
-    // The first Messenger and Instagram accounts' restarts wait for their provider's lock; each added one's takes its own
-    // only when it is free (LockedHelperRestarter).
-    internal static IHelperRestarter LockRestarts(IHelperRestarter restarter, Func<string, SemaphoreSlim> locks, ProviderAccounts accounts) =>
-        new LockedHelperRestarter(restarter, scope => scope == ProviderScopes.Messenger ? (locks(RestoreOnce.Messenger), true) : scope == ProviderScopes.Instagram ? (locks(RestoreOnce.Instagram), true)
-            : ConnectionScope.Parse(scope) is { Account: not null } added && accounts.Of(added) is { } account && (account.Messenger ?? (object?)account.Instagram) is not null ? (account.Lifecycle, false) : null);
-
-    /// <summary>
-    /// The real server: its providers' account ports, each behind its lock, and every account's routes, assembled with
-    /// the parts every server keeps (<see cref="Compose"/>).
-    /// </summary>
-    public static ProtocolServer Create(ProtocolServerOptions options)
-    {
-        var messaging = options.Messaging;
-        var directory = options.Directory;
-        var media = options.Media;
-        var google = options.Google;
-        var accounts = options.Accounts;
-        accounts.LoadAsync().GetAwaiter().GetResult();
-        messaging.Accounts = accounts; directory.Accounts = accounts; media.Accounts = accounts; options.Typing.Accounts = accounts;
-        var log = options.Log;
-        // The account ports as BackendServices registers them, made here rather than asked of the container; the adapters
-        // hold no state of their own.
-        var unavailable = options.Unavailable;
-        var messengerAccount = new MessengerAccount(options.Messenger);
-        IInstagramAccount instagramAccount = unavailable?.Instagram ?? new InstagramAccountLifecycle(options.Instagram);
-        IGoogleMessagesAccount googleAccount = unavailable?.Google ?? new GoogleMessagesAccountPort(google, options.GoogleMedia);
-        IGoogleVoiceAccounts voiceAccounts = unavailable?.Voice ?? new GoogleVoiceAccountsPort(options.VoiceAccounts);
-        // Nothing tells the server of a sign-in, so it follows the files the key is read from itself.
-        var tokens = options.ServerTokens;
-        IServerIdentity identity = new MultipleAccountIdentity(ServerIdentityPort.Over(tokens, options.Messenger, options.Instagram, options.VoiceAccounts, followsFiles: true), accounts);
-        var admin = new MultipleAccountAdmin(options.Admin, accounts, messaging.Health);
-        options.IncomingCards.Accounts = accounts;
-        var locks = options.AccountLocks;
-        var ports = new ProtocolServices(Backend: new MultipleAccountBackend(unavailable?.Backend ?? google, accounts, log),
-            Contacts: directory, FrequentContacts: directory, Groups: directory, Search: new ProviderAccountSearch(accounts, google), ReadState: new PrivateReadingServerReadState(messaging),
-            Settings: messaging, Snoozes: options.Snoozes, Deletion: messaging, GroupManagement: directory, Media: media,
-            MessengerAccount: new LockedMessengerAccount(messengerAccount, () => locks(RestoreOnce.Messenger)),
-            InstagramAccount: new LockedInstagramAccount(instagramAccount, () => locks(RestoreOnce.Instagram)),
-            GoogleAccount: googleAccount, VoiceAccounts: voiceAccounts, Typing: new PrivateReadingServerTyping(options.Typing), ComposerActivity: options.Typing,
-            Diagnostics: options.Diagnostics,
-            HelperRestarts: LockRestarts(unavailable?.HelperRestarts ?? new ServerHelperRestarter(accounts, options.VoiceAccounts, log), locks, accounts),
-            KeptHistory: new ProviderAccountKeptHistory(accounts, options.KeptHistory ?? new MessengerKeptHistory(() => options.Messenger.SelfId is { } self ? MessengerKeptAccount.For(self) : null,
-                options.Messenger.KnownChat, log, options.HelperCells), options.HelperCells, log),
-            MediaPreparer: media, IncomingCards: options.IncomingCards, ClientState: options.ClientState, Restores: options.Restores,
-            GoogleSignedIn: options.Keeper.SignedIn, Logs: options.Logs, Admin: admin, Backup: options.Backup,
-            RemoteSignIn: options.RemoteSignIn, VoiceRemoteSignIn: options.VoiceRemoteSignIn, MetaRemoteSignIn: options.MetaRemoteSignIn)
-        { RequiredProtocol = () => accounts.RequiresAccountProtocol ? ProtocolVersion.MultipleAccounts : ProtocolVersion.Minimum };
-        var server = Compose(new ServerCoreOptions(
-            new ServerConversations(messaging, messaging, messaging, messaging, messaging, messaging, messaging, messaging, media, media, directory, options.Typing),
-            ports, options.ProviderFeed, identity, options.SharedState, options.WholeHistory, options.JournalStore, options.IncomingUnarchive, options.Scheduled,
-            options.ConversationSyncStore, options.UploadFolder, options.SavedPhotos, options.Hermes,
-            parts => new ServerStateBuilder(new ServerStatePorts(messaging, messaging, messaging, media, media, messaging, directory, directory, messengerAccount,
-                instagramAccount, googleAccount, voiceAccounts, options.Typing, parts.Identity,
-                GoogleAbsent: unavailable?.GoogleAbsent == true, VoiceAbsent: unavailable?.VoiceAbsent == true, InstagramAbsent: unavailable?.Instagram is not null,
-                UnarchivesChats: true, FiresScheduled: true,
-                ChromeOutOfDate: () => options.RemoteSignIn?.BrowserOutOfDate == true || options.BrowserOutOfDate?.Invoke() == true,
-                AdditionalScopes: () => accounts.Added.Select(account => account.Scope.ToString()).ToArray(),
-                Hermes: parts.Hermes, Repeats: parts.Repeats),
-                AttachmentBatchRules.ItemLimit).Build,
-            options.Version, log));
-        var statePublisher = server.StatePublisher;
-        accounts.Changed += () => statePublisher.Refresh();
-        statePublisher.Attach(messengerAccount, instagramAccount, googleAccount, voiceAccounts);
-        admin.Ended = server.Services.AccountEnded;
-        // A Voice number's is forgotten by its own sign-out, which waits for it before the same number can be signed in
-        // again and keeps what was scheduled after it began, so nobody tells AccountEnded of a number.
-        options.VoiceAccounts.Forget = key =>
-        {
-            var began = server.Scheduled.Now;
-            return () => server.ForgetAsync("voice", key, began);
-        };
-        // What the providers' catch-ups name goes into the log in the order they happen, ahead of the events that
-        // follow them.
-        var caughtUp = new BackendCaughtUp(accounts);
-        caughtUp.CaughtUp += notice => server.EventLog.AppendCaughtUp(notice);
-        server.caughtUp = caughtUp;
-        server.Tailnet = options.Tailnet;
-        return server;
-    }
 
     /// <summary>
     /// Assembles a server from its parts: the journal, the whole history over the providers' feed, the incoming
@@ -365,7 +205,8 @@ internal sealed class ProtocolServer : IDisposable
             // A PC's choices taken into the shared state once, and a key it adopts put in the server's state.
             Imports = new ServerStateImport(shared, uploads, () => Task.Run(() => statePublisher.Refresh()), log),
         };
-        server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, unsettled, repeats, savedPhotos, history, core.Hermes);
+        server = new ProtocolServer(services, core.Version, eventLog, statePublisher, journal, uploads, typingHub, identity, scheduled, unsettled, repeats, savedPhotos, history, core.Hermes,
+            core.CaughtUp, core.Tailnet);
         step.Took("host.rest");
         // Loaded and started off this thread: a message found sending is carried as interrupted, one whose window
         // passed while the server was down is held, and the rest wait for their time. A start that fails is tried again
@@ -376,6 +217,7 @@ internal sealed class ProtocolServer : IDisposable
         // from now on.
         history.Start();
         eventLog.Start();
+        if (core.CaughtUp is { } caughtUp) caughtUp.CaughtUp += notice => eventLog.AppendCaughtUp(notice);
         return server;
     }
 

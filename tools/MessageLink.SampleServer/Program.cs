@@ -68,7 +68,7 @@ _ = Task.Run(() =>
         var space = line.IndexOf(' ');
         if (space <= 0) continue;
         var who = line[..space];
-        // A conversation's id picks one of two that share a name, as a merge's members do (instagram:sample:chat:maya).
+        // A conversation's id picks one of two that share a name, as a merge's members do (instagram:sample:chat:becca).
         var chat = host.World.Summaries().FirstOrDefault(c => c.Id == who) ??
             host.World.Summaries().FirstOrDefault(c => c.Title.StartsWith(who, StringComparison.OrdinalIgnoreCase));
         if (chat is null) { Console.WriteLine($">> Nobody called {who}."); continue; }

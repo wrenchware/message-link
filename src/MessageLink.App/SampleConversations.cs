@@ -157,7 +157,7 @@ internal static partial class SampleConversations
             };
         }
         // A made-up Hermes profile's thread (protocol 31): a repeat's prompt drawn as its small "Scheduled:" line, a New conversation line, a reply.
-        // The Store screenshots have their own: the default profile's thread, planning Jordan's lake trail hike.
+        // The Store screenshots have their own: the default profile's thread, planning Kyle's lake trail hike.
         private static readonly string HermesChat = StoreShots ? "hermes:default" : "hermes:research";
         private static readonly string HermesTitle = StoreShots ? "Hermes" : "Research";
         private static readonly ChatSummary[] HermesRows =
@@ -174,8 +174,8 @@ internal static partial class SampleConversations
             if (StoreShots)
                 return [Line("5a3c000000000001", -600, "Morning brief", "scheduled", true),
                     Line("5a3c000000000002", -599, "Good morning. Dry and mild today, with a light breeze after noon. Two things on your list: book club on Sunday, and Dad's dinner at five.", null, false),
-                    Line("5a3c000000000003", -30, "Plan Saturday's hike to the lake trail with Jordan. What should I bring?", null, true),
-                    Line("5a3c000000000004", -28, "## Saturday at the lake trail\n\nDry and **62°F** at the trailhead in the morning, with wind after 2:00, so start early.\n\n| Time | Plan |\n|:--|:--|\n| 6:00 | Jordan picks you up |\n| 7:15 | Start at the trailhead |\n| 11:00 | Lunch at the lake |\n\n**Bring:**\n\n- Water, 2 liters each\n- A warm layer for the top\n- Sunscreen and a hat\n\nI've added it to your calendar for 6:00.", null, false),
+                    Line("5a3c000000000003", -30, "Plan Saturday's hike to the lake trail with Kyle. What should I bring?", null, true),
+                    Line("5a3c000000000004", -28, "## Saturday at the lake trail\n\nDry and **62°F** at the trailhead in the morning, with wind after 2:00, so start early.\n\n| Time | Plan |\n|:--|:--|\n| 6:00 | Kyle picks you up |\n| 7:15 | Start at the trailhead |\n| 11:00 | Lunch at the lake |\n\n**Bring:**\n\n- Water, 2 liters each\n- A warm layer for the top\n- Sunscreen and a hat\n\nI've added it to your calendar for 6:00.", null, false),
                     Line("5a3c000000000005", -6, "My photos folder is a mess. Sort last year's by month and tell me what you did.", null, true),
                     Held("5a3c000000000006", -5, "Move-Item ~/Pictures/2025/*.jpg -Destination ~/Pictures/2025/<month>", "moves 1,307 files", AgentApprovalStates.Approved),
                     Line("5a3c000000000007", -2, "## 2025 photos, sorted\n\nMoved **1,284 photos** into 12 folders, one for each month. Nothing was deleted.\n\n| Month | Photos |\n|:--|--:|\n| June | 312 |\n| July | 268 |\n| December | 194 |\n| Other 9 months | 510 |\n\nHere's what I ran:\n\n```powershell\nGet-ChildItem ~/Pictures/2025 -File | ForEach-Object {\n    $month = $_.LastWriteTime.ToString('MM MMMM')\n    New-Item -ItemType Directory -Force \"~/Pictures/2025/$month\" | Out-Null\n    Move-Item $_.FullName \"~/Pictures/2025/$month\"\n}\n```\n\n> 23 photos had no date, so I left them in **Unsorted**.", null, false)];
@@ -324,48 +324,48 @@ internal static partial class SampleConversations
             string? Audio = null, int Seconds = 0, string? Call = null);
         private sealed record StoreChat(string Name, string Network, int MinutesAgo, Line[] Lines, string[] Members, int Unread = 0,
             bool Archived = false, bool Spam = false, string? Transport = null);
-        // Invented people for the welcome's sample and the Store screenshots, on all four services. Maya Chen, Jordan Rivera and Dad each
-        // have conversations on more than one service, merged as a person would merge them (StoreMerges); Maya's is the one opened first.
+        // Invented people for the welcome's sample and the Store screenshots, on all four services. Becca, Kyle Brennan and Dad each
+        // have conversations on more than one service, merged as a person would merge them (StoreMerges); Becca's is the one opened first.
         // The list shows thirteen: twenty-one rows, less two archived, one spam and five merged away.
         private static readonly StoreChat[] StorePeople =
         [
-            new("Maya Chen", "Messenger", 1, [new("Are we still on for tonight?"), new("Of course! Jordan might join us too", true),
+            new("Becca", "Messenger", 1, [new("Are we still on for tonight?"), new("Of course! Kyle might join us too", true),
                 new("Already know what I'm ordering 🍜", Photo: "thai", Reaction: "❤️")], []),
-            new("Priya Patel", "Google Messages", 4, [new("Slides for Thursday are in the shared folder"),
+            new("Greg Ostrowski", "Google Messages", 4, [new("Slides for Thursday are in the shared folder"),
                 new("Thanks, I'll go through them tonight", true, Reaction: "👍"), new("Can you take the budget part?")], [], Unread: 1, Transport: "RCS"),
-            new("Book club", "Messenger", 9, [new("Chapter 12 has the twist, no spoilers!", From: "Ana"), new("I'm only on chapter 9 😅", true),
-                new("No reading ahead 👀", From: "Leo"), new("Next meeting at my place on Sunday?", From: "Grace")], ["Ana", "Leo", "Grace"], Unread: 3),
-            new("Jordan Rivera", "Instagram", 15, [new("Worth the 6 a.m. start", Photo: "hike", Reaction: "😮"), new("The view at the top was unreal", true),
+            new("Book club", "Messenger", 9, [new("Chapter 12 has the twist, no spoilers!", From: "Deb"), new("I'm only on chapter 9 😅", true),
+                new("No reading ahead 👀", From: "Marisol"), new("Next meeting at my place on Sunday?", From: "Joanne")], ["Deb", "Marisol", "Joanne"], Unread: 3),
+            new("Kyle Brennan", "Instagram", 15, [new("Worth the 6 a.m. start", Photo: "hike", Reaction: "😮"), new("The view at the top was unreal", true),
                 new("Lake trail next?", Photo: "lake")], [], Unread: 1),
-            new("Sam Okafor", "Google Voice", 22, [new("Running 10 minutes late, start without me"), new("No problem, see you soon", true)], []),
+            new("Danielle", "Google Voice", 22, [new("Running 10 minutes late, start without me"), new("No problem, see you soon", true)], []),
             new("Grandma", "Google Messages", 40, [new("Happy birthday, Grandma! Love you ❤️", true),
                 new("Thank you for the flowers, sweetheart. They're beautiful", Photo: "flowers", Reaction: "❤️")], []),
             new("Dad", "Google Voice", 55, [new("Meet Biscuit 🐶", Photo: "biscuit"), new("WHAT. When can I meet him?", true),
                 new("Sunday dinner?", Reaction: "👍")], []),
-            new("Soccer parents", "Google Messages", 70, [new("Practice moved to 5:30 on Wednesday", From: "Marcus"),
-                new("I can do carpool this week", From: "Ellen"), new("Thanks, that helps a lot", true)], ["Ellen", "Marcus", "Jo"], Transport: "RCS"),
-            new("Alex Kim", "Instagram", 95, [new("Did you see the game last night?"), new("That last-minute goal 🤯")], [], Unread: 2),
-            new("Lena Fischer", "Messenger", 130, [new("Sending the photos from the wedding now", Photo: "wedding"),
-                new("You two look so happy!", true, Reaction: "❤️"), new("", Audio: "lena", Seconds: 7)], []),
-            new("Taylor Brooks", "Instagram", 180, [new("Happy Friday! Coffee next week?")], [], Unread: 1),
-            new("Dr. Morgan's office", "Google Voice", 240, [new("Reminder: your appointment is Thursday at 10:30 AM. Reply C to confirm."),
+            new("Soccer parents", "Google Messages", 70, [new("Practice moved to 5:30 on Wednesday", From: "Rob"),
+                new("I can do carpool this week", From: "Heather"), new("Thanks, that helps a lot", true)], ["Heather", "Rob", "Wendy"], Transport: "RCS"),
+            new("Tommy", "Instagram", 95, [new("Did you see the game last night?"), new("That last-minute goal 🤯")], [], Unread: 2),
+            new("Courtney McBride", "Messenger", 130, [new("Sending the photos from the wedding now", Photo: "wedding"),
+                new("You two look so happy!", true, Reaction: "❤️"), new("", Audio: "courtney", Seconds: 7)], []),
+            new("Jess", "Instagram", 180, [new("Happy Friday! Coffee next week?")], [], Unread: 1),
+            new("Lakeside Dental", "Google Voice", 240, [new("Lakeside Dental: your cleaning is Thursday at 10:30 AM. Reply C to confirm."),
                 new("C", true)], []),
-            new("Climbing crew", "Instagram", 300, [new("Gym at 6 tomorrow?", From: "Noor"), new("I'm in", From: "Kai"), new("Count me in", true)],
-                ["Noor", "Ben", "Kai"]),
-            new("Nate Wallace", "Messenger", 2000, [new("Thanks again for the help with the move")], [], Archived: true),
-            new("Riley Nguyen", "Google Messages", 3000, [new("We should plan a reunion")], [], Archived: true),
+            new("Climbing crew", "Instagram", 300, [new("Gym at 6 tomorrow?", From: "Shauna"), new("I'm in", From: "Marco"), new("Count me in", true)],
+                ["Shauna", "Pete", "Marco"]),
+            new("Mike Dunbar", "Messenger", 2000, [new("Thanks again for the help with the move")], [], Archived: true),
+            new("Amanda Pickett", "Google Messages", 3000, [new("We should plan a reunion")], [], Archived: true),
             new("Prize Center", "Google Messages", 4000, [new("Congratulations! You've won a gift card. Claim now")], [], Spam: true),
-            new("Maya Chen", "Google Messages", 45, [new("Booked the Thai place for 7:00 🎉", true), new("Here's the address: 214 5th Ave"),
+            new("Becca", "Google Messages", 45, [new("Booked the Thai place for 7:00 🎉", true), new("Here's the address: 214 5th Ave"),
                 new("Parking is around the back")], [], Transport: "RCS"),
-            new("Maya Chen", "Instagram", 1300, [new("This Thai place just opened on 5th 😍"), new("Okay, we have to go", true),
+            new("Becca", "Instagram", 1300, [new("This Thai place just opened on 5th 😍"), new("Okay, we have to go", true),
                 new("Tomorrow night?")], []),
-            new("Jordan Rivera", "Messenger", 360, [new("Up for a hike Saturday?"), new("Always. Early start?", true), new("Pick you up at 6")], []),
+            new("Kyle Brennan", "Messenger", 360, [new("Up for a hike Saturday?"), new("Always. Early start?", true), new("Pick you up at 6")], []),
             new("Dad", "Google Messages", 200, [new("Call me when you land"), new("Will do, boarding now", true)], []),
             new("Dad", "Google Voice", 35, [new("Hey, it's Dad. Your mother and I are doing Sunday dinner around five. Bring Biscuit's tennis ball. Call me back.",
                 Audio: "dad-voicemail", Seconds: 9, Call: "voicemail")], [], Unread: 1),
         ];
         // The merged people, by their rows above; the first is opened first. Dad's takes in his voicemail (row 20).
-        public static readonly (string Title, int[] Rows)[] StoreMerges = [("Maya Chen", [0, 16, 17]), ("Jordan Rivera", [3, 18]), ("Dad", [6, 19, 20])];
+        public static readonly (string Title, int[] Rows)[] StoreMerges = [("Becca", [0, 16, 17]), ("Kyle Brennan", [3, 18]), ("Dad", [6, 19, 20])];
 
         // The Store screenshots' pictures (tools\StorePackage\Get-StorePictures.ps1): "photo-<name>.jpg" for a photo in a conversation,
         // and "member-<name>.jpg" for a group member's face, which the app asks for as a provider's avatar (its source).

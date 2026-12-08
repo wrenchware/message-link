@@ -47,7 +47,7 @@ $env:MESSAGELINK_PREVIEW_SERVER = $ServerState
 $env:MESSAGELINK_PREVIEW_THEME = $Theme
 if ($Preview -and $StoreShots) {
     $pictures = Join-Path $root 'artifacts\store-pictures'
-    if (-not (Test-Path -LiteralPath (Join-Path $pictures 'audio-lena.wav'))) { & (Join-Path $PSScriptRoot 'StorePackage\Get-StorePictures.ps1') -Out $pictures }
+    if (-not (Test-Path -LiteralPath (Join-Path $pictures 'audio-courtney.wav'))) { & (Join-Path $PSScriptRoot 'StorePackage\Get-StorePictures.ps1') -Out $pictures }
     $env:MESSAGELINK_STORE_PICTURES = $pictures
 }
 if (-not $Preview -and $Protocol -ne 'remote') {

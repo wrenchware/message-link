@@ -306,9 +306,10 @@ internal sealed partial class SampleProvider(SampleWorld world, SampleProvider.P
     {
         if (HermesBackend.OwnsMedia(attachment)) return H.ReadImageAsync(attachment, cancellationToken);
         if (attachment.Id is { } kept && sent.TryGetValue(kept, out var bytes)) return Task.FromResult(bytes);
-        // A face: a small square in colours of its own.
+        // A face: the person's photo.
         if (attachment.SourceUrl is { } source && source.StartsWith(SampleWorld.FaceSource, StringComparison.Ordinal))
-            return Task.FromResult(SamplePictures.Png(source.Length + source[^1], 96, 96));
+            return SamplePictures.Face(source[SampleWorld.FaceSource.Length..]) is { } face ? Task.FromResult(face)
+                : throw new BackendException(BackendFailure.Unavailable, $"That picture isn't in the sample.");
         if (SampleWorld.Picture(attachment.Id) is not { } picture) throw new BackendException(BackendFailure.Unavailable, $"That picture isn't in the sample.");
         // The smaller copy a conversation draws, as a provider's preview is: the longer side 480.
         var (width, height) = inline ? Fit(picture.Width, picture.Height, 480) : (picture.Width, picture.Height);

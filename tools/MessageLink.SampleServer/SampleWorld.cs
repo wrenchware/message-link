@@ -144,7 +144,7 @@ internal sealed class SampleWorld
     }
 
     /// <summary>
-    /// Google Messages' conversations as the server keeps them (accounts.google.knownConversations): those listed, and Sam's
+    /// Google Messages' conversations as the server keeps them (accounts.google.knownConversations): those listed, and Danielle's
     /// from years ago, which a real server's archive holds past its list.
     /// </summary>
     public IReadOnlyList<ChatSummary> KnownGoogle()
@@ -277,38 +277,37 @@ internal sealed class SampleWorld
 
     private sealed record Person(string Key, string Name);
 
-    /// <summary>Where a sample face is read from (media.read with this as its source), and who has one.</summary>
+    /// <summary>Where a sample face is read from (media.read with this as its source); SamplePictures has who has one.</summary>
     public const string FaceSource = "sample-face:";
-    private static readonly HashSet<string> Faces = ["maya", "priya", "leo", "nina", "sam"];
 
-    private static readonly Person Maya = new("maya", "Maya Chen"), Dad = new("dad", "Dad"), Jordan = new("jordan", "Jordan Ellis"),
-        Priya = new("priya", "Priya Raman"), Sam = new("sam", "Sam Okafor"), Leo = new("leo", "Leo Park"), Nina = new("nina", "Nina Alvarez"),
-        NinaWork = new("nina-work", "Nina Alvarez"),
-        Grandma = new("grandma", "Grandma"), Alex = new("alex", "Alex Rivera"), Tess = new("tess", "Tess Morgan"), Ravi = new("ravi", "Ravi Shah"),
-        Kim = new("kim", "Kim Lee"), Hannah = new("hannah", "Hannah Wu"), Omar = new("omar", "Omar Haddad"), Pharmacy = new("pharmacy", "Corner Pharmacy"),
-        Landlord = new("landlord", "Old landlord"), Clinic = new("clinic", "Dr. Patel's office");
+    private static readonly Person Becca = new("becca", "Becca"), Dad = new("dad", "Dad"), Kyle = new("kyle", "Kyle Brennan"),
+        Jess = new("jess", "Jess"), Danielle = new("danielle", "Danielle"), Tommy = new("tommy", "Tommy"), Greg = new("greg", "Greg Ostrowski"),
+        GregWork = new("greg-work", "Greg Ostrowski"),
+        Grandma = new("grandma", "Grandma"), Courtney = new("courtney", "Courtney McBride"), Shauna = new("shauna", "Shauna"), Pete = new("pete", "Pete"),
+        Marco = new("marco", "Marco"), Deb = new("deb", "Deb"), Marisol = new("marisol", "Marisol"), Pharmacy = new("pharmacy", "Corner Pharmacy"),
+        Landlord = new("landlord", "Old landlord"), Clinic = new("clinic", "Lakeside Dental");
 
     /// <summary>
-    /// The conversations a merge joins (the phone's merged Maya and Nina), by their provider ids. Nina texts from two numbers on the one Voice account,
+    /// The conversations a merge joins (the phone's merged Becca and Greg), by their provider ids. Greg texts from two numbers on the one Voice account,
     /// so Send using has two Google Voice rows to tell apart.
     /// </summary>
     public static readonly IReadOnlyList<(string Title, string[] Members)> Merges =
     [
-        ("Maya Chen", [Google("maya"), Instagram("maya")]),
-        ("Nina Alvarez", [Messenger("nina"), Voice("t.+15550142"), Voice("t.+15550146")]),
+        ("Becca", [Google("becca"), Instagram("becca")]),
+        ("Greg Ostrowski", [Messenger("greg"), Voice("t.+15550142"), Voice("t.+15550146")]),
     ];
 
     /// <summary>The labels and the conversations they hold, by provider id.</summary>
     public static readonly IReadOnlyList<(string Name, string Colour, string[] Chats)> Labels =
     [
-        ("Family", "blue", [Google("maya"), Instagram("maya"), Google("dad"), Voice("t.+15550177")]),
-        ("Friends", "green", [Messenger("leo"), Google("book")]),
-        ("Work", "orange", [Voice("t.+15550123"), Messenger("nina"), Voice("t.+15550142")]),
+        ("Family", "blue", [Google("becca"), Instagram("becca"), Google("dad"), Voice("t.+15550177")]),
+        ("Friends", "green", [Messenger("tommy"), Google("book")]),
+        ("Work", "orange", [Voice("t.+15550123"), Messenger("greg"), Voice("t.+15550142")]),
         ("Climbing", "teal", [Messenger("crew")]),
     ];
 
-    /// <summary>The draft the phone's sample shows (Sam), by provider id.</summary>
-    public static readonly (string ChatId, string Text) Draft = (Messenger("sam"), "Sounds good, I'll bring the");
+    /// <summary>The draft the phone's sample shows (Danielle), by provider id.</summary>
+    public static readonly (string ChatId, string Text) Draft = (Messenger("danielle"), "Sounds good, I'll bring the");
 
     public static string Google(string id) => "google-direct:" + id;
     public static string Messenger(string id) => "messenger:" + id;
@@ -325,8 +324,8 @@ internal sealed class SampleWorld
             var chat = new Chat
             {
                 Id = id, AccountId = account, Network = network, Title = title, Group = group, Transport = transport, Encrypted = encrypted,
-                // A face for some people (sample-face:), so the phone draws pictures as well as initials.
-                People = [.. people.Select(p => new ChatParticipant(personId(p.Key), p.Name, AvatarUrl: Faces.Contains(p.Key) ? FaceSource + p.Key : null,
+                // A face for the people who have one (sample-face:), so the phone draws photos as well as initials.
+                People = [.. people.Select(p => new ChatParticipant(personId(p.Key), p.Name, AvatarUrl: SamplePictures.HasFace(p.Key) ? FaceSource + p.Key : null,
                     Phone: network is GoogleNetwork or GoogleVoiceIds.Network ? FictionalNumber(p.Key) : null))],
             };
             chats[id] = chat;
@@ -373,35 +372,35 @@ internal sealed class SampleWorld
         MessageAttachment Voicemail(string caller, int seconds) =>
             new($"{caller} voicemail.wav", "audio", "audio/wav", null, true, false, false, $"{SampleAudio.Prefix}{seconds}", DurationSeconds: seconds);
 
-        var maya = Make(Google("maya"), GoogleAccount, GoogleNetwork, Maya.Name, [Maya], k => Google("person:" + k), "RCS");
-        Say(maya, Maya, Ago(hours: 14, days: 1), "Are you still coming Saturday?");
-        Say(maya, Maya, Ago(hours: 14, minutes: -1, days: 1), "RCS chat with Maya", type: "system");
-        Say(maya, null, Ago(hours: 14, minutes: -2, days: 1), "Wouldn't miss it");
-        Say(maya, null, Ago(hours: 14, minutes: -2, days: 1).AddSeconds(5), "Should I bring anything?");
-        Say(maya, Maya, Ago(minutes: 97), "Mom's garden is going wild", [Photo(1, 1600, 1200, "Mom's garden is going wild")]);
-        Say(maya, Maya, Ago(minutes: 96), "She wants you to take the tomatoes home", reactions: ["😂"]);
-        Say(maya, Maya, Ago(minutes: 3), "You're the best");
-        Say(maya, Maya, Ago(minutes: 2), "Can you pick up Grandma on the way?");
-        maya.Unread = 2;
-        maya.Pinned = true;
+        var becca = Make(Google("becca"), GoogleAccount, GoogleNetwork, Becca.Name, [Becca], k => Google("person:" + k), "RCS");
+        Say(becca, Becca, Ago(hours: 14, days: 1), "Are you still coming Saturday?");
+        Say(becca, Becca, Ago(hours: 14, minutes: -1, days: 1), "RCS chat with Becca", type: "system");
+        Say(becca, null, Ago(hours: 14, minutes: -2, days: 1), "Wouldn't miss it");
+        Say(becca, null, Ago(hours: 14, minutes: -2, days: 1).AddSeconds(5), "Should I bring anything?");
+        Say(becca, Becca, Ago(minutes: 97), "Mom's garden is going wild", [Photo(1, 1600, 1200, "Mom's garden is going wild")]);
+        Say(becca, Becca, Ago(minutes: 96), "She wants you to take the tomatoes home", reactions: ["😂"]);
+        Say(becca, Becca, Ago(minutes: 3), "You're the best");
+        Say(becca, Becca, Ago(minutes: 2), "Can you pick up Grandma on the way?");
+        becca.Unread = 2;
+        becca.Pinned = true;
 
-        var mayaInstagram = Make(Instagram("maya"), InstagramAccount, InstagramNetwork, Maya.Name, [Maya], k => "instagram:" + InstagramKey + ":user:" + k);
-        Say(mayaInstagram, Maya, Ago(hours: 13, minutes: 52, days: 1), "Look at this place 😍", [Link("The Lantern Room", "instagram.com", 2)], id: Instagram("maya") + ":link");
-        Say(mayaInstagram, null, Ago(minutes: 24), "Booked it for 7", replyTo: Instagram("maya") + ":link", reactions: ["❤️"]);
-        mayaInstagram.Pinned = true;
+        var beccaInstagram = Make(Instagram("becca"), InstagramAccount, InstagramNetwork, Becca.Name, [Becca], k => "instagram:" + InstagramKey + ":user:" + k);
+        Say(beccaInstagram, Becca, Ago(hours: 13, minutes: 52, days: 1), "Look at this place 😍", [Link("The Lantern Room", "instagram.com", 2)], id: Instagram("becca") + ":link");
+        Say(beccaInstagram, null, Ago(minutes: 24), "Booked it for 7", replyTo: Instagram("becca") + ":link", reactions: ["❤️"]);
+        beccaInstagram.Pinned = true;
 
-        var crew = Make(Messenger("crew"), MessengerAccount, MessengerNetwork, "Climbing crew", [Tess, Ravi, Kim], k => Messenger("person:" + k), group: true, encrypted: true);
+        var crew = Make(Messenger("crew"), MessengerAccount, MessengerNetwork, "Climbing crew", [Shauna, Pete, Marco], k => Messenger("person:" + k), group: true, encrypted: true);
         // Photos sent together, as a phone sends a set: one message each, seconds apart, which the phone draws as one block with "+2" on its last tile.
         var crag = Ago(hours: 20, days: 1);
         (int Width, int Height)[] cragShots = [(1600, 1200), (1080, 1440), (1200, 1200), (1440, 1080), (1080, 1350), (1600, 900)];
         for (var i = 0; i < cragShots.Length; i++)
-            Say(crew, Kim, crag.AddSeconds(i * 3), null, [Photo(i, cragShots[i].Width, cragShots[i].Height)], reactions: i switch { 1 => ["🔥"], 3 => ["😮", "🔥"], _ => null });
-        Say(crew, Tess, crag.AddMinutes(4), "That last pitch!!");
-        Say(crew, Tess, Ago(minutes: 41), "Gym at 6 or the crag Saturday?");
-        Say(crew, Kim, Ago(minutes: 39), "Crag!! Weather looks perfect");
-        Say(crew, Kim, Ago(minutes: 38), "I can bring the rope");
+            Say(crew, Marco, crag.AddSeconds(i * 3), null, [Photo(i, cragShots[i].Width, cragShots[i].Height)], reactions: i switch { 1 => ["🔥"], 3 => ["😮", "🔥"], _ => null });
+        Say(crew, Shauna, crag.AddMinutes(4), "That last pitch!!");
+        Say(crew, Shauna, Ago(minutes: 41), "Gym at 6 or the crag Saturday?");
+        Say(crew, Marco, Ago(minutes: 39), "Crag!! Weather looks perfect");
+        Say(crew, Marco, Ago(minutes: 38), "I can bring the rope");
         Say(crew, null, Ago(minutes: 35), "Crag. I'll drive, 3 seats", reactions: ["👍", "🔥"], state: "delivered");
-        Say(crew, Ravi, Ago(minutes: 12), "New shoes, who dis", [Photo(3, 1080, 1080, "New shoes, who dis")]);
+        Say(crew, Pete, Ago(minutes: 12), "New shoes, who dis", [Photo(3, 1080, 1080, "New shoes, who dis")]);
         crew.Muted = true;
 
         var dad = Make(Google("dad"), GoogleAccount, GoogleNetwork, Dad.Name, [Dad], k => Google("person:" + k), "SMS");
@@ -412,62 +411,62 @@ internal sealed class SampleWorld
         Say(pharmacy, Pharmacy, Ago(minutes: 58), "Your sign-in code is 482913. It expires in 10 minutes.");
         pharmacy.Unread = 1;
 
-        var priya = Make(Instagram("priya"), InstagramAccount, InstagramNetwork, Priya.Name, [Priya], k => "instagram:" + InstagramKey + ":user:" + k);
-        Say(priya, null, Ago(hours: 3, days: 1), "ok you have to see my new desk");
-        Say(priya, null, Ago(hours: 3, days: 1).AddSeconds(20), null, [Photo(4, 1080, 1350)]);
-        Say(priya, null, Ago(hours: 3, days: 1).AddSeconds(24), null, [Photo(1, 1080, 1350)]);
-        Say(priya, Priya, Ago(hours: 2, days: 1), null, [Link("Reel by @sample.studio", "instagram.com", 3, "https://www.instagram.com/reel/SampleReel1/",
+        var jess = Make(Instagram("jess"), InstagramAccount, InstagramNetwork, Jess.Name, [Jess], k => "instagram:" + InstagramKey + ":user:" + k);
+        Say(jess, null, Ago(hours: 3, days: 1), "ok you have to see my new desk");
+        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(20), null, [Photo(4, 1080, 1350)]);
+        Say(jess, null, Ago(hours: 3, days: 1).AddSeconds(24), null, [Photo(1, 1080, 1350)]);
+        Say(jess, Jess, Ago(hours: 2, days: 1), null, [Link("Reel by @sample.studio", "instagram.com", 3, "https://www.instagram.com/reel/SampleReel1/",
             "desk tour part 2 ✨", (1080, 1920), play: true)]);
-        Say(priya, Priya, Ago(minutes: 104), "this is so you", [Link("Minimal desk setups", "instagram.com", 4)]);
-        priya.Unread = 1;
+        Say(jess, Jess, Ago(minutes: 104), "this is so you", [Link("Minimal desk setups", "instagram.com", 4)]);
+        jess.Unread = 1;
 
-        var jordan = Make(Voice("t.+15550123"), VoiceAccount, GoogleVoiceIds.Network, Jordan.Name, [Jordan], k => Voice("person:" + k));
-        Say(jordan, Jordan, Ago(hours: 17, days: 1), "Missed call", type: "system", callKind: "missed");
-        Say(jordan, Jordan, Ago(hours: 16, minutes: 59, days: 1), "Hey, it's Jordan. The contractor can come Thursday at nine, call me back when you can.",
-            [Voicemail(Jordan.Name, 42)], id: Voice("vm-jordan"), callKind: "voicemail");
-        Say(jordan, null, Ago(hours: 16, minutes: 35, days: 1), "Thursday at 9 works. Thanks!");
+        var kyle = Make(Voice("t.+15550123"), VoiceAccount, GoogleVoiceIds.Network, Kyle.Name, [Kyle], k => Voice("person:" + k));
+        Say(kyle, Kyle, Ago(hours: 17, days: 1), "Missed call", type: "system", callKind: "missed");
+        Say(kyle, Kyle, Ago(hours: 16, minutes: 59, days: 1), "Hey, it's Kyle. The contractor can come Thursday at nine, call me back when you can.",
+            [Voicemail(Kyle.Name, 42)], id: Voice("vm-kyle"), callKind: "voicemail");
+        Say(kyle, null, Ago(hours: 16, minutes: 35, days: 1), "Thursday at 9 works. Thanks!");
 
-        var sam = Make(Messenger("sam"), MessengerAccount, MessengerNetwork, Sam.Name, [Sam], k => Messenger("person:" + k));
-        Say(sam, Sam, Ago(hours: 4, days: 2), "lol this is us", [Link("Sample Games on X: \"Nobody: … Me explaining the rules for 40 minutes\"", "x.com", 4,
+        var danielle = Make(Messenger("danielle"), MessengerAccount, MessengerNetwork, Danielle.Name, [Danielle], k => Messenger("person:" + k));
+        Say(danielle, Danielle, Ago(hours: 4, days: 2), "lol this is us", [Link("Sample Games on X: \"Nobody: … Me explaining the rules for 40 minutes\"", "x.com", 4,
             "https://x.com/samplegames/status/1800000000000000000", "Nobody: … Me explaining the rules for 40 minutes", (1200, 675))]);
-        Say(sam, null, Ago(hours: 3, minutes: 50, days: 2), "https://www.reddit.com/r/boardgames/comments/sample/what_game_finally_got_your_family_playing/",
+        Say(danielle, null, Ago(hours: 3, minutes: 50, days: 2), "https://www.reddit.com/r/boardgames/comments/sample/what_game_finally_got_your_family_playing/",
             [Link("What game finally got your family playing? : r/boardgames", "reddit.com", 0,
                 "https://www.reddit.com/r/boardgames/comments/sample/what_game_finally_got_your_family_playing/", "142 votes, 96 comments.")]);
-        Say(sam, Sam, Ago(hours: 3, minutes: 40, days: 2), null, [Link("Reel by Sample Kitchen", "facebook.com", 5, "https://www.facebook.com/reel/1000000000000000",
+        Say(danielle, Danielle, Ago(hours: 3, minutes: 40, days: 2), null, [Link("Reel by Sample Kitchen", "facebook.com", 5, "https://www.facebook.com/reel/1000000000000000",
             "Game night snack board in 3 minutes", (720, 1280), play: true)]);
-        Say(sam, Sam, Ago(hours: 3, minutes: 30, days: 2), null, [Link("Oak game table, seats eight", "facebook.com", 2, "https://www.facebook.com/marketplace/item/1000000000000000/",
+        Say(danielle, Danielle, Ago(hours: 3, minutes: 30, days: 2), null, [Link("Oak game table, seats eight", "facebook.com", 2, "https://www.facebook.com/marketplace/item/1000000000000000/",
             "", (1200, 900), action: "View listing")]);
-        Say(sam, Sam, Ago(hours: 12, days: 1), "Board games at mine Friday?");
+        Say(danielle, Danielle, Ago(hours: 12, days: 1), "Board games at mine Friday?");
 
-        var leo = Make(Messenger("leo"), MessengerAccount, MessengerNetwork, Leo.Name, [Leo], k => Messenger("person:" + k));
-        Say(leo, Leo, Ago(hours: 22, days: 1), "Are you around tonight? Thinking dinner at 8");
-        Say(leo, null, Ago(hours: 21, days: 1), "Can't tonight, tomorrow?");
-        Say(leo, Leo, Ago(hours: 21, minutes: -3, days: 1), "Deal 🍜");
+        var tommy = Make(Messenger("tommy"), MessengerAccount, MessengerNetwork, Tommy.Name, [Tommy], k => Messenger("person:" + k));
+        Say(tommy, Tommy, Ago(hours: 22, days: 1), "Are you around tonight? Thinking dinner at 8");
+        Say(tommy, null, Ago(hours: 21, days: 1), "Can't tonight, tomorrow?");
+        Say(tommy, Tommy, Ago(hours: 21, minutes: -3, days: 1), "Deal 🍜");
 
-        var book = Make(Google("book"), GoogleAccount, GoogleNetwork, "Book club", [Hannah, Omar, Maya], k => Google("person:" + k), "RCS", group: true);
+        var book = Make(Google("book"), GoogleAccount, GoogleNetwork, "Book club", [Deb, Marisol, Becca], k => Google("person:" + k), "RCS", group: true);
         // Links as people share them, older than the book talk: a bare address is the card alone, words with one keep their bubble.
         const string reel = "https://www.facebook.com/share/r/1SampleReel/";
-        Say(book, Hannah, Ago(hours: 6, days: 4), reel, [Link("1.2M views · 48K reactions | Five-minute focaccia you can make tonight 🍞 #baking #focaccia | Sample Kitchen",
+        Say(book, Deb, Ago(hours: 6, days: 4), reel, [Link("1.2M views · 48K reactions | Five-minute focaccia you can make tonight 🍞 #baking #focaccia | Sample Kitchen",
             "facebook.com", 3, reel, "Five-minute focaccia you can make tonight 🍞 #baking #focaccia")]);
-        Say(book, Omar, Ago(hours: 5, minutes: 50, days: 4), "The author interview is worth it", [Link("A conversation about memory and quiet lives | Sample Books",
+        Say(book, Marisol, Ago(hours: 5, minutes: 50, days: 4), "The author interview is worth it", [Link("A conversation about memory and quiet lives | Sample Books",
             "youtube.com", 1, "https://www.youtube.com/watch?v=sample", "The author on writing a butler who never says what he means.", (1280, 720))]);
-        Say(book, Maya, Ago(hours: 5, minutes: 30, days: 4), "https://www.samplenews.example/culture/2026/10/why-book-clubs-are-back",
+        Say(book, Becca, Ago(hours: 5, minutes: 30, days: 4), "https://www.samplenews.example/culture/2026/10/why-book-clubs-are-back",
             [Link("Why book clubs are back, and what keeps them going", "samplenews.example", 5, "https://www.samplenews.example/culture/2026/10/why-book-clubs-are-back",
                 "Membership is up for the third year running. Organisers say the snacks matter more than the books.", (1200, 630))]);
-        Say(book, Hannah, Ago(hours: 5, minutes: 10, days: 4), "https://www.tiktok.com/@samplereads/video/7400000000000000000",
+        Say(book, Deb, Ago(hours: 5, minutes: 10, days: 4), "https://www.tiktok.com/@samplereads/video/7400000000000000000",
             [Link("Sample Reads on TikTok", "tiktok.com", 2, "https://www.tiktok.com/@samplereads/video/7400000000000000000",
                 "Books that made me cry on the train 📚 #booktok", (720, 1280))]);
-        Say(book, Hannah, Ago(hours: 4, days: 3), "Next pick: The Remains of the Day?");
-        Say(book, Omar, Ago(hours: 3, minutes: 56, days: 3), "Yes please", reactions: ["👍"]);
+        Say(book, Deb, Ago(hours: 4, days: 3), "Next pick: The Remains of the Day?");
+        Say(book, Marisol, Ago(hours: 3, minutes: 56, days: 3), "Yes please", reactions: ["👍"]);
 
-        var nina = Make(Messenger("nina"), MessengerAccount, MessengerNetwork, Nina.Name, [Nina], k => Messenger("person:" + k));
-        Say(nina, Nina, Ago(hours: 5, minutes: 58, days: 3), "No rush, grabbing a table");
-        Say(nina, Nina, Ago(hours: 4, days: 3), null, [VoiceNote(23)]);
-        var ninaVoice = Make(Voice("t.+15550142"), VoiceAccount, GoogleVoiceIds.Network, Nina.Name, [Nina], k => Voice("person:" + k));
-        Say(ninaVoice, null, Ago(hours: 6, days: 3), "Running 5 min late");
+        var greg = Make(Messenger("greg"), MessengerAccount, MessengerNetwork, Greg.Name, [Greg], k => Messenger("person:" + k));
+        Say(greg, Greg, Ago(hours: 5, minutes: 58, days: 3), "No rush, grabbing a table");
+        Say(greg, Greg, Ago(hours: 4, days: 3), null, [VoiceNote(23)]);
+        var gregVoice = Make(Voice("t.+15550142"), VoiceAccount, GoogleVoiceIds.Network, Greg.Name, [Greg], k => Voice("person:" + k));
+        Say(gregVoice, null, Ago(hours: 6, days: 3), "Running 5 min late");
         // Her work number: another person to Voice, with a number of its own.
-        var ninaWork = Make(Voice("t.+15550146"), VoiceAccount, GoogleVoiceIds.Network, Nina.Name, [NinaWork], k => Voice("person:" + k));
-        Say(ninaWork, NinaWork, Ago(hours: 2, days: 5), "This is my work number, text me here during the day");
+        var gregWork = Make(Voice("t.+15550146"), VoiceAccount, GoogleVoiceIds.Network, Greg.Name, [GregWork], k => Voice("person:" + k));
+        Say(gregWork, GregWork, Ago(hours: 2, days: 5), "This is my work number, text me here during the day");
 
         var grandma = Make(Voice("t.+15550177"), VoiceAccount, GoogleVoiceIds.Network, Grandma.Name, [Grandma], k => Voice("person:" + k));
         Say(grandma, Grandma, Ago(hours: 2, days: 4), "Thank you for the flowers dear, they are beautiful");
@@ -479,33 +478,33 @@ internal sealed class SampleWorld
         var clinic = Make(Voice("t.+15550188"), VoiceAccount, GoogleVoiceIds.Network, Clinic.Name, [Clinic], k => Voice("person:" + k));
         Say(clinic, Clinic, Ago(hours: 3, days: 1), "Missed call", type: "system", callKind: "missed");
         Say(clinic, Clinic, Ago(hours: 3, minutes: -1, days: 1),
-            "Hello, this is Dr. Patel's office calling to confirm your appointment on Friday at ten thirty. If you need to reschedule, please call us back before Thursday. Thank you.",
+            "Hello, this is Lakeside Dental calling to confirm your appointment on Friday at ten thirty. If you need to reschedule, please call us back before Thursday. Thank you.",
             [Voicemail(Clinic.Name, 31)], callKind: "voicemail");
 
-        var alex = Make(Instagram("alex"), InstagramAccount, InstagramNetwork, Alex.Name, [Alex], k => "instagram:" + InstagramKey + ":user:" + k);
-        Say(alex, Alex, Ago(days: 8), "did you finish the show");
-        Say(alex, null, Ago(days: 8, minutes: -20), "haha same");
+        var courtney = Make(Instagram("courtney"), InstagramAccount, InstagramNetwork, Courtney.Name, [Courtney], k => "instagram:" + InstagramKey + ":user:" + k);
+        Say(courtney, Courtney, Ago(days: 8), "did you finish the show");
+        Say(courtney, null, Ago(days: 8, minutes: -20), "haha same");
         // Three sent together and read, the newest thing in the conversation: the block carries the receipt in its corner.
         var trip = Ago(hours: 2, days: 2);
-        Say(alex, null, trip, null, [Photo(2, 1440, 1080)]);
-        Say(alex, null, trip.AddSeconds(4), null, [Photo(3, 1080, 1440)]);
-        Say(alex, null, trip.AddSeconds(8), null, [Photo(5, 1200, 1200)]);
+        Say(courtney, null, trip, null, [Photo(2, 1440, 1080)]);
+        Say(courtney, null, trip.AddSeconds(4), null, [Photo(3, 1080, 1440)]);
+        Say(courtney, null, trip.AddSeconds(8), null, [Photo(5, 1200, 1200)]);
 
         var landlord = Make(Google("landlord"), GoogleAccount, GoogleNetwork, Landlord.Name, [Landlord], k => Google("person:" + k), "SMS");
         Say(landlord, Landlord, Ago(days: 40), "Deposit is on its way back to you.");
         landlord.Archived = true;
 
-        // Sam texted from a phone number years ago: archived and past the list, kept only among the server's saved Google
+        // Danielle texted from a phone number years ago: archived and past the list, kept only among the server's saved Google
         // conversations. It has no messages, so every message made after it keeps its id.
-        var oldSam = Make(Google("sam-old"), GoogleAccount, GoogleNetwork, Sam.Name, [Sam], k => Google("person:" + k + "-old"), "SMS");
+        var oldSam = Make(Google("danielle-old"), GoogleAccount, GoogleNetwork, Danielle.Name, [Danielle], k => Google("person:" + k + "-old"), "SMS");
         oldSam.Archived = true;
         chats.Remove(oldSam.Id);
         savedGoogle.Add(oldSam);
 
         // Older history for one conversation, so paging back has something to read.
         var older = Ago(days: 30);
-        for (var i = 0; i < 120; i++) Say(leo, i % 3 == 0 ? null : Leo, older.AddMinutes(i * 37), $"Older message {i + 1} of 120");
-        leo.Messages.Sort((a, b) => string.CompareOrdinal(a.SortKey, b.SortKey));
+        for (var i = 0; i < 120; i++) Say(tommy, i % 3 == 0 ? null : Tommy, older.AddMinutes(i * 37), $"Older message {i + 1} of 120");
+        tommy.Messages.Sort((a, b) => string.CompareOrdinal(a.SortKey, b.SortKey));
     }
 }
 

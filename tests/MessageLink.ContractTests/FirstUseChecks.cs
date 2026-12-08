@@ -515,7 +515,7 @@ internal static class FirstUseChecks
         // counts keeps its own.
         Check(fixture.Contains("public static bool Storefront => StoreShots || SampleMode.Active;", StringComparison.Ordinal) &&
             fixture.Contains("Storefront ? [.. StorePeople.Select(StoreRow)]", StringComparison.Ordinal) && fixture.Contains(".. StoreShots ? HermesRows : Storefront ? Array.Empty<ChatSummary>() : [.. CallRows, .. HermesRows]]", StringComparison.Ordinal) &&
-            fixture.Contains("StoreMerges = [(\"Maya Chen\", [0, 16, 17]), (\"Jordan Rivera\", [3, 18]), (\"Dad\", [6, 19, 20])];", StringComparison.Ordinal));
+            fixture.Contains("StoreMerges = [(\"Becca\", [0, 16, 17]), (\"Kyle Brennan\", [3, 18]), (\"Dad\", [6, 19, 20])];", StringComparison.Ordinal));
         var loader = Source("src/MessageLink.App/MainWindow.Sample.cs");
         Check(loader.Contains("foreach (var (name, color, ids) in SampleConversations.Storefront ?", StringComparison.Ordinal) &&
             loader.Contains("foreach (var (title, members) in SampleConversations.Fixture.StoreMerges)", StringComparison.Ordinal) &&

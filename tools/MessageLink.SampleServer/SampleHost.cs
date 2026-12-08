@@ -39,8 +39,8 @@ internal sealed class SampleHost : IAsyncDisposable
     /// <summary>The page's password (it needs twelve characters or more): only the sample's, written here because nothing behind it is anybody's.</summary>
     public const string PagePassword = "sample-server";
 
-    /// <summary>The birthday message kept for Leo, as the phone's sample has it, and the operation it is made under (with its day).</summary>
-    public const string SeedText = "Happy birthday Leo! 🎂", SeedOperation = "sample-seed-leo-";
+    /// <summary>The birthday message kept for Tommy, as the phone's sample has it, and the operation it is made under (with its day).</summary>
+    public const string SeedText = "Happy birthday Tommy! 🎂", SeedOperation = "sample-seed-tommy-";
 
     /// <summary>The sample's version, as a client and the page see it.</summary>
     private const string Version = "0.0.0-sample";
@@ -112,13 +112,13 @@ internal sealed class SampleHost : IAsyncDisposable
         // The server's repeats, in Hermes's threads only; one seeded on a new folder, weekdays at seven.
         if (server.Repeats is { } repeats && (await repeats.AllAsync().ConfigureAwait(false)).Count == 0)
             await repeats.CreateAsync(new RepeatCreateParams("sample-repeat-seed", SampleHermes.DefaultChat, SampleHermes.RepeatText, MessageLink.Core.Messaging.RepeatRule.Weekdays, 7 * 60)).ConfigureAwait(false);
-        // The phone's own sample keeps a birthday message for Leo at eight; so does this one, made once a day (the same operation answers the same row, and one
+        // The phone's own sample keeps a birthday message for Tommy at eight; so does this one, made once a day (the same operation answers the same row, and one
         // sent or cancelled is never made again under it).
         var now = DateTimeOffset.Now;
         var eight = new DateTimeOffset(now.Date.AddHours(20), now.Offset);
         if (eight <= now) eight = eight.AddDays(1);
         await server.Scheduled.CreateAsync(new ScheduledCreateParams(SeedOperation + eight.ToString("yyyyMMdd", System.Globalization.CultureInfo.InvariantCulture),
-            SampleWorld.Messenger("leo"), SeedText, eight)).ConfigureAwait(false);
+            SampleWorld.Messenger("tommy"), SeedText, eight)).ConfigureAwait(false);
         var pageBackups = options.Page ? SamplePage.Backups(options.DataFolder, protector, log) : null;
         var network = await NetworkServer.StartAsync(options.Page ? SamplePage.With(services, options.DataFolder) : services, server.Journal, Version,
             new NetworkServerOptions(options.DataFolder, protector, log)

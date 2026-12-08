@@ -58,7 +58,7 @@ class PolishTest {
         return false
     }
 
-    private fun sample(chatId: String = SampleWorld.google("maya"), check: (ActivityScenario<MainActivity>) -> Unit) {
+    private fun sample(chatId: String = SampleWorld.google("becca"), check: (ActivityScenario<MainActivity>) -> Unit) {
         check(android.os.Build.FINGERPRINT.contains("generic") || android.os.Build.MODEL.contains("sdk")) { "Emulator only" }
         check(!File(instrumentation.targetContext.noBackupFilesDir, "server.json").exists()) { "Use an unjoined sample installation" }
         device.setOrientationNatural()
@@ -84,10 +84,10 @@ class PolishTest {
 
     // A conversation of [count] painted photos, handed to the viewer directly: nothing in it is read from a server.
     private fun photos(id: String, count: Int): Chat {
-        val kim = Person("kim", "Kim Lee", 3)
+        val marco = Person("marco", "Marco", 3)
         val now = java.time.Instant.now()
-        return Chat(id = id, title = kim.name, people = listOf(kim), members = listOf(Member(Service.Messenger)),
-            messages = (1..count).map { i -> Message("$id-$i", false, kim, Service.Messenger, null, Body.Photo(i), now.minusSeconds((10L - i) * 60)) })
+        return Chat(id = id, title = marco.name, people = listOf(marco), members = listOf(Member(Service.Messenger)),
+            messages = (1..count).map { i -> Message("$id-$i", false, marco, Service.Messenger, null, Body.Photo(i), now.minusSeconds((10L - i) * 60)) })
     }
 
     private fun openPhoto() {
@@ -231,7 +231,7 @@ class PolishTest {
         assertTrue("Still on the first photo", device.hasObject(By.text("1 / 2")))
     }
 
-    @Test fun scrollingBackShowsTheDayAndTheWayBackToTheLatest() = sample(SampleWorld.messenger("leo")) {
+    @Test fun scrollingBackShowsTheDayAndTheWayBackToTheLatest() = sample(SampleWorld.messenger("tommy")) {
         repeat(3) { device.swipe(device.displayWidth / 2, device.displayHeight / 3, device.displayWidth / 2, device.displayHeight * 3 / 4, 20) }
         assertNotNull("Jump to latest shows", device.wait(Until.findObject(By.desc("Jump to latest message")), 5_000))
         device.swipe(device.displayWidth / 2, device.displayHeight / 3, device.displayWidth / 2, device.displayHeight * 2 / 3, 200)

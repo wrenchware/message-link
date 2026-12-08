@@ -3,11 +3,29 @@ using System.IO.Compression;
 namespace MessageLink.SampleServer;
 
 /// <summary>
-/// The sample's photographs: soft two-colour gradients drawn as PNGs, so a picture has real bytes to send down without the
-/// repository carrying a photo of anyone. Each <see cref="Art"/> number is one pair of colours, as the phone's own sample drew them.
+/// The sample's pictures: its people's faces (<see cref="Face"/>), and the photographs in its conversations, soft two-colour
+/// gradients drawn as PNGs so a picture has real bytes to send down. Each <see cref="Art"/> number is one pair of colours, as the
+/// phone's own sample draws them.
 /// </summary>
 internal static class SamplePictures
 {
+    // The sample people's faces: the phone's own (android/app/src/main/resources/sample-faces, Unsplash License), embedded under
+    // "sample-faces/<key>.jpg", so the two samples show the same people. A person without one is drawn with initials.
+    private static readonly System.Reflection.Assembly Here = typeof(SamplePictures).Assembly;
+
+    /// <summary>The face of the sample person <paramref name="key"/>, or null for someone without one.</summary>
+    public static byte[]? Face(string key)
+    {
+        using var stream = Here.GetManifestResourceStream("sample-faces/" + key + ".jpg");
+        if (stream is null) return null;
+        using var copy = new MemoryStream();
+        stream.CopyTo(copy);
+        return copy.ToArray();
+    }
+
+    /// <summary>Whether the sample person <paramref name="key"/> has a face.</summary>
+    public static bool HasFace(string key) => Here.GetManifestResourceInfo("sample-faces/" + key + ".jpg") is not null;
+
     // The phone's sample art (android SampleInbox, ui/conversation/Bubbles.kt): a few warm and cool pairs.
     private static readonly (uint From, uint To)[] Art =
     [

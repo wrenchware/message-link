@@ -6,7 +6,7 @@ using MessageLink.Protocol;
 namespace MessageLink.SampleServer;
 
 /// <summary>
-/// The rows the phone's sample shows that live in a server's shared state rather than with a provider: the merges (Maya, Nina), the labels, Sam's draft,
+/// The rows the phone's sample shows that live in a server's shared state rather than with a provider: the merges (Becca, Greg), the labels, Danielle's draft,
 /// and the private reading choice. Written with the PC's own row types and its own JSON (PascalCase, as <see cref="PrivateState"/> writes them), under the
 /// PC's own keys (<see cref="PrivateState.KeyOf"/> of the profile <see cref="NotificationIdentity.ProfileOf"/> gives the served key), so a client that reads
 /// these reads what a real server's rows hold. Each is written only where no row is yet (<c>ifRev</c> 0), so what a client changed survives a restart on
@@ -20,7 +20,7 @@ internal static class SampleShared
     public static async Task SeedAsync(SharedStateStore shared, string localKey, SampleWorld world)
     {
         var profile = NotificationIdentity.ProfileOf(localKey)!;
-        // Maya's merge is pinned, as the phone's sample shows it.
+        // Becca's merge is pinned, as the phone's sample shows it.
         var merges = SampleWorld.Merges.Select((merge, i) => new MergedConversation($"merged:{i + 1:D32}", merge.Title,
             [.. merge.Members.Select(id => world.Summary(id) ?? throw new InvalidOperationException("A merge names a conversation the sample lacks."))], Pinned: i == 0)).ToArray();
         var labels = LabelBook.Of(

@@ -316,20 +316,20 @@ class NotSentTest {
     fun aRefusedAlbumIsOneSendWithOneRetry() = runBlocking {
         val saved = joined()
         val (phone, said) = opened(saved)
-        phone.open(SAM)
-        phone.until("Sam opened") { list -> list.single { it.id == SAM }.loaded }
-        val sam = phone.chats.value.single { it.id == SAM }
+        phone.open(DANIELLE)
+        phone.until("Danielle opened") { list -> list.single { it.id == DANIELLE }.loaded }
+        val danielle = phone.chats.value.single { it.id == DANIELLE }
         val photos = listOf(OutgoingFile("one.jpg", "image/jpeg", ByteArray(4096) { 1 }), OutgoingFile("two.jpg", "image/jpeg", ByteArray(4096) { 2 }))
-        phone.prepareFiles(SAM, sam.members.first(), photos)!!.join()
-        val album = phone.sendFiles(SAM, photos, "Both of them", sam.members.first()).ids.first()
-        val tiles = phone.until("the album Not sent") { list -> list.single { it.id == SAM }.messages.count { it.notSent?.sendId == album } == 2 }
-            .single { it.id == SAM }.messages.filter { it.notSent != null }
+        phone.prepareFiles(DANIELLE, danielle.members.first(), photos)!!.join()
+        val album = phone.sendFiles(DANIELLE, photos, "Both of them", danielle.members.first()).ids.first()
+        val tiles = phone.until("the album Not sent") { list -> list.single { it.id == DANIELLE }.messages.count { it.notSent?.sendId == album } == 2 }
+            .single { it.id == DANIELLE }.messages.filter { it.notSent != null }
         assertTrue(tiles.all { it.notSent!!.album && it.notSent.canRetry && it.notSent.sendId == album })
-        phone.until("the words back in the box") { list -> list.single { it.id == SAM }.let { it.draft == "Both of them" && it.holdsWords("Both of them") == 0 } }
+        phone.until("the words back in the box") { list -> list.single { it.id == DANIELLE }.let { it.draft == "Both of them" && it.holdsWords("Both of them") == 0 } }
         assertTrue("no notice: $said", said.isEmpty())
         takingSends(phone)
         phone.retrySend(album)
-        phone.until("the album sent") { list -> list.single { it.id == SAM }.messages.let { rows -> rows.none { it.notSent != null } && rows.any { it.id == album && it.status != Status.Failed } } }
+        phone.until("the album sent") { list -> list.single { it.id == DANIELLE }.messages.let { rows -> rows.none { it.notSent != null } && rows.any { it.id == album && it.status != Status.Failed } } }
         phone.close()
     }
 
@@ -363,6 +363,6 @@ class NotSentTest {
 
     private companion object {
         const val DAD = "google-direct:dad"
-        const val SAM = "messenger:sam"
+        const val DANIELLE = "messenger:danielle"
     }
 }

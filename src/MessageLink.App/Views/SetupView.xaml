@@ -110,7 +110,7 @@
                         Background="{ThemeResource SetupDesktopBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" AutomationProperties.AccessibilityView="Raw">
                     <Grid>
                         <!-- How it looks: a small Message Link window in the theme picked, four made-up people on the four services in their
-                             usual order, as the sample inbox draws them (initials on its colors, Maya Chen with her photo). -->
+                             usual order, as the sample inbox draws them (initials on its colors, Becca with her photo). -->
                         <Viewbox x:Name="LookPicture" Margin="28" Stretch="Uniform">
                             <Grid Width="320" Height="226" CornerRadius="8" BorderThickness="1" Background="{ThemeResource ShellSurfaceBrush}" BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}">
                                 <Grid.ColumnDefinitions><ColumnDefinition Width="128"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>

@@ -93,7 +93,7 @@ internal static class SampleServerChecks
         }
         Check(listed.Count == 261 && listed.Select(c => c.Id).Distinct().Count() == 261, $"260 conversations and the long thread once each, got {listed.Count}");
         Check(listed.Zip(listed.Skip(1)).All(pair => pair.First.LastActivity >= pair.Second.LastActivity), "newest first across pages");
-        Check(listed.Any(c => c.Id == SampleWorld.Messenger("leo")) && listed.All(c => c.Preview is not null && c.Id.StartsWith(c.AccountId.Split(':')[0] + ":", StringComparison.Ordinal)),
+        Check(listed.Any(c => c.Id == SampleWorld.Messenger("tommy")) && listed.All(c => c.Preview is not null && c.Id.StartsWith(c.AccountId.Split(':')[0] + ":", StringComparison.Ordinal)),
             "the sample's own kept, each under its account's scope with a preview");
         var seen = 0;
         string? older = null;
@@ -171,19 +171,19 @@ internal static class SampleServerChecks
         Check(page.Items.All(chat => chat.Preview is not null && chat.Id.StartsWith(chat.AccountId.Split(':')[0] + ":", StringComparison.Ordinal)),
             "each conversation sits under its account's scope and has a preview");
         Check(page.Items.Single(chat => chat.Id == SampleWorld.Google("landlord")).IsArchived && page.Items.Single(chat => chat.Id == SampleWorld.Messenger("crew")) is { Type: "group", IsMuted: true });
-        // Leo's conversation has 120 older messages behind its recent ones: three pages back, oldest first within each,
+        // Tommy's conversation has 120 older messages behind its recent ones: three pages back, oldest first within each,
         // no message twice.
         var seen = new List<ChatMessage>();
         string? cursor = null;
         for (var pages = 0; pages < 5; pages++)
         {
-            var messages = await Within(client.CallAsync<MessagesPageParams, Page<ChatMessage>>(ProtocolMethods.MessagesPage, new(SampleWorld.Messenger("leo"), cursor)));
+            var messages = await Within(client.CallAsync<MessagesPageParams, Page<ChatMessage>>(ProtocolMethods.MessagesPage, new(SampleWorld.Messenger("tommy"), cursor)));
             Check(messages.Items.Count <= SampleProvider.PageSize && messages.Items.Zip(messages.Items.Skip(1)).All(p => string.CompareOrdinal(p.First.SortKey, p.Second.SortKey) < 0));
             seen.InsertRange(0, messages.Items);
             if (!messages.HasMore) break;
             cursor = messages.OldestCursor;
         }
-        Check(seen.Count == 123 && seen.Select(m => m.Id).Distinct().Count() == 123, $"Leo's whole history once, got {seen.Count}");
+        Check(seen.Count == 123 && seen.Select(m => m.Id).Distinct().Count() == 123, $"Tommy's whole history once, got {seen.Count}");
         Console.WriteLine("PASS The sample server lists Google's account as the real one does, and seventeen conversations and two Hermes threads newest first, and pages a long history back to its start");
     }
 
@@ -202,16 +202,16 @@ internal static class SampleServerChecks
         JsonElement? Row(string category, string id) => sync.Rows.SingleOrDefault(row => row.Key == PrivateState.KeyOf(profile, category, id))?.Value;
         var merges = Row(SharedCategories.Merges.Category, SharedCategories.Merges.Row!)?.Deserialize<MergedConversation[]>();
         Check(merges is { Length: 2 } && merges.All(merge => merge.Id.StartsWith("merged:", StringComparison.Ordinal) && merge.Members.Length >= 2)
-            && merges[0].Members.Select(m => m.Id).SequenceEqual([SampleWorld.Google("maya"), SampleWorld.Instagram("maya")]) && merges[1].Members.Length == 3, "the merges row as the PC writes it");
+            && merges[0].Members.Select(m => m.Id).SequenceEqual([SampleWorld.Google("becca"), SampleWorld.Instagram("becca")]) && merges[1].Members.Length == 3, "the merges row as the PC writes it");
         var labels = Row(SharedCategories.Labels.Category, SharedCategories.Labels.Row!)?.Deserialize<LabelBook>();
-        Check(labels is { Labels.Count: 4 } && labels.On(merges![0].Id).Count == 1 && !labels.ChatIds.Contains(SampleWorld.Google("maya")),
+        Check(labels is { Labels.Count: 4 } && labels.On(merges![0].Id).Count == 1 && !labels.ChatIds.Contains(SampleWorld.Google("becca")),
             "a merged conversation wears its label as the merge");
         // A scope for each of the four accounts, which saved messages are filed under; Messenger's also files a
         // Messenger draft.
         Check(state.Identity.SavedScopes.Count == 4 && state.Identity.SavedScopes.Single(s => s.AccountId == DraftOwners.MessengerAccount).Scope == SampleHost.MessengerScope &&
             state.Identity.SavedScopes.Select(s => s.AccountId).SequenceEqual(state.Identity.SavedScopes.Select(s => s.AccountId).Order(StringComparer.Ordinal)), "the sample's account scopes");
         var draftKey = SharedCategories.Draft.KeyOf(DraftOwners.FileUnder(profile, SampleWorld.Draft.ChatId, SampleHost.MessengerScope), SampleWorld.Draft.ChatId);
-        Check(sync.Rows.Single(row => row.Key == draftKey).Value?.GetProperty("Text").GetString() == SampleWorld.Draft.Text, "Sam's draft, filed under the Messenger account as the PC files it");
+        Check(sync.Rows.Single(row => row.Key == draftKey).Value?.GetProperty("Text").GetString() == SampleWorld.Draft.Text, "Danielle's draft, filed under the Messenger account as the PC files it");
         foreach (var word in SharedCategories.PrivateReadingWords)
         {
             var choice = Row(SharedCategories.Preferences, SharedCategories.PrivateReadingRowPrefix + word);
@@ -272,10 +272,10 @@ internal static class SampleServerChecks
     {
         var client = run.Client!;
         var feed = await Within(client.SubscribeEventsAsync(null, null));
-        var chat = SampleWorld.Google("maya");
+        var chat = SampleWorld.Google("becca");
         var receipt = await Within(client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new(ProtocolClient.NewOperationId(), chat, "On my way")));
         Check(receipt.ChatId == chat && !string.IsNullOrEmpty(receipt.PendingMessageId));
-        // The send's own event, then delivered and read (receipt only), then a new message from Maya.
+        // The send's own event, then delivered and read (receipt only), then a new message from Becca.
         var kinds = new List<RealtimeEvent>();
         while (!kinds.Any(e => e.IsNewMessage == true))
             if ((await Within(feed.ReadAsync()))?.Event is { ChatId: { } id } change && id == chat) kinds.Add(change);
@@ -283,7 +283,7 @@ internal static class SampleServerChecks
         var sent = await Within(client.CallAsync<MessageIdParams, ChatMessage>(ProtocolMethods.MessagesResolve, new(chat, receipt.PendingMessageId)));
         Check(sent is { IsOutgoing: true, Text: "On my way", Transport: "RCS" } && sent.Delivery is { DeliveredParticipantCount: 1, Seen: true }, "the send was delivered and read");
         var after = await Within(client.CallAsync<ChatIdParams, ChatSummary>(ProtocolMethods.ChatsGet, new(chat)));
-        Check(after.Preview is { IsOutgoing: false } && after.UnreadCount == 1, "Maya's answer is the newest message and unread");
+        Check(after.Preview is { IsOutgoing: false } && after.UnreadCount == 1, "Becca's answer is the newest message and unread");
         // A send repeated under its operation id is answered as the first one was, and sends nothing twice.
         var op = ProtocolClient.NewOperationId();
         var first = await Within(client.MutateAsync<SendTextParams, SendReceipt>(ProtocolMethods.MessagesSend, new(op, SampleWorld.Google("dad"), "Once")));
@@ -312,7 +312,7 @@ internal static class SampleServerChecks
     private static async Task PicturesAsync(Run run)
     {
         var client = run.Client!;
-        var photo = run.Host.World.Find(SampleWorld.Google("maya"))!.Messages.SelectMany(m => m.Attachments).First(a => a.Type == "img");
+        var photo = run.Host.World.Find(SampleWorld.Google("becca"))!.Messages.SelectMany(m => m.Attachments).First(a => a.Type == "img");
         async Task<byte[]> Read(bool inline)
         {
             var bytes = new List<byte>();
@@ -345,9 +345,9 @@ internal static class SampleServerChecks
                 .Select(row => (row.Key, Item: ScheduledRowJson.Read(System.Text.Encoding.UTF8.GetBytes(row.Value!.Value.GetRawText()))!, row.Rev))
                 .Where(row => row.Key == SharedCategories.Scheduled.KeyOf(profile, row.Item.Id))];
         }
-        // The phone's birthday message for Leo is kept from the start, waiting for eight o'clock.
+        // The phone's birthday message for Tommy is kept from the start, waiting for eight o'clock.
         var seed = (await Rows()).Single();
-        Check(seed.Item is { Text: SampleHost.SeedText, State: ScheduledSendState.Waiting } && seed.Item.ChatId == SampleWorld.Messenger("leo") && seed.Item.Due.Hour == 20, "the seeded message");
+        Check(seed.Item is { Text: SampleHost.SeedText, State: ScheduledSendState.Waiting } && seed.Item.ChatId == SampleWorld.Messenger("tommy") && seed.Item.Due.Hour == 20, "the seeded message");
         // A message for Dad a moment from now: kept, then sent by the server itself, and its row goes.
         var op = ProtocolClient.NewOperationId();
         var made = await Within(client.MutateAsync<ScheduledCreateParams, ScheduledAnswer>(ProtocolMethods.ScheduledCreate,

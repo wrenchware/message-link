@@ -131,16 +131,16 @@ class SharedWritesTest {
         phone.markRead(dad)
         other.until("the mark taken off there") { it.of(dad).unread == 0 }
         // Archive a merged conversation: a row of its own, apart from its members'.
-        val maya = phone.chats.value.first { it.merged && it.title == "Maya Chen" }.id
-        phone.setArchived(maya, true)
-        other.until("the merge archived there") { it.of(maya).archived }
-        phone.setArchived(maya, false)
-        other.until("the merge back there") { !it.of(maya).archived }
+        val becca = phone.chats.value.first { it.merged && it.title == "Becca" }.id
+        phone.setArchived(becca, true)
+        other.until("the merge archived there") { it.of(becca).archived }
+        phone.setArchived(becca, false)
+        other.until("the merge back there") { !it.of(becca).archived }
         // A merge's timed mute is its own field, its end with it.
-        phone.setMuted(maya, true, hour)
-        other.until("the merge muted there until its end") { it.of(maya).muted && it.of(maya).mutedUntil == hour }
-        phone.setMuted(maya, false)
-        other.until("the merge unmuted there") { !it.of(maya).muted && it.of(maya).mutedUntil == null }
+        phone.setMuted(becca, true, hour)
+        other.until("the merge muted there until its end") { it.of(becca).muted && it.of(becca).mutedUntil == hour }
+        phone.setMuted(becca, false)
+        other.until("the merge unmuted there") { !it.of(becca).muted && it.of(becca).mutedUntil == null }
         phone.close(); other.close()
     }
 
@@ -283,20 +283,20 @@ class SharedWritesTest {
         val memory = Memory()
         val phone = LiveInbox(scope, saved, "0.1-test").also { it.start() }
         val other = LiveInbox(scope, saved, "0.1-test", memory).also { it.start() }
-        val maya = phone.until("the inbox") { list -> list.any { it.merged && it.title == "Maya Chen" } }.first { it.merged && it.title == "Maya Chen" }.id
-        other.until("the other inbox") { list -> list.any { it.id == maya } }
-        val leftover = AvatarRows.conversationId(maya)
+        val becca = phone.until("the inbox") { list -> list.any { it.merged && it.title == "Becca" } }.first { it.merged && it.title == "Becca" }.id
+        other.until("the other inbox") { list -> list.any { it.id == becca } }
+        val leftover = AvatarRows.conversationId(becca)
         // What the other device holds from the server, kept (as it is when the app leaves the screen) to be read.
         fun leftoverThere(): Boolean? { other.keep(); return memory.kept?.let { kept -> kept.shared.containsKey(NameRows.key(kept.profile!!, leftover)) } }
         phone.setName(leftover, "Left from before")
         held("the leftover there") { leftoverThere() == true }
-        phone.renameMerge(maya, "  Maya and family ")
-        phone.until("renamed here") { it.of(maya).title == "Maya and family" }
-        other.until("renamed there") { it.of(maya).title == "Maya and family" }
+        phone.renameMerge(becca, "  Becca and family ")
+        phone.until("renamed here") { it.of(becca).title == "Becca and family" }
+        other.until("renamed there") { it.of(becca).title == "Becca and family" }
         held("the leftover gone there") { leftoverThere() == false }
         // Blank changes nothing: a merge has no service name to go back to.
-        phone.renameMerge(maya, "  ").join()
-        assertEquals("Maya and family", phone.chats.value.of(maya).title)
+        phone.renameMerge(becca, "  ").join()
+        assertEquals("Becca and family", phone.chats.value.of(becca).title)
         phone.close(); other.close()
     }
 

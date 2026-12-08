@@ -196,7 +196,7 @@ internal static class SampleHermes
         {
             // The website's pictures ask about the lake trail hike, answered in Markdown as the Windows Store sample's Hermes thread is (SampleConversations).
             if (pictures == 0 && asked.Contains("lake trail", StringComparison.OrdinalIgnoreCase))
-                return "## Saturday at the lake trail\n\nDry and **62°F** at the trailhead in the morning, with wind after 2:00, so start early.\n\n| Time | Plan |\n|:--|:--|\n| 6:00 | Jordan picks you up |\n| 7:15 | Start at the trailhead |\n| 11:00 | Lunch at the lake |\n\n**Bring:**\n\n- Water, 2 liters each\n- A warm layer for the top\n- Sunscreen and a hat\n\nI've added it to your calendar for 6:00.";
+                return "## Saturday at the lake trail\n\nDry and **62°F** at the trailhead in the morning, with wind after 2:00, so start early.\n\n| Time | Plan |\n|:--|:--|\n| 6:00 | Kyle picks you up |\n| 7:15 | Start at the trailhead |\n| 11:00 | Lunch at the lake |\n\n**Bring:**\n\n- Water, 2 liters each\n- A warm layer for the top\n- Sunscreen and a hat\n\nI've added it to your calendar for 6:00.";
             var quoted = asked.Length <= 120 ? asked : asked[..119] + "…";
             var start = pictures > 0 ? quoted.Length == 0 ? "Thanks for the picture." : $"Thanks for the picture. You asked: “{quoted}”." : $"You asked: “{quoted}”.";
             return start + " This is the sample's made-up Hermes, so here is a made-up answer, with nothing looked up.";

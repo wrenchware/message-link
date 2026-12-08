@@ -20,7 +20,7 @@ const val PACKAGE = "com.wrenchware.messages.dev"
 const val LONG_THREAD = "Long thread"
 
 /** A sample conversation with a photo near its newest messages (tools/MessageLink.SampleServer/SampleWorld.cs). */
-const val PHOTO_THREAD = "Maya Chen"
+const val PHOTO_THREAD = "Becca"
 
 private const val WAIT = 15_000L
 // UI Automator's waitForIdle waits out its whole 10 s after most steps here (the screens' accessibility events never fall
@@ -130,7 +130,7 @@ fun MacrobenchmarkScope.typeInComposer() {
 
 /** Opens a photo of the open conversation in the viewer, then closes it with back. */
 fun MacrobenchmarkScope.openPhotoViewer() {
-    // A message with no words in it, and photo-sized: Maya Chen's garden photo (its caption is a message of its own). The viewer is a dialog, a window
+    // A message with no words in it, and photo-sized: Becca's garden photo (its caption is a message of its own). The viewer is a dialog, a window
     // of its own whose test tags are not resource ids, so it is known by its toolbar's Save.
     fun photo() = device.findObjects(By.res(BUBBLE)).firstOrNull {
         it.visibleBounds.height() > device.displayHeight / 10 && it.findObject(By.clazz("android.widget.TextView")) == null

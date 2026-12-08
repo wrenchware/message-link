@@ -46,13 +46,13 @@ public sealed partial class MainWindow
         catch (Exception failure) { AppLog.Write($"sample mode inbox error={failure.GetType().Name}"); }
     }
 
-    // Returns the conversation to open first: Maya Chen's merged one where the ordinary-looking people are shown, else the first row.
+    // Returns the conversation to open first: Becca's merged one where the ordinary-looking people are shown, else the first row.
     private async Task<string> LoadSampleInboxAsync()
     {
         ShowSettings(false);
         await Connection.ConnectCommand.ExecuteAsync(null);
-        // Maya Chen on three services, Jordan Rivera and Dad on two, merged as a person would merge them, so the list shows one row for
-        // each from its first drawing and the conversation every service's messages. Maya's is opened.
+        // Becca on three services, Kyle Brennan and Dad on two, merged as a person would merge them, so the list shows one row for
+        // each from its first drawing and the conversation every service's messages. Becca's is opened.
         var rows = SampleConversations.Backend.Rows;
         string? opening = null;
         if (SampleConversations.Storefront)

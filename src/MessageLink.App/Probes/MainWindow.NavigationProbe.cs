@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private async Task RunShellPreviewAsync()
     {
         // The welcome's sample conversations load the same inbox (MainWindow.Sample); the preview then adds its pictures and checks.
-        // With the Store screenshots' people, three people's conversations are merged there and Maya Chen's is opened.
+        // With the Store screenshots' people, three people's conversations are merged there and Becca's is opened.
         var opening = await LoadSampleInboxAsync();
         await OpenChatByIdAsync(opening, "preview"); await selectedConversationOpen;
         await Task.Delay(800); Root.UpdateLayout();

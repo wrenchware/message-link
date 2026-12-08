@@ -112,36 +112,36 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
         val first = inbox.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } }
-        val maya = first.single { it.title == "Maya Chen" }
-        assertTrue("Maya is one merged conversation", maya.merged && first.none { it.id == "google-direct:maya" || it.id == "instagram:sample:chat:maya" })
-        assertEquals(2, maya.unread)
-        assertEquals(listOf("Family"), maya.labels.map { it.name })
-        assertEquals("Sounds good, I'll bring the", first.single { it.id == "messenger:sam" }.draft)
+        val becca = first.single { it.title == "Becca" }
+        assertTrue("Becca is one merged conversation", becca.merged && first.none { it.id == "google-direct:becca" || it.id == "instagram:sample:chat:becca" })
+        assertEquals(2, becca.unread)
+        assertEquals(listOf("Family"), becca.labels.map { it.name })
+        assertEquals("Sounds good, I'll bring the", first.single { it.id == "messenger:danielle" }.draft)
         // Not opened yet: only its newest message, which is what the screen draws before the history comes, never each member's newest with a gap between.
-        assertEquals(listOf(maya.messages.maxOf { it.time }), maya.messages.map { it.time }.distinct())
+        assertEquals(listOf(becca.messages.maxOf { it.time }), becca.messages.map { it.time }.distinct())
         // Opened: both members' history in one thread, and read (Google tells its service; Instagram has no row, so it is private and told nothing).
-        inbox.open(maya.id)
-        val opened = inbox.until("Maya opened and read") { list -> list.single { it.id == maya.id }.let { it.loaded && it.unread == 0 } }.single { it.id == maya.id }
+        inbox.open(becca.id)
+        val opened = inbox.until("Becca opened and read") { list -> list.single { it.id == becca.id }.let { it.loaded && it.unread == 0 } }.single { it.id == becca.id }
         assertTrue(opened.messages.map { it.service }.toSet().size == 2)
         assertTrue(opened.messages.any { (it.body as? Body.Photo)?.picture != null })
-        // Sent: its row at once, under the id the screen keeps, then delivered and read under the same id, and Maya's answer after it. Every word it
+        // Sent: its row at once, under the id the screen keeps, then delivered and read under the same id, and Becca's answer after it. Every word it
         // shows on the way is written down: Sending first (a receipt alone is not Sent, as on the PC), and never a step back.
         val shown = java.util.Collections.synchronizedList(mutableListOf<Status>())
         val watching = launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) {
             inbox.chats.collect { list ->
-                list.firstOrNull { it.id == maya.id }?.messages?.firstOrNull { it.outgoing && (it.body as? Body.Text)?.text == "On my way" }?.status
+                list.firstOrNull { it.id == becca.id }?.messages?.firstOrNull { it.outgoing && (it.body as? Body.Text)?.text == "On my way" }?.status
                     ?.let { if (shown.lastOrNull() != it) shown += it }
             }
         }
-        val local = inbox.send(maya.id, "On my way", opened.members.first(), null).ids.single()
-        inbox.until("the send's row") { list -> list.single { it.id == maya.id }.messages.any { it.id == local } }
-        val read = inbox.until("the send read") { list -> list.single { it.id == maya.id }.messages.any { it.id == local && it.status == Status.Read } }
+        val local = inbox.send(becca.id, "On my way", opened.members.first(), null).ids.single()
+        inbox.until("the send's row") { list -> list.single { it.id == becca.id }.messages.any { it.id == local } }
+        val read = inbox.until("the send read") { list -> list.single { it.id == becca.id }.messages.any { it.id == local && it.status == Status.Read } }
         watching.cancel()
-        assertEquals("On my way", (read.single { it.id == maya.id }.messages.single { it.id == local }.body as Body.Text).text)
+        assertEquals("On my way", (read.single { it.id == becca.id }.messages.single { it.id == local }.body as Body.Text).text)
         val steps = listOf(Status.Sending, Status.Sent, Status.Delivered, Status.Read)
         assertEquals("first words $shown", Status.Sending, shown.first())
         assertTrue("never a step back: $shown", shown.zipWithNext().all { (a, b) -> steps.indexOf(b) > steps.indexOf(a) })
-        inbox.until("Maya's answer") { list -> list.single { it.id == maya.id }.messages.last().let { !it.outgoing } }
+        inbox.until("Becca's answer") { list -> list.single { it.id == becca.id }.messages.last().let { !it.outgoing } }
         inbox.close()
     }
 
@@ -154,15 +154,15 @@ class LiveInboxTest {
         val logs = Collections.synchronizedList(mutableListOf<String>())
         val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add)
         inbox.start()
-        val maya = inbox.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } }.single { it.title == "Maya Chen" }
-        inbox.open(maya.id)
-        inbox.until("Maya opened") { list -> list.single { it.id == maya.id }.loaded }
+        val becca = inbox.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } }.single { it.title == "Becca" }
+        inbox.open(becca.id)
+        inbox.until("Becca opened") { list -> list.single { it.id == becca.id }.loaded }
         said(logs, "her row drawn from her conversations") { it.startsWith("live row source changed why=open_") && it.contains(">held=") }
         said(logs, "her thread as it opened") { it.startsWith("thread changed why=open_") && it.contains(" service=merged ") && it.contains(" since_open_ms=") }
         inbox.keep()
         said(logs, "what publishing one row was for") { it.startsWith("perf publish_one ") && it.contains(" why=") && it.contains("open_page:") }
         val diary = logs.toList().filter { line -> listOf("thread ", "live row source ", "merge route ", "perf ").any { line.startsWith(it) } }
-        for (line in diary) assertTrue(line, listOf("Maya", "maya", "google-direct", "instagram:", "merged:").none { line.contains(it) })
+        for (line in diary) assertTrue(line, listOf("Becca", "becca", "google-direct", "instagram:", "merged:").none { line.contains(it) })
         inbox.close()
     }
 
@@ -177,24 +177,24 @@ class LiveInboxTest {
         val server = joined()
         val first = LiveInbox(scope, server, "0.1-test")
         first.start()
-        val list = first.until("the inbox") { l -> l.any { it.id == "google-direct:landlord" } && l.any { it.title == "Maya Chen" && it.merged } }
-        val maya = list.single { it.title == "Maya Chen" }.id
+        val list = first.until("the inbox") { l -> l.any { it.id == "google-direct:landlord" } && l.any { it.title == "Becca" && it.merged } }
+        val becca = list.single { it.title == "Becca" }.id
         val voice = list.first { !it.merged && it.members.singleOrNull()?.service == com.wrenchware.messages.model.Service.GoogleVoice }.id
         val instagram = list.first { !it.merged && it.members.singleOrNull()?.service == com.wrenchware.messages.model.Service.Instagram }.id
-        val archived = listOf("google-direct:dad", "messenger:sam", voice, instagram, maya)
+        val archived = listOf("google-direct:dad", "messenger:danielle", voice, instagram, becca)
         for (id in archived) assertTrue("archive $id", first.archive(id, true))
         first.until("all archived") { l -> archived.all { id -> l.single { it.id == id }.archived } }
         // Undo, straight after: back in the inbox.
         assertTrue(first.archive("google-direct:dad", false))
         first.until("Dad back") { l -> !l.single { it.id == "google-direct:dad" }.archived }
-        first.setMarkedUnread("messenger:leo", true)
-        first.until("Leo marked unread") { l -> l.single { it.id == "messenger:leo" }.markedUnread }
-        first.setMarkedUnread("messenger:leo", false)
-        first.until("Leo read again") { l -> !l.single { it.id == "messenger:leo" }.markedUnread }
+        first.setMarkedUnread("messenger:tommy", true)
+        first.until("Tommy marked unread") { l -> l.single { it.id == "messenger:tommy" }.markedUnread }
+        first.setMarkedUnread("messenger:tommy", false)
+        first.until("Tommy read again") { l -> !l.single { it.id == "messenger:tommy" }.markedUnread }
         assertTrue(first.setSpam("google-direct:book", true))
         first.until("Book club in spam") { l -> l.single { it.id == "google-direct:book" }.spam }
         assertTrue(first.setSpam("google-direct:book", false))
-        assertTrue("Instagram deletes nothing from here", !first.canDelete(instagram) && !first.canDelete(maya))
+        assertTrue("Instagram deletes nothing from here", !first.canDelete(instagram) && !first.canDelete(becca))
         assertTrue(first.deleteChat("google-direct:landlord"))
         first.until("Landlord gone") { l -> l.none { it.id == "google-direct:landlord" } }
         // The shared rows on their way before this run lets go.
@@ -206,12 +206,12 @@ class LiveInboxTest {
         val again = second.until("the actions, read back") { l ->
             val byId = l.associateBy { it.id }
             archived.filter { it != "google-direct:dad" }.all { byId[it]?.archived == true } && byId["google-direct:dad"]?.archived == false &&
-                byId["messenger:leo"]?.markedUnread == false && byId["google-direct:book"]?.spam == false && "google-direct:landlord" !in byId
+                byId["messenger:tommy"]?.markedUnread == false && byId["google-direct:book"]?.spam == false && "google-direct:landlord" !in byId
         }
         assertTrue(again.single { it.id == "google-direct:book" }.spam.not())
         // Someone writes in the archived merge: the server returns it to the inbox, and the phone shows it.
-        say("Maya Back in the inbox?")
-        second.until("Maya back on her message") { l -> !l.single { it.id == maya }.archived }
+        say("Becca Back in the inbox?")
+        second.until("Becca back on her message") { l -> !l.single { it.id == becca }.archived }
         second.close()
     }
 
@@ -220,9 +220,9 @@ class LiveInboxTest {
         inbox.start()
         val before = inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
         val unread = before.associate { it.id to it.unread }
-        val options = inbox.mergeOptions("messenger:sam").options
+        val options = inbox.mergeOptions("messenger:danielle").options
         assertTrue(options.any { it.chat.id == "google-direct:landlord" && it.chat.archived })
-        assertTrue(options.none { it.chat.id == "messenger:sam" || it.chat.group || it.chat.merged || it.chat.id == "google-direct:maya" })
+        assertTrue(options.none { it.chat.id == "messenger:danielle" || it.chat.group || it.chat.merged || it.chat.id == "google-direct:becca" })
         assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
         // The sample does not expose either archive source: keep local search available and say that server history wasn't searched.
         val found = inbox.historySearch.first("sample", null)
@@ -233,7 +233,7 @@ class LiveInboxTest {
     }
 
     /**
-     * Sam's Google Messages conversation from years ago is past the list, kept only among the server's saved Google conversations
+     * Danielle's Google Messages conversation from years ago is past the list, kept only among the server's saved Google conversations
      * (accounts.google.knownConversations). The merge picker offers and suggests it, as the PC's does; offering it lists, opens and reads nothing, and
      * merging it keeps every unread count and lists it inside the merge.
      */
@@ -241,26 +241,26 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
         val before = inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
-        fun carried(list: List<Chat>) = list.any { chat -> chat.id == "google-direct:sam-old" || chat.members.any { it.chatId == "google-direct:sam-old" } }
+        fun carried(list: List<Chat>) = list.any { chat -> chat.id == "google-direct:danielle-old" || chat.members.any { it.chatId == "google-direct:danielle-old" } }
         assertFalse("the list does not carry it", carried(before))
         val unread = before.associate { it.id to it.unread }
-        val choices = inbox.mergeOptions("messenger:sam")
-        val saved = choices.options.single { it.chat.id == "google-direct:sam-old" }
+        val choices = inbox.mergeOptions("messenger:danielle")
+        val saved = choices.options.single { it.chat.id == "google-direct:danielle-old" }
         assertEquals("Same name", saved.reason)
         assertTrue(saved.chat.archived)
-        assertEquals(listOf("messenger:sam"), choices.merge.map { it.id })
+        assertEquals(listOf("messenger:danielle"), choices.merge.map { it.id })
         assertFalse("offering it lists nothing", carried(inbox.chats.value))
         assertEquals(unread, inbox.chats.value.associate { it.id to it.unread })
         // A conversation offered, then deleted while the picker is open, is merged with nothing.
         assertTrue(choices.options.any { it.chat.id == "google-direct:landlord" })
         assertTrue(inbox.deleteChat("google-direct:landlord"))
-        inbox.merge(listOf("messenger:sam", "google-direct:landlord"), "Sam Okafor").join()
-        assertFalse(inbox.chats.value.any { chat -> chat.merged && chat.members.any { it.chatId == "messenger:sam" } })
-        inbox.merge(listOf("messenger:sam", "google-direct:sam-old"), "Sam Okafor")
+        inbox.merge(listOf("messenger:danielle", "google-direct:landlord"), "Danielle").join()
+        assertFalse(inbox.chats.value.any { chat -> chat.merged && chat.members.any { it.chatId == "messenger:danielle" } })
+        inbox.merge(listOf("messenger:danielle", "google-direct:danielle-old"), "Danielle")
         val after = inbox.until("merged with the saved conversation") { list ->
-            list.any { chat -> chat.merged && chat.members.map { it.chatId }.toSet() == setOf("messenger:sam", "google-direct:sam-old") }
+            list.any { chat -> chat.merged && chat.members.map { it.chatId }.toSet() == setOf("messenger:danielle", "google-direct:danielle-old") }
         }
-        assertEquals(unread - "messenger:sam" - "google-direct:landlord", after.filter { it.id in unread && it.id != "messenger:sam" }.associate { it.id to it.unread })
+        assertEquals(unread - "messenger:danielle" - "google-direct:landlord", after.filter { it.id in unread && it.id != "messenger:danielle" }.associate { it.id to it.unread })
         inbox.close()
     }
 
@@ -271,9 +271,9 @@ class LiveInboxTest {
         inbox.until("complete sample list") { list -> list.any { it.id == "google-direct:landlord" } }
         server!!.destroy()
         server!!.waitFor(5, TimeUnit.SECONDS)
-        val options = withTimeout(10_000) { inbox.mergeOptions("messenger:sam") }.options
+        val options = withTimeout(10_000) { inbox.mergeOptions("messenger:danielle") }.options
         assertTrue(options.any { it.chat.id == "google-direct:landlord" })
-        assertTrue(options.none { it.chat.id == "google-direct:sam-old" })
+        assertTrue(options.none { it.chat.id == "google-direct:danielle-old" })
         inbox.close()
     }
 
@@ -695,7 +695,7 @@ class LiveInboxTest {
         val next = LiveInbox(scope, saved, "0.1-test", memory)
         next.start()
         val shown = next.until("the kept list") { list -> list.any { it.id.startsWith("merged:") } }
-        assertEquals(listOf("Family"), shown.single { it.title == "Maya Chen" }.labels.map { it.name })
+        assertEquals(listOf("Family"), shown.single { it.title == "Becca" }.labels.map { it.name })
         assertEquals(false, next.loading.value)
         assertEquals(true, next.ready.value)
         // Opened with no server: its messages are drawn from the copy kept, not its newest one alone.
@@ -747,8 +747,8 @@ class LiveInboxTest {
         val memory = Kept()
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:sam" } }
-        keepCopies(inbox, memory, "messenger:sam", "google-direct:dad")
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:danielle" } }
+        keepCopies(inbox, memory, "messenger:danielle", "google-direct:dad")
         withTimeout(10_000) { while (memory.kept?.feed == null || memory.kept?.listRevision == null) { inbox.keep(); delay(50) } }
         inbox.close()
         val position = memory.kept!!.feed
@@ -757,7 +757,7 @@ class LiveInboxTest {
         try {
             sending.call(com.wrenchware.messages.protocol.Methods.MessagesSend,
                 com.wrenchware.messages.protocol.paramsOf(com.wrenchware.messages.protocol.SendTextParams(
-                    java.util.UUID.randomUUID().toString(), "messenger:sam", "Sent from the PC while the phone was away")),
+                    java.util.UUID.randomUUID().toString(), "messenger:danielle", "Sent from the PC while the phone was away")),
                 com.wrenchware.messages.protocol.SendReceipt.serializer())
         } finally { sending.close() }
         say("Dad A whole-text push wakes the phone")
@@ -770,7 +770,7 @@ class LiveInboxTest {
             val refreshed = com.wrenchware.messages.push.PushRefresh.read(connection, memory.readHead(), memory.kept!!.listRevision,
                 take = { result, _, done -> memory.keepFed(result, done) })
             assertTrue("rows and changes: $refreshed", refreshed >= 2)
-            assertTrue(memory.conversations["messenger:sam"]!!.messages.any { it.isOutgoing && it.text == "Sent from the PC while the phone was away" })
+            assertTrue(memory.conversations["messenger:danielle"]!!.messages.any { it.isOutgoing && it.text == "Sent from the PC while the phone was away" })
             assertTrue(memory.conversations["google-direct:dad"]!!.messages.any { it.text == "A whole-text push wakes the phone" })
             assertEquals("foreground must still replay the shared changes", position, memory.kept!!.feed)
             assertNotEquals("the kept list reads on from where this got", revision, memory.kept!!.listRevision)
@@ -826,18 +826,18 @@ class LiveInboxTest {
         val readHere = Collections.synchronizedList(mutableListOf<String>())
         val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add, readOnPhone = { id, _ -> readHere += id })
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:sam" } && list.any { it.id == "messenger:crew" } }
-        inbox.open("messenger:sam")
-        inbox.until("Sam opened and read") { list -> list.single { it.id == "messenger:sam" }.let { it.loaded && it.unread == 0 } }
-        withTimeout(5000) { while ("messenger:sam" !in readHere) delay(20) }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:danielle" } && list.any { it.id == "messenger:crew" } }
+        inbox.open("messenger:danielle")
+        inbox.until("Danielle opened and read") { list -> list.single { it.id == "messenger:danielle" }.let { it.loaded && it.unread == 0 } }
+        withTimeout(5000) { while ("messenger:danielle" !in readHere) delay(20) }
         val crewBefore = inbox.chats.value.single { it.id == "messenger:crew" }.unread
         val from = logs.size
         val readBefore = readHere.size
-        say("messenger:sam Coming over at six")
-        inbox.until("Sam's message in his thread") { list ->
-            list.single { it.id == "messenger:sam" }.messages.any { (it.body as? Body.Text)?.text == "Coming over at six" }
+        say("messenger:danielle Coming over at six")
+        inbox.until("Danielle's message in his thread") { list ->
+            list.single { it.id == "messenger:danielle" }.messages.any { (it.body as? Body.Text)?.text == "Coming over at six" }
         }
-        withTimeout(5000) { while (readHere.drop(readBefore).none { it == "messenger:sam" }) delay(20) }
+        withTimeout(5000) { while (readHere.drop(readBefore).none { it == "messenger:danielle" }) delay(20) }
         say("messenger:crew Running late")
         inbox.until("the crew's row with its newest line and one more unread") { list ->
             list.single { it.id == "messenger:crew" }.let { crew ->
@@ -858,17 +858,17 @@ class LiveInboxTest {
         val readHere = Collections.synchronizedList(mutableListOf<String>())
         val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add, readOnPhone = { id, _ -> readHere += id })
         inbox.start()
-        val maya = inbox.until("the inbox") { list -> list.any { it.title == "Maya Chen" } }.single { it.title == "Maya Chen" }
-        inbox.open(maya.id)
-        inbox.until("Maya opened") { list -> list.single { it.id == maya.id }.loaded }
-        withTimeout(5000) { while (maya.id !in readHere) delay(20) }
+        val becca = inbox.until("the inbox") { list -> list.any { it.title == "Becca" } }.single { it.title == "Becca" }
+        inbox.open(becca.id)
+        inbox.until("Becca opened") { list -> list.single { it.id == becca.id }.loaded }
+        withTimeout(5000) { while (becca.id !in readHere) delay(20) }
         val from = logs.size
         val readBefore = readHere.size
-        say("instagram:sample:chat:maya Seen the photos?")
+        say("instagram:sample:chat:becca Seen the photos?")
         inbox.until("her Instagram message in the merged thread") { list ->
-            list.single { it.id == maya.id }.messages.any { (it.body as? Body.Text)?.text == "Seen the photos?" }
+            list.single { it.id == becca.id }.messages.any { (it.body as? Body.Text)?.text == "Seen the photos?" }
         }
-        withTimeout(5000) { while (readHere.drop(readBefore).none { it == maya.id }) delay(20) }
+        withTimeout(5000) { while (readHere.drop(readBefore).none { it == becca.id }) delay(20) }
         val reads = logs.toList().drop(from).filter { it.startsWith("live row read ") || it.startsWith("live message read ") }
         assertTrue("row and message read back: $reads", "live row read why=event" in reads && "live message read why=open" in reads)
         inbox.close()
@@ -948,14 +948,14 @@ class LiveInboxTest {
                 take = { result, from, done -> assertTrue(target.take(result, from, done)) })
             afterFirst = inbox.feedRevision()
         } finally { first.close() }
-        say("messenger:sam The second push of the morning")
+        say("messenger:danielle The second push of the morning")
         delay(500)
         val changed = Collections.synchronizedSet(HashSet<String>())
         val second = com.wrenchware.messages.push.openAway({ saved.connect("0.1-test") }, null)
         try {
             com.wrenchware.messages.push.PushRefresh.read(second, memory.readHead(), afterFirst,
                 take = { result, from, done -> changed += result.changes.map { it.chatId }; assertTrue(target.take(result, from, done)) })
-            assertTrue("what changed since the first: $changed", "messenger:sam" in changed && "google-direct:dad" !in changed)
+            assertTrue("what changed since the first: $changed", "messenger:danielle" in changed && "google-direct:dad" !in changed)
         } finally { second.close(); inbox.close() }
     }
 
@@ -1326,7 +1326,7 @@ class LiveInboxTest {
     }
 
     /**
-     * Two photos to Sam on Messenger go as one album (attachments.sendBatch). Asked about while they wait in the composer (prepareFiles), their rows come back
+     * Two photos to Danielle on Messenger go as one album (attachments.sendBatch). Asked about while they wait in the composer (prepareFiles), their rows come back
      * with the send, drawn as one collage at once: a tile for each photo, and the words after them, since an album carries none. Messenger keeps the album
      * as one message per photo, named in order by the receipt: each takes its tile's place under the same id, never beside it (two rows under one id
      * crash the app).
@@ -1355,25 +1355,25 @@ class LiveInboxTest {
     fun messengerPhotosGoAsOneAlbumDrawnAtOnce() = runBlocking {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
-        val sam = inbox.until("the inbox") { list -> list.any { it.id == "messenger:sam" } }.single { it.id == "messenger:sam" }
-        inbox.open(sam.id)
-        inbox.until("Sam opened") { list -> list.single { it.id == sam.id }.loaded }
+        val danielle = inbox.until("the inbox") { list -> list.any { it.id == "messenger:danielle" } }.single { it.id == "messenger:danielle" }
+        inbox.open(danielle.id)
+        inbox.until("Danielle opened") { list -> list.single { it.id == danielle.id }.loaded }
         val photos = listOf(OutgoingFile("one.jpg", "image/jpeg", ByteArray(4096) { 1 }), OutgoingFile("two.jpg", "image/jpeg", ByteArray(4096) { 2 }))
-        inbox.prepareFiles(sam.id, sam.members.first(), photos)!!.join()
-        val sending = inbox.sendFiles(sam.id, photos, "Both of them", sam.members.first())
+        inbox.prepareFiles(danielle.id, danielle.members.first(), photos)!!.join()
+        val sending = inbox.sendFiles(danielle.id, photos, "Both of them", danielle.members.first())
         val album = sending.ids.first()
         assertEquals(listOf(album, album + ALBUM_PART + 1), sending.ahead.take(2).map { it.id })
         assertEquals("Both of them", (sending.ahead[2].body as Body.Text).text)
         val done = inbox.until("the album delivered") { list ->
-            list.single { it.id == sam.id }.messages.let { rows -> rows.any { it.id == album && it.status == Status.Delivered } && rows.any { it.id == album + ALBUM_PART + 1 } }
-        }.single { it.id == sam.id }.messages
+            list.single { it.id == danielle.id }.messages.let { rows -> rows.any { it.id == album && it.status == Status.Delivered } && rows.any { it.id == album + ALBUM_PART + 1 } }
+        }.single { it.id == danielle.id }.messages
         // The server's copies under the tiles' ids, each id once, each drawn from the phone's own bytes.
         assertEquals(done.size, done.map { it.id }.distinct().size)
         assertTrue(done.none { it.id.startsWith("local:") && it.id != album && it.id != album + ALBUM_PART + 1 && it.body is Body.Photo })
         val tiles = listOf(album, album + ALBUM_PART + 1).map { id -> (done.single { it.id == id }.body as Body.Photo).picture!! }
         assertArrayEquals(photos[0].bytes, inbox.picture(tiles[0], inline = true))
         assertArrayEquals(photos[1].bytes, inbox.picture(tiles[1], inline = true))
-        inbox.until("the words after them") { list -> list.single { it.id == sam.id }.messages.any { it.outgoing && (it.body as? Body.Text)?.text == "Both of them" && it.status == Status.Delivered } }
+        inbox.until("the words after them") { list -> list.single { it.id == danielle.id }.messages.any { it.outgoing && (it.body as? Body.Text)?.text == "Both of them" && it.status == Status.Delivered } }
         inbox.close()
     }
 
@@ -1382,22 +1382,22 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.confirmationMillis = 450
         inbox.start()
-        val sam = inbox.until("the inbox") { it.any { chat -> chat.id == "messenger:sam" } }.single { it.id == "messenger:sam" }
-        inbox.open(sam.id)
-        inbox.until("Sam opened") { it.single { chat -> chat.id == sam.id }.loaded }
+        val danielle = inbox.until("the inbox") { it.any { chat -> chat.id == "messenger:danielle" } }.single { it.id == "messenger:danielle" }
+        inbox.open(danielle.id)
+        inbox.until("Danielle opened") { it.single { chat -> chat.id == danielle.id }.loaded }
         val photos = listOf(OutgoingFile("one.jpg", "image/jpeg", byteArrayOf(1)), OutgoingFile("two.jpg", "image/jpeg", byteArrayOf(2)))
-        inbox.prepareFiles(sam.id, sam.members.first(), photos)!!.join()
-        val sent = inbox.sendFiles(sam.id, photos, "", sam.members.first())
+        inbox.prepareFiles(danielle.id, danielle.members.first(), photos)!!.join()
+        val sent = inbox.sendFiles(danielle.id, photos, "", danielle.members.first())
         val first = sent.ids.first()
         val missing = first + ALBUM_PART + 1
         val rows = inbox.until("the missing photo unconfirmed and the arrived photo usable") { list ->
-            list.single { it.id == sam.id }.messages.let { rows ->
+            list.single { it.id == danielle.id }.messages.let { rows ->
                 rows.any { it.id == missing && it.status == Status.Unconfirmed } && rows.any { it.id == first && it.status in listOf(Status.Sent, Status.Delivered, Status.Read) }
             }
-        }.single { it.id == sam.id }.messages
+        }.single { it.id == danielle.id }.messages
         assertEquals(rows.size, rows.map { it.id }.distinct().size)
-        assertNotNull(inbox.actionOptions(sam.id, first))
-        assertEquals(null, inbox.actionOptions(sam.id, missing))
+        assertNotNull(inbox.actionOptions(danielle.id, first))
+        assertEquals(null, inbox.actionOptions(danielle.id, missing))
         inbox.close()
     }
 
@@ -1405,12 +1405,12 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
         val list = inbox.until("the inbox") { it.any { chat -> chat.id == "google-direct:dad" } }
-        val sam = list.single { it.id == "messenger:sam" }
+        val danielle = list.single { it.id == "messenger:danielle" }
         val dad = list.single { it.id == "google-direct:dad" }
         inbox.open(dad.id)
         inbox.until("Dad opened") { it.single { chat -> chat.id == dad.id }.loaded }
         val photos = listOf(OutgoingFile("one.jpg", "image/jpeg", byteArrayOf(1)), OutgoingFile("two.jpg", "image/jpeg", byteArrayOf(2)))
-        inbox.prepareFiles(sam.id, sam.members.first(), photos)!!.join()
+        inbox.prepareFiles(danielle.id, danielle.members.first(), photos)!!.join()
         inbox.prepareFiles(dad.id, dad.members.first(), photos)!!.join()
         val sent = inbox.sendFiles(dad.id, photos, "", dad.members.first())
         assertEquals(sent.files.map { it.first }, sent.ahead.map { it.id })
@@ -1530,10 +1530,10 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
         withTimeout(10_000) { inbox.canSchedule.first { it } }
-        val first = inbox.until("the seeded message") { list -> list.any { it.id == "google-direct:dad" } && list.firstOrNull { it.id == "messenger:leo" }?.messages?.any { it.scheduledFor != null } == true }
-        val seed = first.single { it.id == "messenger:leo" }.messages.single { it.scheduledFor != null }
+        val first = inbox.until("the seeded message") { list -> list.any { it.id == "google-direct:dad" } && list.firstOrNull { it.id == "messenger:tommy" }?.messages?.any { it.scheduledFor != null } == true }
+        val seed = first.single { it.id == "messenger:tommy" }.messages.single { it.scheduledFor != null }
         assertEquals(Scheduled.Waiting, seed.scheduled)
-        assertEquals("Happy birthday Leo! 🎂", (seed.body as Body.Text).text)
+        assertEquals("Happy birthday Tommy! 🎂", (seed.body as Body.Text).text)
         val dad = first.single { it.id == "google-direct:dad" }
         inbox.schedule(dad.id, "Leaving now", java.time.Instant.now().plusSeconds(2), dad.members.first(), null)
         inbox.until("kept for Dad") { list -> list.single { it.id == dad.id }.messages.any { it.scheduledFor != null && (it.body as Body.Text).text == "Leaving now" } }
@@ -1544,8 +1544,8 @@ class LiveInboxTest {
             }
         }
         // Taken back: the words return and the row goes, here and for every device.
-        assertEquals("Happy birthday Leo! 🎂", inbox.editScheduled(seed.id, "messenger:leo")?.text)
-        inbox.until("the seed taken back") { list -> list.single { it.id == "messenger:leo" }.messages.none { it.scheduledFor != null } }
+        assertEquals("Happy birthday Tommy! 🎂", inbox.editScheduled(seed.id, "messenger:tommy")?.text)
+        inbox.until("the seed taken back") { list -> list.single { it.id == "messenger:tommy" }.messages.none { it.scheduledFor != null } }
         // A time the server will not take: refused, and the words go back to the draft rather than with the stand-in.
         val back = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { inbox.wordsBack.first() } }
         inbox.schedule(dad.id, "Too late", java.time.Instant.now().minusSeconds(60), dad.members.first(), null)
@@ -1554,29 +1554,29 @@ class LiveInboxTest {
             list.single { it.id == dad.id }.let { chat -> chat.messages.none { it.scheduledFor != null } && chat.draft == "Too late" }
         }
         // One that answers a message comes back answering it, through the conversation it was to go through: words alone lost the reply.
-        val leo = first.single { it.id == "messenger:leo" }
-        inbox.open(leo.id)
-        val answered = inbox.until("Leo opened") { list -> list.single { it.id == leo.id }.loaded }
-            .single { it.id == leo.id }.messages.last { it.scheduledFor == null && it.body is Body.Text }
-        inbox.schedule(leo.id, "Sunday then", java.time.Instant.now().plusSeconds(3600), leo.members.first(), answered.id)
-        val reply = inbox.until("kept as a reply") { list -> list.single { it.id == leo.id }.messages.any { it.scheduledFor != null && it.scheduled == Scheduled.Waiting } }
-            .single { it.id == leo.id }.messages.single { it.scheduledFor != null }
-        val taken = inbox.editScheduled(reply.id, leo.id)!!
+        val tommy = first.single { it.id == "messenger:tommy" }
+        inbox.open(tommy.id)
+        val answered = inbox.until("Tommy opened") { list -> list.single { it.id == tommy.id }.loaded }
+            .single { it.id == tommy.id }.messages.last { it.scheduledFor == null && it.body is Body.Text }
+        inbox.schedule(tommy.id, "Sunday then", java.time.Instant.now().plusSeconds(3600), tommy.members.first(), answered.id)
+        val reply = inbox.until("kept as a reply") { list -> list.single { it.id == tommy.id }.messages.any { it.scheduledFor != null && it.scheduled == Scheduled.Waiting } }
+            .single { it.id == tommy.id }.messages.single { it.scheduledFor != null }
+        val taken = inbox.editScheduled(reply.id, tommy.id)!!
         assertEquals("Sunday then", taken.text)
-        assertEquals(leo.id, taken.chatId)
+        assertEquals(tommy.id, taken.chatId)
         assertEquals(answered.id, taken.reply?.messageId)
-        inbox.until("the reply taken back") { list -> list.single { it.id == leo.id }.messages.none { it.scheduledFor != null } }
+        inbox.until("the reply taken back") { list -> list.single { it.id == tommy.id }.messages.none { it.scheduledFor != null } }
         // Taken back by a screen that left before the answer: the words go to the draft rather than with the cancelled caller, still answering the message.
-        inbox.schedule(leo.id, "See you Sunday", java.time.Instant.now().plusSeconds(3600), leo.members.first(), answered.id)
-        val kept = inbox.until("kept for Sunday") { list -> list.single { it.id == leo.id }.messages.any { it.scheduledFor != null && it.scheduled == Scheduled.Waiting } }
-            .single { it.id == leo.id }.messages.single { it.scheduledFor != null }
+        inbox.schedule(tommy.id, "See you Sunday", java.time.Instant.now().plusSeconds(3600), tommy.members.first(), answered.id)
+        val kept = inbox.until("kept for Sunday") { list -> list.single { it.id == tommy.id }.messages.any { it.scheduledFor != null && it.scheduled == Scheduled.Waiting } }
+            .single { it.id == tommy.id }.messages.single { it.scheduledFor != null }
         val given = async(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { withTimeout(10_000) { inbox.wordsBack.first() } }
-        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.editScheduled(kept.id, leo.id) }.cancel()
-        assertEquals(leo.id to "See you Sunday", given.await().let { it.id to it.words })
+        launch(start = kotlinx.coroutines.CoroutineStart.UNDISPATCHED) { inbox.editScheduled(kept.id, tommy.id) }.cancel()
+        assertEquals(tommy.id to "See you Sunday", given.await().let { it.id to it.words })
         inbox.until("Sunday's taken back, its words in the draft") { list ->
-            list.single { it.id == leo.id }.let { chat -> chat.messages.none { it.scheduledFor != null } && chat.draft == "See you Sunday" }
+            list.single { it.id == tommy.id }.let { chat -> chat.messages.none { it.scheduledFor != null } && chat.draft == "See you Sunday" }
         }
-        assertEquals(answered.id, inbox.chats.value.single { it.id == leo.id }.draftReply?.messageId)
+        assertEquals(answered.id, inbox.chats.value.single { it.id == tommy.id }.draftReply?.messageId)
         inbox.close()
     }
 
@@ -1608,7 +1608,7 @@ class LiveInboxTest {
         assertTrue(inbox.startDirect(jules) is LiveInbox.Started.NeedsFirstMessage)
         val first = inbox.startWithMessage(jules, "Hi Jules") as LiveInbox.Started.Opened
         inbox.until("Jules's conversation with the first message") { list -> list.any { it.id == first.id && it.messages.any { m -> m.outgoing } } }
-        val crew = listOf("sam", "ben").map { inbox.findContacts(messenger, it).first() }
+        val crew = listOf("danielle", "ben").map { inbox.findContacts(messenger, it).first() }
         val group = inbox.createGroup(messenger, crew, "Weekend") as LiveInbox.Started.Opened
         inbox.until("the group") { list -> list.any { it.id == group.id && it.title == "Weekend" && it.group } }
         inbox.close()
@@ -1697,16 +1697,16 @@ class LiveInboxTest {
         val operation = java.util.UUID.randomUUID().toString().replace("-", "")
         try {
             pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(
-                com.wrenchware.messages.protocol.SendTextParams(operation, "messenger:leo", "It went")))
+                com.wrenchware.messages.protocol.SendTextParams(operation, "messenger:tommy", "It went")))
         } finally { pc.close() }
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf(operation), "messenger:leo", "messenger:leo", "It went", java.time.Instant.now(), left = true)) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf(operation), "messenger:tommy", "messenger:tommy", "It went", java.time.Instant.now(), left = true)) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        inbox.until("its one copy") { list -> list.single { it.id == "messenger:leo" }.let { it.loaded && it.holdsWords("It went") == 1 } }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        inbox.until("its one copy") { list -> list.single { it.id == "messenger:tommy" }.let { it.loaded && it.holdsWords("It went") == 1 } }
         withTimeout(5_000) { while (memory.sends.isNotEmpty()) delay(10) }
-        assertNull(inbox.chats.value.single { it.id == "messenger:leo" }.draft)
+        assertNull(inbox.chats.value.single { it.id == "messenger:tommy" }.draft)
         inbox.close()
     }
 
@@ -1718,19 +1718,19 @@ class LiveInboxTest {
     fun aSendThatMayHaveLeftStaysUnsureUntilDismissed() = runBlocking {
         val saved = joined()
         val old = java.time.Instant.now().minus(java.time.Duration.ofDays(3))
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf("unheard-of"), "messenger:leo", "messenger:leo", "Did it go", old, left = true)) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf("unheard-of"), "messenger:tommy", "messenger:tommy", "Did it go", old, left = true)) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        val row = inbox.until("its row") { list -> list.single { it.id == "messenger:leo" }.let { it.loaded && it.holdsWords("Did it go") == 1 } }
-            .single { it.id == "messenger:leo" }.messages.single { (it.body as? Body.Text)?.text == "Did it go" }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        val row = inbox.until("its row") { list -> list.single { it.id == "messenger:tommy" }.let { it.loaded && it.holdsWords("Did it go") == 1 } }
+            .single { it.id == "messenger:tommy" }.messages.single { (it.body as? Body.Text)?.text == "Did it go" }
         assertEquals(Status.Unknown, row.status)
         delay(1000)
-        assertNull("never a draft to send again", inbox.chats.value.single { it.id == "messenger:leo" }.draft)
+        assertNull("never a draft to send again", inbox.chats.value.single { it.id == "messenger:tommy" }.draft)
         assertEquals("still kept", 1, memory.sends.size)
         inbox.dismissSend(row.id)
-        inbox.until("dismissed") { list -> list.single { it.id == "messenger:leo" }.holdsWords("Did it go") == 0 }
+        inbox.until("dismissed") { list -> list.single { it.id == "messenger:tommy" }.holdsWords("Did it go") == 0 }
         withTimeout(5_000) { while (memory.sends.isNotEmpty()) delay(10) }
         inbox.close()
     }
@@ -1765,14 +1765,14 @@ class LiveInboxTest {
         val part = java.util.UUID.randomUUID().toString().replace("-", "")
         try {
             pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(
-                com.wrenchware.messages.protocol.SendTextParams(part, "messenger:leo", "Stands for a photo")))
+                com.wrenchware.messages.protocol.SendTextParams(part, "messenger:tommy", "Stands for a photo")))
         } finally { pc.close() }
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf(part), "messenger:leo", "messenger:leo", "Words after it", java.time.Instant.now(), files = 1, parts = 1, wordsOperation = "never-asked", wordsApart = true)) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf(part), "messenger:tommy", "messenger:tommy", "Words after it", java.time.Instant.now(), files = 1, parts = 1, wordsOperation = "never-asked", wordsApart = true)) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         val said = async { withTimeout(20_000) { inbox.notices.first() } }
         delay(50)
         inbox.start()
-        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:leo" }?.draft == "Words after it" }
+        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:tommy" }?.draft == "Words after it" }
         assertEquals(LiveInbox.NOT_SENT_BEFORE, said.await())
         withTimeout(5_000) { while (memory.sends.isNotEmpty()) delay(10) }
         inbox.close()
@@ -1781,10 +1781,10 @@ class LiveInboxTest {
     /** A merge that has ended by the time its words come back: they go to the conversation they were sent through, not to a row nothing shows. */
     @Test
     fun wordsGoBackToTheirConversationWhenTheirMergeHasEnded() = runBlocking {
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf("never-left"), "merged:long-gone", "messenger:leo", "From a merge", java.time.Instant.now())) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf("never-left"), "merged:long-gone", "messenger:tommy", "From a merge", java.time.Instant.now())) }
         val inbox = LiveInbox(scope, joined(), "0.1-test", memory)
         inbox.start()
-        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:leo" }?.draft == "From a merge" }
+        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:tommy" }?.draft == "From a merge" }
         withTimeout(5_000) { while (memory.sends.isNotEmpty()) delay(10) }
         inbox.close()
     }
@@ -1797,10 +1797,10 @@ class LiveInboxTest {
         first.start()
         val merge = first.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } }.first { it.id.startsWith("merged:") }
         first.close()
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf("never-left"), merge.id, "messenger:leo", "Not from that merge", java.time.Instant.now())) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf("never-left"), merge.id, "messenger:tommy", "Not from that merge", java.time.Instant.now())) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         inbox.start()
-        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:leo" }?.draft == "Not from that merge" }
+        inbox.until("the words back") { list -> list.singleOrNull { it.id == "messenger:tommy" }?.draft == "Not from that merge" }
         assertNull(inbox.chats.value.single { it.id == merge.id }.draft)
         inbox.close()
     }
@@ -1833,20 +1833,20 @@ class LiveInboxTest {
         val saved = joined()
         val first = LiveInbox(scope, saved, "0.1-test")
         first.start()
-        first.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
+        first.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
         val pc = saved.connect("0.1-test-pc")
         val receipt = try {
             pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(
-                com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:leo", "Same words")))
+                com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:tommy", "Same words")))
         } finally { pc.close() }
         first.close()
         val earlier = WireJsonForTest.pendingId(receipt)
-        val memory = Kept().apply { sends = listOf(KeptSend(listOf("unheard-of"), "messenger:leo", "messenger:leo", "Same words", java.time.Instant.now(), left = true, known = listOf(earlier))) }
+        val memory = Kept().apply { sends = listOf(KeptSend(listOf("unheard-of"), "messenger:tommy", "messenger:tommy", "Same words", java.time.Instant.now(), left = true, known = listOf(earlier))) }
         val inbox = LiveInbox(scope, saved, "0.1-test", memory)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        inbox.until("both rows") { list -> list.single { it.id == "messenger:leo" }.let { it.loaded && it.holdsWords("Same words") == 2 } }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        inbox.until("both rows") { list -> list.single { it.id == "messenger:tommy" }.let { it.loaded && it.holdsWords("Same words") == 2 } }
         delay(500)
         assertEquals("its record kept", 1, memory.sends.size)
         inbox.close()
@@ -1876,18 +1876,18 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.sendWaitMillis = 0
         inbox.start()
-        val dad = inbox.until("the inbox") { list -> list.any { it.id == "google-direct:dad" } && list.any { it.id == "messenger:sam" } }
+        val dad = inbox.until("the inbox") { list -> list.any { it.id == "google-direct:dad" } && list.any { it.id == "messenger:danielle" } }
             .single { it.id == "google-direct:dad" }
         val local = inbox.send(dad.id, "Never went", dad.members.first(), null).ids.single()
         inbox.until("Not sent on its row") { list -> list.single { it.id == dad.id }.messages.singleOrNull { it.id == local }?.notSent != null }
         delay(20)
-        say("messenger:sam In between")
-        inbox.until("Sam's message") { list -> list.single { it.id == "messenger:sam" }.messages.any { (it.body as? Body.Text)?.text == "In between" } }
+        say("messenger:danielle In between")
+        inbox.until("Danielle's message") { list -> list.single { it.id == "messenger:danielle" }.messages.any { (it.body as? Body.Text)?.text == "In between" } }
         delay(20)
         say("Dad After it")
         val list = inbox.until("Dad's reply") { list -> list.single { it.id == dad.id }.messages.any { (it.body as? Body.Text)?.text == "After it" } }
         val order = InboxOrder.of(list, null).map { it.id }
-        assertTrue("Dad's reply puts him above Sam: $order", order.indexOf(dad.id) < order.indexOf("messenger:sam"))
+        assertTrue("Dad's reply puts him above Danielle: $order", order.indexOf(dad.id) < order.indexOf("messenger:danielle"))
         inbox.close()
     }
 
@@ -1952,18 +1952,18 @@ class LiveInboxTest {
         val saved = joined()
         val phone = LiveInbox(scope, saved, "0.1-test")
         phone.start()
-        val leo = "messenger:leo"
-        val chat = phone.until("the list") { list -> list.any { it.id == leo } }.single { it.id == leo }
-        phone.open(leo)
-        val local = phone.send(leo, "Words with a tpyo", chat.members.first(), null).ids.single()
+        val tommy = "messenger:tommy"
+        val chat = phone.until("the list") { list -> list.any { it.id == tommy } }.single { it.id == tommy }
+        phone.open(tommy)
+        val local = phone.send(tommy, "Words with a tpyo", chat.members.first(), null).ids.single()
         // The row keeps the id it was drawn with, and the server is asked by the real one: it can be edited once the service has answered for it.
         val sent = withTimeout(10_000) {
-            while (phone.actionOptions(leo, local)?.canEdit != true) delay(50)
-            phone.chats.value.single { it.id == leo }.messages.single { it.id == local }
+            while (phone.actionOptions(tommy, local)?.canEdit != true) delay(50)
+            phone.chats.value.single { it.id == tommy }.messages.single { it.id == local }
         }
-        assertEquals(LiveInbox.Edited.Done, phone.editMessage(leo, sent.id, "Words with a tpyo", "Words with a typo"))
-        phone.until("the new words") { list -> list.single { it.id == leo }.messages.any { (it.body as? com.wrenchware.messages.model.Body.Text)?.text == "Words with a typo" && it.edited } }
-        assertEquals(LiveInbox.Edited.Refused, phone.editMessage(leo, "no-such-message", null, "Anything"))
+        assertEquals(LiveInbox.Edited.Done, phone.editMessage(tommy, sent.id, "Words with a tpyo", "Words with a typo"))
+        phone.until("the new words") { list -> list.single { it.id == tommy }.messages.any { (it.body as? com.wrenchware.messages.model.Body.Text)?.text == "Words with a typo" && it.edited } }
+        assertEquals(LiveInbox.Edited.Refused, phone.editMessage(tommy, "no-such-message", null, "Anything"))
         phone.close()
     }
 
@@ -1971,19 +1971,19 @@ class LiveInboxTest {
     @Test
     fun theWordsOfAReplyThatDidNotGoComeBackAsADraft() = runBlocking {
         val saved = joined()
-        val leo = "messenger:leo"
-        val kept = Kept().apply { replies = listOf(KeptReply(leo, "Said in the car")) }
+        val tommy = "messenger:tommy"
+        val kept = Kept().apply { replies = listOf(KeptReply(tommy, "Said in the car")) }
         val phone = LiveInbox(scope, saved, "0.1-test", kept)
         phone.start()
-        phone.until("the words in the draft") { list -> list.firstOrNull { it.id == leo }?.draft == "Said in the car" }
+        phone.until("the words in the draft") { list -> list.firstOrNull { it.id == tommy }?.draft == "Said in the car" }
         withTimeout(10_000) { while (kept.replies.isNotEmpty()) delay(20) }
         // One that comes while the app runs, beside what is there.
-        kept.replies = listOf(KeptReply(leo, "And this"))
+        kept.replies = listOf(KeptReply(tommy, "And this"))
         phone.takeBackReplies()
-        phone.until("both") { list -> list.single { it.id == leo }.draft == "Said in the car\nAnd this" }
+        phone.until("both") { list -> list.single { it.id == tommy }.draft == "Said in the car\nAnd this" }
         withTimeout(10_000) { while (kept.replies.isNotEmpty()) delay(20) }
-        phone.setDraft(leo, "")
-        phone.keepDraft(leo)
+        phone.setDraft(tommy, "")
+        phone.keepDraft(tommy)
         phone.close()
     }
 
@@ -2022,36 +2022,36 @@ class LiveInboxTest {
         val other = LiveInbox(scope, saved, "0.1-test-pc")
         phone.start()
         other.start()
-        val leo = "messenger:leo"
-        phone.until("the phone's inbox") { list -> list.any { it.id == leo } }
-        other.until("the other inbox") { list -> list.any { it.id == leo } }
-        phone.setDraft(leo, "Typed on the phone")
-        phone.keepDraft(leo)
-        other.until("the draft on the other") { list -> list.single { it.id == leo }.draft == "Typed on the phone" }
-        other.setDraft(leo, "Typed on the phone and made longer")
-        other.keepDraft(leo)
-        phone.until("the longer draft") { list -> list.single { it.id == leo }.draft == "Typed on the phone and made longer" }
+        val tommy = "messenger:tommy"
+        phone.until("the phone's inbox") { list -> list.any { it.id == tommy } }
+        other.until("the other inbox") { list -> list.any { it.id == tommy } }
+        phone.setDraft(tommy, "Typed on the phone")
+        phone.keepDraft(tommy)
+        other.until("the draft on the other") { list -> list.single { it.id == tommy }.draft == "Typed on the phone" }
+        other.setDraft(tommy, "Typed on the phone and made longer")
+        other.keepDraft(tommy)
+        phone.until("the longer draft") { list -> list.single { it.id == tommy }.draft == "Typed on the phone and made longer" }
         // Sent elsewhere: the row goes, and so do the words here.
-        other.setDraft(leo, "")
-        other.keepDraft(leo)
-        phone.until("the draft gone") { list -> list.single { it.id == leo }.draft == null }
+        other.setDraft(tommy, "")
+        other.keepDraft(tommy)
+        phone.until("the draft gone") { list -> list.single { it.id == tommy }.draft == null }
         // The conversation open here keeps its words until it is left: they are what is in its box.
-        phone.open(leo)
-        phone.setDraft(leo, "Mine, in the box")
-        phone.keepDraft(leo)
-        other.until("the open one's draft") { list -> list.single { it.id == leo }.draft == "Mine, in the box" }
-        other.setDraft(leo, "Theirs")
-        other.keepDraft(leo)
+        phone.open(tommy)
+        phone.setDraft(tommy, "Mine, in the box")
+        phone.keepDraft(tommy)
+        other.until("the open one's draft") { list -> list.single { it.id == tommy }.draft == "Mine, in the box" }
+        other.setDraft(tommy, "Theirs")
+        other.keepDraft(tommy)
         delay(500)
-        assertEquals("Mine, in the box", phone.chats.value.single { it.id == leo }.draft)
-        phone.close(leo)
-        phone.until("the other's once left") { list -> list.single { it.id == leo }.draft == "Theirs" }
+        assertEquals("Mine, in the box", phone.chats.value.single { it.id == tommy }.draft)
+        phone.close(tommy)
+        phone.until("the other's once left") { list -> list.single { it.id == tommy }.draft == "Theirs" }
         // One typed and not yet shared is never let go of, whatever arrives.
-        phone.setDraft(leo, "Still being typed")
+        phone.setDraft(tommy, "Still being typed")
         other.setDraft("google-direct:dad", "Something else entirely")
         other.keepDraft("google-direct:dad")
         phone.until("the other row") { list -> list.single { it.id == "google-direct:dad" }.draft == "Something else entirely" }
-        assertEquals("Still being typed", phone.chats.value.single { it.id == leo }.draft)
+        assertEquals("Still being typed", phone.chats.value.single { it.id == tommy }.draft)
         phone.close()
         other.close()
     }
@@ -2061,17 +2061,17 @@ class LiveInboxTest {
     fun markAllReadReachesAConversationGoneStale() = runBlocking {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        inbox.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }
-        inbox.close("messenger:leo").join()
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        inbox.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }
+        inbox.close("messenger:tommy").join()
         relaunch(port)
         withTimeout(20_000) { inbox.link.first { it is com.wrenchware.messages.protocol.Link.Connected } }
         delay(500)
-        say("Leo Are you there?")
-        inbox.until("Leo unread") { list -> list.single { it.id == "messenger:leo" }.unread > 0 }
-        inbox.markRead("messenger:leo", explicit = true)
-        inbox.until("Leo read") { list -> list.single { it.id == "messenger:leo" }.unread == 0 }
+        say("Tommy Are you there?")
+        inbox.until("Tommy unread") { list -> list.single { it.id == "messenger:tommy" }.unread > 0 }
+        inbox.markRead("messenger:tommy", explicit = true)
+        inbox.until("Tommy read") { list -> list.single { it.id == "messenger:tommy" }.unread == 0 }
         inbox.close()
     }
 
@@ -2084,20 +2084,20 @@ class LiveInboxTest {
         val logs = Collections.synchronizedList(mutableListOf<String>())
         val inbox = LiveInbox(scope, joined(), "0.1-test", log = logs::add)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
         server!!.destroy()
         server!!.waitFor(5, TimeUnit.SECONDS)
         withTimeout(20_000) { inbox.link.first { it !is com.wrenchware.messages.protocol.Link.Connected } }
-        inbox.open("messenger:leo")
-        val waiting = inbox.until("Leo open") { list -> list.single { it.id == "messenger:leo" }.let { !it.loaded && it.messages.isNotEmpty() } }
-            .single { it.id == "messenger:leo" }
+        inbox.open("messenger:tommy")
+        val waiting = inbox.until("Tommy open") { list -> list.single { it.id == "messenger:tommy" }.let { !it.loaded && it.messages.isNotEmpty() } }
+            .single { it.id == "messenger:tommy" }
         assertTrue("an empty thread", ThreadCopy.thread(waiting).messages.none { it.scheduledFor == null })
         // Back in front while it waits: not read up to a line it does not show.
         inbox.setForeground(false).join()
         inbox.setForeground(true).join()
         said(logs, "the read held back") { it == "live read held back reason=stale members=1" }
         relaunch(port)
-        val loaded = inbox.until("Leo's page, read at the reconnect") { list -> list.single { it.id == "messenger:leo" }.loaded }.single { it.id == "messenger:leo" }
+        val loaded = inbox.until("Tommy's page, read at the reconnect") { list -> list.single { it.id == "messenger:tommy" }.loaded }.single { it.id == "messenger:tommy" }
         assertTrue(ThreadCopy.thread(loaded).messages.count { it.scheduledFor == null } > 1)
         inbox.close()
     }
@@ -2135,8 +2135,8 @@ class LiveInboxTest {
         Relay(port).use { relay ->
             val inbox = through(relay, joined())
             inbox.start()
-            inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } && list.any { it.id == "google-direct:dad" } }
-            typedUntilHeard(inbox, "messenger:leo")
+            inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } && list.any { it.id == "google-direct:dad" } }
+            typedUntilHeard(inbox, "messenger:tommy")
             relay.drop()
             inbox.reconnected()
             // Another conversation, as one note a conversation goes every five seconds at most.
@@ -2154,8 +2154,8 @@ class LiveInboxTest {
         Relay(port).use { relay ->
             val inbox = through(relay, joined())
             inbox.start()
-            inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } && list.any { it.id == "google-direct:dad" } }
-            typedUntilHeard(inbox, "messenger:leo")
+            inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } && list.any { it.id == "google-direct:dad" } }
+            typedUntilHeard(inbox, "messenger:tommy")
             // Decided and handed to the connection, which ends before the server hears it.
             relay.holding = true
             val dad = inbox.chats.value.single { it.id == "google-direct:dad" }
@@ -2180,8 +2180,8 @@ class LiveInboxTest {
             // A clock that moves, so the activity is told and spaced as on the phone.
             val inbox = through(relay, joined(), typingClock = { System.nanoTime() / 1_000_000 })
             inbox.start()
-            inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } && list.any { it.id == "google-direct:dad" } }
-            typedUntilHeard(inbox, "messenger:leo")
+            inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } && list.any { it.id == "google-direct:dad" } }
+            typedUntilHeard(inbox, "messenger:tommy")
             // Past the activity's spacing, so the next keystroke tells the activity first and its typing note waits for that answer.
             delay(Typing.ACTIVITY_SPACING_MS + 300)
             relay.holding = true
@@ -2205,24 +2205,24 @@ class LiveInboxTest {
     fun theSheetsRemoveNeverAddsAReaction() = runBlocking {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
         // Not the seeded Send later, which is no message of the conversation's yet.
-        val message = inbox.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }.single { it.id == "messenger:leo" }
+        val message = inbox.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }.single { it.id == "messenger:tommy" }
             .messages.last { it.scheduledFor == null && it.body is Body.Text }
-        suspend fun mine(): List<String> = inbox.actionOptions("messenger:leo", message.id)!!.removeReactions
+        suspend fun mine(): List<String> = inbox.actionOptions("messenger:tommy", message.id)!!.removeReactions
         suspend fun until(what: String, condition: (List<String>) -> Boolean) = try {
             withTimeout(10_000) { while (!condition(mine())) delay(50) }
         } catch (e: Exception) {
             throw AssertionError("$what never held on the server; it holds ${mine()}", e)
         }
-        inbox.react("messenger:leo", message.id, "😮")
+        inbox.react("messenger:tommy", message.id, "😮")
         until("this account's 😮") { "😮" in it }
-        inbox.react("messenger:leo", message.id, "😮", removeOnly = true)
+        inbox.react("messenger:tommy", message.id, "😮", removeOnly = true)
         until("the 😮 taken away") { "😮" !in it }
         // The second tap: the options just read (kept for it, as the menu's are) offer 😮 to add, not to take away.
-        assertTrue("😮 is offered to add", "😮" in inbox.actionOptions("messenger:leo", message.id)!!.addReactions)
-        inbox.react("messenger:leo", message.id, "😮", removeOnly = true)
+        assertTrue("😮 is offered to add", "😮" in inbox.actionOptions("messenger:tommy", message.id)!!.addReactions)
+        inbox.react("messenger:tommy", message.id, "😮", removeOnly = true)
         delay(1_000)
         assertEquals("nothing of this account's on the message", emptyList<String>(), mine())
         inbox.close()
@@ -2251,19 +2251,19 @@ class LiveInboxTest {
     fun rowsThatDidNotChangeStayTheSame() = runBlocking {
         val inbox = LiveInbox(scope, joined(), "0.1-test")
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } && list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        val opened = inbox.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }
+        inbox.until("the inbox") { list -> list.any { it.id.startsWith("merged:") } && list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        val opened = inbox.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }
         fun others(before: List<Chat>, after: List<Chat>, except: Set<String>) =
             before.filter { it.id !in except }.all { was -> after.single { it.id == was.id } === was }
         // A draft: only its row, its messages untouched.
-        inbox.setDraft("messenger:leo", "Typing a draft")
-        val drafted = inbox.until("the draft") { list -> list.single { it.id == "messenger:leo" }.draft == "Typing a draft" }
-        assertTrue("the other rows are the same objects", others(opened, drafted, setOf("messenger:leo")))
-        assertTrue(drafted.single { it.id == "messenger:leo" }.messages === opened.single { it.id == "messenger:leo" }.messages)
-        inbox.setDraft("messenger:leo", "")
-        val cleared = inbox.until("the draft cleared") { list -> list.single { it.id == "messenger:leo" }.draft == null }
-        // A message arriving in Dad's conversation: his row is new, every other row and every message Leo's had are the same objects.
+        inbox.setDraft("messenger:tommy", "Typing a draft")
+        val drafted = inbox.until("the draft") { list -> list.single { it.id == "messenger:tommy" }.draft == "Typing a draft" }
+        assertTrue("the other rows are the same objects", others(opened, drafted, setOf("messenger:tommy")))
+        assertTrue(drafted.single { it.id == "messenger:tommy" }.messages === opened.single { it.id == "messenger:tommy" }.messages)
+        inbox.setDraft("messenger:tommy", "")
+        val cleared = inbox.until("the draft cleared") { list -> list.single { it.id == "messenger:tommy" }.draft == null }
+        // A message arriving in Dad's conversation: his row is new, every other row and every message Tommy's had are the same objects.
         say("Dad Are you there?")
         val arrived = inbox.until("Dad's message") { list -> (list.single { it.id == "google-direct:dad" }.messages.last().body as? Body.Text)?.text == "Are you there?" }
         assertTrue("the other rows are the same objects", others(cleared, arrived, setOf("google-direct:dad")))
@@ -2291,32 +2291,32 @@ class LiveInboxTest {
         val inbox = LiveInbox(scope, joined(), "0.1-test", memory, logs::add)
         inbox.start()
         val first = inbox.until("the inbox") { list -> list.count { !it.merged } >= ThreadCopy.HELD_CLOSED + 2 }
-        val ids = first.filter { !it.merged && it.id != "messenger:leo" }.map { it.id }.take(ThreadCopy.HELD_CLOSED + 1)
-        // Leo's history paged back first, then one more conversation opened than are held, each closed in turn.
-        inbox.open("messenger:leo")
-        inbox.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }
-        inbox.loadOlder("messenger:leo")
+        val ids = first.filter { !it.merged && it.id != "messenger:tommy" }.map { it.id }.take(ThreadCopy.HELD_CLOSED + 1)
+        // Tommy's history paged back first, then one more conversation opened than are held, each closed in turn.
+        inbox.open("messenger:tommy")
+        inbox.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }
+        inbox.loadOlder("messenger:tommy")
         // Counted without the message kept to send later, which is no part of the history.
         fun Chat.history() = messages.count { it.scheduledFor == null }
-        val older = inbox.until("Leo's older page") { list -> list.single { it.id == "messenger:leo" }.history() > 50 }.single { it.id == "messenger:leo" }.history()
-        inbox.close("messenger:leo")
+        val older = inbox.until("Tommy's older page") { list -> list.single { it.id == "messenger:tommy" }.history() > 50 }.single { it.id == "messenger:tommy" }.history()
+        inbox.close("messenger:tommy")
         for (id in ids) {
             inbox.open(id)
             inbox.until("$id opened") { list -> list.single { it.id == id }.loaded }
             inbox.close(id)
         }
-        // Leo first, then the first of the others once the last is closed.
-        val after = inbox.until("Leo and one more let go") { list ->
-            !list.single { it.id == "messenger:leo" }.loaded && list.count { it.loaded && !it.merged } == ThreadCopy.HELD_CLOSED
+        // Tommy first, then the first of the others once the last is closed.
+        val after = inbox.until("Tommy and one more let go") { list ->
+            !list.single { it.id == "messenger:tommy" }.loaded && list.count { it.loaded && !it.merged } == ThreadCopy.HELD_CLOSED
         }
         assertTrue("the first opened let go", !after.single { it.id == ids.first() }.loaded && after.single { it.id == ids.last() }.loaded)
         val letGo = said(logs, "the rows let go") { it.startsWith("live row source changed why=let_go ") && it.contains(" held>") }
-        assertTrue(letGo, (ids + listOf("messenger", "google-direct", "gvoice", "instagram", "leo")).none { letGo.contains(it) })
-        withTimeout(10_000) { while ((memory.conversations["messenger:leo"]?.messages?.size ?: 0) < older) delay(20) }
+        assertTrue(letGo, (ids + listOf("messenger", "google-direct", "gvoice", "instagram", "tommy")).none { letGo.contains(it) })
+        withTimeout(10_000) { while ((memory.conversations["messenger:tommy"]?.messages?.size ?: 0) < older) delay(20) }
         // Opened again: drawn at once from the copy, the older page with it.
-        inbox.open("messenger:leo")
-        val back = inbox.until("Leo again") { list -> list.single { it.id == "messenger:leo" }.let { it.loaded && it.history() >= older } }
-        assertEquals(older, back.single { it.id == "messenger:leo" }.history())
+        inbox.open("messenger:tommy")
+        val back = inbox.until("Tommy again") { list -> list.single { it.id == "messenger:tommy" }.let { it.loaded && it.history() >= older } }
+        assertEquals(older, back.single { it.id == "messenger:tommy" }.history())
         inbox.close()
     }
 
@@ -2332,34 +2332,34 @@ class LiveInboxTest {
         val logs = Collections.synchronizedList(mutableListOf<String>())
         val inbox = LiveInbox(scope, saved, "0.1-test", memory, logs::add)
         inbox.start()
-        inbox.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        inbox.open("messenger:leo")
-        inbox.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }
+        inbox.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        inbox.open("messenger:tommy")
+        inbox.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }
         said(logs, "the first open took the newest") { it.contains("via=open") && it.contains("whole=true") && it.contains("reset=1") }
         val pc = saved.connect("0.1-test-pc")
         suspend fun send(words: String) = pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(
-            com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:leo", words)), com.wrenchware.messages.protocol.SendReceipt.serializer())
+            com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:tommy", words)), com.wrenchware.messages.protocol.SendReceipt.serializer())
         try {
-            send("Sent at the PC while Leo was open")
-            inbox.until("the send in Leo") { list -> list.single { it.id == "messenger:leo" }.messages.any { (it.body as? Body.Text)?.text == "Sent at the PC while Leo was open" } }
+            send("Sent at the PC while Tommy was open")
+            inbox.until("the send in Tommy") { list -> list.single { it.id == "messenger:tommy" }.messages.any { (it.body as? Body.Text)?.text == "Sent at the PC while Tommy was open" } }
             // Kept with the revision the history change took it to, and the send in it.
             withTimeout(10_000) {
-                while (memory.conversations["messenger:leo"]?.let { kept -> kept.revision != null && kept.messages.any { it.text == "Sent at the PC while Leo was open" } } != true) delay(20)
+                while (memory.conversations["messenger:tommy"]?.let { kept -> kept.revision != null && kept.messages.any { it.text == "Sent at the PC while Tommy was open" } } != true) delay(20)
             }
-            inbox.close("messenger:leo")
+            inbox.close("messenger:tommy")
             inbox.setForeground(false).join()
             inbox.stop()
             inbox.close()
-            val keptRevision = memory.conversations["messenger:leo"]!!.revision
+            val keptRevision = memory.conversations["messenger:tommy"]!!.revision
             send("Sent at the PC while the phone was closed")
             // The next run draws the copy at once and asks only for what changed since it.
             val logsAgain = Collections.synchronizedList(mutableListOf<String>())
             val again = LiveInbox(scope, saved, "0.1-test", memory, logsAgain::add)
             again.start()
-            again.until("the inbox again") { list -> list.any { it.id == "messenger:leo" } }
-            again.open("messenger:leo")
+            again.until("the inbox again") { list -> list.any { it.id == "messenger:tommy" } }
+            again.open("messenger:tommy")
             again.until("the send while closed") { list ->
-                list.single { it.id == "messenger:leo" }.messages.any { (it.body as? Body.Text)?.text == "Sent at the PC while the phone was closed" }
+                list.single { it.id == "messenger:tommy" }.messages.any { (it.body as? Body.Text)?.text == "Sent at the PC while the phone was closed" }
             }
             said(logsAgain, "the second open synced only what changed") { it.contains("via=open") && it.contains("whole=true") && it.contains("reset=0") }
             again.close()
@@ -2370,9 +2370,9 @@ class LiveInboxTest {
             try {
                 val changes = mutableListOf<com.wrenchware.messages.protocol.HistoryChange>()
                 com.wrenchware.messages.push.PushRefresh.read(phone, memory.readHead(), memory.kept!!.listRevision,
-                    take = { result, _, done -> changes += result.changes.filter { it.chatId == "messenger:leo" }; memory.keepFed(result, done) })
+                    take = { result, _, done -> changes += result.changes.filter { it.chatId == "messenger:tommy" }; memory.keepFed(result, done) })
                 assertTrue("the change since the kept revision ($keptRevision): $changes", changes.isNotEmpty() && changes.none { it.reset })
-                assertTrue(memory.conversations["messenger:leo"]!!.messages.any { it.text == "Sent at the PC before a push" })
+                assertTrue(memory.conversations["messenger:tommy"]!!.messages.any { it.text == "Sent at the PC before a push" })
             } finally { phone.close() }
         } finally { pc.close() }
         Unit
@@ -2389,11 +2389,11 @@ class LiveInboxTest {
         val memory = Kept()
         val first = LiveInbox(scope, saved, "0.1-test", memory) {}
         first.start()
-        first.until("the inbox") { list -> list.any { it.id == "messenger:leo" } }
-        first.open("messenger:leo")
-        first.until("Leo opened") { list -> list.single { it.id == "messenger:leo" }.loaded }
-        withTimeout(10_000) { while (memory.conversations["messenger:leo"]?.revision == null) delay(20) }
-        first.close("messenger:leo")
+        first.until("the inbox") { list -> list.any { it.id == "messenger:tommy" } }
+        first.open("messenger:tommy")
+        first.until("Tommy opened") { list -> list.single { it.id == "messenger:tommy" }.loaded }
+        withTimeout(10_000) { while (memory.conversations["messenger:tommy"]?.revision == null) delay(20) }
+        first.close("messenger:tommy")
         first.setForeground(false).join()
         first.stop()
         first.close()
@@ -2401,29 +2401,29 @@ class LiveInboxTest {
         try {
             for (words in listOf("The first while the phone was closed", "The second while the phone was closed")) {
                 pc.call(com.wrenchware.messages.protocol.Methods.MessagesSend, com.wrenchware.messages.protocol.paramsOf(
-                    com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:leo", words)),
+                    com.wrenchware.messages.protocol.SendTextParams(java.util.UUID.randomUUID().toString(), "messenger:tommy", words)),
                     com.wrenchware.messages.protocol.SendReceipt.serializer())
             }
         } finally { pc.close() }
         // A copy the feed's changes don't follow from (patchKept), as one whose changes were missed: opening it is what catches it up.
-        memory.conversations.computeIfPresent("messenger:leo") { _, copy -> copy.copy(revision = null) }
+        memory.conversations.computeIfPresent("messenger:tommy") { _, copy -> copy.copy(revision = null) }
         fun Chat.texts() = messages.filter { it.scheduledFor == null }.mapNotNull { (it.body as? Body.Text)?.text }
         fun Chat.thread() = ThreadCopy.thread(this).messages.filter { it.scheduledFor == null }.mapNotNull { (it.body as? Body.Text)?.text }
         val again = LiveInbox(scope, saved, "0.1-test", memory) {}
         again.start()
-        again.until("the list's newest line") { list -> list.firstOrNull { it.id == "messenger:leo" }?.texts()?.lastOrNull() == "The second while the phone was closed" }
+        again.until("the list's newest line") { list -> list.firstOrNull { it.id == "messenger:tommy" }?.texts()?.lastOrNull() == "The second while the phone was closed" }
         // No page can come now: the cached copy draws, and the list's line after it.
         server!!.destroy()
         server!!.waitFor(5, TimeUnit.SECONDS)
-        again.open("messenger:leo")
+        again.open("messenger:tommy")
         val drawn = again.until("the copy and the line") { list ->
-            list.single { it.id == "messenger:leo" }.let { it.loaded && "The second while the phone was closed" in it.thread() }
-        }.single { it.id == "messenger:leo" }
+            list.single { it.id == "messenger:tommy" }.let { it.loaded && "The second while the phone was closed" in it.thread() }
+        }.single { it.id == "messenger:tommy" }
         assertFalse(again.connected)
         assertTrue("the row keeps its line: ${drawn.texts().takeLast(2)}", drawn.texts().last() == "The second while the phone was closed")
         assertTrue("after the copy: ${drawn.thread().takeLast(2)}", drawn.thread().last() == "The second while the phone was closed")
         // Its rows are built here for the very row published, so the screen draws them without building them on the main thread.
-        again.until("its rows, built for it") { list -> again.openRows?.let { it.row === list.single { c -> c.id == "messenger:leo" } && it.rows.isNotEmpty() } == true }
+        again.until("its rows, built for it") { list -> again.openRows?.let { it.row === list.single { c -> c.id == "messenger:tommy" } && it.rows.isNotEmpty() } == true }
         again.close()
     }
 }

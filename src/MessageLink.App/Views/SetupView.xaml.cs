@@ -23,7 +23,7 @@ public sealed partial class SetupView : UserControl
     private static readonly (NotificationSound Sound, string Label)[] Sounds =
         [.. NotificationOptionsView.Sounds.Where(entry => entry.Sound != NotificationSound.Custom)];
     // The sample notification's made-up sender, as the sample inbox has her.
-    private const string SampleSender = "Maya Chen";
+    private const string SampleSender = "Becca";
     // One line, as "New message" is, so the sample keeps its height whatever is chosen.
     private const string SampleMessage = "Running 10 minutes late!";
 

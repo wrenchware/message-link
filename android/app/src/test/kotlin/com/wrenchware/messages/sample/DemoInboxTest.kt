@@ -47,29 +47,29 @@ class DemoInboxTest {
 
     private suspend fun started(): List<Chat> {
         inbox.start()
-        return until("the demo's list") { list -> list.any { it.id.startsWith("merged:") } && list.any { it.id == SampleWorld.messenger("sam") && it.draft != null } }
+        return until("the demo's list") { list -> list.any { it.id.startsWith("merged:") } && list.any { it.id == SampleWorld.messenger("danielle") && it.draft != null } }
     }
 
     @Test
     fun listsWhatTheSampleHolds() = runBlocking<Unit> {
         val list = started()
-        val maya = list.single { it.title == "Maya Chen" }
-        assertTrue("Maya is one merged, pinned conversation", maya.merged && maya.pinned)
-        assertEquals(listOf("Family"), maya.labels.map { it.name })
-        assertEquals("Sounds good, I'll bring the", list.of(SampleWorld.messenger("sam")).draft)
+        val becca = list.single { it.title == "Becca" }
+        assertTrue("Becca is one merged, pinned conversation", becca.merged && becca.pinned)
+        assertEquals(listOf("Family"), becca.labels.map { it.name })
+        assertEquals("Sounds good, I'll bring the", list.of(SampleWorld.messenger("danielle")).draft)
         val book = list.of(SampleWorld.google("book"))
         assertTrue("Book club has a reminder", book.snoozed && book.snoozedUntil != null)
         assertTrue(list.of(SampleWorld.google("landlord")).archived)
-        val leo = until("Leo's message for later") { l -> l.of(SampleWorld.messenger("leo")).messages.any { it.scheduledFor != null } }.of(SampleWorld.messenger("leo"))
-        assertEquals(Scheduled.Waiting, leo.messages.single { it.scheduledFor != null }.scheduled)
+        val tommy = until("Tommy's message for later") { l -> l.of(SampleWorld.messenger("tommy")).messages.any { it.scheduledFor != null } }.of(SampleWorld.messenger("tommy"))
+        assertEquals(Scheduled.Waiting, tommy.messages.single { it.scheduledFor != null }.scheduled)
     }
 
     @Test
     fun opensOlderPagesAndSendsAreAnswered() = runBlocking<Unit> {
         started()
-        val leoId = SampleWorld.messenger("leo")
+        val leoId = SampleWorld.messenger("tommy")
         inbox.open(leoId)
-        val opened = until("Leo opened") { l -> l.of(leoId).loaded }.of(leoId)
+        val opened = until("Tommy opened") { l -> l.of(leoId).loaded }.of(leoId)
         assertTrue("more lies behind the first page", opened.olderAvailable)
         val first = opened.messages.size
         inbox.loadOlder(leoId).join()
@@ -77,16 +77,16 @@ class DemoInboxTest {
         // A send walks the service's words, and the made-up person answers it.
         val local = inbox.send(leoId, "Dinner tomorrow?", opened.members.first(), null).ids.single()
         until("the send read") { l -> l.of(leoId).messages.any { it.id == local && it.status == Status.Read } }
-        until("Leo's answer") { l -> l.of(leoId).messages.any { !it.outgoing && (it.body as? Body.Text)?.text == "Sounds good!" } }
+        until("Tommy's answer") { l -> l.of(leoId).messages.any { !it.outgoing && (it.body as? Body.Text)?.text == "Sounds good!" } }
     }
 
     @Test
     fun aSendOfYoursCanBeEditedAndDeleted() = runBlocking<Unit> {
         started()
-        val samId = SampleWorld.messenger("sam")
+        val samId = SampleWorld.messenger("danielle")
         inbox.open(samId)
-        val sam = until("Sam opened") { l -> l.of(samId).loaded }.of(samId)
-        val local = inbox.send(samId, "See you Friday", sam.members.first(), null).ids.single()
+        val danielle = until("Danielle opened") { l -> l.of(samId).loaded }.of(samId)
+        val local = inbox.send(samId, "See you Friday", danielle.members.first(), null).ids.single()
         val sent = until("the send delivered") { l -> l.of(samId).messages.any { it.id == local && (it.status == Status.Delivered || it.status == Status.Read) } }
             .of(samId).messages.single { it.id == local }
         val options = inbox.actionOptions(samId, sent.id)
@@ -107,22 +107,22 @@ class DemoInboxTest {
     fun keepsAPhotoForLater() = runBlocking<Unit> {
         started()
         withTimeout(10_000) { inbox.canScheduleFiles.first { it } }
-        val leo = SampleWorld.messenger("leo")
-        val chat = inbox.chats.value.of(leo)
+        val tommy = SampleWorld.messenger("tommy")
+        val chat = inbox.chats.value.of(tommy)
         val photo = com.wrenchware.messages.model.OutgoingFile("cake.png", "image/png", ByteArray(2048) { (it % 7).toByte() }, 300, 200)
-        inbox.schedule(leo, "For Sunday", Instant.now().plusSeconds(3600), chat.members.first(), null, listOf(photo))
-        val kept = until("kept with its photo") { l -> l.of(leo).messages.any { it.scheduled == Scheduled.Waiting && it.scheduledFiles.size == 1 && (it.body as? Body.Text)?.text == "For Sunday" } }
-            .of(leo).messages.single { it.scheduledFiles.size == 1 }
+        inbox.schedule(tommy, "For Sunday", Instant.now().plusSeconds(3600), chat.members.first(), null, listOf(photo))
+        val kept = until("kept with its photo") { l -> l.of(tommy).messages.any { it.scheduled == Scheduled.Waiting && it.scheduledFiles.size == 1 && (it.body as? Body.Text)?.text == "For Sunday" } }
+            .of(tommy).messages.single { it.scheduledFiles.size == 1 }
         val tile = kept.scheduledFiles.single().body as Body.Photo
         assertTrue(photo.bytes.contentEquals(inbox.picture(tile.picture!!, inline = true)))
-        val taken = inbox.editScheduled(kept.id, leo)!!
+        val taken = inbox.editScheduled(kept.id, tommy)!!
         assertEquals("For Sunday", taken.text)
         assertTrue(photo.bytes.contentEquals(taken.files.single().bytes))
-        until("taken back") { l -> l.of(leo).messages.none { it.id == kept.id } }
-        inbox.open(leo)
-        inbox.schedule(leo, "Happy birthday", Instant.now().plusMillis(800), chat.members.first(), null, listOf(photo))
+        until("taken back") { l -> l.of(tommy).messages.none { it.id == kept.id } }
+        inbox.open(tommy)
+        inbox.schedule(tommy, "Happy birthday", Instant.now().plusMillis(800), chat.members.first(), null, listOf(photo))
         until("sent with its photo at its time") { l ->
-            l.of(leo).messages.any { it.scheduledFor == null && it.outgoing && (it.body as? Body.Photo)?.caption == "Happy birthday" }
+            l.of(tommy).messages.any { it.scheduledFor == null && it.outgoing && (it.body as? Body.Photo)?.caption == "Happy birthday" }
         }
     }
 
@@ -131,14 +131,14 @@ class DemoInboxTest {
     fun aRecordingForLaterSendsItsWordsApart() = runBlocking<Unit> {
         started()
         withTimeout(10_000) { inbox.canScheduleFiles.first { it } }
-        val leo = SampleWorld.messenger("leo")
-        val chat = inbox.chats.value.of(leo)
-        inbox.open(leo)
+        val tommy = SampleWorld.messenger("tommy")
+        val chat = inbox.chats.value.of(tommy)
+        inbox.open(tommy)
         val recording = com.wrenchware.messages.model.OutgoingFile("voice.m4a", "audio/mp4", ByteArray(2048) { (it % 5).toByte() }, voiceSeconds = 3.0)
-        inbox.schedule(leo, "Listen to this", Instant.now().plusMillis(800), chat.members.first(), null, listOf(recording))
+        inbox.schedule(tommy, "Listen to this", Instant.now().plusMillis(800), chat.members.first(), null, listOf(recording))
         val sent = until("sent at its time, the words after") { l ->
-            l.of(leo).messages.any { it.scheduledFor == null && it.outgoing && (it.body as? Body.Text)?.text == "Listen to this" }
-        }.of(leo).messages
+            l.of(tommy).messages.any { it.scheduledFor == null && it.outgoing && (it.body as? Body.Text)?.text == "Listen to this" }
+        }.of(tommy).messages
         val words = sent.indexOfLast { it.outgoing && (it.body as? Body.Text)?.text == "Listen to this" }
         assertTrue("the recording first", sent.indexOfLast { it.outgoing && it.body is Body.VoiceNote } in 0 until words)
     }
@@ -193,10 +193,10 @@ class DemoInboxTest {
         started()
         inbox.createLabel("Trips", "purple", null)
         withTimeout(10_000) { while (inbox.labels().none { it.name == "Trips" }) kotlinx.coroutines.delay(20) }
-        val alex = SampleWorld.instagram("alex")
-        val priya = SampleWorld.instagram("priya")
-        inbox.merge(listOf(alex, priya), "Alex and Priya")
-        until("the new merge") { l -> l.any { it.merged && it.title == "Alex and Priya" } && l.none { it.id == alex } }
+        val courtney = SampleWorld.instagram("courtney")
+        val jess = SampleWorld.instagram("jess")
+        inbox.merge(listOf(courtney, jess), "Courtney and Jess")
+        until("the new merge") { l -> l.any { it.merged && it.title == "Courtney and Jess" } && l.none { it.id == courtney } }
         val dad = SampleWorld.google("dad")
         val chat = inbox.chats.value.of(dad)
         inbox.schedule(dad, "Running late", Instant.now().plusMillis(800), chat.members.first(), null)

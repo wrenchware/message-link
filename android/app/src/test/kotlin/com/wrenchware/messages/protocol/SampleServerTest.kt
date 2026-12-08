@@ -113,21 +113,21 @@ class SampleServerTest {
             assertEquals(listOf("Google Messages"), accounts.map { it.network })
             val page = connection.call(Methods.ChatsList, paramsOf(ChatsListParams()), Page.serializer(ChatSummary.serializer()))
             assertEquals(19, page.items.size)
-            val maya = page.items.single { it.id == "google-direct:maya" }
-            assertEquals("RCS", maya.expectedTransport)
-            assertEquals(2, maya.unreadCount)
-            assertTrue(maya.preview!!.timestamp.isAfter(java.time.Instant.now().minusSeconds(600)))
-            // Leo's long history, three pages back to its start.
+            val becca = page.items.single { it.id == "google-direct:becca" }
+            assertEquals("RCS", becca.expectedTransport)
+            assertEquals(2, becca.unreadCount)
+            assertTrue(becca.preview!!.timestamp.isAfter(java.time.Instant.now().minusSeconds(600)))
+            // Tommy's long history, three pages back to its start.
             var cursor: String? = null
             val seen = mutableListOf<ChatMessage>()
             do {
-                val messages = connection.call(Methods.MessagesPage, paramsOf(MessagesPageParams("messenger:leo", cursor)), Page.serializer(ChatMessage.serializer()))
+                val messages = connection.call(Methods.MessagesPage, paramsOf(MessagesPageParams("messenger:tommy", cursor)), Page.serializer(ChatMessage.serializer()))
                 seen.addAll(0, messages.items)
                 cursor = messages.oldestCursor
             } while (messages.hasMore)
             assertEquals(123, seen.map { it.id }.distinct().size)
             // A photograph, a chunk at a time.
-            val photo = connection.call(Methods.MessagesPage, paramsOf(MessagesPageParams("google-direct:maya")), Page.serializer(ChatMessage.serializer()))
+            val photo = connection.call(Methods.MessagesPage, paramsOf(MessagesPageParams("google-direct:becca")), Page.serializer(ChatMessage.serializer()))
                 .items.flatMap { it.attachments }.first { it.type == "img" }
             val chunk = connection.call(Methods.MediaRead, paramsOf(MediaReadParams(photo, 0, 1 shl 20, inline = true)), MediaChunk.serializer())
             val bytes = java.util.Base64.getDecoder().decode(chunk.data)
@@ -172,30 +172,30 @@ class SampleServerTest {
             val sync = session.read(Methods.StateSync, paramsOf(StateSyncParams()), StateSyncResult.serializer())
             val merges = sync.rows.single { it.key == SharedKeys.Merges.keyOf(profile) }.value as JsonArray
             assertEquals(2, merges.size)
-            assertEquals("Maya Chen", merges[0].jsonObject["Title"]!!.jsonPrimitive.content)
+            assertEquals("Becca", merges[0].jsonObject["Title"]!!.jsonPrimitive.content)
             assertEquals(null, sync.rows.firstOrNull { it.key == SharedKeys.keyOf(profile, SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + "instagram") })
-            // A text to Maya: the receipt names it, then it is delivered and read, and Maya answers.
+            // A text to Becca: the receipt names it, then it is delivered and read, and Becca answers.
             val op = ProtocolSession.newOperationId()
-            val receipt = session.change(op, Methods.MessagesSend, paramsOf(SendTextParams(op, "google-direct:maya", "On my way")), SendReceipt.serializer())
-            assertEquals("google-direct:maya", receipt.chatId)
+            val receipt = session.change(op, Methods.MessagesSend, paramsOf(SendTextParams(op, "google-direct:becca", "On my way")), SendReceipt.serializer())
+            assertEquals("google-direct:becca", receipt.chatId)
             withTimeout(15_000) {
                 while (true) {
                     val news = events.toList().filterIsInstance<SessionEvent.Event>().filter { it.frame.kind == EventKinds.Realtime }
                         .map { WireJson.decodeFromJsonElement(RealtimeEvent.serializer(), it.frame.payload!!) }
-                    if (news.any { it.isNewMessage == true && it.chatId == "google-direct:maya" }) break
+                    if (news.any { it.isNewMessage == true && it.chatId == "google-direct:becca" }) break
                     delay(20)
                 }
             }
-            val sent = session.read(Methods.MessagesResolve, paramsOf(MessageIdParams("google-direct:maya", receipt.pendingMessageId)), ChatMessage.serializer())
+            val sent = session.read(Methods.MessagesResolve, paramsOf(MessageIdParams("google-direct:becca", receipt.pendingMessageId)), ChatMessage.serializer())
             assertEquals(true, sent.delivery.seen)
             assertEquals(1, sent.delivery.deliveredParticipantCount)
             // The same operation id again is answered as the first, and sends nothing twice.
-            val again = session.change(op, Methods.MessagesSend, paramsOf(SendTextParams(op, "google-direct:maya", "On my way")), SendReceipt.serializer())
+            val again = session.change(op, Methods.MessagesSend, paramsOf(SendTextParams(op, "google-direct:becca", "On my way")), SendReceipt.serializer())
             assertEquals(receipt.pendingMessageId, again.pendingMessageId)
             // Read: the conversation's unread count goes to zero.
-            val newest = session.read(Methods.ChatsGet, paramsOf(ChatIdParams("google-direct:maya")), ChatSummary.serializer()).preview!!
-            session.read(Methods.ChatsMarkRead, paramsOf(MarkReadParams("google-direct:maya", newest.id, admitted = true, explicit = false)))
-            assertEquals(0, session.read(Methods.ChatsGet, paramsOf(ChatIdParams("google-direct:maya")), ChatSummary.serializer()).unreadCount)
+            val newest = session.read(Methods.ChatsGet, paramsOf(ChatIdParams("google-direct:becca")), ChatSummary.serializer()).preview!!
+            session.read(Methods.ChatsMarkRead, paramsOf(MarkReadParams("google-direct:becca", newest.id, admitted = true, explicit = false)))
+            assertEquals(0, session.read(Methods.ChatsGet, paramsOf(ChatIdParams("google-direct:becca")), ChatSummary.serializer()).unreadCount)
         } finally {
             session.stop()
             scope.cancel()

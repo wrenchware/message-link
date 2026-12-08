@@ -758,7 +758,7 @@ class SampleServer(
             val id = "merged:" + (i + 1).toString().padStart(32, '0')
             merges = MergeEdits.create(merges, id, title, members.map { MergeEdits.snapshot(summaries.getValue(it)) })
             members.forEach { shown[it] = id }
-            // Maya's merge is pinned.
+            // Becca's merge is pinned.
             if (i == 0) merges = MergeEdits.set(merges, id, mapOf("Pinned" to JsonPrimitive(true)), now)
         }
         var labels: JsonElement? = null
@@ -775,10 +775,10 @@ class SampleServer(
             DraftRows.key(profile, draftChat, MESSENGER_SCOPE)!! to DraftRows.value(draftText),
             SharedKeys.Snooze.keyOf(profile, SampleWorld.SNOOZED) to PreferenceRows.snooze(profile, SampleWorld.SNOOZED, tomorrow),
         ) + READ_OPENLY.map { shared(SharedKeys.Preferences, SharedKeys.PrivateReadingRowPrefix + it) to JsonPrimitive(false) })
-        // Leo's birthday message, at eight tonight, or tomorrow once eight has passed.
-        val (leo, birthday) = SampleWorld.SCHEDULED
+        // Tommy's birthday message, at eight tonight, or tomorrow once eight has passed.
+        val (tommy, birthday) = SampleWorld.SCHEDULED
         val eight = java.time.LocalDate.now().atTime(LocalTime.of(20, 0)).atZone(ZoneId.systemDefault()).toInstant().let { if (it.isAfter(now)) it else it.plus(Duration.ofDays(1)) }
-        writeScheduled(ScheduledRow(ScheduledStatus.idOf("sample-seed-leo"), leo, birthday, eight))
+        writeScheduled(ScheduledRow(ScheduledStatus.idOf("sample-seed-tommy"), tommy, birthday, eight))
     }
 
     companion object {

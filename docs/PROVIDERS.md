@@ -583,7 +583,9 @@ first-out queue. A session started with chat completions can be continued with r
   It also drops the buffer when Hermes restarts. After that, the events answer 404 `run_not_found`. A slow reader is
   dropped.
 - The events are these:
-  - `message.delta {delta}`.
+  - `message.delta {delta}`. The words a model writes before a tool call ("Let me check") stream as deltas too, but
+    `run.completed`'s `output` leaves them out (seen with Message Link 0.1.522). The server drops them when
+    `tool.started` arrives, and the answer after the tool streams as a message of its own.
   - `tool.started {tool, preview}`, with the label that chat completions' progress carried, and `tool.completed`.
   - `approval.request` (the prompt; see Approvals below) and `approval.settled {prompt_id}`.
   - `clarify.request` and `clarify.settled`, which Message Link does not answer.

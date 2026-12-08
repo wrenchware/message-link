@@ -14,6 +14,7 @@ internal static class HermesRunChecks
     public static async Task RunAsync()
     {
         await ResumedAsync();
+        await NarrationAsync();
         await GoneAsync();
         await TruncatedAsync();
         await ServerRestartAsync();
@@ -21,7 +22,7 @@ internal static class HermesRunChecks
         await LostAsync();
         await StartLostAsync();
         await StopAsync();
-        Console.WriteLine("PASS Hermes runs: a cut stream resumes from its cursor; dropped events are polled and the whole output replaces what showed; a server restart follows the run again; an unknown run is resolved; a lost or outlasted run is uncertain; a start the server never heard back from is uncertain at the next start; Stop asks exactly the run shown");
+        Console.WriteLine("PASS Hermes runs: a cut stream resumes from its cursor; narration before a tool goes when it starts;dropped events are polled and the whole output replaces what showed; a server restart follows the run again; an unknown run is resolved; a lost or outlasted run is uncertain; a start the server never heard back from is uncertain at the next start; Stop asks exactly the run shown");
     }
 
     private static void Check(bool value, string? what = null, [CallerLineNumber] int line = 0)
@@ -49,6 +50,25 @@ internal static class HermesRunChecks
         Check(rig.Hermes.Turns == 1 && Reads(rig) is [{ Resume: null }, { Resume: "0" }, ..], "sent once; read again after the first event: " + string.Join(",", Reads(rig).Select(r => r.Resume ?? "-")));
         await Until(() => rig.Log.Any(l => l.StartsWith("hermes reply outcome=stop kind=message", StringComparison.Ordinal)), "ended as a whole reply");
         await Until(async () => (await rig.Backend.RepliesAsync()).Count == 0, "no run open after it");
+    }
+
+    // Hermes narrates before a tool ("Let me check."): the narration shows, goes when the tool starts, and the answer
+    // after it streams into a bubble of its own that the end's output leaves as it is.
+    private static async Task NarrationAsync()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Hermes.HoldBeforeEnd = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        rig.Hermes.Script = _ => [FakeHermes.Delta("Let me check."), "HOLD", FakeHermes.Tool("terminal", "ping"), FakeHermes.ToolDone("terminal"),
+            FakeHermes.Delta("All "), FakeHermes.Delta("fine."), FakeHermes.Completed("All fine.")];
+        await rig.Backend.SendTextAsync("hermes:mltest", "status?");
+        ChatMessage? narration = null;
+        await Until(async () => (narration = (await Replies(rig)).SingleOrDefault()) is { Text: "Let me check." }, "the narration shown");
+        rig.Hermes.HoldBeforeEnd.SetResult();
+        await Until(async () => (await Replies(rig)).SingleOrDefault() is { Text: "All fine." }, "the answer");
+        Check((await Replies(rig)).Single().Id != narration!.Id, "the answer is a message of its own");
+        Check(rig.Events.Any(e => e.Kind == RealtimeKind.MessageDeleted && e.Ids?.Contains(narration.Id) == true), "the narration's removal told");
+        await Until(() => rig.Log.Any(l => l.StartsWith("hermes reply outcome=stop", StringComparison.Ordinal) && l.Contains(" narration_chars=13", StringComparison.Ordinal)),
+            "the dropped words logged as a count");
     }
 
     // Hermes dropped the events (300 s after the run began with nobody reading, or a restart of Hermes): the status is

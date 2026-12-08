@@ -10,12 +10,13 @@ internal static class HermesTurnChecks
     {
         Replies();
         CutOff();
+        Narration();
         AdmissionConflict();
         ApprovalMidTurn();
         Restarts();
         Uncertain();
         StoredWords();
-        Console.WriteLine("PASS Hermes turn: a reply streams and ends done, whole from the end's output; ended early, stopped, restarted, lost, failed and admission-conflict ends say so; what the turn carried is answered only on evidence; an approval closes the reply before it; a session fault restarts once and retries only a turn that certainly ran no tool; an uncertain send is never sent again; message states are saved with the same words as before");
+        Console.WriteLine("PASS Hermes turn: a reply streams and ends done, whole from the end's output; ended early, stopped, restarted, lost, failed and admission-conflict ends say so; what the turn carried is answered only on evidence; words before a tool are dropped when it starts; an approval closes the reply before it; a session fault restarts once and retries only a turn that certainly ran no tool; an uncertain send is never sent again; message states are saved with the same words as before");
     }
 
     // The words threads are saved with stay exactly those, "unknown" included, so no file needs a migration; any
@@ -138,6 +139,24 @@ internal static class HermesTurnChecks
         var (_, plan, outcome, _) = Fold([End("error", "admission_conflict")]);
         Check(plan is null && outcome is { Prompt: HermesMessageState.Failed, Note: "Hermes was busy with another message in this conversation. Send it again.", Reply: null, Took: false },
             "not taken: the prompt is marked not sent, nothing answered");
+    }
+
+    // Hermes's words before a tool are narration ("Let me check"): its end's output leaves them out, so they go when the
+    // tool starts, and only the answer after it streams and stays.
+    private static void Narration()
+    {
+        var (steps, _, outcome, turn) = Fold([D("Pendants d"), D("own? Let me check."), P("terminal: ping"), P(), D("All "), D("fine."), End("stop", output: "All fine.")]);
+        Check(steps[2] is { Action: TurnAction.Progress, Text: "terminal: ping", Dropped: true }, "the words before the tool are dropped when it starts");
+        Check(steps[3] is { Action: TurnAction.Progress, Dropped: false }, "nothing more to drop");
+        Check(steps[4] is { Action: TurnAction.ReplyStarted } && turn.ReplySoFar == "All fine.", "the answer starts a reply of its own");
+        Check(outcome.Reply is { Text: "All fine.", State: HermesMessageState.Done }, "the answer, done");
+        Check(turn.Chars == "All fine.".Length && turn.Dropped == "Pendants down? Let me check.".Length, "the dropped words counted apart");
+        (steps, _, outcome, _) = Fold([D("Let me look."), P("terminal: ls"), End("cancelled")]);
+        Check(steps[1].Dropped && outcome is { Reply: null, Note: "Hermes stopped this reply." }, "stopped during the tool: nothing of the narration stays");
+        (steps, _, _, _) = Fold([D("Let me run it."), P("terminal: rm"), A(), End("stop")]);
+        Check(steps[2] is { Action: TurnAction.Approval, Text: null }, "a request after a tool has no reply left to close");
+        (steps, _, outcome, _) = Fold([P("terminal: ls"), End("stop", output: "Done.")], soFar: "Before");
+        Check(!steps[0].Dropped && outcome.Reply?.Text == "Done.", "followed again: what showed stays until the end's output");
     }
 
     private static void ApprovalMidTurn()

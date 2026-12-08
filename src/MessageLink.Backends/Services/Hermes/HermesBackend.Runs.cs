@@ -232,6 +232,20 @@ internal sealed partial class HermesBackend : IHermesReplies
                                     switch (taken.Action)
                                     {
                                         case TurnAction.Progress:
+                                            if (taken.Dropped && reply is not null)
+                                            {
+                                                // The narration shown goes, and the answer after the tool comes under
+                                                // a new id, moved in the same save, so no client takes it for the
+                                                // message it was just told is gone.
+                                                replyId = NewMessageId(profile);
+                                                var (next, dropping) = (replyId, reply.Id);
+                                                await threads.ChangeAsync(profile, thread =>
+                                                {
+                                                    var moved = Edited(thread, run.OutgoingId, m => m.Run?.Id == runId ? m with { Run = m.Run with { ReplyId = next } } : m) ?? thread;
+                                                    return moved with { Messages = [.. moved.Messages.Where(m => m.Id != dropping)] };
+                                                }).ConfigureAwait(false);
+                                                reply = null;
+                                            }
                                             // Hermes's tool line never replaces the wait for an answer: the tool it
                                             // names is the one waiting.
                                             if (!approvals.Any(a => held.ContainsKey(a.MessageId))) Typing(chatId, taken.Text, stopped: false);
@@ -332,7 +346,7 @@ internal sealed partial class HermesBackend : IHermesReplies
         var outcome = fold.End(restarted: moved is not null, stopAsked);
         // Logged once the turn's end is saved.
         await EndTurnAsync(profile, run.OutgoingId, run.Turn, replyId, outcome).ConfigureAwait(false);
-        log($"hermes reply outcome={fold.Finish} kind={kind} profile={Tag(profile)} chars={fold.Chars} ms={(long)clock.GetElapsedTime(run.Started).TotalMilliseconds}"
+        log($"hermes reply outcome={fold.Finish} kind={kind} profile={Tag(profile)} chars={fold.Chars}" + (fold.Dropped > 0 ? $" narration_chars={fold.Dropped}" : "") + $" ms={(long)clock.GetElapsedTime(run.Started).TotalMilliseconds}"
             + (resumed ? " resumed=1" : "") + (fold.Error is null ? "" : $" code={fold.Error}") + (fold.ProviderStatus is { } s ? $" status={s.ToString(CultureInfo.InvariantCulture)}" : ""));
         stopsTaken.TryRemove(runId, out _);
         return outcome.Retry ? moved : null;

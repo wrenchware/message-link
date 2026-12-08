@@ -1190,7 +1190,7 @@ To type Hermes's address and an API key yourself, select **Set up manually inste
 
 - Each assistant has one conversation, named after its Hermes profile, such as **Research**, or **Hermes** for the default profile, unless you give it a **Name** under **Change assistants** on the server's page. **Set custom name…** gives it another name.
 - The conversation starts with "Connected to Hermes." the first time the server reaches the assistant, so it appears at the top of your conversations.
-- Replies appear as Hermes writes them, each new word fading in. The typing dots show while Hermes works; point at them to see that Hermes is working.
+- Replies appear as Hermes writes them, each new word fading in. The typing dots show while Hermes works; point at them to see that Hermes is working. What Hermes says before it uses a tool, such as "Let me check", goes away when the tool starts, and its answer appears after.
 - You can send pictures and files.
 - **New conversation** starts Hermes again without what was said before. The earlier messages stay.
 - **Repeats** ask Hermes the same thing on a schedule, such as "Weekdays at 7:00, ask: Morning brief". The server sends it at that time, in its own time zone, and the answer arrives as a notification.

@@ -39,6 +39,8 @@ internal sealed class HermesTurn(bool carried, bool retrying, string? soFar = nu
     public string? Session { get; private set; }
     /// <summary>The reply's characters across every part of it, for the log.</summary>
     public int Chars { get; private set; }
+    /// <summary>The narration's characters, dropped when a tool started, for the log.</summary>
+    public int Dropped { get; private set; }
 
     /// <summary>The open reply as it stands, to show while it fills in. Built only when asked: a long reply comes in
     /// many small pieces, and the backend shows it at most every FillEvery.</summary>
@@ -65,10 +67,22 @@ internal sealed class HermesTurn(bool carried, bool retrying, string? soFar = nu
         switch (piece)
         {
             case HermesProgress progress:
+            {
                 // Hermes showed it ran a tool: the turn may have changed something, so it is never sent again by
                 // itself.
                 acted = true;
-                return new(Took(), TurnAction.Progress, progress.Status.Length > 0 ? progress.Status : null);
+                // The words before a tool are narration ("Let me check"), which the end's output leaves out: shown on,
+                // they would freeze while the tool runs and then be swapped for the answer. They go now, and the
+                // answer starts a reply of its own. Quiet, the words stay as they showed until the end.
+                var dropped = replyOpen && !quiet;
+                if (dropped)
+                {
+                    Dropped += words.Length;
+                    words.Clear();
+                    replyOpen = false;
+                }
+                return new(Took(), TurnAction.Progress, progress.Status.Length > 0 ? progress.Status : null, dropped);
+            }
             case HermesApprovalRequest:
             {
                 approvals++;
@@ -215,12 +229,12 @@ internal sealed class HermesTurn(bool carried, bool retrying, string? soFar = nu
 }
 
 /// <summary>What one piece of the run asks for now. <see cref="Took"/>: answer what the turn carried first.</summary>
-internal readonly record struct TurnStep(bool Took, TurnAction Action, string? Text = null);
+internal readonly record struct TurnStep(bool Took, TurnAction Action, string? Text = null, bool Dropped = false);
 
 internal enum TurnAction
 {
     None,
-    /// <summary>Tool progress; Text is Hermes's tool line, or null.</summary>
+    /// <summary>Tool progress; Text is Hermes's tool line, or null. Dropped: the open reply was narration, gone.</summary>
     Progress,
     /// <summary>An approval request to hold; Text is the reply before it, closed whole as done, or null when no reply
     /// was open.</summary>

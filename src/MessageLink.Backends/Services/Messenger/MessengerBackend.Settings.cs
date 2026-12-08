@@ -18,8 +18,8 @@ internal sealed partial class MessengerBackend : IChatSettingsBackend
             var result = await started.CallAsync("ui.updateChat", new { chatId = Models.Native(chatId), archived = value }, cancellationToken);
             var updated = result.Deserialize<MessengerChat>(Json) ?? throw new InvalidOperationException("update_failed");
             MessengerLog.Write($"archive chat={MessengerLog.Tag(chatId)} archived={value} outcome=confirmed");
-            chats = chats.Select(chat => chat.Id == updated.Id ? updated : chat).ToArray();
-            await SaveChatsAsync(chats);
+            list.Update(held => [.. held.Select(chat => chat.Id == updated.Id ? updated : chat)]);
+            await list.SaveAsync();
             ChatsChanged?.Invoke(this, EventArgs.Empty);
             return Models.Map(updated);
         }

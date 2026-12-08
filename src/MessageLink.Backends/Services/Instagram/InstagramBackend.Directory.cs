@@ -144,9 +144,9 @@ internal sealed partial class InstagramBackend : IContactBackend, IDirectChatLoo
     // A conversation Instagram just described, taken into the list so it is there before any refresh runs.
     private InstagramChat Remember(InstagramChat chat)
     {
-        chats = [.. chats.Where(known => known.Id != chat.Id), chat];
-        _ = SaveChatsAsync();
-        chatsReadAt = DateTimeOffset.MinValue;
+        list.Update(held => [.. held.Where(known => known.Id != chat.Id), chat]);
+        _ = list.SaveAsync();
+        list.MarkStale();
         // A first message or a new group: the conversation's newest page is read from Instagram, never reused from
         // before it.
         if (identity is { } owner) Announced(owner.Chat(chat.Id));

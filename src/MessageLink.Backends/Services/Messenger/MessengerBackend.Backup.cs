@@ -54,7 +54,7 @@ internal sealed partial class MessengerBackend
     // After a restore the conversation list is read again, so imported conversations appear and the saved list follows.
     internal void HistoryImported()
     {
-        chatsReadAt = default;
+        list.MarkStale();
         ChatsChanged?.Invoke(this, EventArgs.Empty);
     }
 

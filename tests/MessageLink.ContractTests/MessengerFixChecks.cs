@@ -80,6 +80,64 @@ internal static class MessengerFixChecks
         await RestartFailureClosesSealedAsync();
         await SendOutcomesAsync();
         await RestartRefusesSendsAsync();
+        await SavedListBesideConnectAsync();
+    }
+
+    // A conversation is asked for before Messenger has connected, so the list saved last time is read. The read is held
+    // until a connect has read Messenger's own list, then let go: the saved list, which lacks that conversation, does not
+    // replace it. The helper is a stand-in that answers every list read with the connection's list.
+    private static async Task SavedListBesideConnectAsync()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "messages-messenger-list-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var protector = new Holding();
+            var helpers = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 4 },
+                "session" => new { cookies = new { c_user = "1" } },
+                "ui.chats" => System.Text.Json.JsonDocument.Parse(Row("thread-fresh", "Fresh row")).RootElement,
+                _ => new { },
+            }));
+            using var messenger = new MessengerBackend(protector, new MessageLink.App.Services.ProviderAccountSlot(null, root)) { Helper = { Launcher = helpers } };
+            Directory.CreateDirectory(Path.GetDirectoryName(messenger.SessionFile)!);
+            await File.WriteAllBytesAsync(messenger.SessionFile, await protector.ProtectAsync("{\"cookies\":{\"c_user\":\"1\"}}"u8.ToArray()));
+            var saved = Path.Combine(Path.GetDirectoryName(messenger.SessionFile)!, "chats.protected");
+            await File.WriteAllBytesAsync(saved, await protector.ProtectAsync(System.Text.Encoding.UTF8.GetBytes(Row("thread-saved", "Saved row"))));
+            var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            protector.Hold = async plain =>
+            {
+                if (!System.Text.Encoding.UTF8.GetString(plain).Contains("Saved row", StringComparison.Ordinal)) return;
+                held.TrySetResult();
+                await release.Task;
+            };
+            var asking = messenger.GetChatAsync("messenger:thread-fresh");
+            await Within(held.Task);
+            Check(await Within(messenger.ConnectAsync(new() { ["c_user"] = "1" })) == 1 && messenger.IsConnected);
+            release.SetResult();
+            Check((await Within(asking)).Title == "Fresh row");
+            Check((await Within(messenger.GetChatsAsync())).Items.Select(chat => chat.Title).SequenceEqual(["Fresh row"]));
+        }
+        finally { try { Directory.Delete(root, true); } catch (IOException) { } }
+        Console.WriteLine("PASS Messenger's saved list never replaces the list a connection read while it was being read");
+    }
+
+    private static string Row(string id, string title) =>
+        $$"""[{"id":"{{id}}","title":"{{title}}","participants":[],"preview":"","at":"2026-01-01T00:00:00Z","unread":false,"group":false}]""";
+
+    // Seals as the test protector does, running Hold on what it has just unsealed before handing it back.
+    private sealed class Holding : MessageLink.Core.Services.IStateProtector
+    {
+        private readonly TestKit.XorProtector inner = new();
+        public Func<byte[], Task>? Hold { get; set; }
+        public Task<byte[]> ProtectAsync(byte[] value) => inner.ProtectAsync(value);
+        public async Task<byte[]> UnprotectAsync(byte[] value)
+        {
+            var plain = await inner.UnprotectAsync(value);
+            if (Hold is { } hold) await hold(plain);
+            return plain;
+        }
     }
 
     // Typing is not available as soon as a helper is put in place, before its login: like Instagram's, it waits for

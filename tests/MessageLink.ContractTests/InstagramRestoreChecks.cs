@@ -192,9 +192,10 @@ internal static class InstagramRestoreChecks
         finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
     }
 
-    // The saved list is read while the launch connects. The read is held until the connection has read Instagram's own
-    // list, then let go: what the connection read stays, and the saved list does not replace it. The helper is a stand-in
-    // that answers every list read with the connection's list, so a later read can never bring the saved one back.
+    // The saved list is being read as the launch connects. The launch waits for that read, as its catch-up is measured
+    // from the saved list, and the list it then reads from Instagram is the one kept. The helper is a stand-in that
+    // answers every list read with the connection's list. (ChatListHolderChecks holds a helper's list against the saved
+    // one at every step of the read.)
     private static async Task SavedListBesideConnect()
     {
         var directory = Path.Combine(Path.GetTempPath(), "MessageLink-instagram-list-" + Guid.NewGuid().ToString("N"));
@@ -223,12 +224,14 @@ internal static class InstagramRestoreChecks
             };
             var listing = backend.GetChatsAsync();
             await Within(held.Task);
-            Check(await Within(backend.ResumeAsync(automatic: true)) == 1 && backend.IsConnected);
+            var resuming = backend.ResumeAsync(automatic: true);
             release.SetResult();
-            Check((await Within(listing)).Items.Select(chat => chat.Title).SequenceEqual(["Fresh row"]));
+            Check(await Within(resuming) == 1 && backend.IsConnected);
+            await Within(listing);
+            Check((await Within(backend.GetChatsAsync())).Items.Select(chat => chat.Title).SequenceEqual(["Fresh row"]));
         }
         finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
-        Console.WriteLine("PASS Instagram's saved list never replaces the list a connection read while it was being read");
+        Console.WriteLine("PASS Instagram's saved list never replaces the list a launch reads beside it");
     }
 
     private static string Row(string id, string title) =>

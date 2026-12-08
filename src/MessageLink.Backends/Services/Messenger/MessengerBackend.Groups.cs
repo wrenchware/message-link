@@ -61,8 +61,8 @@ internal sealed partial class MessengerBackend : IGroupBackend
         // The group exists. A conversation Messenger has not described yet is a drawing problem, not a creation one.
         if (created.Chat is null)
             throw new SendException(false, $"The group was created. Messenger has not described it yet — refresh chats and it will appear.") { Done = true };
-        chats = [.. chats.Where(chat => chat.Id != created.Chat.Id), created.Chat];
-        _ = SaveChatsAsync(chats);
+        list.Update(held => [.. held.Where(chat => chat.Id != created.Chat.Id), created.Chat]);
+        _ = list.SaveAsync();
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         return Models.Map(created.Chat);
     }
@@ -126,8 +126,8 @@ internal sealed partial class MessengerBackend : IGroupManagement
         MessengerLog.Write($"group change method={method} outcome=ok");
         var change = result.Deserialize<MessengerGroupChange>(Json);
         if (change?.Chat is not { } updated) return Models.Map(known);
-        chats = [.. chats.Select(chat => chat.Id == updated.Id ? updated : chat)];
-        _ = SaveChatsAsync(chats);
+        list.Update(held => [.. held.Select(chat => chat.Id == updated.Id ? updated : chat)]);
+        _ = list.SaveAsync();
         ChatsChanged?.Invoke(this, EventArgs.Empty);
         return Models.Map(updated);
     }

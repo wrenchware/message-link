@@ -126,6 +126,10 @@ One backend per service, behind Core's ports, and the helper transport (`HelperS
 `HelperRequests`). The helper transport is an API boundary: one JSON line per frame over the helper's inherited
 standard input and output, with no listener, no shell and no secrets in arguments.
 
+**Invariant:** Instagram's and Messenger's conversation lists live in a `ChatListHolder`, which alone decides when the
+list saved last time stands in: never once a helper has read one. Enforced by `ChatListHolderChecks` and each
+service's saved-list check in `InstagramRestoreChecks` and `MessengerFixChecks`.
+
 **Invariant:** Backends builds for plain `net10.0` and runs on Linux. Its few `kernel32` calls, the helper job and the
 package paths, sit behind `OperatingSystem.IsWindows()`. The target framework and the Linux image build enforce the
 first part. The guard is not enforced: take care.

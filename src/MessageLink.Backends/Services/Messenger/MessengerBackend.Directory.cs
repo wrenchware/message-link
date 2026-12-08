@@ -73,8 +73,8 @@ internal sealed partial class MessengerBackend : IContactBackend, IDirectChatLoo
         {
             var result = await started.CallAsync("ui.startDirect", new { personId = MessengerGroupChanges.NativePerson(contact.Id) }, cancellationToken);
             var created = result.Deserialize<MessengerChat>(Json) ?? throw new SendException(true, Sentence.Of(StartMayHaveHappened));
-            chats = chats.Where(chat => chat.Id != created.Id).Append(created).ToArray();
-            _ = SaveChatsAsync(chats);
+            list.Update(held => [.. held.Where(chat => chat.Id != created.Id), created]);
+            _ = list.SaveAsync();
             ChatsChanged?.Invoke(this, EventArgs.Empty);
             return Models.Map(created);
         }

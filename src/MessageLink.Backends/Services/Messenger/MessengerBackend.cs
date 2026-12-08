@@ -22,7 +22,11 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     private static readonly JsonSerializerOptions Json = new() { PropertyNameCaseInsensitive = true };
     // The helper calls go to now, as the slot holds it.
     private HelperConnection? helper => Helper.Current;
-    private MessengerChat[] chats = [];
+    // The conversation list, and the one saved last time standing in for it until a helper reads it. Made on first use,
+    // as the helper slot is: what it reads and writes are this backend's own methods.
+    private ChatListHolder<MessengerChat>? chatList;
+    private ChatListHolder<MessengerChat> list => LazyInitializer.EnsureInitialized(ref chatList, () => new(LoadSavedChatsAsync, SaveChatsAsync, Json));
+    private MessengerChat[] chats => list.Chats;
     public bool IsConnected => Helper.IsReady;
     // Raised after connecting or signing out so the chat list can reload.
     public event EventHandler? ChatsChanged;
@@ -57,47 +61,17 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         catch (Exception) { return null; }
     }
     internal bool SessionSaved => File.Exists(SessionFile);
-    private bool restored;
-    // Set while the saved list is being read. restored is set before that read, so a second reader arriving during it
-    // skips the restore and maps the list as it stands, possibly still empty. Whether two startup readers ever overlap
-    // is not known, so it is counted before anything is changed for it.
-    private volatile bool restoring;
 
-    private void NoteRestoreOverlap(string reader)
-    {
-        if (restoring) MessengerLog.Write($"chats restore overlapped by {reader}");
-    }
+    private async Task<byte[]?> LoadSavedChatsAsync() =>
+        File.Exists(ChatsPath) ? await protector.UnprotectAsync(await File.ReadAllBytesAsync(ChatsPath)) : null;
 
-    private async Task RestoreChatsAsync()
+    private async Task SaveChatsAsync(byte[] plain)
     {
-        restored = true;
-        if (!File.Exists(ChatsPath)) return;
-        // A connection finishing while the file is read supplies a fresher list; the saved one must not replace it.
-        var before = chats;
-        restoring = true;
-        try
-        {
-            var stored = await protector.UnprotectAsync(await File.ReadAllBytesAsync(ChatsPath));
-            try { if (ReferenceEquals(chats, before)) chats = JsonSerializer.Deserialize<MessengerChat[]>(stored, Json) ?? []; }
-            finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(stored); }
-        }
-        catch (Exception) { /* A cache that cannot be read is simply not used. */ }
-        finally { restoring = false; }
-    }
-
-    private async Task SaveChatsAsync(MessengerChat[] known)
-    {
-        var plain = JsonSerializer.SerializeToUtf8Bytes(known, Json);
-        try
-        {
-            var encrypted = await protector.ProtectAsync(plain);
-            Directory.CreateDirectory(Path.GetDirectoryName(ChatsPath)!);
-            var temporary = ChatsPath + ".tmp";
-            await File.WriteAllBytesAsync(temporary, encrypted);
-            File.Move(temporary, ChatsPath, true);
-        }
-        catch (Exception) { /* The list still works from memory this session. */ }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
+        var encrypted = await protector.ProtectAsync(plain);
+        Directory.CreateDirectory(Path.GetDirectoryName(ChatsPath)!);
+        var temporary = ChatsPath + ".tmp";
+        await File.WriteAllBytesAsync(temporary, encrypted);
+        File.Move(temporary, ChatsPath, true);
     }
 
     // The wait before the second read of a session file another program holds; the third waits twice as long. A
@@ -229,10 +203,9 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             Took("saveSession");
             await started.CallAsync("connect", null, token);
             Took("connect");
-            chats = await ReadChatsAsync(started, token);
-            chatsReadAt = DateTimeOffset.UtcNow;
+            list.Take(await ReadChatsAsync(started, token));
             Took("readChats");
-            await SaveChatsAsync(chats);
+            await list.SaveAsync();
             Took("saveChats");
             await RestoreEncryptedAsync(started, token);
             Took("restoreEncrypted");
@@ -450,7 +423,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         try
         {
             await CloseAsync();
-            chats = [];
+            list.Forget();
             deviceMissing = false;
             try { if (File.Exists(SessionFile)) File.Delete(SessionFile); } catch (Exception) { }
             try { if (File.Exists(ChatsPath)) File.Delete(ChatsPath); } catch (Exception) { }
@@ -629,7 +602,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         if (kind != "changed" || data.ValueKind != JsonValueKind.Object) return;
         // A new message, late identity, or deletion can arrive inside the list's freshness window.
         // Reading the cached summary here would retain a nameless/stale row until some later unrelated event.
-        chatsReadAt = default;
+        list.MarkStale();
         var received = DateTimeOffset.UtcNow;
         foreach (var change in MessengerModels.MessageEvents(data, received).Select(Slot.Ids.Map))
         {
@@ -679,9 +652,8 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
 
     private void ForgetChat(string native, DateTimeOffset received)
     {
-        var remaining = chats.Where(chat => chat.Id != native).ToArray();
-        chats = remaining;
-        _ = SaveChatsAsync(remaining);
+        list.Update(held => [.. held.Where(chat => chat.Id != native)]);
+        _ = list.SaveAsync();
         realtime.Writer.TryWrite(new(RealtimeKind.ChatDeleted, Models.Qualify(native), null, null, received));
     }
 
@@ -738,15 +710,13 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         if (olderThan is not null) return new([], false, null, null);
         // Until the first connection of a session is ready, the conversations from last time keep the list steady. The
         // startup reconnect may already have a helper starting, so readiness rather than the process decides.
-        if (!restored && !IsConnected && SessionSaved) await RestoreChatsAsync();
-        else NoteRestoreOverlap("list");
+        if (!IsConnected && SessionSaved) await list.SeedAsync();
         if (IsConnected && helper is { } started)
         {
             try
             {
-                chats = await ReadChatsAsync(started, cancellationToken);
-                chatsReadAt = DateTimeOffset.UtcNow;
-                await SaveChatsAsync(chats);
+                list.Take(await ReadChatsAsync(started, cancellationToken));
+                await list.SaveAsync();
             }
             catch (OperationCanceledException) { throw; }
             catch (Exception) { /* Keep the conversations already known if the helper is momentarily unavailable. */ }
@@ -757,7 +727,6 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
     // When many conversations move at once, the list is read once rather than once per conversation. The helper
     // answers one call at a time, and that pipe also carries the pictures and the open conversation.
     private static readonly TimeSpan ListFreshness = TimeSpan.FromSeconds(3);
-    private DateTimeOffset chatsReadAt;
 
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
@@ -769,11 +738,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
         {
             try
             {
-                if (DateTimeOffset.UtcNow - chatsReadAt > ListFreshness)
-                {
-                    chats = await ReadChatsAsync(started, cancellationToken);
-                    chatsReadAt = DateTimeOffset.UtcNow;
-                }
+                if (!list.ReadWithin(ListFreshness)) list.Take(await ReadChatsAsync(started, cancellationToken));
                 // A conversation that started while the app was open is asked for by name; everything else is already
                 // in the list that was just read.
                 if (!chats.Any(chat => chat.Id == native))
@@ -790,8 +755,7 @@ internal sealed partial class MessengerBackend(IStateProtector protector, Provid
             catch (InvalidOperationException unknown) when (unknown.Message == "unknown_chat") { refused = true; }
             catch (Exception) { /* Fall back to the conversation already known. */ }
         }
-        if (!IsConnected && !restored && SessionSaved && !chats.Any(chat => chat.Id == native)) await RestoreChatsAsync();
-        else NoteRestoreOverlap("chat");
+        if (!IsConnected && SessionSaved && !chats.Any(chat => chat.Id == native)) await list.SeedAsync();
         const string notLoaded = "That Messenger conversation is not loaded. Reconnect Messenger in Settings.";
         var known = chats.FirstOrDefault(chat => chat.Id == native)
             // While Messenger is still connecting, a conversation missing from the known list is not yet a reason to

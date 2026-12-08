@@ -151,6 +151,7 @@ internal static class SuiteCatalogue
         Of(MetaServerSignInChecks.RunAsync, 0.7),
         Of(GoogleProfileCookieChecks.RunAsync, 0.1),
         Of(RealtimeBufferChecks.RunAsync, 0.1),
+        Of(ChatListHolderChecks.RunAsync, 0.1),
         Of(ProtocolChecks.RunAsync, 0.4),
         Of(ProtocolTransportChecks.RunAsync, 1.6),
         Of(ProtocolMutationChecks.RunAsync, 2.8),

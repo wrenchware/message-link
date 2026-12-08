@@ -36,11 +36,9 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     // The helper calls go to now, as the slot holds it.
     private HelperConnection? helper => Helper.Current;
     private InstagramIdentity? identity;
-    private InstagramChat[] chats = [];
-    private DateTimeOffset chatsReadAt;
-    private bool restored;
-    // A helper has connected in this run: the list the app last held is then this run's, not the saved one.
-    private bool connectedOnce;
+    // The conversation list, and the one saved last time standing in for it until a helper reads it.
+    private readonly ChatListHolder<InstagramChat> list;
+    private InstagramChat[] chats => list.Chats;
     // Whether something will reconnect Instagram without the user: the launch restore while it runs, or a recovery
     // scheduled after a helper stopped. True from the start when a session is saved, so a conversation opened at launch
     // says "reconnecting" from the first moment rather than "not connected" and then "reconnecting".
@@ -65,6 +63,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         ReadMarks = new(knowledge);
         presence = appPresence;
         store = sessions ?? new InstagramSessionStore(Slot.PathFor("Instagram"), protector);
+        // A saved list's read positions were true then, and positions only move forward.
+        list = new(LoadSavedChatsAsync, SaveChatsAsync, Json, InstagramArrivals.ForStorage, saved => AdoptReads(saved, announce: false));
         // Run in app mode (--app); its default mode contacts nothing.
         Helper = new("instagram", "instagram-helper", 2,
             () => new BackendException(BackendFailure.Unsupported, HelperStartFailure.OutOfDateSentence),
@@ -325,14 +325,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 connectMs = clock.ElapsedMilliseconds;
                 // Every page, as a launch, a resume and a recovery always have: the poll after it reads the first page
                 // and counts its ten minutes to the next whole read from here.
-                chats = await ReadChatsAsync(started, false, "all", token);
-                chatsReadAt = DateTimeOffset.UtcNow;
+                list.Take(await ReadChatsAsync(started, false, "all", token));
                 schedule.Swept();
                 chatsMs = clock.ElapsedMilliseconds;
                 AdoptReads(chats, announce: true);
                 // What a new connection can already see is not news; only what arrives after it is.
                 considered = InstagramArrivals.Seed(chats);
-                await SaveChatsAsync();
+                await list.SaveAsync();
                 // The session was saved before connecting, with the cursor it was started from. Connecting has moved it,
                 // and a resume from the old one replays everything since the last full sign-in or is refused outright.
                 await ResaveSessionAsync(started, "connected", token);
@@ -352,8 +351,8 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                     // stopped. What came after it is what the catch-up reads (InstagramBackend.CatchUp), and only for
                     // the same account. The launch connects before anything has asked for the list (the app draws its
                     // own saved list), so the saved one is read here: assumed instead, a launch catches up on nothing
-                    // (`outcome=no_baseline`).
-                    if (!restored && !connectedOnce) await RestoreChatsAsync();
+                    // (`outcome=no_baseline`). Once a helper has read the list, the saved one no longer stands in.
+                    await list.SeedAsync();
                     previous = chats;
                     previousAccount = identity?.AccountKey;
                     lock (realtimeGate) (realtimeState, realtimeFrames) = (null, 0);
@@ -377,7 +376,6 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         SavedSessionProblem = null;
         startRefused = null;
         ReleaseHold();
-        connectedOnce = true;
         // Connected, so nothing is waiting to reconnect; whether something will when this ends is the stop's to say.
         lock (reconnectGate) reconnectComing = false;
         WaitEnded("connected");
@@ -467,40 +465,15 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         InstagramLog.Write($"instagram realtime frames_first_minute={frames}");
     }
 
-    private async Task SaveChatsAsync()
-    {
-        if (identity is null) return;
-        var plain = JsonSerializer.SerializeToUtf8Bytes(InstagramArrivals.ForStorage(chats), Json);
-        try { await store.SaveChatsAsync(identity.AccountKey, plain); }
-        catch (Exception) { /* The list still works from memory this session. */ }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
-    }
+    private Task SaveChatsAsync(byte[] plain) => identity is { } known ? store.SaveChatsAsync(known.AccountKey, plain) : Task.CompletedTask;
 
-    // Until the first connection is ready, the conversations from last time keep the list steady rather than leaving
-    // it empty. A connection that finishes while this is reading supplies a fresher list, which must not be replaced.
-    private async Task RestoreChatsAsync()
+    // The list saved for the account saved last, which also says whose conversations they are until a helper does.
+    private async Task<byte[]?> LoadSavedChatsAsync()
     {
-        restored = true;
-        // Taken before the first read, so a list a connection sets during any of them is the one kept.
-        var before = chats;
         var key = await store.ActiveAccountAsync();
-        if (key is null) return;
+        if (key is null) return null;
         identity ??= new InstagramIdentity(key, Slot.Ids);
-        var stored = await store.LoadChatsAsync(key);
-        if (stored is null) return;
-        try
-        {
-            // Swapped in only if the list is still the one noted, in one step, so a connection that sets it meanwhile
-            // (even during the parse) keeps its own.
-            if (JsonSerializer.Deserialize<InstagramChat[]>(stored, Json) is { } saved
-                && ReferenceEquals(Interlocked.CompareExchange(ref chats, saved, before), before))
-            {
-                // Positions last time were true then, and positions only move forward.
-                AdoptReads(saved, announce: false);
-            }
-        }
-        catch (Exception) { /* A cache that cannot be read is simply not used. */ }
-        finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(stored); }
+        return await store.LoadChatsAsync(key);
     }
 
     // pages: "all" reads every page of every folder shown, "first" the inbox's first page over the list already held,
@@ -521,17 +494,16 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
     {
         // Instagram's folders are small — all three, read to the end, held 86 threads — so the list arrives whole.
         if (olderThan is not null) return new([], false, null, null);
-        if (!restored && !IsConnected && HasSavedSession) await RestoreChatsAsync();
+        if (!IsConnected && HasSavedSession) await list.SeedAsync();
         if (IsConnected && helper is { } started)
         {
             try
             {
-                if (DateTimeOffset.UtcNow - chatsReadAt > ListFreshness)
+                if (!list.ReadWithin(ListFreshness))
                 {
-                    chats = await ReadChatsAsync(started, false, null, cancellationToken);
-                    chatsReadAt = DateTimeOffset.UtcNow;
+                    list.Take(await ReadChatsAsync(started, false, null, cancellationToken));
                     AdoptReads(chats, announce: true);
-                    await SaveChatsAsync();
+                    await list.SaveAsync();
                 }
             }
             catch (OperationCanceledException) { throw; }
@@ -543,13 +515,13 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
 
     public async Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default)
     {
-        if (!restored && !IsConnected && HasSavedSession) await RestoreChatsAsync();
+        if (!IsConnected && HasSavedSession) await list.SeedAsync();
         if (identity is not { } known) throw NotConnected("read");
         var native = known.NativeChat(chatId);
         // The poll has just read every conversation, and the list asks for each one it was told about. Going back to
         // Instagram for each of those would be a round trip per changed row every cycle, for an answer already in
         // hand; the list is only ever told about a conversation because this read it a moment ago.
-        if (DateTimeOffset.UtcNow - chatsReadAt <= ListFreshness
+        if (list.ReadWithin(ListFreshness)
             && chats.FirstOrDefault(chat => chat.Id == native) is { } current) return known.Map(current);
         if (IsConnected && helper is { } started && askedReads.TryTake(DateTimeOffset.UtcNow, "chat"))
         {
@@ -558,7 +530,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 var result = await started.CallAsync("ui.chat", new { chatId = native }, cancellationToken);
                 if (result.Deserialize<InstagramChat>(Json) is { } fresh)
                 {
-                    chats = [.. chats.Where(chat => chat.Id != fresh.Id), fresh];
+                    list.Update(held => [.. held.Where(chat => chat.Id != fresh.Id), fresh]);
                     AdoptReads([fresh], announce: true);
                     return known.Map(fresh);
                 }
@@ -721,8 +693,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 if (failures > 0) InstagramLog.Write($"instagram poll recovered after={failures}");
                 failures = 0;
                 if (fresh.Length == 0) continue;
-                chats = fresh;
-                chatsReadAt = DateTimeOffset.UtcNow;
+                list.Take(fresh);
                 // Somebody reading a message moves neither the newest message nor the unread flag, so it is not a
                 // changed conversation below. It redraws the messages it covers instead.
                 AdoptReads(fresh, announce: true);
@@ -742,7 +713,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 var moved = changed.Where(InstagramIdentity.IsShown).Select(chat => known.Chat(chat.Id)).ToArray();
                 if (moved.Length > 0)
                 {
-                    await SaveChatsAsync();
+                    await list.SaveAsync();
                     realtime.Writer.TryWrite(new(RealtimeKind.ChatChanged, null, moved, null, DateTimeOffset.UtcNow));
                 }
                 // A photo, a video or a share is read whole before it is announced, so everyone who asks for it — the
@@ -996,7 +967,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
                 cancellationToken);
             var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
             if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the file. Check the conversation before sending it again.");
-            chatsReadAt = DateTimeOffset.MinValue;
+            list.MarkStale();
             Typing.EndedBySend(started, chatId, native);
             return new(chatId, known.Message(id));
         }
@@ -1098,7 +1069,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         finally { Announced(chatId); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the message. Check the conversation before sending it again.");
-        chatsReadAt = DateTimeOffset.MinValue;
+        list.MarkStale();
         Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
     }
@@ -1150,7 +1121,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         finally { Announced(chatId); }
         var id = result.TryGetProperty("id", out var sent) ? sent.GetString() : null;
         if (string.IsNullOrEmpty(id)) throw new SendException(true, $"Instagram did not confirm the reply. Check the conversation before sending it again.");
-        chatsReadAt = DateTimeOffset.MinValue;
+        list.MarkStale();
         Typing.EndedBySend(started, chatId, known.NativeChat(chatId));
         return new(chatId, known.Message(id));
     }
@@ -1191,7 +1162,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         // Instagram, and reporting it as refused invites the person to submit it again.
         catch (Exception failure) { throw InstagramRefusal.Change(failure, kind); }
         finally { Announced(chatId); }
-        chatsReadAt = DateTimeOffset.MinValue;
+        list.MarkStale();
     }
 
     /// <summary>
@@ -1261,7 +1232,7 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         }
         finally { Announced(chatId); }
         ReadMarks.Took(read);
-        chatsReadAt = DateTimeOffset.MinValue;
+        list.MarkStale();
         // Whether Instagram accepted the id and time it was given, and which time that was: the measurement that says
         // whether the conversation's latest activity was ever a good enough stand-in for the message's own time. Short
         // is how far the watermark Instagram recorded falls short of the conversation's activity time; lifted, how far
@@ -1322,11 +1293,10 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
             finally { sessionWrites.Release(); }
             identity = null;
             AccountName = null;
-            chats = [];
+            list.Forget();
             ReadMarks.SignedOut();
             newestReads.Clear();
             knowledge.SignedOut();
-            restored = false;
             // Signed out: there is no session left for a hold to be about, and the next sign-in starts clean. The read
             // budget is kept.
             refused = null;

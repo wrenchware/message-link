@@ -142,10 +142,14 @@ internal static class SharedFileChecks
         Directory.SetCreationTimeUtc(old, now - TimeSpan.FromDays(2));
         var recent = Directory.CreateDirectory(Path.Combine(shared, "recent")).FullName;
         Directory.SetCreationTimeUtc(recent, now - TimeSpan.FromHours(3));
-        var next = ShareStaging.Prepare(root, now);
-        Check(Directory.Exists(next) && Path.GetDirectoryName(next) == shared && !Directory.EnumerateFileSystemEntries(next).Any());
+        ShareStaging.Sweep(root, now);
         Check(!Directory.Exists(old) && Directory.Exists(recent));
-        Check(ShareStaging.Prepare(root, now) != next);
+        var next = ShareStaging.Prepare(root);
+        Check(Directory.Exists(next) && Path.GetDirectoryName(next) == shared && !Directory.EnumerateFileSystemEntries(next).Any());
+        Check(ShareStaging.Prepare(root) != next && Directory.Exists(recent));
+        // A data root that never staged anything: nothing is made.
+        ShareStaging.Sweep(Path.Combine(folder, "empty root"), now);
+        Check(!Directory.Exists(Path.Combine(folder, "empty root")));
         Console.WriteLine("PASS Share: a share's copies get a folder of their own under the data root, and copies older than a day go at the next share");
     }
 

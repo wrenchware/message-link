@@ -55,14 +55,16 @@
           </com:ComServer>
         </com:Extension>
         <!-- Message Link in Windows' Share sheet: files, web links, text and pictures, started (or the running copy reached) with activation kind
-             ShareTarget, which ShareSheet reads into a share that waits in a conversation's message box (MainWindow.Share). Nothing is sent. -->
+             ShareTarget, which ShareSheet reads into a share that waits in a conversation's message box (MainWindow.Share). Nothing is sent.
+             The names are case-sensitive: WebLink as Microsoft's ShareTarget sample spells it, and Uri, its older name, as the schema's example does. -->
         <uap:Extension Category="windows.shareTarget">
           <uap:ShareTarget Description="Add to a conversation">
             <uap:SupportedFileTypes>
               <uap:SupportsAnyFileType />
             </uap:SupportedFileTypes>
             <uap:DataFormat>StorageItems</uap:DataFormat>
-            <uap:DataFormat>URI</uap:DataFormat>
+            <uap:DataFormat>WebLink</uap:DataFormat>
+            <uap:DataFormat>Uri</uap:DataFormat>
             <uap:DataFormat>Text</uap:DataFormat>
             <uap:DataFormat>Bitmap</uap:DataFormat>
           </uap:ShareTarget>

@@ -142,23 +142,26 @@ public sealed record SheetContent(IReadOnlyList<SheetItem> Items, string? WebLin
 public sealed record SheetItem(string? Path, bool Oversized = false);
 
 // Where the Share sheet's items without a path, and its pictures, are copied: a new folder for each share under the data
-// root's Shared folder. Folders older than a day are removed as the next share is read; nothing is written anywhere else.
+// root's Shared folder. Folders older than a day are removed as each share from the sheet is read (Sweep), whether or not it
+// needs a folder; nothing is written anywhere else.
 public static class ShareStaging
 {
     public const string FolderName = "Shared";
     public static readonly TimeSpan Kept = TimeSpan.FromDays(1);
 
-    public static string Prepare(string dataRoot, DateTime utcNow)
+    public static void Sweep(string dataRoot, DateTime utcNow)
     {
         var root = Path.Combine(dataRoot, FolderName);
-        Directory.CreateDirectory(root);
+        if (!Directory.Exists(root)) return;
         foreach (var old in Directory.EnumerateDirectories(root))
         {
             try { if (Directory.GetCreationTimeUtc(old) < utcNow - Kept) Directory.Delete(old, recursive: true); }
             catch (Exception) { }
         }
-        return Directory.CreateDirectory(Path.Combine(root, Guid.NewGuid().ToString("N"))).FullName;
     }
+
+    public static string Prepare(string dataRoot) =>
+        Directory.CreateDirectory(Path.Combine(dataRoot, FolderName, Guid.NewGuid().ToString("N"))).FullName;
 }
 
 public enum SharedKind { Photo, File, Link, Text }

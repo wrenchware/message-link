@@ -43,9 +43,10 @@ internal static class ShareSheet
 
     private static async Task<SheetContent> ReadAsync(ShareOperation operation, string dataRoot)
     {
+        ShareStaging.Sweep(dataRoot, DateTime.UtcNow);
         var view = operation.Data;
         string? staging = null;
-        async Task<StorageFolder> Staging() => await StorageFolder.GetFolderFromPathAsync(staging ??= ShareStaging.Prepare(dataRoot, DateTime.UtcNow));
+        async Task<StorageFolder> Staging() => await StorageFolder.GetFolderFromPathAsync(staging ??= ShareStaging.Prepare(dataRoot));
 
         var items = new List<SheetItem>();
         if (view.Contains(StandardDataFormats.StorageItems))

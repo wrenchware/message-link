@@ -24,8 +24,21 @@ public sealed partial class MainWindow
 
     private void InitializeJumpList()
     {
-        // The taskbar menu is the real Message Link's, which the sample's invented conversations never reach (SampleMode).
-        if (SampleMode.Active) return;
+        // Only a copy on the default data folder keeps one: a development copy's, a probe's or the welcome's sample's row
+        // would start a plain copy there (TaskbarJumpList.Part).
+        switch (TaskbarJumpList.Part)
+        {
+            case JumpListPart.None: return;
+            case JumpListPart.Withdrawn:
+                DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
+                {
+                    var withdrawn = TaskbarJumpList.Withdraw();
+                    // Its pictures went with it: none is shown from here.
+                    var removed = withdrawn ? App.Ports.JumpListIcons?.Keep([]) ?? 0 : 0;
+                    AppLog.Write($"jump list withdrawn outcome={(withdrawn ? "removed" : "refused")} pictures={removed}");
+                });
+                return;
+        }
         jumpListTimer = DispatcherQueue.CreateTimer();
         jumpListTimer.IsRepeating = false;
         jumpListTimer.Tick += (_, _) => _ = RefreshJumpListAsync();

@@ -46,6 +46,19 @@ internal static class TaskbarJumpList
     /// <summary>Every picture was removed (JumpListIcons.Clear): none is kept for the list Windows holds from here.</summary>
     public static void PicturesCleared() => listed.PicturesCleared();
 
+    /// <summary>Whether this copy keeps a list (ShownJumpList.Part): only Update when Kept, only Withdraw when Withdrawn.</summary>
+    public static JumpListPart Part => ShownJumpList.Part(AppPaths.IsIsolated, AppPaths.IsPackaged, listed.Recorded);
+
+    /// <summary>Removes the list Windows keeps for this process's taskbar identity, then its record; false when Windows
+    /// refused, so the record stays and the next run tries again.</summary>
+    public static bool Withdraw()
+    {
+        try { ((ICustomDestinationList)new DestinationList()).DeleteList(null); }
+        catch (Exception) { return false; }
+        listed.Forget();
+        return true;
+    }
+
     private static string[] Pictures(IEnumerable<Item> items) => items.Select(c => c.Icon).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 
     // "Show recently opened items in Start, Jump Lists and File Explorer" (on unless set to 0). Read only to tell a list

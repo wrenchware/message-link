@@ -9,7 +9,8 @@ is in `docs/android.md`, the native probes in `docs/probes.md`, and every test l
 - `tools\Run-DevBuild.ps1` runs an isolated copy of the solution-built app: its own data root, sessions, caches and
   identity. Without `-Preview` it is a client of a server like every copy: its own solution-built `MessageLinkServer.exe`,
   started for its data root and left running when the window closes (`tools\Stop-MessageLink.ps1` stops both), so real
-  accounts on a dev copy connect on that server's page. `-Protocol remote` uses a server on the network instead.
+  accounts on a dev copy connect on that server's page. `-Protocol remote` uses a server on the network instead. It has
+  no taskbar jump list: Explorer starts a row without its data root, which would open a plain copy on the default folder.
   `-Preview` has no server at all: sample conversations on four made-up accounts and the server's dialogs, with nothing
   that can reach a service; `-ServerState connected|lost` draws it as a client of a server; `-Theme light|dark` starts it
   in that theme, since a preview needs an empty data folder and its theme restart never relaunches. With no accounts it

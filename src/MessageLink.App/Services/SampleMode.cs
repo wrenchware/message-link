@@ -4,7 +4,7 @@ namespace MessageLink.App.Services;
 // invented conversations (SampleConversations) in a temporary data folder of its own. The folder is chosen here, first thing in
 // Program.Main and before anything reads a path, so the run has its own instance key, data lock, preferences and logs, and never opens
 // the real data or a saved account. Being isolated (AppPaths.IsIsolated), it registers no shortcut, startup entry or notifications and
-// checks for no update, as a development copy does; it also keeps no tray icon and writes no jump list (MainWindow.Sample).
+// checks for no update, and writes no jump list (TaskbarJumpList.Part), as a development copy does; it also keeps no tray icon (MainWindow.Sample).
 //
 // Leave sample starts Message Link again with the environment the sample was started with (PrepareNext): a development copy goes back to
 // its own folder, and the installed app to the real one. The folder is removed as the run ends, and what could not be removed then (a

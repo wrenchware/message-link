@@ -24,7 +24,11 @@ public sealed partial class MainWindow
             var displayId = Merges.DisplayId(chat.Id);
             var view = conversationWindows.ViewFor(displayId) ?? Conversation;
             var found = await view.SpotlightMessageAsync(saved.Message.ChatId, saved.Message.Id);
-            if (!conversationWindows.IsOpen(displayId)) notificationPreferences.ActiveChatId = displayId;
+            if (!conversationWindows.IsOpen(displayId))
+            {
+                notificationPreferences.ActiveChatId = displayId;
+                Conversation.ReleaseHeldReads();
+            }
             AppLog.Write($"message-reminder opened id={tag} result={(found ? "message" : "conversation")}");
             return true;
         }

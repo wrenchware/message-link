@@ -148,6 +148,47 @@ internal static class NotificationChecks
             await fixture.Router.HandleAsync(fixture.Id, "reply", "reply");
             Check(fixture.Backend.Sends == 0 && await fixture.Router.OpenAsync(fixture.Id) is not null);
         });
+        await Test("OpenAsync checks account scope once when nothing resolves, and rechecks after resolving a pending reply", async () =>
+        {
+            var f = await Fixture.CreateAsync();
+            var opened = await f.Router.OpenAsync(f.Id);
+            Check(opened is not null && f.Scopes.ChatLookups == 1);
+
+            f.Scopes.ChatLookups = 0;
+            f.Store.Record = f.Store.Record! with { ReplyState = NotificationActionState.Accepted, PendingId = "pending" };
+            f.Scopes.ChatScopes.Enqueue("synthetic-owner");
+            f.Scopes.ChatScopes.Enqueue("switched-owner");
+            Check(await f.Router.OpenAsync(f.Id) is null && f.Scopes.ChatLookups == 2);
+        });
+        await Test("NotificationAccountScope resolves a locally known chat without GetChatAsync and falls back on account mismatch", async () =>
+        {
+            var backend = new Backend();
+            var chatReads = 0;
+            var chat = backend.Chat with { Id = "messenger:42", AccountId = "messenger", Participants = [new("self-a", "Me", IsSelf: true)] };
+            var switched = chat with { Participants = [new("self-b", "Other", IsSelf: true)] };
+            backend.Chats[chat.Id] = chat;
+            var currentSelf = "self-a";
+            Task<string?> Resolve(ChatSummary source)
+            {
+                var self = source.Participants.FirstOrDefault(p => p.IsSelf == true)?.Id;
+                return Task.FromResult<string?>(self == currentSelf ? "messenger:" + currentSelf : null);
+            }
+            var counting = new CountingChatReader(backend, () => chatReads++);
+            ChatSummary? local = chat;
+            var scope = new MessageLink.App.Services.NotificationAccountScope(counting, Resolve, id => id == local?.Id ? local : null);
+
+            // Local hit matching current account: zero GetChatAsync calls.
+            Check(await scope.ForChatAsync(chat.Id) == "messenger:self-a" && chatReads == 0);
+
+            // Account switched while local cache still holds old row: local resolves to null, falls back to GetChatAsync and returns new owner (rejecting old record).
+            currentSelf = "self-b";
+            backend.Chats[chat.Id] = switched;
+            Check(await scope.ForChatAsync(chat.Id) == "messenger:self-b" && chatReads == 1);
+
+            // Missing locally: falls back to GetChatAsync.
+            local = null;
+            Check(await scope.ForChatAsync(chat.Id) == "messenger:self-b" && chatReads == 2);
+        });
         foreach (var text in new[] { "", "  \n", new string('x', 65537) })
             await Test("Invalid inline reply never submits", async () =>
             {
@@ -795,10 +836,17 @@ internal static class NotificationChecks
     private sealed class AccountScopes : INotificationAccountScope
     {
         public string? Scope = "synthetic-owner";
+        public int ChatLookups;
         // Answers for the next conversation lookups, in order, before Scope again.
         public readonly Queue<string?> ChatScopes = new();
-        public Task<string?> ForChatAsync(string chatId, CancellationToken cancellationToken = default) => Task.FromResult(ChatScopes.TryDequeue(out var next) ? next : Scope);
+        public Task<string?> ForChatAsync(string chatId, CancellationToken cancellationToken = default) { ChatLookups++; return Task.FromResult(ChatScopes.TryDequeue(out var next) ? next : Scope); }
         public Task<string?> ForSourceAsync(ChatSummary source, CancellationToken cancellationToken = default) => Task.FromResult(Scope);
+    }
+    private sealed class CountingChatReader(IChatReader inner, Action onGetChat) : IChatReader
+    {
+        public Task<ChatSummary> GetChatAsync(string chatId, CancellationToken cancellationToken = default) { onGetChat(); return inner.GetChatAsync(chatId, cancellationToken); }
+        public Task<Page<ChatSummary>> GetChatsAsync(string? olderThan = null, CancellationToken cancellationToken = default) => inner.GetChatsAsync(olderThan, cancellationToken);
+        public Task<Page<ChatMessage>> GetMessagesAsync(string chatId, string? olderThan = null, CancellationToken cancellationToken = default) => inner.GetMessagesAsync(chatId, olderThan, cancellationToken);
     }
     private sealed class MappedStore : INotificationStore
     {

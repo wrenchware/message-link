@@ -222,6 +222,9 @@ public sealed partial class MainWindow : Window
         ChatList.SelectedItem = RevealChat(chat, "notification");
         notificationPreferences.ActiveChatId = chat.Id;
         await opening;
+        // Release any read hold placed during early notification foregrounding only once this chat is open, never while
+        // the previous conversation is still active.
+        if (!closed && History.ActiveChatId == chat.Id) Conversation.ReleaseHeldReads();
     }
     // Undo send at quit (HeldSends): a message still in its wait goes back to its conversation's draft, before the drafts
     // are written below and before any window closes. Every quit path calls this first; App's shutdown calls it once more

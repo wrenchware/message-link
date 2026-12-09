@@ -21,14 +21,18 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
         var record = await store.UpdateAsync(id, item => (item, item));
         if (record is null || record.Version != 1) return null;
         if (!await AccountCurrentAsync(record)) return null;
+        var recheckAccount = false;
         // A record saved by an older build may still hold failed reply text, which is cleared here. Notification actions keep
         // their persisted state to prevent duplicate submission, but never the text itself.
         if (record.ReplyText is not null)
+        {
             record = await store.UpdateAsync(id, prior =>
             {
                 var updated = prior! with { ReplyText = null };
                 return (updated, updated);
             });
+            recheckAccount = true;
+        }
         if (!record.IsTest && record.ReplyState == NotificationActionState.Accepted && record.PendingId is not null)
         {
             try
@@ -43,8 +47,9 @@ public sealed class NotificationActionRouter(INotificationStore store, IAccessTo
                 });
             }
             catch (Exception) { /* Accepted remains pending when lookup cannot resolve it. */ }
+            recheckAccount = true;
         }
-        return await AccountCurrentAsync(record) ? record : null;
+        return !recheckAccount || await AccountCurrentAsync(record) ? record : null;
     }
     // One hour, the same from every notification. A snooze button that asked how long would be slower than
     // opening the conversation; choosing the moment is the conversation menu's job.

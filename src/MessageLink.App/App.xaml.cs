@@ -143,7 +143,8 @@ public partial class App : Application
         UserPresence.Banners = () => notificationPreferences.Enabled && !(notificationPreferences.PausedUntil() is { } until && until > DateTimeOffset.UtcNow);
         collection.AddSingleton(notificationPreferences);
         collection.AddSingleton<NotificationSettings>();
-        collection.AddSingleton<INotificationAccountScope>(sp => new NotificationAccountScope(sp.GetRequiredService<IChatReader>(), Ports.SavedMessageScopeAsync));
+        collection.AddSingleton<INotificationAccountScope>(sp => new NotificationAccountScope(sp.GetRequiredService<IChatReader>(), Ports.SavedMessageScopeAsync,
+            sp.GetRequiredService<LocalSearchCatalog>().Chat));
         // A notification's Mark read is asked for by name, so it tells the service even with private reading on; its
         // button is offered by what the service itself says it can do.
         collection.AddSingleton(sp => ActivatorUtilities.CreateInstance<NotificationObserver>(sp, sp.GetRequiredService<PrivateReadingGate>().Explicit));
@@ -529,11 +530,19 @@ public partial class App : Application
                 var router = services!.GetRequiredService<NotificationActionRouter>();
                 if (action == "open")
                 {
+                    var broughtEarly = false;
+                    // When the main window has already been shown and no pop-out window could claim this notification,
+                    // bring it forward while Windows' foreground grant is fresh instead of waiting behind record I/O.
+                    if (window is { CanBringToFrontImmediately: true } && OpenConversations?.IsEmpty != false)
+                    {
+                        window.BringToFrontForNotification();
+                        broughtEarly = true;
+                    }
                     var record = await router.OpenAsync(id);
                     if (record is null)
                     {
                         settings.Status = "That notification is out of date.";
-                        await EnsureWindow().OpenFromShellAsync(new("notification"));
+                        await EnsureWindow().OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly));
                         return;
                     }
                     // A conversation with its own window comes to the front there rather than in the main window. A message
@@ -543,9 +552,9 @@ public partial class App : Application
                     if (record.IsTest)
                     {
                         settings.Status = "Opened from a notification. Nothing was changed.";
-                        await main.OpenFromShellAsync(new("notification"));
+                        await main.OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly));
                     }
-                    else await main.OpenFromShellAsync(new("notification", Notification: record));
+                    else await main.OpenFromShellAsync(new("notification", Notification: record, AlreadyShown: broughtEarly));
                 }
                 else await router.HandleAsync(id, action, text);
             }

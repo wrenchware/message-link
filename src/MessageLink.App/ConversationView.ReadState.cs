@@ -41,8 +41,8 @@ public sealed partial class ConversationView : IVisibleReadScreen
     bool IVisibleReadScreen.AtNewest =>
         IsCallEventCardShown || (messageScroller is not null && messageScroller.ScrollableHeight - messageScroller.VerticalOffset < 32);
 
-    // A share from Explorer brings Message Link forward over the conversation left open; its reads wait for a click, a key or
-    // a scroll in this view (VisibleRead.HoldUntilEngaged).
+    // A share from Explorer or early notification foregrounding brings Message Link forward over the conversation left
+    // open; its reads wait for a click, a key, a scroll, or the notification opening its own target (VisibleRead.HoldUntilEngaged).
     internal void HoldReadsUntilEngaged()
     {
         if (!visibleRead.HoldUntilEngaged() || engagementWatched) return;
@@ -51,7 +51,7 @@ public sealed partial class ConversationView : IVisibleReadScreen
         AddHandler(PointerWheelChangedEvent, new Microsoft.UI.Xaml.Input.PointerEventHandler((_, _) => ReleaseHeldReads()), true);
         AddHandler(KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, _) => ReleaseHeldReads()), true);
     }
-    private void ReleaseHeldReads()
+    internal void ReleaseHeldReads()
     {
         if (visibleRead.Engaged()) ScheduleVisibleRead();
     }

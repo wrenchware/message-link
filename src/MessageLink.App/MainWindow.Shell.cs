@@ -8,7 +8,7 @@ namespace MessageLink.App;
 
 // Something outside the window asking for it: what asked, and what to show. Origin is one of
 // tray | hotkey | notification | redirect | jumplist | console | launch, and is written to app.log as it is.
-internal sealed record ShellRequest(string Origin, LaunchCommand? Command = null, NotificationRecord? Notification = null, ShareRequest? Share = null);
+internal sealed record ShellRequest(string Origin, LaunchCommand? Command = null, NotificationRecord? Notification = null, ShareRequest? Share = null, bool AlreadyShown = false);
 
 // The one way the tray, a notification click, a redirected launch, the global shortcut and the console bring Message Link
 // forward. Most of the time that is BringToFront and the target. The case this exists for is a window started in the
@@ -82,6 +82,19 @@ public sealed partial class MainWindow
         AppLog.Write($"window shown without activating reason={reason}");
     }
 
+    // True when the window has already been shown before and can come forward immediately without disturbing launch
+    // reveal or first-show preparation.
+    internal bool CanBringToFrontImmediately => !closed && !HeldForLaunch && !preparingFirstShow && (everShown || AppWindow.IsVisible);
+
+    // Brings an already-shown window forward on a notification click before async lookup finishes, holding reads on
+    // whatever conversation was left open until the notification opens its own target or the user engages with the view.
+    internal void BringToFrontForNotification()
+    {
+        if (!CanBringToFrontImmediately) return;
+        Conversation.HoldReadsUntilEngaged();
+        BringToFront();
+    }
+
     internal async Task OpenFromShellAsync(ShellRequest request)
     {
         if (closed) return;
@@ -106,7 +119,7 @@ public sealed partial class MainWindow
             case FirstShowStep.ShowNow:
                 // A share comes forward for its picker, not for the conversation that happens to be open behind it.
                 if (request.Share is not null) Conversation.HoldReadsUntilEngaged();
-                BringToFront();
+                if (!request.AlreadyShown) BringToFront();
                 await RunShellTargetAsync(request);
                 break;
             default:

@@ -19,14 +19,14 @@ public sealed class ProtectedNotificationStore : INotificationStore
         Directory.CreateDirectory(directory);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromSeconds(10));
-        await using var lease = await LockAsync(Path.Combine(directory, id + ".lock"), deadline.Token);
+        await using var lease = await LockAsync(Path.Combine(directory, id + ".lock"), deadline.Token).ConfigureAwait(false);
         var path = Path.Combine(directory, id + ".protected");
         NotificationRecord? previous = null;
         if (File.Exists(path))
         {
             if (new FileInfo(path).Length > 1024 * 1024) throw new InvalidDataException("Invalid notification record.");
-            var bytes = await File.ReadAllBytesAsync(path, cancellationToken);
-            var decrypted = await new DataProtectionProvider().UnprotectAsync(CryptographicBuffer.CreateFromByteArray(bytes));
+            var bytes = await File.ReadAllBytesAsync(path, cancellationToken).ConfigureAwait(false);
+            var decrypted = await new DataProtectionProvider().UnprotectAsync(CryptographicBuffer.CreateFromByteArray(bytes)).AsTask().ConfigureAwait(false);
             CryptographicBuffer.CopyToByteArray(decrypted, out var plain);
             try { previous = JsonSerializer.Deserialize<NotificationRecord>(plain) ?? throw new InvalidDataException("Invalid notification record."); }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
@@ -40,13 +40,13 @@ public sealed class ProtectedNotificationStore : INotificationStore
             byte[] encrypted;
             try
             {
-                var buffer = await new DataProtectionProvider("LOCAL=user").ProtectAsync(CryptographicBuffer.CreateFromByteArray(plain));
+                var buffer = await new DataProtectionProvider("LOCAL=user").ProtectAsync(CryptographicBuffer.CreateFromByteArray(plain)).AsTask().ConfigureAwait(false);
                 CryptographicBuffer.CopyToByteArray(buffer, out encrypted);
             }
             finally { System.Security.Cryptography.CryptographicOperations.ZeroMemory(plain); }
             var temporary = path + ".tmp";
             await using (var file = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None, 4096, FileOptions.WriteThrough | FileOptions.Asynchronous))
-            { await file.WriteAsync(encrypted, cancellationToken); file.Flush(true); }
+            { await file.WriteAsync(encrypted, cancellationToken).ConfigureAwait(false); file.Flush(true); }
             File.Move(temporary, path, true);
             // A reminder Windows holds for later may be days away. The two-week sweep goes by file time, so its record's
             // time is its moment, and the sweep counts from when it is shown rather than from when it was set.

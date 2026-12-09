@@ -65,6 +65,7 @@
     <Compile Include="../../src/MessageLink.App/Services/FirstUse.cs" Link="FirstUse.cs" />
     <Compile Include="../../src/MessageLink.App/Services/SetupChoices.cs" Link="SetupChoices.cs" />
     <Compile Include="../../src/MessageLink.App/Services/SampleMode.cs" Link="SampleMode.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/DevelopmentStart.cs" Link="DevelopmentStart.cs" />
     <Compile Include="../../src/MessageLink.App/Services/TempLeftovers.cs" Link="TempLeftovers.cs" />
     <!-- The sample conversations' composition, its invented inbox and stand-ins, built and walked here (SampleCompositionChecks). -->
     <Compile Include="../../src/MessageLink.App/SampleConversations.cs" Link="SampleConversations.cs" />

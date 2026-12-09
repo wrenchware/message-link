@@ -10,8 +10,11 @@ internal static class AppPaths
 {
     internal const string FolderName = "Message Link";
 
-    private static readonly string? Override = Environment.GetEnvironmentVariable("MESSAGELINK_DATA_ROOT") is { Length: > 0 } root
-        ? Path.GetFullPath(root) : null;
+    private static readonly string? Override = GivenRoot(Environment.GetEnvironmentVariable("MESSAGELINK_DATA_ROOT"));
+
+    // The folder MESSAGELINK_DATA_ROOT names, or null when it is unset or empty. It reads no field, so a development build's
+    // start (DevelopmentStart) asks it before a probe names its scratch folder, without fixing Override too early.
+    internal static string? GivenRoot(string? variable) => variable is { Length: > 0 } root ? Path.GetFullPath(root) : null;
 
     public static bool IsIsolated => Override is not null;
 

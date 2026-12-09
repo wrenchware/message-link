@@ -26,6 +26,7 @@ internal static class FirstUseChecks
         SetupRules();
         WelcomeRules();
         SampleRules();
+        DevelopmentStartRules();
         Preferences();
         HelperWords();
         TimeFormats();
@@ -436,6 +437,28 @@ internal static class FirstUseChecks
         foreach (var line in new[] { "welcome shown reason={reason}", "welcome done reason={reason}", "welcome choice=accounts", "welcome choice=server", "welcome choice=sample" })
             Check(welcome.Contains(line, StringComparison.Ordinal));
         Console.WriteLine("PASS The welcome is wired before the first frame, answers every shell request and launch command, carries the notice bar's words and holds the tour back");
+    }
+
+    // A development build started with no data folder of its own (Windows starting it again from its taskbar button,
+    // Explorer, a shortcut) is refused; one given a folder runs on it, and a probe picks a scratch one.
+    private static void DevelopmentStartRules()
+    {
+        const string exe = @"C:\dev\MessageLink.exe";
+        Check(DevelopmentStart.Choose([exe], null) == DevelopmentStart.Folder.Refused);
+        Check(DevelopmentStart.Choose([exe], "") == DevelopmentStart.Folder.Refused);
+        Check(DevelopmentStart.Choose([exe, "--sign-in=messenger"], null) == DevelopmentStart.Folder.Refused);
+        Check(DevelopmentStart.Choose([exe, LaunchCommand.QuitServerArgument], "") == DevelopmentStart.Folder.Refused);
+        Check(DevelopmentStart.Choose([exe], @"C:\scratch\dev") == DevelopmentStart.Folder.Given);
+        Check(DevelopmentStart.Choose([exe, "--shell-preview"], @"C:\scratch\dev") == DevelopmentStart.Folder.Given);
+        // The welcome's sample names its own folder next (SampleMode).
+        Check(DevelopmentStart.Choose([exe, SampleMode.Argument], null) == DevelopmentStart.Folder.Sample);
+        Console.WriteLine("PASS A development build with no data folder of its own, or an empty one, is refused; one given a folder, or the sample, runs on it");
+        Check(DevelopmentStart.Choose([exe, "--history-layout-probe"], null) == DevelopmentStart.Folder.ProbeScratch);
+        Check(DevelopmentStart.Choose([exe, "--merged-layout-probe"], "") == DevelopmentStart.Folder.ProbeScratch);
+        Check(DevelopmentStart.Choose([exe, "--history-layout-probe"], @"C:\scratch\probe") == DevelopmentStart.Folder.Given);
+        // The program's own path is never read as an argument.
+        Check(DevelopmentStart.Choose(["--history-layout-probe"], null) == DevelopmentStart.Folder.Refused);
+        Console.WriteLine("PASS A probe started without a data folder picks a scratch one, and a folder it is given still wins");
     }
 
     private static void SampleRules()

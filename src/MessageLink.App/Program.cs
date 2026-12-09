@@ -18,6 +18,15 @@ public static class Program
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MESSAGELINK_DATA_ROOT")))
             Environment.SetEnvironmentVariable("MESSAGELINK_DATA_ROOT", System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MessageLink-MergedDev"));
 #endif
+#if DEBUG
+        // A development build runs only on a data folder of its own, a probe's included (DevelopmentStart): refused first, before anything below can reach
+        // the default one.
+        if (DevelopmentStart.Begin() is { } refused)
+        {
+            _ = MessageBoxW(IntPtr.Zero, refused, "Message Link", 0x40);
+            return 1;
+        }
+#endif
         // A tool asking this copy's own server to quit (tools\Stop-MessageLink.ps1, through a Store package's alias): before anything takes a key or a lock or
         // writes a log, since it is never the start of a run and leaves an open window alone.
         if (Environment.GetCommandLineArgs() is [_, MessageLink.Presentation.Services.LaunchCommand.QuitServerArgument]) return QuitOwnServer();
@@ -44,16 +53,6 @@ public static class Program
         // The layout file seals the ids of conversations open in their own windows with this, for every run below, probes included (ShellLayoutStore).
         ShellLayoutStore.Protector = new MessageLink.WindowsPlatform.WindowsStateProtector();
 #if DEBUG
-        // A probe started without a data folder of its own would otherwise open the real one, and its first log line
-        // replaces the running app's app.log. An explicitly chosen folder still wins; the one chosen here is written
-        // beside the probe, for whoever needs to read what it logged.
-        var probes = ProbeArguments;
-        if (Environment.GetCommandLineArgs().Any(probes.Contains) && string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MESSAGELINK_DATA_ROOT")))
-        {
-            var scratch = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "messagelink-probe-" + Guid.NewGuid().ToString("N"));
-            Environment.SetEnvironmentVariable("MESSAGELINK_DATA_ROOT", scratch);
-            try { File.WriteAllText(System.IO.Path.Combine(AppContext.BaseDirectory, "probe-data-root.txt"), scratch + Environment.NewLine); } catch (Exception) { }
-        }
         // The shell probe constructs the real shell, so refuse any existing data before App/preferences/DI run.
         if (ShellNavigationProbe.Enabled)
         {
@@ -214,9 +213,7 @@ public static class Program
     // native probes, whose services are synthetic.
     internal static bool NoServer => SampleMode.Active || SampleConversations.Enabled || ProbeRun;
 #if DEBUG
-    private static readonly string[] ProbeArguments = ["--window-activation-probe", "--merged-layout-probe", "--history-layout-probe", "--message-layout-probe",
-        "--photo-transition-probe", "--crash-probe", "--shell-navigation-probe"];
-    private static bool ProbeRun => Environment.GetCommandLineArgs().Any(ProbeArguments.Contains);
+    private static bool ProbeRun => Environment.GetCommandLineArgs().Any(DevelopmentStart.ProbeArguments.Contains);
 #else
     private static bool ProbeRun => false;
 #endif

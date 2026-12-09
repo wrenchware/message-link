@@ -173,6 +173,13 @@ Each entry is titled by the text the tool prints.
 `tools\Run-DevBuild.ps1` was given a data folder inside `%LOCALAPPDATA%\Message Link` or `%LOCALAPPDATA%\Packages`,
 where the installed app keeps its data. Leave out `-DataRoot`, or give it a folder outside both.
 
+### `Start this development build with tools\Run-DevBuild.ps1.`
+
+A Debug `MessageLink.exe` was started with `MESSAGELINK_DATA_ROOT` unset or empty, so it would open the default data
+folder. Windows starts it that way from its taskbar button (the program's name in the jump list, a middle click,
+Shift+click), Explorer and shortcuts. It starts nothing and changes nothing. Start it with `tools\Run-DevBuild.ps1`, or
+set `MESSAGELINK_DATA_ROOT` to a scratch folder. A native probe picks a scratch folder of its own.
+
 ### `Sample previews require a fresh empty data folder.`
 
 `tools\Run-DevBuild.ps1 -Preview` was given a `-DataRoot` that already holds files. Leave out `-DataRoot` and the

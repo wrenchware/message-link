@@ -159,7 +159,7 @@ and needs a registered device.
 - `messages.db` cells are sealed per machine, with DPAPI or the Linux helper's key file. So history moves as
   `backup.export` and `backup.import` pages, never as a file. `backup.export` leaves out `e2ee.db` on purpose.
 - The store refuses to upgrade unless `PRAGMA foreign_keys` is on.
-- In the pinned `whatsmeow` (3fe87b230cba), the encrypted socket recovers on its own. It reconnects, waiting 2 s longer
+- In the pinned `whatsmeow` (2e604102efac), the encrypted socket recovers on its own. It reconnects, waiting 2 s longer
   after each failure, with no upper bound. It forces a reconnect once keepalives, sent every 20-30 s, have failed for
   three minutes. A first connect that fails on the network, in the handshake, or with HTTP 408 or 500-504 is retried
   the same way. A stream replaced by a second process on the same keys is not reconnected. Of Facebook's refusals, only

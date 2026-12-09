@@ -17,6 +17,7 @@ internal static class ProtocolEventChecks
     {
         FrameRules();
         await SequenceAsync();
+        await StampsArrivalAsync();
         await ResumeAsync();
         await CannotResumeAsync();
         await RingBoundaryAsync();
@@ -141,6 +142,23 @@ internal static class ProtocolEventChecks
         Check(items.Skip(1).Zip(sent).All(pair => Json(pair.First.Event) == Json(pair.Second)), "the events are the source's, unchanged");
         Check(log.Head == 6 && log.Held == 6);
         Console.WriteLine("PASS Every event the source produces gets the next sequence number under one epoch, and a first subscription starts with a resync at the head");
+    }
+
+    // A client judges a replayed message by when the server had it (NotificationObserver), so every event in the log says
+    // when that was. A source that already said keeps its own time.
+    private static async Task StampsArrivalAsync()
+    {
+        var source = new Source();
+        using var log = new EventLog(source);
+        using var reader = log.Subscribe();
+        await Until(() => log.SourceRuns == 1);
+        var before = DateTimeOffset.UtcNow;
+        await source.Emit(new RealtimeEvent(RealtimeKind.MessageChanged, "chat-1", ["m-1"], true));
+        await source.Emit(Full(2));
+        var items = await Read(reader, 3);
+        Check(items[1].Event?.ReceivedAt is { } stamped && stamped >= before && stamped <= DateTimeOffset.UtcNow, "an event with no time is given the server's");
+        Check(Json(items[2].Event) == Json(Full(2)), "an event that has a time keeps it");
+        Console.WriteLine("PASS Every event in the log says when the server received it, and a source's own time is kept");
     }
 
     private static async Task ResumeAsync()
@@ -386,9 +404,9 @@ internal static class ProtocolEventChecks
         Check(answer.Error is null && Frames.Serialize(answer) == "{\"t\":\"res\",\"id\":\"s1\",\"result\":{\"epoch\":\"epoch-test\",\"head\":0,\"resync\":true}}", Frames.Serialize(answer));
         var resync = await peer.NextTextAsync();
         Check(resync == "{\"t\":\"event\",\"seq\":0,\"epoch\":\"epoch-test\",\"kind\":\"resync\"}", resync);
-        await source.Emit(new RealtimeEvent(RealtimeKind.ChatChanged, null, ["chat-1"], null, null, "messenger:"));
+        await source.Emit(new RealtimeEvent(RealtimeKind.ChatChanged, null, ["chat-1"], null, new DateTimeOffset(2026, 10, 12, 8, 0, 0, TimeSpan.Zero), "messenger:"));
         var live = await peer.NextTextAsync();
-        Check(live == "{\"t\":\"event\",\"seq\":1,\"epoch\":\"epoch-test\",\"kind\":\"realtime\",\"payload\":{\"kind\":\"chatChanged\",\"ids\":[\"chat-1\"],\"scope\":\"messenger:\",\"receiptOnly\":false,\"signInOnly\":false,\"isHistory\":false}}", live);
+        Check(live == "{\"t\":\"event\",\"seq\":1,\"epoch\":\"epoch-test\",\"kind\":\"realtime\",\"payload\":{\"kind\":\"chatChanged\",\"ids\":[\"chat-1\"],\"receivedAt\":\"2026-10-12T08:00:00+00:00\",\"scope\":\"messenger:\",\"receiptOnly\":false,\"signInOnly\":false,\"isHistory\":false}}", live);
         var rich = Full(4);
         await source.Emit(rich);
         var frame = await peer.NextEventAsync();
@@ -668,7 +686,9 @@ internal static class ProtocolEventChecks
         await rig.Source.Emit(sent);
         await Until(() => receiver.Count == sent.Length + 1 && rig.Feed.Position.Since == sent.Length, "the events arriving");
         var got = receiver.Received.Skip(1).ToArray();
-        Check(got.Length == sent.Length && got.Zip(sent).All(pair => Json(pair.First) == Json(pair.Second)), "an event differs after the transport");
+        // One the source sent with no time arrives with the server's (StampsArrivalAsync); the rest is the event as sent.
+        Check(got.Length == sent.Length && got.Zip(sent).All(pair => pair.First.ReceivedAt is not null &&
+            Json(pair.Second.ReceivedAt is null ? pair.First with { ReceivedAt = null } : pair.First) == Json(pair.Second)), "an event differs after the transport");
         Check(Regex.IsMatch(Json(got[0]), "\"scope\":\"messenger:\"") && got[^2].Ids!.SequenceEqual(["chat-9"]) && got[^4].Kind == RealtimeKind.Connected && got[^1] is { Kind: RealtimeKind.ResyncRequired, Scope: "instagram:" });
         Check(rig.Feed.Position.Epoch == rig.Log.Epoch, "the feed remembers where it is");
         stop.Cancel();

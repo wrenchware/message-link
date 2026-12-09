@@ -1,7 +1,8 @@
 namespace MessageLink.Core.Services;
 
 public enum RealtimeKind { Connected, Disconnected, AuthenticationRequired, ResyncRequired, ChatChanged, ChatDeleted, MessageChanged, MessageDeleted }
-// ReceivedAt: when the backend received the event, used only to measure notification delay.
+// ReceivedAt: when the backend received the event. A server's event log gives every event one (EventLog.Append), and a client
+// judges what a resumed feed replays by it: notification delay, and whether a message is still news (NotificationObserver).
 public sealed record RealtimeEvent(RealtimeKind Kind, string? ChatId = null, IReadOnlyList<string>? Ids = null, bool? IsNewMessage = null, DateTimeOffset? ReceivedAt = null,
     // Conversation-id prefix owned by the connection. Voice uses its account prefix; an unscoped event is global.
     string? Scope = null,

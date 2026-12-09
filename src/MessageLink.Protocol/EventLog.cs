@@ -101,9 +101,11 @@ public sealed class EventLog : IDisposable
 
     /// <summary>
     /// Records an event and hands it to every subscriber without waiting for any. The source feed's events come here; a
-    /// server may add its own. Returns the sequence number it was given.
+    /// server may add its own. Returns the sequence number it was given. One that does not say when the server received it
+    /// is given now: a client judges what a resumed feed replays by it (NotificationObserver).
     /// </summary>
-    public long Append(RealtimeEvent change) => Record(position => new EventItem(position, change), null);
+    public long Append(RealtimeEvent change) =>
+        Record(position => new EventItem(position, change.ReceivedAt is null ? change with { ReceivedAt = DateTimeOffset.UtcNow } : change), null);
 
     /// <summary>
     /// Records the server's state as an item of its own kind and remembers it as the newest. The caller appends only a

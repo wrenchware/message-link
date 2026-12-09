@@ -596,12 +596,35 @@ internal static class NotificationChecks
             await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"], true), default);
             Check(f.Presenter.Shown == 1);
         });
-        await Test("A provider's own disconnect, a resync after the gap and a long outage still keep a backlog from toasting", async () =>
+        // A laptop that slept notices its lost link only on waking and reconnects seconds later, so the outage it can measure is
+        // short however long it slept. What the replay brings is judged by when the server received it instead.
+        await Test("A replayed message the server had long ago is not shown, one from minutes ago is shown without a banner, and a live one with one", async () =>
         {
-            foreach (var how in new[] { "provider", "resync", "long outage" })
+            foreach (var (minutesAgo, shown, silent) in new[] { (11, false, false), (5, true, true), (0, true, false) })
             {
                 var f = await Fixture.CreateAsync(); f.Store.Record = null;
-                var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new()) { ReplayWindow = TimeSpan.FromMilliseconds(80) };
+                var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new());
+                await observer.ObserveAsync(new(RealtimeKind.Connected), default);
+                // Fixed: the message must be stamped later than the connect on the real clock, so time has to pass.
+                await Task.Delay(20);
+                f.Backend.Message = f.Backend.Message with { Timestamp = DateTimeOffset.UtcNow };
+                await observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default);
+                await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"], true, DateTimeOffset.UtcNow.AddMinutes(-minutesAgo)), default);
+                Check(f.Presenter.Shown == (shown ? 1 : 0) && (!shown || f.Presenter.Last?.Silent == silent));
+                Check(minutesAgo switch
+                {
+                    11 => observer.DeliverySummary.Contains("not shown (arrived 11 min ago)"),
+                    5 => observer.DeliverySummary.Contains("silent (caught up 5 min late)"),
+                    _ => observer.DeliverySummary.Contains("banner"),
+                });
+            }
+        });
+        await Test("A provider's own disconnect and a resync after the gap still keep a backlog from toasting", async () =>
+        {
+            foreach (var how in new[] { "provider", "resync" })
+            {
+                var f = await Fixture.CreateAsync(); f.Store.Record = null;
+                var observer = new NotificationObserver(f.Backend, f.Backend, f.Backend, f.Tokens, f.Store, f.Presenter, new());
                 await observer.ObserveAsync(new(RealtimeKind.Connected), default);
                 // Fixed: the message must be stamped later than the connect on the real clock, so time has to pass.
                 await Task.Delay(20);
@@ -611,14 +634,9 @@ internal static class NotificationChecks
                 switch (how)
                 {
                     case "provider": await observer.ObserveAsync(new(RealtimeKind.Disconnected), default); break;
-                    case "resync":
-                        await observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default);
-                        await observer.ObserveAsync(new(RealtimeKind.ResyncRequired), default);
-                        break;
                     default:
                         await observer.ObserveAsync(new(RealtimeKind.Disconnected, ClientLink: true), default);
-                        // Fixed: the outage has to outlast the 80 ms replay window, which is real time.
-                        await Task.Delay(200);
+                        await observer.ObserveAsync(new(RealtimeKind.ResyncRequired), default);
                         break;
                 }
                 await observer.ObserveAsync(new(RealtimeKind.MessageChanged, "c", ["m"], true), default);

@@ -1868,7 +1868,7 @@ read).
 | `chatId` | string | no | The conversation. |
 | `ids` | string[] | no | The conversations or messages it concerns. |
 | `isNewMessage` | boolean | no | A message arrived, rather than one changing. |
-| `receivedAt` | date | no | When the server received it. |
+| `receivedAt` | date | no | When the server received it. A server sets it on every event it sends; a client judges a replayed message by it. |
 | `scope` | string | no | The account's scope, for a connection event. |
 | `receiptOnly` | boolean | no | Only read or delivery marks changed. |
 | `signInOnly` | boolean | no | Only the sign-in was refused; the pairing stands. |

@@ -32,14 +32,15 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
 {
     public event EventHandler<NotificationContent>? Published;
     private DateTimeOffset connectedAt = DateTimeOffset.MaxValue;
-    // When the client's link to its host was lost and not yet seen again (ClientLink); null while it is up.
-    private DateTimeOffset? lostLinkAt;
 
     /// <summary>
-    /// The longest a client can have been cut off from its server and still have what the server replays on reconnecting count as news. Longer than that the replay is
-    /// a backlog (a laptop that slept), and moving the cutoff to the reconnect keeps it from toasting everything that arrived meanwhile in one burst.
+    /// How long ago the server can have received a message and still have it shown here. What a resumed feed replays is judged by that time
+    /// (RealtimeEvent.ReceivedAt), never by how long the link looked down: a laptop that slept notices its lost link only on waking and is back
+    /// seconds later, however long it slept. Older is backlog, shown nowhere; older than <see cref="LiveWindow"/> is caught up, not live, and
+    /// goes to Notification Center without a banner.
     /// </summary>
     public TimeSpan ReplayWindow { get; init; } = TimeSpan.FromMinutes(10);
+    public TimeSpan LiveWindow { get; init; } = TimeSpan.FromMinutes(2);
     private readonly Dictionary<string, DateTimeOffset> connectedScopes = new(StringComparer.Ordinal);
     private readonly object delayLock = new();
     private readonly Queue<(double Arrival, double App)> delays = new();
@@ -78,18 +79,9 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     public async Task ObserveAsync(RealtimeEvent change, CancellationToken token)
     {
         // The client's own link to its host dropped (RealtimeFeedProxy), not a provider's connection to its service. The host kept running, and a feed that resumes
-        // replays what arrived meanwhile, so the cutoff stays where the providers' last connect put it: what the replay brings is news, not backfill. A feed that
-        // could not resume says so with a resync, which moves the cutoff, and so does an outage longer than ReplayWindow (below).
-        if (change.LostServer())
-        {
-            lostLinkAt ??= DateTimeOffset.UtcNow;
-            return;
-        }
-        if (lostLinkAt is { } lost)
-        {
-            lostLinkAt = null;
-            if (DateTimeOffset.UtcNow - lost > ReplayWindow) { connectedScopes.Clear(); connectedAt = DateTimeOffset.UtcNow; }
-        }
+        // replays what arrived meanwhile, so the cutoff stays where the providers' last connect put it; how old each replayed message is decides (ReplayWindow).
+        // A feed that could not resume says so with a resync, which moves the cutoff.
+        if (change.LostServer()) return;
         if (change.Kind is RealtimeKind.Connected or RealtimeKind.Disconnected or RealtimeKind.ResyncRequired or RealtimeKind.AuthenticationRequired)
         {
             if (change.Scope is { } scope) connectedScopes[scope] = DateTimeOffset.UtcNow;
@@ -126,6 +118,9 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         // Nothing is posted while the app window is focused: the conversation list already shows new messages, and
         // Windows holds banners for the focused app and releases them all at once when the window loses focus.
         if (preferences.WindowFocused) return;
+        var late = change.ReceivedAt is { } receivedAt ? now - receivedAt : TimeSpan.Zero;
+        if (late > ReplayWindow) { RecordDelivery($"not shown (arrived {(int)late.TotalMinutes} min ago)"); return; }
+        var caughtUp = late > LiveWindow ? $"caught up {(int)late.TotalMinutes} min late" : null;
         // A reconnect suppresses backfill only on that connection. Voice account scopes override the provider scope.
         var since = connectedScopes.Where(pair => chat.Id.StartsWith(pair.Key, StringComparison.Ordinal))
             .OrderByDescending(pair => pair.Key.Length).Select(pair => pair.Value).FirstOrDefault(connectedAt);
@@ -138,7 +133,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
             if (message.ChatId != chat.Id || message.Id != messageId || message.IsOutgoing || message.IsHidden || message.IsDeleted || message.Type == "system" || message.Timestamp < since ||
                 message.Timestamp > DateTimeOffset.UtcNow.AddMinutes(1) || message.EditedAt is not null || AlreadyRead(chat, message)) continue;
             var id = NotificationIdentity.Hash(profile + "\n" + sourceScope + "\n" + chat.Id + "\n" + message.Id);
-            if (!await PublishAsync(chat, message, at, id, null, sourceScope, serviceKey, token, refusals)) continue;
+            if (!await PublishAsync(chat, message, at, id, null, sourceScope, serviceKey, token, refusals, caughtUp)) continue;
             if (change.ReceivedAt is { } received)
                 lock (delayLock)
                 {
@@ -383,8 +378,9 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
     // Shared by a message as it arrives and by a snooze reminder: claim the identity once, learn what the
     // conversation allows, and decide between a banner and a silent Notification Center entry.
     /// <param name="refusals">Given, Windows refusing to show it is added here and it counts as not shown, instead of being thrown.</param>
+    /// <param name="caughtUp">Why a message replayed after the fact goes without a banner, as being away from the PC does.</param>
     private async Task<bool> PublishAsync(ChatSummary chat, ChatMessage message, ProfileEpoch at, string id, string? attribution, string? sourceScope, string serviceKey, CancellationToken token,
-        List<Exception>? refusals = null)
+        List<Exception>? refusals = null, string? caughtUp = null)
     {
         if (at.Profile is not { } profile || await store.UpdateAsync(id, prior => (prior, prior is not null), token)) return false;
         var reply = false; var read = false;
@@ -414,7 +410,7 @@ public sealed class NotificationObserver(IChatReader chats, IMessageSender messa
         // Focus can return while the message and actions resolve.
         if (preferences.WindowFocused) { RecordDelivery($"{kind}not shown (app window focused)"); return false; }
         // Away from the PC, the notification lands in Notification Center without a banner, so nothing floods in on return.
-        var away = preferences.AwayReason();
+        var away = preferences.AwayReason() ?? caughtUp;
         var photo = await PhotoAsync(id, chat, chat.Type == "group" ? message.SenderId : null, token);
         // A cancel during the read check still takes the picture with it, so none is left behind a settings change's clear.
         try { if (attribution is null && (AlreadyRead(chat, message) || await ReadSinceAsync(message, token))) { photos?.Release(id); return false; } }

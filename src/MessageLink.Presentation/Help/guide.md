@@ -593,8 +593,8 @@ Message Link shows Windows notifications while it's running, including from the 
 ### When notifications appear {#when-notifications-appear}
 
 - **Not while you're in Message Link.** While the main window is in front, nothing is posted.
-- **Quietly while you're away.** With the PC locked, the screen saver on, or no input for 15 minutes, notifications go straight to Notification Center without a banner or sound. The same while notifications are paused.
-- **Never** for muted, archived or spam conversations, services you switched off, your own messages, edits, or older messages caught up after reconnecting.
+- **Quietly while you're away.** With the PC locked, the screen saver on, or no input for 15 minutes, notifications go straight to Notification Center without a banner or sound. The same while notifications are paused, and for messages that arrived while the PC was asleep or offline.
+- **Never** for muted, archived or spam conversations, services you switched off, your own messages, edits, or messages that arrived more than 10 minutes before the PC reconnected.
 - A conversation you asked to **Remind me later** stays quiet, then gives one reminder at that time.
 - **Remind me about unread messages** (off by default) repeats a notification every 15 minutes until the conversation is read, muted or snoozed, for up to a day, and stays quiet while you're using Message Link or away.
 

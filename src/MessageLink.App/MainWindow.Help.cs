@@ -69,7 +69,7 @@ public sealed partial class MainWindow
         if (closed || !AppPreferences.TourDue) { StopTourWait(); return; }
         var shown = AppWindow.IsVisible && !HeldForLaunch && Root.XamlRoot is not null &&
             AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
-        var dialog = dialogOpen || ContentDialogShowing() || CrashNotice.IsOpen;
+        var dialog = dialogOpen || ContentDialogShowing() || CrashNotice is { IsOpen: true };
         var signingIn = Connection.IsBusy || startingChat;
         // It points at the list, so it waits for the list: after the first account, once the welcome, the setup pages and Settings have
         // made way, or over the sample's invented inbox.

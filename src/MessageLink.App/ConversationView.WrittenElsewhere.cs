@@ -65,9 +65,10 @@ public sealed partial class ConversationView
         composerElsewhere = elsewhere;
         // Focus in the composer would go nowhere once it is collapsed; the button takes it, as the next stop after the history.
         var hadFocus = elsewhere && ComposeBox.FocusState != FocusState.Unfocused;
+        if (elsewhere && ComposeElsewhereButton is null) _ = FindName(nameof(ComposeElsewhereButton));
         ComposeSurface.Visibility = elsewhere ? Visibility.Collapsed : Visibility.Visible;
-        ComposeElsewhereButton.Visibility = elsewhere ? Visibility.Visible : Visibility.Collapsed;
-        if (hadFocus) ComposeElsewhereButton.Focus(FocusState.Programmatic);
+        if (ComposeElsewhereButton is not null) ComposeElsewhereButton.Visibility = elsewhere ? Visibility.Visible : Visibility.Collapsed;
+        if (hadFocus && ComposeElsewhereButton is not null) ComposeElsewhereButton.Focus(FocusState.Programmatic);
         AppLog.Write($"conversation composer elsewhere={(elsewhere ? "true" : "false")}");
     }
 

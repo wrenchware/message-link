@@ -267,18 +267,22 @@ internal static class ProtocolListFollowChecks
             var kept = window.Rows().Count;
             await Until(() => window.Saved(kept), "the window's rows saved");
             await window.DisposeAsync();
+            // Restart: WarmSavedAsync + LoadSavedAsync populates the saved rows before any server refresh,
+            // and the follow-up refresh catches up from the saved position without restarting the feed.
             Change(host, Id(20), row => row with { UnreadCount = 7 });
-            var again = await Window.StartAsync(host, Path.Combine(root, "window"));
+            var again = await Window.StartWarmedAsync(host, Path.Combine(root, "window"));
             try
             {
-                Check(again.Lines.Has($"^list recalled rows={kept} position=1$"), "the saved rows and position were not recalled: " + string.Join(" | ", again.Lines.All.Where(line => line.StartsWith("list ", StringComparison.Ordinal))));
+                Check(again.WarmedCount == kept, $"pre-warmed saved load drew {again.WarmedCount} rows instead of {kept}");
+                Check(again.Lines.All.Count(line => line == $"list recalled rows={kept} position=1") == 1,
+                    "the saved rows and position were not recalled exactly once: " + string.Join(" | ", again.Lines.All.Where(line => line.StartsWith("list ", StringComparison.Ordinal))));
                 await Until(() => Unread(again.Rows(), Id(20)) == 7, "the restart's catch-up");
                 Check(host.Provider.LastSince?.StartsWith("e1.", StringComparison.Ordinal) == true && again.Lines.Has("^list feed .* reset=0 "),
                     "the restart started the feed over instead of following on from the saved position");
                 Check(again.Rows().Count == kept, "the restart's list lost or doubled rows");
             }
             finally { await again.DisposeAsync(); }
-            Console.WriteLine("PASS A restart draws the saved rows and follows on from the position saved with them");
+            Console.WriteLine("PASS A restart warms and draws the saved rows before server refresh, then follows on from the saved position");
         }
         finally
         {
@@ -355,10 +359,26 @@ internal static class ProtocolListFollowChecks
             link.State.StateChanged += (_, _) => batcher.ConnectionChanged();
         }
 
+        public int WarmedCount { get; private set; }
+
         public static async Task<Window> StartAsync(Host host, string folder)
         {
             var window = new Window(host, folder);
             await window.loop.InvokeAsync(() => window.List.RefreshChosenAsync());
+            window.batcher.Start();
+            return window;
+        }
+
+        public static async Task<Window> StartWarmedAsync(Host host, string folder)
+        {
+            var window = new Window(host, folder);
+            await window.List.Inbox.WarmSavedAsync();
+            await window.loop.InvokeAsync(async () =>
+            {
+                await window.List.Inbox.LoadSavedAsync();
+                window.WarmedCount = window.Rows().Count;
+                await window.List.RefreshChosenAsync();
+            });
             window.batcher.Start();
             return window;
         }

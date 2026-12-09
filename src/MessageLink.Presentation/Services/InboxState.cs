@@ -429,21 +429,33 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
         var index = pinnedOrder.IndexOf(id);
         return index < 0 ? int.MaxValue : index;
     }
+    private async Task<string[]> ReadPinnedOrderAsync(string profile, CancellationToken token)
+    {
+        try
+        {
+            var saved = await state!.ReadAsync<string[]>(profile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!).ConfigureAwait(false) ?? [];
+            token.ThrowIfCancellationRequested();
+            return [.. saved.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal)];
+        }
+        catch (OperationCanceledException) { throw; }
+        catch { return []; }
+    }
+    private void ApplyPinnedOrder(string profile, string[] order)
+    {
+        if (profile == pinnedOrderProfile) return;
+        pinnedOrder.Clear();
+        pinnedOrder.AddRange(order);
+        pinnedOrderProfile = profile;
+    }
     private async Task EnsurePinnedOrderAsync(CancellationToken token, bool reload = false)
     {
         if (state is null) return;
         var profile = await state.ProfileAsync();
         if (profile is null || profile == pinnedOrderProfile && !reload) return;
-        try
-        {
-            var saved = await state.ReadAsync<string[]>(profile, MessageLink.Protocol.SharedCategories.PinnedOrder.Category, MessageLink.Protocol.SharedCategories.PinnedOrder.Row!) ?? [];
-            token.ThrowIfCancellationRequested();
-            pinnedOrder.Clear();
-            pinnedOrder.AddRange(saved.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal));
-            pinnedOrderProfile = profile;
-        }
-        catch (OperationCanceledException) { throw; }
-        catch { pinnedOrder.Clear(); pinnedOrderProfile = profile; }
+        var saved = await ReadPinnedOrderAsync(profile, token);
+        pinnedOrder.Clear();
+        pinnedOrder.AddRange(saved);
+        pinnedOrderProfile = profile;
     }
     private async Task SavePinnedOrderAsync()
     {
@@ -581,7 +593,8 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
     /// </summary>
     public int ForgetRows(Func<string, bool> matches)
     {
-        generation++;
+        Interlocked.Increment(ref generation);
+        ClearWarmedSaved();
         request?.Cancel(); IsBusy = false; IsListLoading = false;
         var removed = loaded.RemoveAll(chat => matches(chat.Id));
         // The follower lets go of them too, or the next whole read of what it holds would bring them back.
@@ -605,6 +618,6 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
     public void Dispose()
     {
         if (disposed) return;
-        disposed = true; generation++; lifetime.Cancel(); request?.Dispose(); lifetime.Dispose();
+        disposed = true; Interlocked.Increment(ref generation); ClearWarmedSaved(); lifetime.Cancel(); request?.Dispose(); lifetime.Dispose();
     }
 }

@@ -74,7 +74,14 @@ internal static class ProtocolMode
     {
         if (sample) return new(HostingMode.Sample, ["protocol sample"]);
         var mark = (marker ?? (root => MoveMarker.Read(root)))(dataRoot);
-        serverFingerprint ??= EnvironmentFingerprint;
+        var readFingerprint = serverFingerprint ?? EnvironmentFingerprint;
+        var fingerprintRead = false;
+        string? cachedFingerprint = null;
+        string? Fingerprint()
+        {
+            if (!fingerprintRead) { fingerprintRead = true; cachedFingerprint = readFingerprint(); }
+            return cachedFingerprint;
+        }
         // A root that runs its own server is that server's client, unless the settings name a server on the network: that is a server other than the one the
         // choices went to. Its server is started headless, so the window's Quit leaves it running.
         if (MoveMarker.RunsOwnServer(mark))
@@ -85,7 +92,7 @@ internal static class ProtocolMode
         }
         // A root whose choices were moved to a server, or that joined one (OwnServerSwitch.LeaveFor), is that server's client once a server is named (by the
         // environment or saved from Settings), whatever else the setting says; `local` alone is left to say what it says, and is refused below.
-        if (mark.State == MoveState.Moved && setting != LocalSetting && serverFingerprint() is not null) setting = RemoteSetting;
+        if (mark.State == MoveState.Moved && setting != LocalSetting && Fingerprint() is not null) setting = RemoteSetting;
         if (setting is LocalSetting or RemoteSetting)
         {
             IReadOnlyList<string> allowed = [];
@@ -94,7 +101,7 @@ internal static class ProtocolMode
             if ((isRealData ?? AppPaths.IsRealData)(dataRoot))
             {
                 var movedHere = setting == RemoteSetting && mark is { State: MoveState.Moved, Server: { } server }
-                    && serverFingerprint() is { } pinned && string.Equals(server, pinned, StringComparison.OrdinalIgnoreCase);
+                    && Fingerprint() is { } pinned && string.Equals(server, pinned, StringComparison.OrdinalIgnoreCase);
                 if (!movedHere && setting == RemoteSetting && mark.State == MoveState.Moved)
                     return new(HostingMode.Local, ["protocol refused reason=moved_elsewhere mode=remote"], Refused: true, Remote: true, Said: OtherServer);
                 if (!movedHere)

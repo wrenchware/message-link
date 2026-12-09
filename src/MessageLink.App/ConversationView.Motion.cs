@@ -16,7 +16,7 @@ public sealed partial class ConversationView
         Motion.AnimateVisibility(JumpToLatest, scale: .85f);
         // Rises from fully behind the composer edge (the TypingPeek strip clips it); no grow, which scaled from a corner.
         Motion.Peek(DirectTypingIndicator, 30);
-        Motion.AnimateVisibility(DropOverlay);
+        // DropOverlay is x:Load="False" and configures AnimateVisibility on first drag (EnsureDropOverlay).
         // In-layout composer previews only animate in; fading out would overlap the collapsed space.
         Motion.AnimateVisibility(ReplyPreview, rise: 8, hide: false);
         Motion.AnimateVisibility(AttachmentPreview, rise: 4, hide: false);

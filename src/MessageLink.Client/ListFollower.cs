@@ -105,6 +105,14 @@ internal sealed class ListFollower : IListFollower, IChatReader, ILinkPreviewLoa
         catch (Exception failure) { log($"list rows listener failed error={failure.GetType().Name}"); }
     }
 
+    public async Task WarmAsync(CancellationToken cancellationToken = default)
+    {
+        if (recalled) return;
+        await turn.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try { await RecallAsync().ConfigureAwait(false); }
+        finally { turn.Release(); }
+    }
+
     public async Task<ListChanges> FollowAsync(IReadOnlyList<RealtimeEvent> events, bool catchUp, CancellationToken cancellationToken)
     {
         await turn.WaitAsync(cancellationToken).ConfigureAwait(false);

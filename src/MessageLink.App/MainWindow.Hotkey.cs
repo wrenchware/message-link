@@ -14,6 +14,8 @@ public sealed partial class MainWindow
     private Task<StartupState>? startupRead;
     private StartupState? startupState;
 
+    private bool startupHotkeyRegistered;
+
     partial void InitializeStartupAndPause(nint hwnd)
     {
         hotkeyWindow = hwnd;
@@ -26,12 +28,25 @@ public sealed partial class MainWindow
                 DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, HotkeyPressed);
                 return 0;
             });
+        }
+        Closed += (_, _) => { if (hotkeyRegistered != HotkeyChoice.Off) GlobalHotkey.Unregister(hwnd); hotkeyRegistered = HotkeyChoice.Off; };
+        RunAfterShown(() =>
+        {
+            EnsureStartupHotkey();
+            startupRead ??= Task.Run(ReadStartup);
+        });
+    }
+
+    private void EnsureStartupHotkey()
+    {
+        if (closed || startupHotkeyRegistered) return;
+        startupHotkeyRegistered = true;
+        if (ShellMessages is not null)
+        {
             if (AppPreferences.ShowShortcut is null && !AppPaths.IsIsolated) RegisterDefaultShortcut();
             else RegisterShowShortcut(GlobalHotkey.Effective(AppPreferences.ShowShortcut, AppPaths.IsIsolated));
         }
         else if (GlobalHotkey.Effective(AppPreferences.ShowShortcut, AppPaths.IsIsolated) != HotkeyChoice.Off) AppLog.Write("hotkey unavailable reason=window_messages");
-        Closed += (_, _) => { if (hotkeyRegistered != HotkeyChoice.Off) GlobalHotkey.Unregister(hwnd); hotkeyRegistered = HotkeyChoice.Off; };
-        startupRead = Task.Run(ReadStartup);
     }
 
     // Off the interface thread, once per launch: the Store package's startup task, which a development copy has none of.
@@ -76,6 +91,7 @@ public sealed partial class MainWindow
     private void HotkeyPressed()
     {
         if (closed) return;
+        EnsureTray();
         var foreground = AppWindow.IsVisible && GetForegroundWindow() == hotkeyWindow &&
             AppWindow.Presenter is not Microsoft.UI.Windowing.OverlappedPresenter { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized };
         var kept = foreground

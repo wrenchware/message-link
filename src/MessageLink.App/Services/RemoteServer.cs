@@ -66,11 +66,11 @@ internal static class RemoteServer
     public const string TokenFile = "remote.token";
     public const string ServerFile = "remote.server";
 
-    /// <summary>The link for this run, from the environment. Nothing is connected until <see cref="LocalLink.Begin"/>.</summary>
-    public static LocalLink CreateLink(IStateProtector protector, string appVersion, Action<string> log, Func<TimeSpan> sinceLaunch)
+    /// <summary>The link for this run, from the environment or saved server. Nothing is connected until <see cref="LocalLink.Begin"/>.</summary>
+    public static LocalLink CreateLink(IStateProtector protector, string appVersion, Action<string> log, Func<TimeSpan> sinceLaunch, RemoteSettings? resolved = null)
     {
         var token = new ClientToken(AppPaths.Combine("Server"), protector, TokenFile);
-        var settings = CurrentSettings(protector);
+        var settings = resolved ?? CurrentSettings(protector);
         // This PC's own Tailscale node, when it has one to start (PcTailnet): the connection below reaches the server through it away from home.
         PcTailnet.StartAtLaunch(settings, protector, log);
         var connector = Connector(settings, token, new ServerBinding(AppPaths.Combine("Server", ServerFile), protector), appVersion,
@@ -183,9 +183,30 @@ internal static class RemoteServer
 
     private static int RuntimeHelpersHash(object? value) => value is null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(value);
 
+    private sealed record CachedSettings(string Path, DateTime WriteUtc, long Length, string? Url, string? Fingerprint, string? PairingCode, RemoteSettings Value);
+    private static CachedSettings? cachedSettings;
+
     /// <summary>The settings of this run: the environment's, else the server saved from Settings (<see cref="RemoteSettings.Resolve"/>).</summary>
-    public static RemoteSettings CurrentSettings(IStateProtector protector) =>
-        RemoteSettings.Resolve(Environment.GetEnvironmentVariable, () => SavedStore(protector).Read());
+    public static RemoteSettings CurrentSettings(IStateProtector protector)
+    {
+        if (protector.GetType().FullName == "MessageLink.WindowsPlatform.WindowsStateProtector")
+        {
+            var path = Path.Combine(AppPaths.Combine("Server"), SavedServerStore.FileName);
+            var info = new FileInfo(path);
+            var writeUtc = info.Exists ? info.LastWriteTimeUtc : DateTime.MinValue;
+            var length = info.Exists ? info.Length : -1L;
+            var url = Environment.GetEnvironmentVariable(RemoteSettings.UrlVariable);
+            var fp = Environment.GetEnvironmentVariable(RemoteSettings.FingerprintVariable);
+            var code = Environment.GetEnvironmentVariable(RemoteSettings.PairingCodeVariable);
+            if (cachedSettings is { } hit && hit.Path == path && hit.WriteUtc == writeUtc && hit.Length == length
+                && hit.Url == url && hit.Fingerprint == fp && hit.PairingCode == code)
+                return hit.Value;
+            var resolved = RemoteSettings.Resolve(Environment.GetEnvironmentVariable, () => SavedStore(protector).Read());
+            cachedSettings = new(path, writeUtc, length, url, fp, code, resolved);
+            return resolved;
+        }
+        return RemoteSettings.Resolve(Environment.GetEnvironmentVariable, () => SavedStore(protector).Read());
+    }
 
     /// <summary>Where the server saved from Settings is kept for this run's data folder.</summary>
     public static SavedServerStore SavedStore(IStateProtector protector) => new(AppPaths.Combine("Server"), protector);

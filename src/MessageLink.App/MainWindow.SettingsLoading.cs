@@ -147,6 +147,7 @@ public sealed partial class MainWindow
 
     private void ApplyShortcutState()
     {
+        EnsureStartupHotkey();
         var was = updatingSettings;
         updatingSettings = true;
         // Never chosen, the row shows the default that took (Ctrl+Alt+M where another app holds Ctrl+Alt+Shift+M).

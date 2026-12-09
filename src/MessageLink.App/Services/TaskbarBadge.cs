@@ -14,6 +14,8 @@ internal static class TaskbarBadge
     public static void Set(IntPtr window, int count)
     {
         if (window == IntPtr.Zero) return;
+        // Skip creating the shell COM object on launch while there is nothing unread to overlay.
+        if (count <= 0 && taskbar is null) return;
         try
         {
             taskbar ??= Create();

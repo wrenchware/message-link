@@ -18,12 +18,13 @@ internal sealed partial class ProtocolSeams
         var protector = provider.GetRequiredService<IStateProtector>();
         var version = typeof(ProtocolSeams).Assembly.GetName().Version?.ToString(3) ?? "dev";
         var remote = ProtocolMode.Current.Remote;
+        var settings = remote ? RemoteServer.CurrentSettings(protector) : null;
         var link = remote
-            ? RemoteServer.CreateLink(protector, version, AppLog.Write, () => ProgressIndicator.SinceLaunch)
+            ? RemoteServer.CreateLink(protector, version, AppLog.Write, () => ProgressIndicator.SinceLaunch, settings)
             : LocalLink.Create(protector, version, AppLog.Write, () => ProgressIndicator.SinceLaunch, headless: ProtocolMode.Current.OwnServer,
                 relaunchForRestore: App.RelaunchForServerRestore, packageClosing: WindowsStoreUpdates.PackageClosing);
         // The replica of a server on the network is filed under the certificate this client pins, so pairing with another server starts another replica.
-        var serverId = remote ? ReplicatedStateStore.ServerIdOf(RemoteServer.CurrentSettings(protector).Fingerprint) : ReplicatedStateStore.LocalServer;
+        var serverId = remote ? ReplicatedStateStore.ServerIdOf(settings!.Fingerprint) : ReplicatedStateStore.LocalServer;
         // The server decodes no video (a Linux one cannot), so a still made from a clip is this client's, kept in a cache of its own and never
         // in this PC's media.db (ClientVideoStills).
         // Only for a server on the network: the server on this PC makes its stills itself, and asking it for the clip would copy it once more for nothing.

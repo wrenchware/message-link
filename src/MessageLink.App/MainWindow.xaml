@@ -66,6 +66,76 @@
                     </DataTemplate>
                 </views:SearchRowTemplateSelector.ResultTemplate>
             </views:SearchRowTemplateSelector>
+            <DataTemplate x:Key="WelcomeTemplate">
+                <Grid x:Name="WelcomeFrame" Padding="24,0,24,32">
+                    <StackPanel x:Name="WelcomeContent" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="24">
+                        <StackPanel.Resources>
+                            <!-- A choice is a card that is a button: the whole of it answers the pointer and the keyboard, as Windows Settings' own do. -->
+                            <Style x:Key="WelcomeChoice" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
+                                <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                <Setter Property="Padding" Value="16,14"/><Setter Property="CornerRadius" Value="8"/><Setter Property="MinHeight" Value="72"/>
+                                <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+                                <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+                            </Style>
+                            <Style x:Key="WelcomeChoiceTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+                            <Style x:Key="WelcomeChoiceText" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                                <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/>
+                            </Style>
+                            <Style x:Key="WelcomeChoiceIcon" TargetType="FontIcon"><Setter Property="FontSize" Value="22"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
+                        </StackPanel.Resources>
+                        <StackPanel Spacing="10" HorizontalAlignment="Center">
+                            <Image Source="ms-appx:///Assets/AppIcon.png" Width="64" Height="64" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
+                            <TextBlock Text="Welcome to Message Link" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
+                            <TextBlock Text="All your messages, linked."
+                                       Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <!-- What something asked for while nothing is set up says, here where it is seen (MainWindow.Notices, FirstUse.NoticeGoes). -->
+                        <InfoBar x:Name="WelcomeNotice" IsOpen="False" IsClosable="True" Severity="Informational" Visibility="Collapsed">
+                            <InfoBar.ActionButton><Button Content="Sign in on this PC" Click="WelcomeAccounts_Click" HorizontalAlignment="Left"/></InfoBar.ActionButton>
+                        </InfoBar>
+                        <StackPanel Spacing="8">
+                            <Button x:Name="WelcomeAccounts" Style="{StaticResource WelcomeChoice}" Click="WelcomeAccounts_Click" AutomationProperties.Name="Sign in on this PC">
+                                <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE716;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Sign in on this PC" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                        <TextBlock Text="This PC runs your Message Link Server. Connect your accounts on its page; add your phone or other PCs later." Style="{StaticResource WelcomeChoiceText}"/>
+                                    </StackPanel>
+                                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="WelcomeServer" Style="{StaticResource WelcomeChoice}" Click="WelcomeServer_Click" AutomationProperties.Name="Connect to a Message Link Server">
+                                <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE753;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Connect to a Message Link Server" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                        <TextBlock Text="Use the Message Link Server you already run. Your accounts and history are already set up there." Style="{StaticResource WelcomeChoiceText}"/>
+                                    </StackPanel>
+                                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </Button>
+                            <Button x:Name="WelcomeSample" Style="{StaticResource WelcomeChoice}" Click="WelcomeSample_Click" AutomationProperties.Name="Try sample conversations">
+                                <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                                    <FontIcon Glyph="&#xE8F2;" Style="{StaticResource WelcomeChoiceIcon}"/>
+                                    <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
+                                        <TextBlock Text="Try sample conversations" Style="{StaticResource WelcomeChoiceTitle}"/>
+                                        <TextBlock Text="Explore a demo with example conversations. Nothing is sent." Style="{StaticResource WelcomeChoiceText}"/>
+                                    </StackPanel>
+                                    <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                                </Grid>
+                            </Button>
+                        </StackPanel>
+                        <Grid ColumnSpacing="8" HorizontalAlignment="Center">
+                            <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                            <FontIcon Glyph="&#xE8EA;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <TextBlock Grid.Column="1" Text="Message Link is also available for Android, with a Message Link Server." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" TextWrapping="Wrap"
+                                       Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                            <HyperlinkButton x:Name="WelcomeWebsite" Grid.Column="2" Content="Learn more" Padding="4,2" FontSize="12" VerticalAlignment="Center" Click="WelcomeWebsite_Click"
+                                             AutomationProperties.Name="Learn more about Message Link on the website"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+            </DataTemplate>
         </Grid.Resources>
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
         <TitleBar x:Name="AppTitleBar" Height="48" MinHeight="48">
@@ -251,77 +321,8 @@
         </ContentControl>
         <ContentControl x:Name="SettingsHost" Grid.Row="2" Visibility="Collapsed" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
         <!-- The first screen while nothing is set up (MainWindow.Welcome): what Message Link is, and the three ways in. In place of the
-             conversation list, as Settings is; it scrolls when the window is short, and centres otherwise. -->
-        <ScrollViewer x:Name="WelcomeHost" Grid.Row="2" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" SizeChanged="WelcomeHost_SizeChanged">
-            <Grid x:Name="WelcomeFrame" Padding="24,0,24,32">
-                <StackPanel x:Name="WelcomeContent" MaxWidth="540" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="24">
-                    <StackPanel.Resources>
-                        <!-- A choice is a card that is a button: the whole of it answers the pointer and the keyboard, as Windows Settings' own do. -->
-                        <Style x:Key="WelcomeChoice" TargetType="Button" BasedOn="{StaticResource DefaultButtonStyle}">
-                            <Setter Property="HorizontalAlignment" Value="Stretch"/><Setter Property="HorizontalContentAlignment" Value="Stretch"/>
-                            <Setter Property="Padding" Value="16,14"/><Setter Property="CornerRadius" Value="8"/><Setter Property="MinHeight" Value="72"/>
-                            <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-                            <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
-                        </Style>
-                        <Style x:Key="WelcomeChoiceTitle" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}"><Setter Property="TextWrapping" Value="Wrap"/></Style>
-                        <Style x:Key="WelcomeChoiceText" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
-                            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/><Setter Property="TextWrapping" Value="Wrap"/>
-                        </Style>
-                        <Style x:Key="WelcomeChoiceIcon" TargetType="FontIcon"><Setter Property="FontSize" Value="22"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}"/></Style>
-                    </StackPanel.Resources>
-                    <StackPanel Spacing="10" HorizontalAlignment="Center">
-                        <Image Source="ms-appx:///Assets/AppIcon.png" Width="64" Height="64" HorizontalAlignment="Center" AutomationProperties.AccessibilityView="Raw"/>
-                        <TextBlock Text="Welcome to Message Link" Style="{StaticResource TitleTextBlockStyle}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" AutomationProperties.HeadingLevel="Level1"/>
-                        <TextBlock Text="All your messages, linked."
-                                   Style="{StaticResource BodyTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap"/>
-                    </StackPanel>
-                    <!-- What something asked for while nothing is set up says, here where it is seen (MainWindow.Notices, FirstUse.NoticeGoes). -->
-                    <InfoBar x:Name="WelcomeNotice" IsOpen="False" IsClosable="True" Severity="Informational" Visibility="Collapsed">
-                        <InfoBar.ActionButton><Button Content="Sign in on this PC" Click="WelcomeAccounts_Click" HorizontalAlignment="Left"/></InfoBar.ActionButton>
-                    </InfoBar>
-                    <StackPanel Spacing="8">
-                        <Button x:Name="WelcomeAccounts" Style="{StaticResource WelcomeChoice}" Click="WelcomeAccounts_Click" AutomationProperties.Name="Sign in on this PC">
-                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE716;" Style="{StaticResource WelcomeChoiceIcon}"/>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="Sign in on this PC" Style="{StaticResource WelcomeChoiceTitle}"/>
-                                    <TextBlock Text="This PC runs your Message Link Server. Connect your accounts on its page; add your phone or other PCs later." Style="{StaticResource WelcomeChoiceText}"/>
-                                </StackPanel>
-                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            </Grid>
-                        </Button>
-                        <Button x:Name="WelcomeServer" Style="{StaticResource WelcomeChoice}" Click="WelcomeServer_Click" AutomationProperties.Name="Connect to a Message Link Server">
-                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE753;" Style="{StaticResource WelcomeChoiceIcon}"/>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="Connect to a Message Link Server" Style="{StaticResource WelcomeChoiceTitle}"/>
-                                    <TextBlock Text="Use the Message Link Server you already run. Your accounts and history are already set up there." Style="{StaticResource WelcomeChoiceText}"/>
-                                </StackPanel>
-                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            </Grid>
-                        </Button>
-                        <Button x:Name="WelcomeSample" Style="{StaticResource WelcomeChoice}" Click="WelcomeSample_Click" AutomationProperties.Name="Try sample conversations">
-                            <Grid ColumnSpacing="16"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                                <FontIcon Glyph="&#xE8F2;" Style="{StaticResource WelcomeChoiceIcon}"/>
-                                <StackPanel Grid.Column="1" Spacing="2" VerticalAlignment="Center">
-                                    <TextBlock Text="Try sample conversations" Style="{StaticResource WelcomeChoiceTitle}"/>
-                                    <TextBlock Text="Explore a demo with example conversations. Nothing is sent." Style="{StaticResource WelcomeChoiceText}"/>
-                                </StackPanel>
-                                <FontIcon Grid.Column="2" Glyph="&#xE76C;" FontSize="12" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                            </Grid>
-                        </Button>
-                    </StackPanel>
-                    <Grid ColumnSpacing="8" HorizontalAlignment="Center">
-                        <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-                        <FontIcon Glyph="&#xE8EA;" FontSize="14" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <TextBlock Grid.Column="1" Text="Message Link is also available for Android, with a Message Link Server." Style="{StaticResource CaptionTextBlockStyle}" VerticalAlignment="Center" TextWrapping="Wrap"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <HyperlinkButton x:Name="WelcomeWebsite" Grid.Column="2" Content="Learn more" Padding="4,2" FontSize="12" VerticalAlignment="Center" Click="WelcomeWebsite_Click"
-                                         AutomationProperties.Name="Learn more about Message Link on the website"/>
-                    </Grid>
-                </StackPanel>
-            </Grid>
-        </ScrollViewer>
+             conversation list, as Settings is; its content is materialized from WelcomeTemplate only when welcomeDue is true. -->
+        <ScrollViewer x:Name="WelcomeHost" Grid.Row="2" Visibility="Collapsed" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto" SizeChanged="WelcomeHost_SizeChanged"/>
     </Grid>
 </Window>
 

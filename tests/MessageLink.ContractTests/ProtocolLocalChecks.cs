@@ -149,6 +149,13 @@ internal static class ProtocolLocalChecks
             Check(ProtocolMode.Choose(setting, root, isRealData: _ => false, marker: _ => MoveMark.Absent) is { Mode: HostingMode.Local, OwnServer: true, ClaimOwnServer: true }, (setting ?? "unset") + " did not run its own server");
         // Invented conversations have no server at all, whatever the setting.
         Check(ProtocolMode.Choose("local", root, sample: true) is { Mode: HostingMode.Sample, Refused: false, OwnServer: false, Remote: false });
+        // A moved real-data root reads the saved server's fingerprint at most once during Choose.
+        var fingerprintCalls = 0;
+        var moved = ProtocolMode.Choose(null, root, isRealData: _ => true,
+            marker: _ => new MoveMark(MoveState.Moved, "op", "abc123", At: 1),
+            serverFingerprint: () => { fingerprintCalls++; return "abc123"; });
+        Check(moved is { Mode: HostingMode.Local, Refused: false, Remote: true } && fingerprintCalls == 1,
+            $"ProtocolMode.Choose read serverFingerprint {fingerprintCalls} times instead of 1");
         Console.WriteLine("PASS MESSAGELINK_PROTOCOL asks for the local or a remote server by exactly those words, anything else runs the root's own server, and the sample has none");
     }
 

@@ -16,12 +16,39 @@ namespace MessageLink.App;
 public sealed partial class MainWindow
 {
     private readonly System.Diagnostics.Stopwatch revealClock = new();
-    private bool cloaked, revealQueued, showRequested, maximizeOnShow;
+    private bool cloaked, revealQueued, showRequested, maximizeOnShow, launchShown;
+    private List<Action>? afterShown;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? revealLimit, revealHard;
     private readonly TaskCompletionSource shown = new(TaskCreationOptions.RunContinuationsAsynchronously);
     // Completes when the window is first on screen (immediately if it was never held). Launch work that the first
     // frame need not wait for waits on this instead.
     internal Task Shown => shown.Task;
+
+    // Runs once the window is on screen (or immediately if it was already shown or never held). Keeps shell IPCs
+    // (tray icon, global hotkey, jump-list activity) off the critical path to the first painted frame.
+    internal void RunAfterShown(Action action)
+    {
+        if (closed) return;
+        if (launchShown) { action(); return; }
+        (afterShown ??= []).Add(action);
+    }
+
+    private void FlushAfterShown()
+    {
+        if (launchShown) return;
+        launchShown = true;
+        if (afterShown is not { Count: > 0 } queued) return;
+        afterShown = null;
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Normal, () =>
+        {
+            if (closed) return;
+            foreach (var step in queued)
+            {
+                if (closed) return;
+                step();
+            }
+        });
+    }
 
     private void InitializeStartupReveal()
     {
@@ -37,7 +64,7 @@ public sealed partial class MainWindow
         else Chats.Chats.CollectionChanged += ListFilled;
         Services.WindowBackground.Install(this, () => Services.WindowBackground.Of(Root));
         cloaked = SetCloaked(true);
-        if (!cloaked) { shown.TrySetResult(); return; }
+        if (!cloaked) { shown.TrySetResult(); FlushAfterShown(); return; }
         Views.AvatarGate.CloseForLaunch(DispatcherQueue);
         // Both timers are held in fields: a DispatcherQueueTimer only a local holds can be collected by the first garbage
         // collection and then never ticks. A launch whose server answers within the hold (the PC's own server) allocates
@@ -70,8 +97,8 @@ public sealed partial class MainWindow
     private void FirstRows(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs args)
     {
         Chats.Chats.CollectionChanged -= FirstRows;
-        // Queued behind the rest of the fill, so the frame the window is shown after has the rows in it.
-        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => RevealAfterNextFrame("rows"));
+        // High priority so background feed continuations do not delay the reveal once the list has been filled in one batch.
+        DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.High, () => RevealAfterNextFrame("rows"));
     }
 
     // Shown after a frame has been rendered with the content in it, so what appears is that frame.
@@ -110,6 +137,7 @@ public sealed partial class MainWindow
         if (showRequested) { BringToFront(); Services.WindowBackground.PaintNow(this); }
         else if (showInactiveAfterLaunch) ShowWithoutActivating("after_launch");
         shown.TrySetResult();
+        FlushAfterShown();
         Views.AvatarGate.MarkShown();
         var foreground = GetForegroundWindow() == WinRT.Interop.WindowNative.GetWindowHandle(this);
         Services.AppLog.Write($"launch step=reveal ms={revealClock.ElapsedMilliseconds} reason={reason} " +

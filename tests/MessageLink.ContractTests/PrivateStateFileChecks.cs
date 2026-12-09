@@ -21,12 +21,13 @@ internal static class PrivateStateFileChecks
         await ListOffCallerAsync();
         await ListFailedBatchAsync();
         await ListTwoSaversAsync();
+        await ListParallelDecodeAsync();
         await CopyOffCallerAsync();
         await CopyMigratesAsync();
         await ListMigrationFailsAsync();
         await BatchTrimsAsync();
         await LetGoAsync();
-        Console.WriteLine("14 private state file checks passed.");
+        Console.WriteLine("15 private state file checks passed.");
     }
 
     // ---- A conversation's saved thread copy (SavedThreadCopies) ----
@@ -338,6 +339,35 @@ internal static class PrivateStateFileChecks
             Check((await device.Replica.KeysAsync(SavedChatList.Category + ":")).Count == expectedKeys, "two saves at once left stale buckets");
         }
         Console.WriteLine("PASS Two threads saving the list at once leave the rows and the index agreeing on one of the lists, ten times over");
+    }
+
+    // Many buckets (all 64) decode in parallel, preserve index order and digests, and rewrite only an out-of-order bucket.
+    private static async Task ListParallelDecodeAsync()
+    {
+        var store = new Batches();
+        var state = new PrivateState(store, () => Task.FromResult<string?>(Profile));
+        var chats = Enumerable.Range(0, 500).Select(i => Chat($"p{i:D4}", $"Name {i}")).ToArray();
+        await new SavedChatList(state).SaveAsync(Profile, chats, "pos.1");
+        var reader = new SavedChatList(state);
+        var read = await reader.ReadAsync(Profile);
+        Check(read is not null && Ids(read).SequenceEqual(Ids(chats)) && reader.PositionOf(Profile) == "pos.1",
+            "parallel bucket decode did not return exact list order and position");
+        var before = store.Count;
+        await reader.SaveAsync(Profile, read!, "pos.1");
+        Check(store.Count == before, "saving the unchanged parallel-decoded list wrote buckets");
+
+        // Reversing one bucket's stored order still reads all chats in index order and rewrites only that bucket on save.
+        var badBucket = Enumerable.Range(0, SavedChatList.BucketCount)
+            .First(b => chats.Count(c => SavedChatList.BucketIndex(c.Id) == b) >= 2);
+        var badChats = chats.Where(c => SavedChatList.BucketIndex(c.Id) == badBucket).OrderByDescending(c => c.Id, StringComparer.Ordinal).ToArray();
+        await state.WriteAsync(Profile, SavedChatList.Category, SavedChatList.BucketId(badBucket), badChats);
+        var repaired = new SavedChatList(state);
+        var afterBad = await repaired.ReadAsync(Profile);
+        Check(afterBad is not null && Ids(afterBad).SequenceEqual(Ids(chats)), "out-of-order bucket lost or reordered rows");
+        await repaired.SaveAsync(Profile, afterBad!, "pos.1");
+        Check(store.Last.Count == 2 && store.Last.Any(c => c.Key == PrivateState.KeyOf(Profile, SavedChatList.Category, SavedChatList.BucketId(badBucket))),
+            "saving after an out-of-order bucket did not rewrite only that bucket and position");
+        Console.WriteLine("PASS SavedChatList decodes all 64 buckets in parallel in exact order, keeps digests, and repairs an out-of-order bucket");
     }
 
     // An in-memory store that records each batch it is handed.

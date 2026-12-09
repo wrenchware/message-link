@@ -167,9 +167,12 @@ internal sealed class TrayIcon : IDisposable
     public void SetState(int unreadCount, bool pausedNow)
     {
         if (disposed) return;
-        unread = unreadCount > 0;
+        var nextUnread = unreadCount > 0;
+        var nextTip = TipText(unreadCount, pausedNow);
+        if (nextUnread == unread && pausedNow == paused && nextTip == tip) return;
+        unread = nextUnread;
         paused = pausedNow;
-        tip = TipText(unreadCount, paused);
+        tip = nextTip;
         if (!Added) return; // The next add carries it.
         var data = Data(IconFlag | TipFlag);
         Shell_NotifyIconW(ModifyIcon, ref data);

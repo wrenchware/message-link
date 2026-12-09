@@ -204,6 +204,8 @@ public partial class App : Application
         dispatcher = (UiDispatcher)services.GetRequiredService<IUiDispatcher>();
         // With `local`, the server is attached to or started from here, in the background; nothing below waits for it.
         StartLocalProtocol(services);
+        // Recall the saved inbox and its metadata off the interface thread while the window builds.
+        if (LocalRequested && !SampleMode.Active) _ = services.GetRequiredService<InboxState>().WarmSavedAsync();
         // The message text patterns, built off the interface thread while the window is made (MessageText.Warm).
         _ = Task.Run(MessageLink.Presentation.Services.MessageText.Warm);
 #if DEBUG
@@ -231,7 +233,6 @@ public partial class App : Application
         StartListRowServices(services);
         StartConsoleServices(services);
         StartNotificationOptionServices(services);
-        StartMemoryLog(services);
         services.GetRequiredService<Outbox>().Resolved += (_, message) => Ports.ConnectionHealth.Confirmed(message);
         services.GetRequiredService<Outbox>().BatchResolved += (_, batch) =>
         {
@@ -248,7 +249,6 @@ public partial class App : Application
         if (Program.ActivationFailure is { } unread) MessageLink.App.Services.AppLog.Write($"launch activation unreadable {unread}");
         foreach (var line in Program.ServerRestoreLines) MessageLink.App.Services.AppLog.Write("launch " + line);
         if (Program.ShareSheetLine is { } shareSheet) MessageLink.App.Services.AppLog.Write(shareSheet);
-        _ = Task.Run(EnsureSendTo);
         switch (FirstLaunch)
         {
             case LaunchPlan.Notification when Program.Activation?.Data is AppNotificationActivatedEventArgs notification:
@@ -325,6 +325,7 @@ public partial class App : Application
     // Implementers must tolerate synthetic probe providers: resolve with GetService and skip when it is null.
     partial void AddActivityServices(ServiceCollection collection);            // App.Activity.cs
     partial void StartActivityServices(ServiceProvider provider);
+    partial void StartDeferredActivityServices(ServiceProvider provider);
     partial void AddListRowServices(ServiceCollection collection);
     partial void StartListRowServices(ServiceProvider provider);
     partial void AddConsoleServices(ServiceCollection collection);
@@ -346,9 +347,19 @@ public partial class App : Application
     {
         // Bounded: a window started hidden in the notification area is not shown until it is opened.
         await Task.WhenAny(main.Shown, Task.Delay(TimeSpan.FromSeconds(3)));
+        // Long-horizon background loops whose first work waits seconds or minutes: started once the window is on screen.
+        if (!shuttingDown && services is not null)
+        {
+            StartDeferredActivityServices(services);
+            StartMemoryLog(services);
+        }
         // After the launch's avatars have decoded and faded in (AvatarGate), which also use this thread.
         await Task.Delay(TimeSpan.FromMilliseconds(400));
         if (shuttingDown) return;
+        _ = Task.Run(EnsureSendTo);
+        // Drafts saved by an older version can hold an empty row for every conversation ever opened. Clear those once,
+        // after launch settles: nothing on screen waits for it and the count is only used by Settings.
+        _ = main.Composer.TidySavedDraftsAsync();
         var phase = System.Diagnostics.Stopwatch.StartNew();
         RegisterNotifications();
         MessageLink.App.Services.AppLog.Write($"launch step=notifications ms={phase.ElapsedMilliseconds} after_window=True origin={origin}");

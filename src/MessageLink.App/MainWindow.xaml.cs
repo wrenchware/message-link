@@ -294,12 +294,13 @@ public sealed partial class MainWindow : Window
 #endif
         // The welcome's sample conversations load the invented inbox and nothing else (MainWindow.Sample).
         if (SampleMode.Active) { await RunSampleAsync(); return; }
-        // Drafts saved by an older version can hold an empty row for every conversation ever opened. Clear those once, away
-        // from the conversations loading: nothing on screen waits for it and the count is only used by Settings.
-        _ = Composer.TidySavedDraftsAsync();
         BeginStartupNotices();
         try
         {
+            // Draw the saved inbox right away (pre-warmed off the interface thread while the window built) without
+            // waiting on the server connection or Google restore.
+            if (!welcomeDue) await Chats.Inbox.LoadSavedAsync();
+            if (closed) return;
             // The server restores every account; the launch restores nothing itself (MainWindow.LocalServer).
             await ConnectServedLaunchAsync();
             await CompleteStartupConversationLoadAsync();
@@ -380,6 +381,7 @@ public sealed partial class MainWindow : Window
         if (show) EnsureSettings();
         // Leaving Settings, or anything asking for the list, lands on the welcome while it applies (MainWindow.Welcome).
         var welcome = !show && welcomeDue;
+        if (welcome) EnsureWelcome();
         if (SettingsLoaded)
         {
             var returning = !show && Root.IsLoaded && SettingsHost.Visibility == Visibility.Visible;
@@ -388,7 +390,7 @@ public sealed partial class MainWindow : Window
             else settingsView!.LeaveScreen();
             SettingsHost.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
-        WelcomeHost.Visibility = welcome ? Visibility.Visible : Visibility.Collapsed;
+        if (WelcomeHost is not null) WelcomeHost.Visibility = welcome ? Visibility.Visible : Visibility.Collapsed;
         var messenger = show || welcome ? Visibility.Collapsed : Visibility.Visible;
         // A show animation also plays when an ancestor is shown: a narrow window's last turn, still on the panes, would
         // run again over the return from Settings.

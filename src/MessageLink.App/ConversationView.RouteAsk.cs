@@ -29,15 +29,19 @@ public sealed partial class ConversationView
     private bool RouteAskOpen => routeAsk is not null;
 #if DEBUG
     internal RouteAsk? ProbeRouteAsk => routeAsk;
-    internal FrameworkElement ProbeRouteAskCard => RouteAskCard;
-    internal CheckBox ProbeRouteAskKeep => RouteAskKeep;
+    internal FrameworkElement ProbeRouteAskCard { get { EnsureRouteAskCard(); return RouteAskCard; } }
+    internal CheckBox ProbeRouteAskKeep { get { EnsureRouteAskCard(); return RouteAskKeep; } }
     internal Task ProbeConfirmRouteAskAsync() => ConfirmRouteAskAsync();
     internal void ProbeCancelRouteAsk() => CancelRouteAsk("probe");
     internal bool ProbeAskRoute(Func<Task> send) => AsksRouteFirst(send, () => true);
 #endif
 
-    private void InitializeRouteAsk()
+    private bool routeAskCardLoaded;
+    private void EnsureRouteAskCard()
     {
+        if (routeAskCardLoaded) return;
+        routeAskCardLoaded = true;
+        _ = FindName(nameof(RouteAskCard));
         // Lightweight styling of its accent style, set before the button's template first applies; high contrast keeps the system's own accent button.
         if (!accessibility.HighContrast)
         {
@@ -49,6 +53,10 @@ public sealed partial class ConversationView
                 ("AccentButtonBorderBrush", transparent), ("AccentButtonBorderBrushPointerOver", transparent), ("AccentButtonBorderBrushPressed", transparent),
             }) RouteAskSend.Resources[key] = brush;
         }
+    }
+
+    private void InitializeRouteAsk()
+    {
         // What the card asked about has changed under it: it goes, and the next Send asks afresh.
         Composer.PropertyChanged += (_, e) =>
         {
@@ -86,6 +94,7 @@ public sealed partial class ConversationView
         if (closed) return false;
         if (History.AskBeforeSend(Composer.HasReply, ComposeTransportLabel.Text ?? "", RouteReminders.Seen) is not { } ask) return false;
         routeAsk = ask; routeAskSend = (send, willGo); routeAskTurn++;
+        EnsureRouteAskCard();
         FillRouteAsk(ask);
         RouteAskKeep.IsChecked = false;
         RouteAskCard.Visibility = Visibility.Visible;
@@ -162,7 +171,7 @@ public sealed partial class ConversationView
     {
         if (routeAsk is null) return;
         routeAsk = null; routeAskSend = null;
-        RouteAskCard.Visibility = Visibility.Collapsed;
+        if (RouteAskCard is not null) RouteAskCard.Visibility = Visibility.Collapsed;
         AppLog.Write($"route ask closed how={how}" + (keep ? " keep=true" : ""));
     }
 

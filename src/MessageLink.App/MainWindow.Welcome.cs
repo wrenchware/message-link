@@ -23,8 +23,25 @@ public sealed partial class MainWindow
     private bool welcomeDue;
     private Action? stopWatchingForWelcome;
 
-    private bool WelcomeShown => WelcomeHost.Visibility == Visibility.Visible;
+    private bool WelcomeShown => WelcomeHost is { Visibility: Visibility.Visible };
     private bool SettingsShown => SettingsHost.Visibility == Visibility.Visible;
+
+    private bool welcomeLoaded;
+    private Grid? welcomeFrame;
+    private InfoBar? welcomeNotice;
+    private void EnsureWelcome()
+    {
+        if (welcomeLoaded) return;
+        welcomeLoaded = true;
+        if (Root.Resources["WelcomeTemplate"] is DataTemplate template && template.LoadContent() is Grid frame)
+        {
+            welcomeFrame = frame;
+            WelcomeHost.Content = frame;
+            welcomeNotice = frame.FindName("WelcomeNotice") as InfoBar;
+            // Collapsed while closed, so the column keeps its spacing without an empty bar in it.
+            welcomeNotice?.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => welcomeNotice.Visibility = welcomeNotice.IsOpen ? Visibility.Visible : Visibility.Collapsed);
+        }
+    }
 
     private void InitializeWelcome()
     {
@@ -36,8 +53,7 @@ public sealed partial class MainWindow
         Closed += (_, _) => StopWatchingForWelcome();
         if (!welcomeDue) return;
         SetTitleBarControls(false);
-        // Collapsed while closed, so the column keeps its spacing without an empty bar in it.
-        WelcomeNotice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => WelcomeNotice.Visibility = WelcomeNotice.IsOpen ? Visibility.Visible : Visibility.Collapsed);
+        EnsureWelcome();
         // Each service's own signal, as the Start with Windows offer hears the first connection (MainWindow.FirstRun); the list's
         // refresh after any sign-in reaches CheckWelcomeDone too (NoticeChanged).
         var voice = VoiceService;
@@ -93,7 +109,7 @@ public sealed partial class MainWindow
         welcomeDue = false;
         StopWatchingForWelcome();
         AppPreferences.MarkWelcomeDone();
-        WelcomeNotice.IsOpen = false;
+        if (welcomeNotice is not null) welcomeNotice.IsOpen = false;
         SetTitleBarControls(true);
         AppLog.Write($"welcome done reason={reason} on_screen={WelcomeShown}");
         if (WelcomeShown) ShowSettings(false);
@@ -116,14 +132,14 @@ public sealed partial class MainWindow
     private void WelcomeAccounts_Click(object sender, RoutedEventArgs args)
     {
         AppLog.Write("welcome choice=accounts");
-        WelcomeNotice.IsOpen = false;
+        if (welcomeNotice is not null) welcomeNotice.IsOpen = false;
         ShowSettings(true, SettingsPage.Accounts);
     }
 
     private void WelcomeServer_Click(object sender, RoutedEventArgs args)
     {
         AppLog.Write("welcome choice=server");
-        WelcomeNotice.IsOpen = false;
+        if (welcomeNotice is not null) welcomeNotice.IsOpen = false;
         ShowSettings(true, SettingsPage.Accounts);
         if (!RefusedInSample("server")) _ = ShowServerScreenAsync(elsewhere: true);
     }
@@ -131,7 +147,7 @@ public sealed partial class MainWindow
     private void WelcomeSample_Click(object sender, RoutedEventArgs args)
     {
         AppLog.Write("welcome choice=sample");
-        WelcomeNotice.IsOpen = false;
+        if (welcomeNotice is not null) welcomeNotice.IsOpen = false;
         _ = EnterSampleAsync();
     }
 
@@ -145,14 +161,19 @@ public sealed partial class MainWindow
     }
 
     // Centred while there is room, scrolled once the window is shorter than the welcome.
-    private void WelcomeHost_SizeChanged(object sender, SizeChangedEventArgs args) => WelcomeFrame.MinHeight = args.NewSize.Height;
+    private void WelcomeHost_SizeChanged(object sender, SizeChangedEventArgs args)
+    {
+        if (welcomeFrame is not null) welcomeFrame.MinHeight = args.NewSize.Height;
+    }
 
     // ---- What the welcome and Settings say in place of the list's bar ----
 
     private void ShowWelcomeNotice(string message)
     {
-        WelcomeNotice.Message = message;
-        WelcomeNotice.IsOpen = true;
+        EnsureWelcome();
+        if (welcomeNotice is null) return;
+        welcomeNotice.Message = message;
+        welcomeNotice.IsOpen = true;
     }
 
     // Over Settings, as a setting that could not be saved is (MainWindow.PreferenceNotice): Settings has no bar of its own. For want of an

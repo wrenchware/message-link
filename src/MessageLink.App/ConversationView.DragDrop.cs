@@ -18,10 +18,20 @@ public sealed partial class ConversationView
         !closed && History.SendChatId is not null && (Composer.IsReady || composerElsewhere) && !IsObscured() &&
         (data.Contains(StandardDataFormats.StorageItems) || data.Contains(StandardDataFormats.Bitmap));
 
+    private bool dropOverlayLoaded;
+    private void EnsureDropOverlay()
+    {
+        if (dropOverlayLoaded) return;
+        dropOverlayLoaded = true;
+        _ = FindName(nameof(DropOverlay));
+        Views.Motion.AnimateVisibility(DropOverlay);
+    }
+
     // The overlay covers the conversation once a drag arrives, so the drop never lands in the text box.
     private void ConversationPane_DragOver(object sender, DragEventArgs e)
     {
         if (!CanDropAttachment(e.DataView)) return;
+        EnsureDropOverlay();
         DropOverlay.Visibility = Visibility.Visible;
         AcceptAttachmentDrag(e);
     }

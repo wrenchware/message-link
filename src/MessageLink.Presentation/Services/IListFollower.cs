@@ -25,6 +25,9 @@ public interface IListFollower
     /// <summary>The rows <paramref name="matches"/> names let go of here too, as the list lets go of them (an account's local data reset).</summary>
     void Forget(Func<string, bool> matches);
 
+    /// <summary>Begins recalling the rows and feed position saved on disk so they are ready before the first read.</summary>
+    Task WarmAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+
     /// <summary>Raised on any thread when rows wait to be taken with <see cref="FollowAsync"/>.</summary>
     event EventHandler? Waiting;
 }

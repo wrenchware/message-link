@@ -62,7 +62,7 @@
                 </StackPanel>
             </Grid>
         </Border>
-        <Grid x:Name="DropOverlay" Grid.RowSpan="4" Canvas.ZIndex="30" Margin="0,0,12,12" CornerRadius="8" Visibility="Collapsed" AllowDrop="True" DragOver="DropOverlay_DragOver" DragLeave="DropOverlay_DragLeave" Drop="DropOverlay_Drop">
+        <Grid x:Name="DropOverlay" x:Load="False" Grid.RowSpan="4" Canvas.ZIndex="30" Margin="0,0,12,12" CornerRadius="8" Visibility="Collapsed" AllowDrop="True" DragOver="DropOverlay_DragOver" DragLeave="DropOverlay_DragLeave" Drop="DropOverlay_Drop">
             <Grid.Background><SolidColorBrush Color="{ThemeResource SolidBackgroundFillColorBase}" Opacity="0.9"/></Grid.Background>
             <Rectangle Margin="12" RadiusX="8" RadiusY="8" Stroke="{ThemeResource AccentFillColorDefaultBrush}" StrokeThickness="2" StrokeDashArray="4,3" IsHitTestVisible="False"/>
             <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="6" MaxWidth="320" IsHitTestVisible="False">
@@ -163,7 +163,7 @@
                 <StackPanel x:Name="RepeatStrip" Spacing="4" Margin="0,0,0,6" Visibility="Collapsed"/>
                 <!-- Send's change-of-service card in a merged conversation (ConversationView.RouteAsk.cs), above the composer: a reply never asks.
                      A plain Windows card; the services' names in their colours are the only colour on it besides Send. -->
-                <Border x:Name="RouteAskCard" Margin="0,0,0,6" Padding="12,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                <Border x:Name="RouteAskCard" x:Load="False" Margin="0,0,0,6" Padding="12,10" CornerRadius="8" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1" Visibility="Collapsed">
                     <Grid ColumnSpacing="12"><Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <StackPanel Spacing="2" VerticalAlignment="Center">
@@ -254,7 +254,7 @@
                     </Grid>
                     <!-- Takes the text row's place while recording, at the height that row had, so the composer does not move.
                          Cancel keeps nothing; Stop keeps the recording in the composer for review, and nothing is sent until Send. -->
-                    <Grid x:Name="RecordingBar" Visibility="Collapsed" ColumnSpacing="8" VerticalAlignment="Stretch" PreviewKeyDown="RecordingBar_PreviewKeyDown" AutomationProperties.Name="Recording a voice message">
+                    <Grid x:Name="RecordingBar" x:Load="False" Visibility="Collapsed" ColumnSpacing="8" VerticalAlignment="Stretch" PreviewKeyDown="RecordingBar_PreviewKeyDown" AutomationProperties.Name="Recording a voice message">
                         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                         <Button x:Name="RecordingCancel" Click="RecordingCancel_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Bottom" AutomationProperties.Name="Cancel recording" ToolTipService.ToolTip="Cancel recording (Esc)"><FontIcon Glyph="&#xE74D;" FontSize="16"/></Button>
                         <Ellipse x:Name="RecordingDot" Grid.Column="1" Width="8" Height="8" Margin="4,0,0,12" VerticalAlignment="Bottom" Fill="{ThemeResource SystemFillColorCriticalBrush}" AutomationProperties.AccessibilityView="Raw"/>
@@ -268,7 +268,7 @@
                 <!-- In the composer's place, at its size and with its border and fill, while this conversation is written in a
                      window of its own (ConversationView.WrittenElsewhere.cs): one button, which switches to that window. The
                      glyph sits where the paperclip does and the words where the box's text starts. -->
-                <Button x:Name="ComposeElsewhereButton" Click="ComposeElsewhere_Click" Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                <Button x:Name="ComposeElsewhereButton" x:Load="False" Click="ComposeElsewhere_Click" Visibility="Collapsed" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
                         MinHeight="42" Padding="4,0" CornerRadius="8" BorderThickness="1" AutomationProperties.Name="This conversation is open in another window">
                     <Button.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>
                         <ResourceDictionary x:Key="Default">

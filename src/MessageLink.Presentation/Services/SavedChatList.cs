@@ -49,6 +49,8 @@ public sealed class SavedChatList(PrivateState state)
     private static readonly string[] BucketIds = [.. Enumerable.Range(0, BucketCount).Select(i => $"bucket:{i:X2}")];
     private static readonly string[] MetaIds = [IndexId, BucketsId, PositionId];
     private static readonly string[] IndexAndBucketsIds = [IndexId, BucketsId];
+    private const int ParallelDecodeThreshold = 4;
+    private static readonly int MaxDecodeParallelism = Math.Min(Environment.ProcessorCount, 8);
     private const string BlobCategory = "cache", BlobId = "chats";
 
     private readonly SemaphoreSlim turn = new(1, 1);
@@ -101,6 +103,35 @@ public sealed class SavedChatList(PrivateState state)
                         ? Array.Empty<byte[]?>()
                         : await state.ReadManyAsync(profile, Category, bucketIds).ConfigureAwait(false);
 
+                    var decoded = new (ChatSummary[]? Chats, UInt128? Digest)[activeBuckets.Length];
+                    void DecodeBucket(int i)
+                    {
+                        if (values[i] is not { } json) return;
+                        ChatSummary[]? bucketChats;
+                        try { bucketChats = JsonSerializer.Deserialize<ChatSummary[]>(json, PrivateStateJson.Options); }
+                        catch (JsonException) { return; }
+                        if (bucketChats is null) return;
+                        var b = activeBuckets[i];
+                        var inOrder = true;
+                        string? prevId = null;
+                        for (var j = 0; j < bucketChats.Length; j++)
+                        {
+                            var chat = bucketChats[j];
+                            if (chat is null || chat.Id is null || BucketIndex(chat.Id) != b)
+                            {
+                                inOrder = false;
+                                continue;
+                            }
+                            if (prevId is not null && string.CompareOrdinal(prevId, chat.Id) >= 0) inOrder = false;
+                            prevId = chat.Id;
+                        }
+                        decoded[i] = (bucketChats, inOrder ? Digest(json) : null);
+                    }
+                    if (activeBuckets.Length > ParallelDecodeThreshold)
+                        Parallel.For(0, activeBuckets.Length, new ParallelOptions { MaxDegreeOfParallelism = MaxDecodeParallelism }, DecodeBucket);
+                    else
+                        for (var i = 0; i < activeBuckets.Length; i++) DecodeBucket(i);
+
                     var byId = new Dictionary<string, ChatSummary>(index.Length, StringComparer.Ordinal);
                     var bucketActive = new bool[BucketCount];
                     var bucketDigests = new UInt128?[BucketCount];
@@ -109,14 +140,11 @@ public sealed class SavedChatList(PrivateState state)
                     for (var i = 0; i < activeBuckets.Length; i++)
                     {
                         var b = activeBuckets[i];
-                        if (values[i] is not { } json) continue;
+                        if (values[i] is null) continue;
                         bucketActive[b] = true;
-                        ChatSummary[]? bucketChats;
-                        try { bucketChats = JsonSerializer.Deserialize<ChatSummary[]>(json, PrivateStateJson.Options); }
-                        catch (JsonException) { continue; }
+                        var (bucketChats, digest) = decoded[i];
                         if (bucketChats is null) continue;
-                        var inOrder = true;
-                        string? prevId = null;
+                        var inOrder = digest is not null;
                         foreach (var chat in bucketChats)
                         {
                             if (chat is null || chat.Id is null || BucketIndex(chat.Id) != b || !byId.TryAdd(chat.Id, chat))
@@ -124,12 +152,10 @@ public sealed class SavedChatList(PrivateState state)
                                 inOrder = false;
                                 continue;
                             }
-                            if (prevId is not null && string.CompareOrdinal(prevId, chat.Id) >= 0) inOrder = false;
-                            prevId = chat.Id;
                         }
                         bucketRawCounts[b] = bucketChats.Length;
                         bucketInOrder[b] = inOrder;
-                        if (inOrder) bucketDigests[b] = Digest(json);
+                        if (inOrder) bucketDigests[b] = digest;
                     }
 
                     var chats = new List<ChatSummary>(index.Length);

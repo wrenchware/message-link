@@ -28,8 +28,8 @@ public sealed partial class MainWindow
         // would start a plain copy there (TaskbarJumpList.Part).
         if (TaskbarJumpList.Part != JumpListPart.Kept)
         {
-            // Shell COM, so after the window's first work rather than in its way.
-            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => TaskbarJumpList.Withdraw(App.Ports.JumpListIcons));
+            // Shell COM, so after the window is on screen rather than in its way.
+            RunAfterShown(() => DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => TaskbarJumpList.Withdraw(App.Ports.JumpListIcons)));
             return;
         }
         jumpListTimer = DispatcherQueue.CreateTimer();
@@ -81,9 +81,12 @@ public sealed partial class MainWindow
             if (activitySave.IsRunning) { activitySave.Stop(); _ = SaveActivityAsync(); }
         };
         quarter.Start();
-        // The tasks at once; suggestions once the saved record is read and the list has had time to load.
-        ScheduleJumpList(TimeSpan.FromSeconds(1));
-        _ = LoadActivityAsync();
+        // Deferred past the first frame so reading jump-list activity does not contend on the replica lock during launch.
+        RunAfterShown(() =>
+        {
+            ScheduleJumpList(TimeSpan.FromSeconds(1));
+            _ = LoadActivityAsync();
+        });
     }
 
     private void ScheduleJumpList(TimeSpan delay)

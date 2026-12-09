@@ -50,7 +50,7 @@ public sealed partial class MainWindow
             // Held for its launch, or hidden while its first show is prepared: it opens there, and reading waits for the
             // activation that comes with the show.
             () => !closed && (AppWindow.IsVisible && Conversation.IsWindowActive || HeldForLaunch || preparingFirstShow),
-            () => dialogOpen || startingChat || SettingsHost.Visibility == Visibility.Visible || WelcomeHost.Visibility == Visibility.Visible ||
+            () => dialogOpen || startingChat || SettingsHost.Visibility == Visibility.Visible || WelcomeShown ||
                 pendingLaunch is not null,
             () => History.ActiveChatId is not null, AwaitsOwnWindow);
         startupConversation.NothingToOpen += () => Conversation.HoldEmptyState(false);

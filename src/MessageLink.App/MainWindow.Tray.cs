@@ -7,6 +7,7 @@ namespace MessageLink.App;
 public sealed partial class MainWindow
 {
     private TrayIcon? tray;
+    private bool trayAttempted, minimizeHookInstalled;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? trayWatch;
     // Past the tray icon's own last retry, so the window is never shown just as the icon finally appears.
     private static readonly TimeSpan TrayWait = TimeSpan.FromMilliseconds(Services.TrayIcon.RetryIntervalMs * Services.TrayIcon.MaxRetries + 2000);
@@ -16,29 +17,6 @@ public sealed partial class MainWindow
 
     private void InitializeTray()
     {
-        var assets = Path.Combine(AppContext.BaseDirectory, "Assets");
-        // The sample keeps no icon beside the real Message Link's (SampleMode): closing its window ends it, as closing does without one.
-        if (!SampleMode.Active)
-        {
-            try
-            {
-                tray = new TrayIcon(Path.Combine(assets, "AppIcon.ico"), Path.Combine(assets, "AppIconUnread.ico"));
-                // Through the shell path, so a background launch's first show is a finished frame with the open animation.
-                tray.Open += () => OpenFromTray(null);
-                tray.Quit += QuitFromTray;
-                tray.MenuProvider = BuildTrayMenu;
-                tray.Command += Tray_Command;
-                tray.AddedChanged += Tray_AddedChanged;
-                tray.Fallback = TrayMenuModel.FallbackFor(ProtocolMode.Current.OwnServer);
-                // This PC's own server, if it runs, shows its icon while no window's is there; this window's icon takes its place once the shell has it
-                // (TrayPresence), and gives it back if it is lost (Tray_AddedChanged).
-                if (tray.Added) TrayPresence.AnnounceToServer();
-            }
-            catch (Exception) { tray = null; } // Without a tray icon, closing the window quits.
-            // At sign-in the notification area can be late. Until the icon is there, nothing can open a hidden window, so
-            // a background launch whose icon never appears is shown (not activated, so nothing is read) after this wait.
-            if (tray is not { Added: true }) WatchForTray();
-        }
         Notifications.PauseChanged += NotificationPause_Changed;
         Chats.Inbox.UnreadChatsChanged += UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared += MarkedUnread_Cleared;
         Chats.Inbox.SnoozeCleared += Snooze_Cleared;
@@ -48,6 +26,7 @@ public sealed partial class MainWindow
         var actions = App.Ports.NotificationActions;
         actions.Snoozed += Snooze_FromNotification;
         actions.Muted += Mute_FromNotification;
+        var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
         Closed += (_, _) =>
         {
             Chats.Inbox.UnreadChatsChanged -= UnreadChats_Changed; Chats.Inbox.MarkedUnreadCleared -= MarkedUnread_Cleared;
@@ -55,14 +34,43 @@ public sealed partial class MainWindow
             actions.Muted -= Mute_FromNotification; Notifications.PauseChanged -= NotificationPause_Changed;
             trayWatch?.Stop(); trayWatch = null;
             tray?.Dispose(); tray = null;
+            if (minimizeHookInstalled) { minimizeHookInstalled = false; WindowCommands.Remove(handle); }
         };
-        UnreadChats_Changed(this, EventArgs.Empty);
+        AppWindow.Changed += (_, _) => NoteMinimized();
+        // Shell_NotifyIconW is synchronous IPC to Explorer: add the icon right after the first frame for foreground
+        // launches, and immediately on background launches (StartInBackground) or before hiding to tray / opening Settings.
+        if (!SampleMode.Active) RunAfterShown(EnsureTray);
+    }
+
+    internal void EnsureTray()
+    {
+        if (closed || trayAttempted || SampleMode.Active) return;
+        trayAttempted = true;
+        var assets = Path.Combine(AppContext.BaseDirectory, "Assets");
+        try
+        {
+            tray = new TrayIcon(Path.Combine(assets, "AppIcon.ico"), Path.Combine(assets, "AppIconUnread.ico"));
+            // Through the shell path, so a background launch's first show is a finished frame with the open animation.
+            tray.Open += () => OpenFromTray(null);
+            tray.Quit += QuitFromTray;
+            tray.MenuProvider = BuildTrayMenu;
+            tray.Command += Tray_Command;
+            tray.AddedChanged += Tray_AddedChanged;
+            tray.Fallback = TrayMenuModel.FallbackFor(ProtocolMode.Current.OwnServer);
+            // This PC's own server, if it runs, shows its icon while no window's is there; this window's icon takes its place once the shell has it
+            // (TrayPresence), and gives it back if it is lost (Tray_AddedChanged).
+            if (tray.Added) TrayPresence.AnnounceToServer();
+        }
+        catch (Exception) { tray = null; } // Without a tray icon, closing the window quits.
+        // At sign-in the notification area can be late. Until the icon is there, nothing can open a hidden window, so
+        // a background launch whose icon never appears is shown (not activated, so nothing is read) after this wait.
+        if (tray is not { Added: true }) WatchForTray();
+        if (Chats.Inbox.UnreadChatCount > 0 || Notifications.IsPaused) UnreadChats_Changed(this, EventArgs.Empty);
         // Installed with the tray icon rather than with the preference, so turning the switch on needs no restart.
         if (tray is null) return;
         var handle = WinRT.Interop.WindowNative.GetWindowHandle(this);
-        if (WindowCommands.Install(handle, TryMinimizeToTray)) Closed += (_, _) => WindowCommands.Remove(handle);
+        if (WindowCommands.Install(handle, TryMinimizeToTray)) minimizeHookInstalled = true;
         else AppLog.Write("window minimize hook unavailable");
-        AppWindow.Changed += (_, _) => NoteMinimized();
     }
 
     private bool minimizeLeftToWindows, wasMinimized;
@@ -221,6 +229,7 @@ public sealed partial class MainWindow
     // Only while the icon is actually in the notification area: hidden without it, nothing could bring the window back.
     private bool HideInTray(string reason)
     {
+        EnsureTray();
         if (tray is not { Added: true }) return false;
         notificationPreferences.WindowFocused = false;
         Conversation.IsWindowActive = false;

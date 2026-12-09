@@ -64,6 +64,7 @@ public sealed partial class MainWindow
         StartedInBackground = true;
         awaySince = DateTimeOffset.UtcNow;
         hiddenAt = Environment.TickCount64;
+        EnsureTray();
         AppLog.Write("launch kind=background");
     }
 

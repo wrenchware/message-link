@@ -22,8 +22,6 @@ public partial class App
     {
         StartIncomingPhotos(provider);
         StartKeptHistory(provider);
-        StartRecentPhotos(provider);
-        StartKeepAhead(provider);
         if (provider.GetService<ActivityStream>() is not { } stream || provider.GetService<IUiDispatcher>() is not { } ui) return;
         var token = snoozeLifetime.Token;
         // The tap is raised on the interface thread, which is where Offer reads the conversation cache.
@@ -41,6 +39,12 @@ public partial class App
         // A profile change zeroes the counts; what they came to is written first.
         stream.Clearing += (_, summary) => WriteActivitySummary(summary + PrivateReadingSummary());
         _ = Task.Run(() => SummarizeActivityAsync(stream, token));
+    }
+
+    partial void StartDeferredActivityServices(ServiceProvider provider)
+    {
+        StartRecentPhotos(provider);
+        StartKeepAhead(provider);
     }
 
     private static async Task WatchTypingAsync(ITypingService typing, ActivityStream stream, CancellationToken token)

@@ -42,8 +42,10 @@ public sealed partial class ConversationView
     private AudioAttachment? stagedPlayer;
     private string? stagedPlayerId;
 
-    private void InitializeVoiceNotes()
+    private void EnsureRecordingBar()
     {
+        if (RecordingBar is null) _ = FindName(nameof(RecordingBar));
+        if (meterBars.Count > 0) return;
         var accent = ThemeResources.Brush("AccentFillColorDefaultBrush");
         for (var i = 0; i < MeterBars; i++)
         {
@@ -51,6 +53,10 @@ public sealed partial class ConversationView
             meterBars.Add(bar);
             RecordingMeter.Children.Add(bar);
         }
+    }
+
+    private void InitializeVoiceNotes()
+    {
         var shortcut = new KeyboardAccelerator { Key = VirtualKey.R, Modifiers = VirtualKeyModifiers.Control | VirtualKeyModifiers.Shift };
         void Invoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
         {
@@ -352,6 +358,7 @@ public sealed partial class ConversationView
     {
         if (show)
         {
+            EnsureRecordingBar();
             RecordingBar.MinHeight = Math.Max(32, ComposeRow.ActualHeight);
             RecordingTime.Text = VoiceNoteRules.Clock(TimeSpan.Zero) + " / " + VoiceNoteRules.Clock(VoiceNoteRules.Limit);
             RecordingDot.Opacity = 1;
@@ -363,9 +370,12 @@ public sealed partial class ConversationView
         }
         else
         {
-            RecordingBar.Visibility = Visibility.Collapsed;
+            if (RecordingBar is not null)
+            {
+                RecordingBar.Visibility = Visibility.Collapsed;
+                RecordingStop.IsEnabled = true;
+            }
             ComposeRow.Visibility = Visibility.Visible;
-            RecordingStop.IsEnabled = true;
             meter.Clear(); DrawMeter();
         }
         UpdateMicButton();

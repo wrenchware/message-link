@@ -96,6 +96,7 @@ public sealed partial class MainWindow
         // while a conversation shows the clock means the loop is not running.
         SnoozeSummary.Text = App.Ports.SnoozeService.Summary;
         SnoozeSummary.Visibility = SnoozeSummary.Text == "No conversations are snoozed." ? Visibility.Collapsed : Visibility.Visible;
+        EnsureTray();
         updatingSettings = true;
         KeepInTrayToggle.IsOn = AppPreferences.KeepRunningInTray;
         MinimizeToTrayToggle.IsOn = AppPreferences.MinimizeToTray;

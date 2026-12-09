@@ -157,7 +157,7 @@ public sealed partial class MainWindow
         Services.CaptionButtons.Match(AppWindow, ThreadPaneToggle.Foreground, Root.Background);
     }
 
-    private IEnumerable<InfoBar> OpenListNotices() => new[] { CrashNotice, ChatListNotice, ConnectionNotice, ActionNotice, JoinNotice }.Where(bar => bar.IsOpen);
+    private IEnumerable<InfoBar> OpenListNotices() => new[] { CrashNotice, ChatListNotice, ConnectionNotice, ActionNotice, JoinNotice }.Where(bar => bar is { IsOpen: true });
     private void UpdateCompactNotices()
     {
         var notices = OpenListNotices().ToArray();

@@ -29,7 +29,7 @@ public sealed partial class MainWindow
     private bool IsInOwnWindow(string chatId) => conversationWindows.IsOpen(chatId) || movingToOwnWindow.Contains(chatId);
 
     // What the conversation view treats as covered: it must not mark messages read or accept drops behind these.
-    private bool ConversationObscured() => closed || dialogOpen || SettingsHost.Visibility == Visibility.Visible || WelcomeHost.Visibility == Visibility.Visible ||
+    private bool ConversationObscured() => closed || dialogOpen || SettingsHost.Visibility == Visibility.Visible || WelcomeShown ||
         photoWindow is not null || NewChatHost.Visibility == Visibility.Visible || ConversationPane.Visibility != Visibility.Visible;
 
     // The person closed what covered the conversation to go back to it: Settings' close, New chat's Cancel, the viewer. Taking a cover

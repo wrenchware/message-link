@@ -43,6 +43,87 @@ public sealed partial class InboxState
     /// <summary>Pages in older conversations.</summary>
     public Task LoadMoreAsync() => LoadAsync(restartPaging);
 
+    // Pre-warmed saved inbox and metadata read off the interface thread during launch (WarmSavedAsync), consumed once by LoadSavedAsync or LoadAsync.
+    private sealed record WarmedSaved(int Version, string Profile, string[] PinnedOrder, long? DraftsMs, ChatSummary[]? Rows);
+    private readonly object warmGate = new();
+    private Task<WarmedSaved?>? warmedSaved;
+
+    private void ClearWarmedSaved() { lock (warmGate) warmedSaved = null; }
+
+    /// <summary>
+    /// Begins reading the saved conversation list and its metadata (merges, labels, pins, read-here marks and drafts) off
+    /// the interface thread, so a launch can draw the cached inbox as soon as the window finishes loading.
+    /// </summary>
+    public Task WarmSavedAsync()
+    {
+        if (state is null || disposed) return Task.CompletedTask;
+        lock (warmGate)
+        {
+            if (warmedSaved is not null) return warmedSaved;
+            var version = Volatile.Read(ref generation);
+            return warmedSaved = Task.Run(() => ReadSavedCoreAsync(version, lifetime.Token), CancellationToken.None);
+        }
+    }
+
+    private async Task<WarmedSaved?> ReadSavedCoreAsync(int version, CancellationToken token)
+    {
+        if (state is null || version != Volatile.Read(ref generation)) return null;
+        try
+        {
+            var profile = await state.ProfileAsync().ConfigureAwait(false);
+            if (profile is null || version != Volatile.Read(ref generation)) return null;
+            var mergesTask = merges is not null ? merges.EnsureLoadedAsync() : Task.CompletedTask;
+            var labelsTask = labels is not null ? labels.EnsureLoadedAsync() : Task.CompletedTask;
+            var readHereTask = readHere is not null ? readHere.EnsureLoadedAsync() : Task.CompletedTask;
+            var pinnedTask = ReadPinnedOrderAsync(profile, token);
+            var draftsTask = LoadDraftsAsync(profile);
+            Task<ChatSummary[]?> rowsTask;
+            if (follower is not null)
+            {
+                var recallTask = follower.WarmAsync(token);
+                rowsTask = Task.Run(async () =>
+                {
+                    await Task.WhenAll(mergesTask, recallTask).ConfigureAwait(false);
+                    return (ChatSummary[]?)await HeldRowsAsync(token).ConfigureAwait(false);
+                }, CancellationToken.None);
+            }
+            else
+            {
+                rowsTask = savedList!.ReadAsync(profile);
+            }
+            await Task.WhenAll(mergesTask, labelsTask, readHereTask, pinnedTask, draftsTask, rowsTask).ConfigureAwait(false);
+            return new WarmedSaved(version, profile, await pinnedTask.ConfigureAwait(false), await draftsTask.ConfigureAwait(false), await rowsTask.ConfigureAwait(false));
+        }
+        catch { return null; }
+    }
+
+    /// <summary>
+    /// Draws the saved conversation list if it has not been loaded yet, consuming any pre-warmed read started by
+    /// <see cref="WarmSavedAsync"/> without waiting for a server or provider connection.
+    /// </summary>
+    public async Task<bool> LoadSavedAsync(CancellationToken cancellationToken = default)
+    {
+        if (loaded.Count > 0 || state is null || disposed) return loaded.Count > 0;
+        Task<WarmedSaved?>? warmTask;
+        lock (warmGate)
+        {
+            warmedSaved ??= Task.Run(() => ReadSavedCoreAsync(Volatile.Read(ref generation), lifetime.Token), CancellationToken.None);
+            warmTask = warmedSaved;
+        }
+        var warm = cancellationToken.CanBeCanceled ? await warmTask.WaitAsync(cancellationToken) : await warmTask;
+        lock (warmGate) if (ReferenceEquals(warmedSaved, warmTask)) warmedSaved = null;
+        if (warm is null || warm.Version != generation || loaded.Count > 0 || disposed) return loaded.Count > 0;
+        ApplyPinnedOrder(warm.Profile, warm.PinnedOrder);
+        if (warm.Rows is not null && (warm.Rows.Length > 0 || follower is null))
+        {
+            loaded.AddRange(warm.Rows.Take(Cap).Select(ReceiptRules.FromSaved));
+            Publish();
+            Advise("Cached conversations · checking for updates…");
+        }
+        if (warm.DraftsMs is { } ms) ReportDrafts(ms);
+        return loaded.Count > 0;
+    }
+
     // announce: whether the list says it is loading. A refresh somebody asked for should; one the app decided to
     // do on its own should not — the bar appearing over a conversation list nobody touched reads as something being
     // wrong, and the reconciliation that needs this is invisible when it finds nothing, which is most of the time.
@@ -58,32 +139,14 @@ public sealed partial class InboxState
         Advise(refresh ? "Loading conversations…" : "Loading more conversations…");
         try
         {
+            if (refresh && loaded.Count == 0 && state is not null)
+                await LoadSavedAsync(token);
+            if (version != generation) return;
             if (merges is not null) await merges.EnsureLoadedAsync();
             if (labels is not null) await labels.EnsureLoadedAsync();
             await EnsurePinnedOrderAsync(token);
             // Before the cached rows are drawn, so a conversation read here privately is never drawn unread first.
             if (readHere is not null) await readHere.EnsureLoadedAsync();
-            if (refresh && loaded.Count == 0 && state is not null)
-            {
-                try
-                {
-                    var profile = await state.ProfileAsync();
-                    // Before the cached rows are drawn, so the first rows drawn already say "Draft: …" where they should.
-                    var draftsMs = profile is null ? null : await LoadDraftsAsync(profile);
-                    // A followed list draws the server's rows its follower saved, with no call; one with no server, what it showed last.
-                    var saved = profile is null ? null : follower is not null ? await HeldRowsAsync(token) : await savedList!.ReadAsync(profile);
-                    if (version != generation) return;
-                    // A follower holding nothing yet has nothing cached to draw.
-                    if (saved is not null && (saved.Length > 0 || follower is null))
-                    {
-                        loaded.AddRange(saved.Take(Cap).Select(ReceiptRules.FromSaved));
-                        Publish();
-                        Advise("Cached conversations · checking for updates…");
-                    }
-                    if (draftsMs is { } ms) ReportDrafts(ms);
-                }
-                catch { }
-            }
             // A list that was not read from the cache (no profile then, or rows already loaded) still gets its drafts once.
             if (drafts is not null && drafts.Profile is null && state is not null && await state.ProfileAsync() is { } signedIn)
             {

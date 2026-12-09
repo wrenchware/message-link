@@ -150,11 +150,14 @@ internal static class NewcomerSignInChecks
             Check(MessengerFailure.IsDefiniteConnectFailure(new InvalidOperationException(code)));
         Check(InstagramConnectionFailure.Definitive(new MessageLink.Core.Backend.BackendException(
             MessageLink.Core.Backend.BackendFailure.Unavailable, HelperStartFailure.Sentence(HelperStartFailure.Blocked)!)));
-        // No build instruction is left in any string the app can show.
+        // No build instruction is left in any string a released app can show. A file compiled only in Debug builds speaks to
+        // the developer running one (DevelopmentStart's refusal names tools\Run-DevBuild.ps1), so it is skipped.
         foreach (var path in new[] { "MessageLink.App", "MessageLink.Client", "MessageLink.Backends" }.SelectMany(project => Directory.EnumerateFiles(Path.Combine(RepositoryRoot(), "src", project), "*.cs", SearchOption.AllDirectories)))
         {
             if (path.Contains(Path.DirectorySeparatorChar + "obj" + Path.DirectorySeparatorChar, StringComparison.Ordinal)) continue;
-            foreach (System.Text.RegularExpressions.Match literal in System.Text.RegularExpressions.Regex.Matches(File.ReadAllText(path), "\"[^\"\\n]*\""))
+            var text = File.ReadAllText(path);
+            if (text.TrimStart().StartsWith("#if DEBUG", StringComparison.Ordinal) && text.TrimEnd().EndsWith("#endif", StringComparison.Ordinal)) continue;
+            foreach (System.Text.RegularExpressions.Match literal in System.Text.RegularExpressions.Regex.Matches(text, "\"[^\"\\n]*\""))
                 Check(!literal.Value.Contains("Build.ps1", StringComparison.Ordinal) && !literal.Value.Contains("Rebuild the", StringComparison.Ordinal)
                     && !literal.Value.Contains("helpers\\\\", StringComparison.Ordinal) && !literal.Value.Contains("helpers/", StringComparison.Ordinal));
         }

@@ -11,8 +11,8 @@
 # ordinal sorting, no dates, LF line endings, UTF-8 without a BOM, and the file is only written when it changes.
 #
 # Needs the four helper binaries (helpers\<Provider>\helper\bin\*.exe under -HelperRepoRoot, which defaults to
-# -RepoRoot), Go (.local\toolchains\go\bin\go.exe under either root, else PATH), the Go module cache the helpers were
-# built from (.local\go-work\pkg\mod, else `go env GOMODCACHE`) and the NuGet cache (NUGET_PACKAGES, else
+# -RepoRoot), Go and the Go module cache the helpers were built with (tools\GoToolchain.ps1: the main checkout's .local
+# toolchain and go-work\pkg\mod, else PATH and `go env GOMODCACHE`) and the NuGet cache (NUGET_PACKAGES, else
 # %USERPROFILE%\.nuget\packages). A licence that cannot be found or recognised is written as such and named in the
 # summary as a warning; it does not fail the run. A missing helper binary does.
 param(
@@ -212,15 +212,9 @@ $missing = @(foreach ($helper in $helpers) {
 })
 if ($missing.Count -gt 0) { throw ($missing -join [Environment]::NewLine) }
 
-$go = $null
-foreach ($candidate in (Join-Path $RepoRoot '.local\toolchains\go\bin\go.exe'), (Join-Path $HelperRepoRoot '.local\toolchains\go\bin\go.exe')) {
-    if (-not $go -and (Test-Path -LiteralPath $candidate)) { $go = $candidate }
-}
-if (-not $go) {
-    $command = Get-Command go -ErrorAction SilentlyContinue
-    if (-not $command) { throw 'Go was not found: neither .local\toolchains\go\bin\go.exe nor go on PATH.' }
-    $go = $command.Source
-}
+# The helpers' own toolchain and module cache, which a git worktree finds in its main checkout (GoToolchain.ps1).
+$toolchain = & (Join-Path $PSScriptRoot 'GoToolchain.ps1') -Root $HelperRepoRoot
+$go = $toolchain.Go
 # Reading a binary's module list and the toolchain's folders downloads nothing; local and off make sure of it.
 $savedEnv = @{}
 foreach ($name in 'GOTOOLCHAIN', 'GOPROXY', 'GOFLAGS') { $savedEnv[$name] = [Environment]::GetEnvironmentVariable($name) }
@@ -231,11 +225,8 @@ $helperInfo = New-Object Collections.Generic.List[object]
 try {
     $goRoot = (& $go env GOROOT | Out-String).Trim()
     if ($LASTEXITCODE -ne 0) { throw 'go env GOROOT failed.' }
-    $modCache = $null
-    foreach ($candidate in (Join-Path $RepoRoot '.local\go-work\pkg\mod'), (Join-Path $HelperRepoRoot '.local\go-work\pkg\mod')) {
-        if (-not $modCache -and (Test-Path -LiteralPath $candidate)) { $modCache = $candidate }
-    }
-    if (-not $modCache) { $modCache = (& $go env GOMODCACHE | Out-String).Trim() }
+    $modCache = Join-Path $toolchain.Local 'go-work\pkg\mod'
+    if (-not (Test-Path -LiteralPath $modCache)) { $modCache = (& $go env GOMODCACHE | Out-String).Trim() }
 
     foreach ($helper in $helpers) {
         $helperDir = HelperDir $helper

@@ -96,7 +96,7 @@ public sealed partial class MainWindow
         var target = next is null ? null : rows.FirstOrDefault(row => row.Chat.Id == next);
         AppLog.Write($"shortcut unread moved={target is not null} direction={(direction > 0 ? "next" : "previous")}");
         // Reaching the end is news, not a problem: a confirmation that closes by itself, like Mute's, not a warning to dismiss.
-        if (target is null) { ShowActionConfirmation("No more unread conversations in this view."); return; }
+        if (target is null) { Tell(new ActionOutcome("No more unread conversations in this view.", Done: true)); return; }
         ShowSettings(false);
         ChatList.SelectedItem = target;
         ScrollChatIntoView(target);
@@ -117,30 +117,7 @@ public sealed partial class MainWindow
         if (SelectedChat() is not { } chat) return;
         if (await WithPreferencesAsync(preferences => preferences.ToggleAsync(chat, setting)) is not { } toggled) return;
         if (!PreferenceShown(toggled.Result) || closed) return;
-        ShowActionConfirmation(toggled.Word);
-    }
-
-    // A confirmation in the action bar, which otherwise carries failures: informational rather than a warning, and gone
-    // after a few seconds unless something else has been said there since. Any other message puts the warning back.
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? confirmationTimer;
-    private bool confirming, confirmationHooked;
-    private void ShowActionConfirmation(string message)
-    {
-        if (closed) return;
-        if (!confirmationHooked)
-        {
-            confirmationHooked = true;
-            ActionNotice.RegisterPropertyChangedCallback(InfoBar.MessageProperty, (_, _) => { if (!confirming) ActionNotice.Severity = InfoBarSeverity.Warning; });
-            confirmationTimer = DispatcherQueue.CreateTimer();
-            confirmationTimer.Interval = TimeSpan.FromSeconds(4);
-            confirmationTimer.IsRepeating = false;
-            confirmationTimer.Tick += (_, _) => { if (!closed && ActionNotice.Severity == InfoBarSeverity.Informational) ActionNotice.IsOpen = false; };
-            Closed += (_, _) => confirmationTimer.Stop();
-        }
-        confirming = true;
-        try { ActionNotice.Severity = InfoBarSeverity.Informational; ShowActionNotice(message); }
-        finally { confirming = false; }
-        confirmationTimer!.Stop(); confirmationTimer.Start();
+        Tell(new ActionOutcome(toggled.Word, Done: true));
     }
 
     // Through the one writer, so Settings and the service menu show the change too.

@@ -37,8 +37,7 @@ public sealed partial class MainWindow
         }
         catch
         {
-            ConnectionNotice.Message = "Could not save this photo. Try a smaller image or check the connection.";
-            ConnectionNotice.IsOpen = true;
+            ShowActionNotice("Could not save this photo. Try a smaller image or check the connection.");
             return;
         }
         finally { savingChatPhoto = false; lease.Dispose(); }
@@ -103,26 +102,19 @@ public sealed partial class MainWindow
             if (!reset && png is null) return;
             if (png is { Length: > MessageLink.Protocol.PhoneContactLimits.PhotoBytes })
             {
-                Notice("The photo is too large for the contact. Choose a smaller one.");
+                Tell(Services.ContactWords.Problem("The photo is too large for the contact. Choose a smaller one."), dialogRoot);
                 return;
             }
             var request = new MessageLink.Protocol.PhoneContactRequest(PhoneContacts.NewId(), MessageLink.Protocol.PhoneContactKinds.Photo, Phone: phone,
                 Photo: png is null ? null : Convert.ToBase64String(png));
             var state = await App.Ports.PhoneContacts.SubmitAsync(request,
-                later: answered => DispatcherQueue.TryEnqueue(() => { if (Views.AddContactDialog.Said(answered, saver.Name, photo: true, removed: reset) is { } said) Notice(said); }));
-            if (!closed && Views.AddContactDialog.Said(state, saver.Name, photo: true, removed: reset) is { } told) Notice(told);
+                later: answered => DispatcherQueue.TryEnqueue(() => { if (Services.ContactWords.Said(answered, saver.Name, photo: true, removed: reset) is { } said) Tell(said, dialogRoot); }));
+            if (Services.ContactWords.Said(state, saver.Name, photo: true, removed: reset) is { } told) Tell(told, dialogRoot);
         }
         catch (Exception error)
         {
             MessageLink.App.Services.AppLog.Write($"phone contacts photo dialog outcome=error error={error.GetType().Name}");
         }
         finally { offeringContactPhoto = false; lease.Dispose(); }
-
-        void Notice(string message)
-        {
-            if (closed) return;
-            ConnectionNotice.Message = message;
-            ConnectionNotice.IsOpen = true;
-        }
     }
 }

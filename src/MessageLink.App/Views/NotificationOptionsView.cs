@@ -101,11 +101,10 @@ internal sealed class NotificationOptionsView : UserControl
         detail.SelectedIndex = Array.FindIndex(Details, entry => entry.Detail == settings.Options.Detail);
         AutomationProperties.SetName(detail, "Show in notifications");
         // Off unless turned on, and never with No details: Windows takes the picture only as a file, so a copy sits on this
-        // PC while the notification does (NotificationPhotos). The why is in the tooltip rather than on the page.
+        // PC while the notification does (NotificationPhotos).
         var photo = new ToggleSwitch { IsOn = settings.Options.SenderPhoto, OnContent = "", OffContent = "", MinWidth = 0, Width = SwitchWidth, HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center, IsEnabled = settings.Options.Detail != NotificationDetail.None };
         AutomationProperties.SetName(photo, "Show the sender's photo");
-        ToolTipService.SetToolTip(photo, "Windows shows a notification's picture only from a file, so a small copy of the photo stays on this PC until the notification is gone.");
         photo.Toggled += (_, _) => settings.SetOptions(settings.Options with { SenderPhoto = photo.IsOn });
         detail.SelectionChanged += (_, _) =>
         {

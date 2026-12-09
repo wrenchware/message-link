@@ -83,7 +83,6 @@ public sealed partial class MessageBubble
         if (App.Ports.MessageReminders is null || source is null || savedScope is null || message.IsDeleted || message.IsHidden ||
             message.Id.StartsWith("local:", StringComparison.Ordinal)) return null;
         var remind = new MenuFlyoutSubItem { Text = "Remind me", Icon = new FontIcon { Glyph = ((char)0xE823).ToString() } };
-        ToolTipService.SetToolTip(remind, "Keep this message in Saved Messages and get a notification about it later.");
         async Task SetAsync(DateTimeOffset? at)
         {
             try

@@ -90,8 +90,7 @@ public sealed partial class MainWindow
         catch (Exception failure)
         {
             AppLog.Write($"merged photo failed error={failure.GetType().Name}");
-            ConnectionNotice.Message = "Could not save this photo. Try another one, or choose a file.";
-            ConnectionNotice.IsOpen = true;
+            ShowActionNotice("Could not save this photo. Try another one, or choose a file.");
             return;
         }
         finally { savingChatPhoto = false; }

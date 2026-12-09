@@ -16,14 +16,14 @@
   <Image x:Name="OpenTransitionPhoto" Stretch="Uniform" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Visibility="Collapsed"/>
   <Border x:Name="CounterOverlay" RequestedTheme="Dark" Background="#B3202020" CornerRadius="8" Margin="10" Padding="4" HorizontalAlignment="Left" VerticalAlignment="Top">
    <Grid>
-    <Border x:Name="DragHandle" Background="Transparent" Width="68" Height="36" ToolTipService.ToolTip="Drag to move photo window"/>
+    <Border x:Name="DragHandle" Background="Transparent" Width="68" Height="36"/>
     <TextBlock x:Name="PhotoCounter" IsHitTestVisible="False" VerticalAlignment="Center" HorizontalAlignment="Center" FontSize="12" Foreground="{ThemeResource TextFillColorPrimaryBrush}"/>
    </Grid>
   </Border>
   <Border x:Name="ToolbarOverlay" RequestedTheme="Dark" Background="#B3202020" CornerRadius="8" Margin="10" Padding="4" HorizontalAlignment="Right" VerticalAlignment="Top">
    <StackPanel Orientation="Horizontal" Spacing="4">
     <StackPanel x:Name="ZoomControls" Orientation="Horizontal">
-     <Slider x:Name="ZoomSlider" Minimum="1" Maximum="8" Value="1" StepFrequency="0.1" Width="140" VerticalAlignment="Center" ValueChanged="ZoomSlider_ValueChanged" AutomationProperties.Name="Photo zoom" ToolTipService.ToolTip="Zoom · minimum returns to fit"/>
+     <Slider x:Name="ZoomSlider" Minimum="1" Maximum="8" Value="1" StepFrequency="0.1" Width="140" VerticalAlignment="Center" ValueChanged="ZoomSlider_ValueChanged" AutomationProperties.Name="Photo zoom"/>
     </StackPanel>
     <Button Click="FullScreen_Click" AutomationProperties.Name="Toggle fullscreen" ToolTipService.ToolTip="Fullscreen (F11)" Background="Transparent" BorderThickness="0" Width="36" Height="36" Padding="8"><SymbolIcon Symbol="FullScreen"/></Button>
     <Button x:Name="SaveButton" Click="Save_Click" AutomationProperties.Name="Download attachment" ToolTipService.ToolTip="Download attachment" Background="Transparent" BorderThickness="0" Width="36" Height="36" Padding="8"><SymbolIcon Symbol="Download"/></Button>

@@ -89,6 +89,22 @@ public sealed partial class ConversationView
         ComposerNotice.IsOpen = true;
     }
 
+    // Add to contacts' answer: a contact saved passes over this window (Views.FloatingConfirmation); a refusal stays under the conversation.
+    internal void ShowContactOutcome(Services.ActionOutcome outcome)
+    {
+        if (outcome.Done) Views.FloatingConfirmation.Show(XamlRoot, outcome.Text);
+        else ShowNameNotice(outcome.Text);
+    }
+
+    // Where the composer's box is within host, for a confirmation that floats just above it; null while no composer shows. Inside the area's padding,
+    // so the pill centres on the box rather than on the margins around it.
+    internal Windows.Foundation.Rect? ComposerBox(UIElement host)
+    {
+        if (ComposerArea.Visibility != Visibility.Visible || ComposerArea.ActualWidth <= 0 || XamlRoot is null || !IsLoaded) return null;
+        var at = ComposerArea.TransformToVisual(host).TransformPoint(new Windows.Foundation.Point(ComposerArea.Padding.Left, ComposerArea.Padding.Top));
+        return new Windows.Foundation.Rect(at.X, at.Y, Math.Max(0, ComposerArea.ActualWidth - ComposerArea.Padding.Left - ComposerArea.Padding.Right), 0);
+    }
+
     private static bool SimplePhoneHeader(ChatSummary chat) => chat.MemberChatIds.Count == 0 && chat.Type == "single" &&
         chat.Network.Equals("Google Messages", StringComparison.OrdinalIgnoreCase);
 

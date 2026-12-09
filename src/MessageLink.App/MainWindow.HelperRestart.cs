@@ -47,7 +47,6 @@ public sealed partial class MainWindow
                 Content = "Restart", FontSize = 12, Padding = new Thickness(10, 3, 10, 4),
                 IsEnabled = line is not { Running: true },
             };
-            ToolTipService.SetToolTip(restart, "Closes this service's connection and reconnects from the saved sign-in. Waits for any message still sending.");
             restart.Click += async (_, _) =>
             {
                 try { await RestartHelperAsync(scope); }

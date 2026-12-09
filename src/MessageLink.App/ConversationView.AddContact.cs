@@ -18,7 +18,7 @@ public sealed partial class ConversationView
             var sources = MergedConversations.IsMerged(chat.Id) ? App.Ports.Merges.Members(chat.Id) : [chat];
             var offers = await Views.AddContactDialog.OffersAsync(chat, sources);
             if (opening != headerMenuOpening || History.CurrentChat?.Id != chat.Id) return;
-            if (Views.AddContactDialog.MenuItem(offers, stillThere: () => History.CurrentChat?.Id == chat.Id, root: () => XamlRoot, DispatcherQueue, ShowNameNotice) is { } item)
+            if (Views.AddContactDialog.MenuItem(offers, stillThere: () => History.CurrentChat?.Id == chat.Id, root: () => XamlRoot, DispatcherQueue, ShowContactOutcome) is { } item)
                 menu.Items.Insert(Math.Min(at, menu.Items.Count), item);
         }
         catch (Exception) { /* Not offered this time; the menu is otherwise whole. */ }

@@ -51,7 +51,7 @@ internal static class AddContactDialog
     /// The menu item for <paramref name="offers"/>: one item for one number, a submenu naming each when there are several, or null when there is none.
     /// <paramref name="stillThere"/> is asked on the click, so a menu left open never adds a number from a conversation since left.
     /// </summary>
-    public static MenuFlyoutItemBase? MenuItem(IReadOnlyList<Offer> offers, Func<bool> stillThere, Func<XamlRoot?> root, DispatcherQueue dispatcher, Action<string> notice)
+    public static MenuFlyoutItemBase? MenuItem(IReadOnlyList<Offer> offers, Func<bool> stillThere, Func<XamlRoot?> root, DispatcherQueue dispatcher, Action<ActionOutcome> tell)
     {
         if (offers.Count == 0) return null;
         if (offers.Count == 1) return Item("Add to contacts…", offers[0], icon: true);
@@ -62,55 +62,35 @@ internal static class AddContactDialog
         MenuFlyoutItem Item(string label, Offer offer, bool icon)
         {
             var item = new MenuFlyoutItem { Text = label, Icon = icon ? new FontIcon { Glyph = "" } : null };
-            item.Click += async (_, _) => { if (stillThere() && root() is { } xamlRoot) await RunAsync(xamlRoot, offer.Name, offer.Number, dispatcher, notice); };
+            item.Click += async (_, _) => { if (stillThere() && root() is { } xamlRoot) await RunAsync(xamlRoot, offer.Name, offer.Number, dispatcher, tell); };
             return item;
         }
     }
 
-    public static async Task RunAsync(XamlRoot root, string? title, string number, DispatcherQueue dispatcher, Action<string> notice)
+    public static async Task RunAsync(XamlRoot root, string? title, string number, DispatcherQueue dispatcher, Action<ActionOutcome> tell)
     {
         // The app's one dialog gate, which every other dialog takes: two dialogs open at once on one window throw out of their click.
         using var lease = App.Ports.MessageActions.Dialogs.TryTake(typeof(AddContactDialog));
         if (lease is null) return;
         // Let go once the dialog closes: the phone's answer can take seconds more, and nothing else should wait on it.
-        try { await ShowAsync(root, title, number, dispatcher, notice, lease.Dispose); }
+        try { await ShowAsync(root, title, number, dispatcher, tell, lease.Dispose); }
         catch (Exception error)
         {
             // Reached from async void click handlers: anything that escaped would end the app.
             AppLog.Write($"phone contacts dialog outcome=error error={error.GetType().Name}");
-            notice("The contact couldn't be saved.");
+            tell(ContactWords.Problem("The contact couldn't be saved."));
         }
     }
 
     /// <summary>The line the account takes in this dialog and the photo's: the phone's Google account, and the phone that saves into it.</summary>
     public static string AccountLine(ContactsPhone phone) => $"{phone.Account} on {phone.Name}";
 
-    /// <summary>
-    /// What the person is told of a request's <paramref name="state"/>, for a new contact, a number added to <paramref name="existing"/> (its name), or a photo
-    /// (<paramref name="photo"/>, set or <paramref name="removed"/>). Null while the phone hasn't answered yet: the outcome is told once it does.
-    /// </summary>
-    public static string? Said(PhoneContactState state, string phoneName, string? existing = null, bool photo = false, bool removed = false) => state.State switch
-    {
-        PhoneContactStates.Saved when photo => removed ? "Removed the contact's photo." : "Saved the contact's photo.",
-        PhoneContactStates.Saved when existing is not null => $"Added to {state.Name ?? existing}.",
-        PhoneContactStates.Saved => "Saved to your contacts.",
-        PhoneContactStates.Already => state.Name is { Length: > 0 } name ? $"Already in your contacts as {name}." : "Already in your contacts.",
-        PhoneContactStates.Waiting => null,
-        PhoneContactStates.NotFound when photo => "This number isn't in your contacts. Add it to your contacts first.",
-        PhoneContactStates.NotFound => "That contact is no longer on your phone.",
-        PhoneContactStates.Several => "Several contacts have this number. Change the photo on your phone.",
-        PhoneContactStates.Refused => $"{phoneName} can't save contacts now. Check Save contacts from your PC in Message Link on your phone.",
-        PhoneContactStates.Full => "Too many contacts are waiting for your phone. Try again once it connects.",
-        PhoneContactStates.Unknown => "Message Link couldn't tell whether your phone saved it. Check your contacts before trying again.",
-        _ => photo ? "Your phone couldn't change the contact." : "Your phone couldn't save the contact.",
-    };
-
-    private static async Task ShowAsync(XamlRoot root, string? title, string number, DispatcherQueue dispatcher, Action<string> notice, Action closed)
+    private static async Task ShowAsync(XamlRoot root, string? title, string number, DispatcherQueue dispatcher, Action<ActionOutcome> tell, Action closed)
     {
         var contacts = App.Ports.PhoneContacts;
         if (await contacts.PhoneAsync() is not { } phoneOn)
         {
-            notice("Turn on Save contacts from your PC in Message Link on your phone.");
+            tell(ContactWords.Problem("Turn on Save contacts from your PC in Message Link on your phone."));
             return;
         }
         // The service's name for the person, when it has one rather than the bare number: two plain words read as first and last, anything else
@@ -246,12 +226,12 @@ internal static class AddContactDialog
             : new PhoneContactRequest(PhoneContacts.NewId(), PhoneContactKinds.New, Blank(givenBox.Text), Blank(familyBox.Text), phoneBox.Text.Trim(), type, Blank(companyBox.Text));
         if (!PhoneContactRules.Submittable(request, out var why))
         {
-            notice(why);
+            tell(ContactWords.Problem(why));
             return;
         }
         var state = await contacts.SubmitAsync(request,
-            later: answered => dispatcher.TryEnqueue(() => { if (Said(answered, phoneOn.Name, toContact?.Name) is { } said) notice(said); }));
-        if (Said(state, phoneOn.Name, toContact?.Name) is { } told) notice(told);
+            later: answered => dispatcher.TryEnqueue(() => { if (ContactWords.Said(answered, phoneOn.Name, toContact?.Name) is { } said) tell(said); }));
+        if (ContactWords.Said(state, phoneOn.Name, toContact?.Name) is { } told) tell(told);
 
         static string? Blank(string text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     }

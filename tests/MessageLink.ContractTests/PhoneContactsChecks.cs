@@ -21,6 +21,25 @@ internal static class PhoneContactsChecks
         await KeptAsync();
         await OfflineAsync();
         PcWiring();
+        Words();
+    }
+
+    // What the person is told of each answer: a request that went through passes as a short confirmation, and anything
+    // else stays in the warning bar to be read. Nothing is said while the phone hasn't answered.
+    private static void Words()
+    {
+        MessageLink.App.Services.ActionOutcome? Said(string state, string? name = null, string? existing = null, bool photo = false, bool removed = false) =>
+            MessageLink.App.Services.ContactWords.Said(new PhoneContactState("r1", state, name), "Pixel", existing, photo, removed);
+        Check(Said(PhoneContactStates.Saved) == new MessageLink.App.Services.ActionOutcome("Saved to your contacts.", Done: true));
+        Check(Said(PhoneContactStates.Saved, existing: "Sam") == new MessageLink.App.Services.ActionOutcome("Added to Sam.", Done: true));
+        Check(Said(PhoneContactStates.Saved, photo: true) is { Done: true, Text: "Saved the contact's photo." });
+        Check(Said(PhoneContactStates.Saved, photo: true, removed: true) is { Done: true, Text: "Removed the contact's photo." });
+        Check(Said(PhoneContactStates.Already, name: "Sam") is { Done: true, Text: "Already in your contacts as Sam." });
+        Check(Said(PhoneContactStates.Waiting) is null);
+        foreach (var refused in new[] { PhoneContactStates.NotFound, PhoneContactStates.Several, PhoneContactStates.Refused, PhoneContactStates.Full, PhoneContactStates.Unknown, "failed" })
+            Check(Said(refused) is { Done: false, Text.Length: > 0 }, refused + " passes as a confirmation");
+        Check(Said(PhoneContactStates.Refused)!.Text.StartsWith("Pixel can't save contacts now.", StringComparison.Ordinal));
+        Console.WriteLine("PASS Add to contacts confirms a saved contact in passing and leaves every refusal to be read");
     }
 
     private const string Account = "owner.synthetic@example.com";

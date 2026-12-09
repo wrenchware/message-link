@@ -184,7 +184,6 @@ public sealed partial class MainWindow
         recipients.Children.Add(query);
         var groupName = new TextBox { PlaceholderText = "Group name (optional)", MaxLength = 100, Visibility = Visibility.Collapsed };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(groupName, "Group name");
-        ToolTipService.SetToolTip(groupName, "Used when your phone creates an RCS group. SMS and MMS groups don't have names.");
         var people = new ListView { ItemsSource = model.Rows,
             ItemTemplateSelector = new NewChatRowTemplates { Header = NewChatHeaderTemplate(), Destination = NewChatDestinationTemplate() },
             SelectionMode = ListViewSelectionMode.None, IsItemClickEnabled = true, HorizontalContentAlignment = HorizontalAlignment.Stretch };
@@ -200,7 +199,7 @@ public sealed partial class MainWindow
             VerticalAlignment = VerticalAlignment.Stretch, Visibility = Visibility.Collapsed, CornerRadius = new CornerRadius(0,4,4,0) };
         if (accent is not null) switchService.Style = accent;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(switchService, "Choose the service for this text");
-        ToolTipService.SetToolTip(switchService, "Choose the service for this text. Message Link uses it for new texts from now on.");
+        ToolTipService.SetToolTip(switchService, "Choose the service for this text");
         var startGroup = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 1 };
         startGroup.Children.Add(start); startGroup.Children.Add(switchService);
         var cancel = new Button { Content = "Cancel" };

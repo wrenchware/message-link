@@ -140,24 +140,24 @@
             <!-- Undo send: only while the message waits on this PC (Outbox.Hold). Kept within the footer's 20 px so the row
                  keeps its height when the wait ends and the link goes. -->
             <HyperlinkButton x:Name="UndoSend" x:Load="False" Content="Undo" Visibility="Collapsed" Click="UndoSend_Click" Padding="2,0" MinHeight="0" MinWidth="0"
-                             FontSize="11" VerticalAlignment="Center" AutomationProperties.Name="Undo send" ToolTipService.ToolTip="Take this message back before it is sent"/>
+                             FontSize="11" VerticalAlignment="Center" AutomationProperties.Name="Undo send"/>
             <!-- Send later: only on a scheduled row (or one whose time passed unsent), in the same 20 px as Undo. -->
             <StackPanel x:Name="ScheduledActions" x:Load="False" Orientation="Horizontal" Spacing="2" Visibility="Collapsed" VerticalAlignment="Center">
                 <HyperlinkButton Content="Send now" Click="ScheduledSendNow_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Send now" ToolTipService.ToolTip="Send this scheduled message now"/>
+                                 AutomationProperties.Name="Send now"/>
                 <HyperlinkButton Content="Edit" Click="ScheduledEdit_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Edit scheduled message" ToolTipService.ToolTip="Put it back in the composer; it won't be sent"/>
+                                 AutomationProperties.Name="Edit scheduled message"/>
                 <HyperlinkButton Content="Cancel" Click="ScheduledCancel_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Cancel scheduled message" ToolTipService.ToolTip="Don't send this message"/>
+                                 AutomationProperties.Name="Cancel scheduled message"/>
             </StackPanel>
             <!-- A send its service refused: the only place it is reported, with what can be done about it (MessageBubble.NotSent). -->
             <StackPanel x:Name="NotSentActions" x:Load="False" Orientation="Horizontal" Spacing="2" Visibility="Collapsed" VerticalAlignment="Center">
                 <HyperlinkButton x:Name="NotSentRetry" Content="Retry" Click="NotSentRetry_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Retry sending" ToolTipService.ToolTip="Send this message again"/>
+                                 AutomationProperties.Name="Retry sending"/>
                 <HyperlinkButton x:Name="NotSentEdit" Content="Edit" Click="NotSentEdit_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Edit unsent message" ToolTipService.ToolTip="Put the text back in the message box"/>
+                                 AutomationProperties.Name="Edit unsent message"/>
                 <HyperlinkButton Content="Remove" Click="NotSentRemove_Click" Padding="2,0" MinHeight="0" MinWidth="0" FontSize="11" VerticalAlignment="Center"
-                                 AutomationProperties.Name="Remove unsent message" ToolTipService.ToolTip="Remove it from the conversation"/>
+                                 AutomationProperties.Name="Remove unsent message"/>
                 <!-- In place of the receipt's words, in the error color; the service's reason is its tooltip. -->
                 <TextBlock x:Name="NotSentWords" Text="Not sent" FontSize="11" Margin="4,0,0,0" VerticalAlignment="Center" Foreground="{ThemeResource SystemFillColorCriticalBrush}"/>
             </StackPanel>

@@ -53,6 +53,7 @@
     <!-- The record a new copy writes when it joins a server elsewhere. -->
     <Compile Include="../../src/MessageLink.App/Services/OwnServerSwitch.cs" Link="OwnServerSwitch.cs" />
     <Compile Include="../../src/MessageLink.App/Services/GlobalHotkey.cs" Link="GlobalHotkey.cs" />
+    <Compile Include="../../src/MessageLink.App/Services/ContactWords.cs" Link="ContactWords.cs" />
     <Compile Include="../../src/MessageLink.App/Services/TrayIcon.cs" Link="TrayIcon.cs" />
     <!-- The probes' lookup of and messages to a launched copy's windows, checked here against windows of the harness's own (TrayChecks). -->
     <Compile Include="../../tools/ProbeWindow.cs" Link="ProbeWindow.cs" />

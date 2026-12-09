@@ -71,11 +71,8 @@ internal sealed class BubbleColoursView : UserControl
         toggleRow.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         const string linkedHelp = "When off, your messages there are all muted blue.";
         var toggleText = new TextBlock { Text = "Use service colors in linked conversations", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
-        ToolTipService.SetToolTip(toggleText, linkedHelp);
         linked = new ToggleSwitch { MinWidth = 0, Width = 44, HorizontalAlignment = HorizontalAlignment.Right, OnContent = "", OffContent = "", VerticalAlignment = VerticalAlignment.Center };
-        // The switch takes focus and the text does not, so the explanation is on the switch too, for keyboard focus and
-        // for screen readers.
-        ToolTipService.SetToolTip(linked, linkedHelp);
+        // No tooltip (owner, 2026-12-09: too many explanations on hover); screen readers still hear what off does.
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(linked, "Use service colors in linked conversations");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(linked, linkedHelp);
         linked.Toggled += (_, _) => { if (!refreshing) { AppPreferences.MergedServiceColours = linked.IsOn; Refresh(); } };

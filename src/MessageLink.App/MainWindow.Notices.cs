@@ -26,11 +26,11 @@ public sealed partial class MainWindow
     // list, what it would say is said there instead (FirstUse.NoticeGoes): a refusal in the hidden bar reads as no
     // response at all. needsAccount: the refusal
     // is for want of an account, so Settings turns to Accounts and the welcome offers Sign in on this PC beside it.
-    // A confirmation (ShowActionConfirmation) stays in the bar, whose timer closes it.
+    // Something that did happen is not said here but floats past (Tell, Views.FloatingConfirmation).
     internal void ShowActionNotice(string message, bool needsAccount = false)
     {
         if (closed) return;
-        var place = confirming ? NoticePlace.Inbox : FirstUse.NoticeGoes(SettingsShown, WelcomeShown);
+        var place = FirstUse.NoticeGoes(SettingsShown, WelcomeShown);
         if (needsAccount) AppLog.Write($"notice account_first shown_in={place.ToString().ToLowerInvariant()}");
         switch (place)
         {
@@ -39,6 +39,16 @@ public sealed partial class MainWindow
         }
         ActionNotice.Message = message;
         ActionNotice.IsOpen = true;
+    }
+
+    // What came of something asked for in the window whose content dialogRoot is (this one, or the conversation window given): done, it floats
+    // past there; refused, it waits in that window's bar to be read.
+    internal void Tell(ActionOutcome outcome, Microsoft.UI.Xaml.XamlRoot? dialogRoot = null, ConversationWindow? window = null)
+    {
+        if (closed) return;
+        if (outcome.Done) Views.FloatingConfirmation.Show(dialogRoot ?? Root.XamlRoot, outcome.Text);
+        else if (window is not null) window.View.ShowNameNotice(outcome.Text);
+        else ShowActionNotice(outcome.Text);
     }
 
     // A device asking to join the server this PC uses (App.WatchJoinRequestsAsync): said once a request, with the way to the page that answers it, and closed

@@ -117,7 +117,8 @@ public sealed partial class MainWindow
             ThreadLoadMore.Content = threadListCollapsed ? new FontIcon { Glyph = "\uE70D", FontSize = 14 } : "Load more conversations";
         appliedThreadListCollapsed = threadListCollapsed;
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(ThreadLoadMore, "Load more conversations");
-        ToolTipService.SetToolTip(ThreadLoadMore, "Load more conversations");
+        // Named on hover only while collapsed, when it is an arrow: expanded, it says so itself.
+        ToolTipService.SetToolTip(ThreadLoadMore, threadListCollapsed ? "Load more conversations" : null);
         EmptyChatView.Visibility = !threadListCollapsed && initialized && Chats.Chats.Count == 0 && !Chats.IsBusy ? Visibility.Visible : Visibility.Collapsed;
         UpdateCompactNotices();
     }

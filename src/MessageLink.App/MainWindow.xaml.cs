@@ -77,6 +77,7 @@ public sealed partial class MainWindow : Window
         AppTitleBar.ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(MatchCaptionButtons);
         InitializeNotices();
         InitializePreferenceNotice();
+        Views.FloatingConfirmation.Attach(Root, () => Conversation.ComposerBox(Root));
         InitializeMediaViewer();
         InitializeDialogs();
         InitializeShortcuts();

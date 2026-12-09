@@ -27,7 +27,6 @@ public sealed partial class ConversationView
         detailsSplit.PaneOpening += (_, _) => RefreshDetails();
         SizeChanged += (_, args) => detailsSplit.DisplayMode = args.NewSize.Width >= 820 ? SplitViewDisplayMode.Inline : SplitViewDisplayMode.Overlay;
         ConversationTitle.Tapped += (_, _) => ToggleDetails();
-        ToolTipService.SetToolTip(ConversationTitle, "Open conversation details");
         var refresh = OwnTimer((_, _) => { if (detailsSplit.IsPaneOpen) RefreshDetails(); }, TimeSpan.FromMilliseconds(120));
         void Schedule() { if (detailsSplit.IsPaneOpen) { refresh.Stop(); refresh.Start(); } }
         System.Collections.Specialized.NotifyCollectionChangedEventHandler changed = (_, _) => Schedule();

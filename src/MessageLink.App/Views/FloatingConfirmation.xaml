@@ -1,0 +1,14 @@
+<UserControl
+    x:Class="MessageLink.App.Views.FloatingConfirmation"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    IsTabStop="False" IsHitTestVisible="False" HorizontalAlignment="Center" VerticalAlignment="Bottom" Opacity="0"
+    AutomationProperties.AccessibilityView="Raw">
+    <UserControl.OpacityTransition><ScalarTransition Duration="0:0:0.15"/></UserControl.OpacityTransition>
+    <!-- The surface and sizes of the conversation's own floating pills (ConversationView's RecoveryIndicator). -->
+    <Border MinHeight="36" MaxWidth="480" Padding="16,8" CornerRadius="18"
+            Background="{ThemeResource AcrylicInAppFillColorDefaultBrush}" BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" BorderThickness="1">
+        <!-- Words alone: what is said here is news ("Muted", "No more unread conversations"), not always a success to tick. -->
+        <TextBlock x:Name="Words" FontSize="12" LineHeight="16" LineStackingStrategy="BlockLineHeight" TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,-1,0,1"/>
+    </Border>
+</UserControl>

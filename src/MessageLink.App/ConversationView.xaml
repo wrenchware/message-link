@@ -99,7 +99,7 @@
         <Image x:Name="EmptyConversationArt" Grid.Row="2" Canvas.ZIndex="1" Source="ms-appx:///Assets/EmptyConversation.png" MaxWidth="420" MaxHeight="420" Margin="64,32,76,64" HorizontalAlignment="Center" VerticalAlignment="Center" Stretch="Uniform" IsHitTestVisible="False" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}, ConverterParameter=Invert}" AutomationProperties.Name="No conversation selected"/>
         <!-- The same surface as the floating pills below. A plain button's fill is nearly clear over the history, so the
              pill would be hard to see over the messages behind it; its hover and pressed states keep the surface too. -->
-        <Button x:Name="JumpToLatest" Grid.Row="2" Canvas.ZIndex="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,12" Padding="12,8" CornerRadius="16" Visibility="Collapsed" Click="JumpToLatest_Click" ToolTipService.ToolTip="Jump to latest">
+        <Button x:Name="JumpToLatest" Grid.Row="2" Canvas.ZIndex="4" HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="0,0,32,12" Padding="12,8" CornerRadius="16" Visibility="Collapsed" Click="JumpToLatest_Click">
             <Button.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>
                 <ResourceDictionary x:Key="Default">
                     <StaticResource x:Key="ButtonBackground" ResourceKey="AcrylicInAppFillColorDefaultBrush"/>
@@ -174,8 +174,8 @@
                             </CheckBox>
                         </StackPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
-                            <Button x:Name="RouteAskSend" Content="Send" Style="{StaticResource AccentButtonStyle}" MinWidth="72" Click="RouteAskSend_Click" ToolTipService.ToolTip="Send (Enter)"/>
-                            <Button x:Name="RouteAskCancel" Content="Cancel" MinWidth="72" Click="RouteAskCancel_Click" ToolTipService.ToolTip="Cancel (Esc)"/>
+                            <Button x:Name="RouteAskSend" Content="Send" Style="{StaticResource AccentButtonStyle}" MinWidth="72" Click="RouteAskSend_Click"/>
+                            <Button x:Name="RouteAskCancel" Content="Cancel" MinWidth="72" Click="RouteAskCancel_Click"/>
                         </StackPanel>
                     </Grid>
                 </Border>

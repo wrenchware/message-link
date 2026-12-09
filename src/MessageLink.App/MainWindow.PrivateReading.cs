@@ -58,10 +58,7 @@ public sealed partial class MainWindow
     private MenuFlyoutItem? SendReadReceiptItem(ChatSummary chat, Func<string, string, Func<Task>, MenuFlyoutItem> item)
     {
         if (Chats.Inbox.ReadHereOnly(chat) is not { Count: > 0 } ids) return null;
-        var services = ids.Select(PrivateReading.Of).OfType<ReadService>().Select(PrivateReading.Name).Distinct().ToArray();
-        var send = item("Send read receipt", ReadGlyph, () => SendReadReceiptAsync(chat, ids));
-        ToolTipService.SetToolTip(send, $"Tells {string.Join(" and ", services)} it's read. Private reading held that back.");
-        return send;
+        return item("Send read receipt", ReadGlyph, () => SendReadReceiptAsync(chat, ids));
     }
 
     private async Task SendReadReceiptAsync(ChatSummary chat, IReadOnlyList<string> ids)

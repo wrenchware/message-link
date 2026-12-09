@@ -130,7 +130,6 @@ public sealed partial class MessageBubble
         }
         var bookmark = new MenuFlyoutItem { Text = isSaved ? "Unsave" : "Save", Icon = new FontIcon { Glyph = isSaved ? "\uE735" : "\uE734" },
             IsEnabled = savedScope is not null && (isSaved || !message.IsDeleted && !message.IsHidden) };
-        ToolTipService.SetToolTip(bookmark, "Keep this message in Saved Messages.");
         bookmark.Click += async (_, _) =>
         {
             try

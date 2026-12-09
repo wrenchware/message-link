@@ -112,7 +112,6 @@ public sealed partial class ConversationView
         if (RepeatChatId() is not { } chat) return;
         menu.Items.Add(new MenuFlyoutSeparator());
         var item = new MenuFlyoutItem { Text = "Repeat…", Icon = new FontIcon { Glyph = "" } };
-        ToolTipService.SetToolTip(item, "Send a prompt on the days and at the time you choose");
         item.Click += async (_, _) => await ShowRepeatDialogAsync(chat);
         menu.Items.Add(item);
     }

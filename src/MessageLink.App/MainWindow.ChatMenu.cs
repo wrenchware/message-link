@@ -46,8 +46,8 @@ public sealed partial class MainWindow
         // The label dots in the view menu's button take the ink of the theme.
         Root.ActualThemeChanged += (_, _) => UpdateScopePills();
         // Closed notices take no space, so the gap below the pills matches the gap above them.
-        // ActionNotice lives in the same panel: without it here, a failure or a Muted/Pinned confirmation
-        // opened on its own would stay inside a collapsed panel and never be seen.
+        // ActionNotice lives in the same panel: without it here, a failure opened on its own would stay inside a
+        // collapsed panel and never be seen.
         void SyncNotices() => UpdateCompactNotices();
         ChatListNotice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => SyncNotices());
         ConnectionNotice.RegisterPropertyChangedCallback(InfoBar.IsOpenProperty, (_, _) => SyncNotices());
@@ -351,7 +351,7 @@ public sealed partial class MainWindow
                 var contactOffers = await Views.AddContactDialog.OffersAsync(chat, sources);
                 if (addContact is not null || closed) return;
                 addContact = Views.AddContactDialog.MenuItem(contactOffers, stillThere: () => !closed, root: () => dialogRoot, DispatcherQueue,
-                    message => { ConnectionNotice.Message = message; ConnectionNotice.IsOpen = true; });
+                    outcome => Tell(outcome, dialogRoot, window));
                 if (addContact is not null) menu.Items.Insert(Math.Min(addContactAt, menu.Items.Count), addContact);
             }
             catch (Exception) { /* Not offered this time; the menu is otherwise whole. */ }

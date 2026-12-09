@@ -53,6 +53,7 @@ public sealed partial class ConversationWindow : Window
         PlaceView();
         view.OuterEdgesChanged += OuterEdgesChanged;
         Host.Children.Add(view);
+        Views.FloatingConfirmation.Attach(Host, () => View.ComposerBox(Host));
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
         // Tall window buttons, 48 px. No backdrop: the surface covers the whole window.
@@ -490,34 +491,8 @@ public sealed partial class ConversationWindow : Window
     // Ctrl+Shift+M or P here: the change is saved through the main window and confirmed in this one, where it was asked.
     private async Task ToggleSettingAsync(MainWindow main, ChatSetting setting)
     {
-        if (await main.ToggleWindowChatSettingAsync(this, setting) is { } word && !closed) ShowConfirmation(word);
+        if (await main.ToggleWindowChatSettingAsync(this, setting) is { } word && !closed) Views.FloatingConfirmation.Show(Host.XamlRoot, word);
     }
-
-    // A short informational bar over the top of the conversation, closed by itself after a few seconds.
-    private InfoBar? confirmation;
-    private Microsoft.UI.Dispatching.DispatcherQueueTimer? confirmationTimer;
-    private void ShowConfirmation(string message)
-    {
-        if (confirmation is null)
-        {
-            confirmation = new InfoBar { Severity = InfoBarSeverity.Informational, IsClosable = true, VerticalAlignment = VerticalAlignment.Top,
-                HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(24, 8, 24, 0) };
-            Canvas.SetZIndex(confirmation, 10);
-            Host.Children.Add(confirmation);
-            confirmationTimer = DispatcherQueue.CreateTimer();
-            confirmationTimer.Interval = TimeSpan.FromSeconds(4);
-            confirmationTimer.IsRepeating = false;
-            confirmationTimer.Tick += ConfirmationTimer_Tick;
-            // Detached as well as stopped: a timer holds its Tick handler, and so this window, until the handler goes.
-            Closed += (_, _) => { confirmationTimer.Stop(); confirmationTimer.Tick -= ConfirmationTimer_Tick; };
-        }
-        confirmation.Message = message;
-        confirmation.IsOpen = true;
-        confirmationTimer!.Stop(); confirmationTimer.Start();
-    }
-    private void ConfirmationTimer_Tick(Microsoft.UI.Dispatching.DispatcherQueueTimer sender, object args)
-    { if (!closed && confirmation is not null) confirmation.IsOpen = false; }
-
     private void History_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     { if (e.PropertyName is nameof(ConversationViewModel.Title) or nameof(ConversationViewModel.HasConversation)) UpdateTitle(); }
 

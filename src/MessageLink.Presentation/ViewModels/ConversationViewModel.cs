@@ -278,102 +278,115 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     /// Given up there, or by a newer opening meanwhile, the conversation on screen is left exactly as it was and the reads are
     /// cancelled. <paramref name="showing"/> runs once it is sure to go ahead, before the conversation on screen changes
     /// (the window covers its history there): this view model alone decides whether an opening is still the current one.
+    /// <paramref name="drawn"/>, when given, runs once as soon as the conversation has drawn a fresh copy (before the
+    /// live read finishes when a fresh thread copy is held), or when the opening finishes or ends early.
     /// </summary>
-    public async Task OpenAsync(ChatSummary chat, Func<Task<bool>>? beforeShowing = null, Action? showing = null)
+    public async Task OpenAsync(ChatSummary chat, Func<Task<bool>>? beforeShowing = null, Action? showing = null, Action? drawn = null)
     {
-        var opening = ++openings;
-        ListenToCopies();
-        GiveUpWaitingOpening();
-        if (merges is not null)
+        var drawnFired = false;
+        void MarkDrawn()
         {
-            try { await merges.EnsureLoadedAsync(); }
-            catch (Exception)
-            {
-                if (opening == openings) { BeginSelection(); Status = "Couldn't open this conversation's linked chats. Try again."; IsBusy = false; }
-                return;
-            }
-            if (opening != openings) return;
-            if (merges.DisplayId(chat.Id) is { } displayId && displayId != chat.Id) chat = merges.Summary(displayId);
+            if (drawnFired) return;
+            drawnFired = true;
+            drawn?.Invoke();
         }
-        // The reads take this selection's cancellation from the start, adopted by BeginSelection once the opening goes ahead.
-        var cancel = new CancellationTokenSource();
-        var reads = BeginReads(chat, refresh: false, cancel.Token);
-        if (beforeShowing is not null)
-        {
-            var waiting = waitingOpening = new(cancel, chat.Id);
-            var going = false;
-            try { going = await beforeShowing() && opening == openings; }
-            finally
-            {
-                if (ReferenceEquals(waitingOpening, waiting)) waitingOpening = null;
-                if (!going) DropReads();
-            }
-            if (!going) return;
-            if (waiting.Shared is { } shared) chat = InboxState.WithShared(chat, shared.Chat, shared.Names);
-            if (waiting.Stale)
-            {
-                DropReads();
-                cancel = new CancellationTokenSource();
-                reads = BeginReads(chat, refresh: false, cancel.Token);
-            }
-        }
-        void DropReads() { cancel.Cancel(); reads.Observe(); cancel.Dispose(); }
-        showing?.Invoke();
-        var (version, token) = BeginSelection(cancel);
-        Details.Open(chat);
-        openedFrom = chat;
-        var opened = Details.BeginRead();
-        openedAt = DateTimeOffset.UtcNow;
-        // A conversation read here privately still has the service's older watermark; the line goes after what was read here.
-        IEnumerable<ChatSummary> sources = merges?.Sources(chat) ?? [chat];
-        unreadAtOpen = UnreadDivider.AtOpen(readHere is null ? sources : sources.Select(readHere.Apply));
-        AvatarUrl = chat.AvatarUrl;
-        AvatarChatId = chat.Id;
-        AvatarOverrideId = AvatarOverrideIdentity.ForChat(chat);
-        current = null;
-        // A service filter belongs to one visit to one merged conversation; opening anything, this one included, ends it.
-        ResetSourceFilter(); ClearRouteNotice(); ResetFloor();
-        Messages.Clear(); drawnFrom = null; Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
-        // A merged conversation names its services from the first frame. Its summary's "N conversations" belongs to the
-        // list; shown here it would stand until the first render replaced it.
-        if (merges is not null && MergedConversations.IsMerged(chat.Id)) (Subtitle, SubtitleDetail) = MergedHeader(chat.Id);
-        else { Subtitle = ConversationHeaderText.Subtitle(chat, chat.ExpectedTransport); SubtitleDetail = null; }
-        UpdateHeaderBadge();
-        HasConversation = true; Advisory("Loading history…");
-        OnPropertyChanged(nameof(Accounts));
         try
         {
-            if (MergedConversations.IsMerged(chat.Id))
+            var opening = ++openings;
+            ListenToCopies();
+            GiveUpWaitingOpening();
+            if (merges is not null)
             {
-                // Opened again while something is held for its route — words typed, a reply, an attachment, a recording —
-                // keeps that route rather than letting go of it for the read: the route would otherwise be none for a
-                // moment and then whatever the history said, and what was held for it would go somewhere else or be lost.
-                var keep = ActiveChatId == chat.Id && sendChatId is { } held && CanChangeAutomaticRoute?.Invoke() == false &&
-                    merges?.Members(chat.Id).Any(m => m.Id == held && !MergedConversations.IsCall(m) && !m.IsReadOnly) == true;
-                ActiveChatId = chat.Id;
-                if (!keep) SetSendChat(null);
-                // A pinned route does not wait for the history: it is the route whatever the history says, so the composer
-                // names it from the first frame instead of naming nothing and then it. Not while its service needs signing
-                // in again, when the history decides as it would without the pin.
-                if (merges?.Find(chat.Id)?.PinnedRoute is { } pin &&
-                    merges.Members(chat.Id).Any(m => m.Id == pin.ChatId && !MergedConversations.IsCall(m) && !m.IsReadOnly && !merges.NeedsSignIn(m)))
-                    RefreshMergedRoutes();
-                UpdateSourceChoices();
-                await LoadInitialAsync(chat, opened, reads, version, token);
-                if (version == generation) { RefreshMergedRoutes(); await FindEarlierIncomingRouteAsync(version, token); }
+                try { await merges.EnsureLoadedAsync(); }
+                catch (Exception)
+                {
+                    if (opening == openings) { BeginSelection(); Status = "Couldn't open this conversation's linked chats. Try again."; IsBusy = false; }
+                    return;
+                }
+                if (opening != openings) return;
+                if (merges.DisplayId(chat.Id) is { } displayId && displayId != chat.Id) chat = merges.Summary(displayId);
             }
-            else
+            // The reads take this selection's cancellation from the start, adopted by BeginSelection once the opening goes ahead.
+            var cancel = new CancellationTokenSource();
+            var reads = BeginReads(chat, refresh: false, cancel.Token);
+            if (beforeShowing is not null)
             {
-                // Switch directly from the old target to the new one. Publishing a transient null would collapse the
-                // composer for a frame while uncached history/draft I/O yields, so the whole bar would blink.
-                ActiveChatId = chat.Id;
-                ExpectedTransport = chat.ExpectedTransport;
-                await LoadInitialAsync(chat, opened, reads, version, token);
+                var waiting = waitingOpening = new(cancel, chat.Id);
+                var going = false;
+                try { going = await beforeShowing() && opening == openings; }
+                finally
+                {
+                    if (ReferenceEquals(waitingOpening, waiting)) waitingOpening = null;
+                    if (!going) DropReads();
+                }
+                if (!going) return;
+                if (waiting.Shared is { } shared) chat = InboxState.WithShared(chat, shared.Chat, shared.Names);
+                if (waiting.Stale)
+                {
+                    DropReads();
+                    cancel = new CancellationTokenSource();
+                    reads = BeginReads(chat, refresh: false, cancel.Token);
+                }
             }
+            void DropReads() { cancel.Cancel(); reads.Observe(); cancel.Dispose(); }
+            showing?.Invoke();
+            var (version, token) = BeginSelection(cancel);
+            Details.Open(chat);
+            openedFrom = chat;
+            var opened = Details.BeginRead();
+            openedAt = DateTimeOffset.UtcNow;
+            // A conversation read here privately still has the service's older watermark; the line goes after what was read here.
+            IEnumerable<ChatSummary> sources = merges?.Sources(chat) ?? [chat];
+            unreadAtOpen = UnreadDivider.AtOpen(readHere is null ? sources : sources.Select(readHere.Apply));
+            AvatarUrl = chat.AvatarUrl;
+            AvatarChatId = chat.Id;
+            AvatarOverrideId = AvatarOverrideIdentity.ForChat(chat);
+            current = null;
+            // A service filter belongs to one visit to one merged conversation; opening anything, this one included, ends it.
+            ResetSourceFilter(); ClearRouteNotice(); ResetFloor();
+            Messages.Clear(); drawnFrom = null; Members.Clear(); SelectedMember = null; HasMembers = false; HasMore = false; OlderLoadFailed = false;
+            // A merged conversation names its services from the first frame. Its summary's "N conversations" belongs to the
+            // list; shown here it would stand until the first render replaced it.
+            if (merges is not null && MergedConversations.IsMerged(chat.Id)) (Subtitle, SubtitleDetail) = MergedHeader(chat.Id);
+            else { Subtitle = ConversationHeaderText.Subtitle(chat, chat.ExpectedTransport); SubtitleDetail = null; }
+            UpdateHeaderBadge();
+            HasConversation = true; Advisory("Loading history…");
+            OnPropertyChanged(nameof(Accounts));
+            try
+            {
+                if (MergedConversations.IsMerged(chat.Id))
+                {
+                    // Opened again while something is held for its route — words typed, a reply, an attachment, a recording —
+                    // keeps that route rather than letting go of it for the read: the route would otherwise be none for a
+                    // moment and then whatever the history said, and what was held for it would go somewhere else or be lost.
+                    var keep = ActiveChatId == chat.Id && sendChatId is { } held && CanChangeAutomaticRoute?.Invoke() == false &&
+                        merges?.Members(chat.Id).Any(m => m.Id == held && !MergedConversations.IsCall(m) && !m.IsReadOnly) == true;
+                    ActiveChatId = chat.Id;
+                    if (!keep) SetSendChat(null);
+                    // A pinned route does not wait for the history: it is the route whatever the history says, so the composer
+                    // names it from the first frame instead of naming nothing and then it. Not while its service needs signing
+                    // in again, when the history decides as it would without the pin.
+                    if (merges?.Find(chat.Id)?.PinnedRoute is { } pin &&
+                        merges.Members(chat.Id).Any(m => m.Id == pin.ChatId && !MergedConversations.IsCall(m) && !m.IsReadOnly && !merges.NeedsSignIn(m)))
+                        RefreshMergedRoutes();
+                    UpdateSourceChoices();
+                    await LoadInitialAsync(chat, opened, reads, version, token, MarkDrawn);
+                    if (version == generation) { RefreshMergedRoutes(); await FindEarlierIncomingRouteAsync(version, token); }
+                }
+                else
+                {
+                    // Switch directly from the old target to the new one. Publishing a transient null would collapse the
+                    // composer for a frame while uncached history/draft I/O yields, so the whole bar would blink.
+                    ActiveChatId = chat.Id;
+                    ExpectedTransport = chat.ExpectedTransport;
+                    await LoadInitialAsync(chat, opened, reads, version, token, MarkDrawn);
+                }
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { if (version == generation) ReportLoadError(ex, version); }
+            finally { if (version == generation) IsBusy = false; }
         }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { if (version == generation) ReportLoadError(ex, version); }
-        finally { if (version == generation) IsBusy = false; }
+        finally { MarkDrawn(); }
     }
 
     /// <summary>A merged conversation's choice of service to send with, from its picker.</summary>
@@ -448,7 +461,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
     }
 
     // stamp: when chat was read (OpenChatDetails.BeginRead).
-    private async Task LoadInitialAsync(ChatSummary chat, long stamp, OpeningReads reads, long version, CancellationToken token)
+    private async Task LoadInitialAsync(ChatSummary chat, long stamp, OpeningReads reads, long version, CancellationToken token, Action? markDrawn = null)
     {
         IsShowingSavedHistory = IsShowingStaleHistory = false;
         cardsKept = 0;
@@ -492,6 +505,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
                     current = Took(first with { Chat = Opened(first.Chat, chat) }, stamp);
                     IsShowingSavedHistory = true; IsShowingStaleHistory = firstDrawn != "held"; Render(false);
                     drawnRows = Messages.Count;
+                    if (!IsShowingStaleHistory) markDrawn?.Invoke();
                     if (firstDrawn == "saved") Advisory("Cached history · checking for updates…");
                 }
             }
@@ -533,6 +547,7 @@ public sealed partial class ConversationViewModel(IChatReader reader, Conversati
             try { Render(true, providerRefreshing, quietIfUnchanged: true); } finally { IsLiveRender = false; }
         }
         if (drawnRows < 0) drawnRows = Messages.Count;
+        markDrawn?.Invoke();
         var changed = lastRenderChanges;
         if (providerRefreshing)
             BeginRecoveryWait(IsMerged ? mergedRecoveryWarning! : "Could not finish updating this conversation. Try refreshing or check your connection.", version, CachedRecoveryGrace);

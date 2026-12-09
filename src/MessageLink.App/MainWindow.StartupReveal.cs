@@ -15,7 +15,6 @@ namespace MessageLink.App;
 // unfinished.
 public sealed partial class MainWindow
 {
-    private static readonly TimeSpan MaximumHold = TimeSpan.FromMilliseconds(1200);
     private readonly System.Diagnostics.Stopwatch revealClock = new();
     private bool cloaked, revealQueued, showRequested, maximizeOnShow;
     private Microsoft.UI.Dispatching.DispatcherQueueTimer? revealLimit, revealHard;
@@ -45,7 +44,7 @@ public sealed partial class MainWindow
         // enough to collect it, and the window would never be revealed.
         revealLimit = DispatcherQueue.CreateTimer();
         revealLimit.IsRepeating = false;
-        revealLimit.Interval = MaximumHold;
+        revealLimit.Interval = Presentation.Services.FirstShowPlan.MaximumHold;
         revealLimit.Tick += (timer, _) =>
         {
             timer.Stop();

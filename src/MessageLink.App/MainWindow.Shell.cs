@@ -173,7 +173,7 @@ public sealed partial class MainWindow
                 ready = Task.CompletedTask;
             }
             // Bounded like the launch hold: a conversation that is slow to load is shown loading rather than never.
-            var remaining = MaximumHold - clock.Elapsed;
+            var remaining = FirstShowPlan.HoldFor(request.Origin) - clock.Elapsed;
             if (!ready.IsCompleted)
                 limited = remaining <= TimeSpan.Zero || await Task.WhenAny(ready, Task.Delay(remaining)) != ready;
             // Shown after a frame with the target in it has been presented (the same rule as RevealAfterNextFrame).
@@ -209,8 +209,10 @@ public sealed partial class MainWindow
     {
         if (request.Notification is { } record)
         {
-            var open = OpenNotificationAsync(record);
-            return (open, AfterAsync(open, latestOpen), "chat");
+            var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var open = OpenNotificationAsync(record, () => ready.TrySetResult());
+            _ = open.ContinueWith(_ => ready.TrySetResult(), TaskContinuationOptions.ExecuteSynchronously);
+            return (open, ready.Task, "chat");
         }
         // Nothing to open behind the picker, which follows the show; nor the first conversation, which nobody picked.
         if (request.Share is not null)

@@ -22,6 +22,7 @@ internal static class ConversationOpenChecks
         SearchKeepsRemovals();
         await IndexingObservedAsync();
         await SavedCopyOffInterfaceAsync();
+        await FirstDrawnSignalAsync();
         Held();
     }
 
@@ -218,6 +219,43 @@ internal static class ConversationOpenChecks
         var copy = await ui.Run(() => saved.ReadAsync("google:9"));
         Check(copy?.Messages.Single().Id == "old" && copy.Revision == "epoch.4" && readOn is null, "the saved thread copy was read and parsed on the thread pool, with its revision");
         Console.WriteLine("PASS A saved thread copy is read and parsed off the interface thread, with its revision");
+    }
+
+    private static async Task FirstDrawnSignalAsync()
+    {
+        // A fresh held thread copy signals drawn as soon as it renders, while the live service reads are still held.
+        var held = new HeldCopies();
+        held.Hold("google:20", [Message("held-fresh", "google:20")], fresh: true);
+        var reader = new HeldReader();
+        using var history = new ConversationViewModel(reader, new ConversationCache(), copies: held);
+        var drawnCalls = 0;
+        var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var open = history.OpenAsync(Chat("google:20"), drawn: () => { Interlocked.Increment(ref drawnCalls); drawn.TrySetResult(); });
+        Check(await reader.Both("google:20"), "live reads are still held");
+        await Within(drawn.Task, "fresh held copy signals drawn before the live read answers");
+        Check(!open.IsCompleted && history.Messages.Any(row => row.Message.Id == "held-fresh"), "messages were rendered while OpenAsync still waits for live reads");
+        reader.Release("google:20");
+        await open;
+        Check(drawnCalls == 1, $"drawn runs once (got {drawnCalls})");
+
+        // A stale disk copy (Fresh == false) does not signal early, because the view holds it back for StaleCopyGrace.
+        held.Hold("google:21", [Message("held-stale", "google:21")], fresh: false);
+        var staleDrawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var staleCalls = 0;
+        var staleOpen = history.OpenAsync(Chat("google:21"), drawn: () => { Interlocked.Increment(ref staleCalls); staleDrawn.TrySetResult(); });
+        Check(await reader.Both("google:21"), "stale live reads are held");
+        Check(await Task.WhenAny(staleDrawn.Task, Task.Delay(100)) != staleDrawn.Task, "stale copy waits for live read before signaling drawn");
+        reader.Release("google:21");
+        await staleOpen;
+        await Within(staleDrawn.Task, "stale copy signals drawn once the live read finishes");
+        Check(staleCalls == 1, $"stale drawn runs once (got {staleCalls})");
+
+        // An opening abandoned during beforeShowing still signals drawn once so callers waiting on it never hang.
+        var abandoned = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var abandonedCalls = 0;
+        await history.OpenAsync(Chat("google:22"), () => Task.FromResult(false), drawn: () => { Interlocked.Increment(ref abandonedCalls); abandoned.TrySetResult(); });
+        Check(abandoned.Task.IsCompleted && abandonedCalls == 1, "abandoned opening signals drawn once");
+        Console.WriteLine("PASS Opening signals drawn as soon as a fresh held copy renders, waits on stale copies, and never hangs when abandoned");
     }
 
     private static void Held()

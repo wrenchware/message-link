@@ -9,8 +9,14 @@ public enum FirstShowStep { ShowNow, ShowAfterReveal, PrepareThenShow }
 
 public static class FirstShowPlan
 {
+    public static readonly TimeSpan MaximumHold = TimeSpan.FromMilliseconds(1200);
+    // Clicking a notification with no fresh local copy should not leave the window invisible for over a second.
+    public static readonly TimeSpan NotificationHold = TimeSpan.FromMilliseconds(300);
+
     public static FirstShowStep For(bool everShown, bool heldForLaunch) =>
         heldForLaunch ? FirstShowStep.ShowAfterReveal : everShown ? FirstShowStep.ShowNow : FirstShowStep.PrepareThenShow;
+
+    public static TimeSpan HoldFor(string origin) => origin == "notification" ? NotificationHold : MaximumHold;
 
     // Whether the first show of a background window opens the conversation an ordinary launch would. Only a request
     // with no target does, and never a notification click: one left with nothing to open (expired, another connection's,

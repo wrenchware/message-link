@@ -196,23 +196,32 @@ public sealed partial class MainWindow : Window
     private void Accounts_Changed(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
     { navigation.Clear(); UpdateNavigationButtons(); UpdateAccountFilters(); }
     internal async void TestNotification_Click(object sender, RoutedEventArgs e) => await Notifications.TestAsync();
-    public async Task OpenNotificationAsync(NotificationRecord record)
+    internal async Task OpenNotificationAsync(NotificationRecord record, Action? firstDrawn = null)
     {
         startupConversation.Cancel();
-        if (record.IsReminder && await OpenReminderAsync(record)) return;
+        if (record.IsReminder && await OpenReminderAsync(record)) { firstDrawn?.Invoke(); return; }
         await Merges.EnsureLoadedAsync();
-        if (closed) return;
+        if (closed) { firstDrawn?.Invoke(); return; }
         var displayId = Merges.DisplayId(record.ChatId);
         // Use the loaded inbox row when it is already in memory rather than fanning out chats.get across every member
         // of a merge before opening; History.OpenAsync refreshes details alongside the messages.
         var chat = Chats.Inbox.FindLoaded(displayId) ?? await chatReader.GetChatAsync(displayId);
-        if (closed) return;
+        if (closed) { firstDrawn?.Invoke(); return; }
         ShowSettings(false); showingConversation = true; UpdateLayoutMode();
         // A conversation open in its own window comes forward there; selecting its row shows it here too.
-        if (conversationWindows.IsOpen(chat.Id)) conversationWindows.Show(chat.Id);
-        else await History.OpenAsync(chat);
+        if (conversationWindows.IsOpen(chat.Id))
+        {
+            conversationWindows.Show(chat.Id);
+            ChatList.SelectedItem = RevealChat(chat, "notification");
+            firstDrawn?.Invoke();
+            return;
+        }
+        // Start opening before revealing the row so History.ActiveChatId is set before the first yield when merges are
+        // already loaded and SelectionChanged does not start a second open.
+        var opening = History.OpenAsync(chat, drawn: firstDrawn);
         ChatList.SelectedItem = RevealChat(chat, "notification");
-        if (!conversationWindows.IsOpen(chat.Id)) notificationPreferences.ActiveChatId = chat.Id;
+        notificationPreferences.ActiveChatId = chat.Id;
+        await opening;
     }
     // Undo send at quit (HeldSends): a message still in its wait goes back to its conversation's draft, before the drafts
     // are written below and before any window closes. Every quit path calls this first; App's shutdown calls it once more
@@ -395,23 +404,25 @@ public sealed partial class MainWindow : Window
         NewChatHost.Visibility = Visibility.Collapsed;
         notificationPreferences.ActiveChatId = chat.Chat.Id;
         if (chat.Chat.Id == History.ActiveChatId) return;
-        var open = OpenSelectedAsync(chat);
+        var (open, drawn) = OpenSelectedAsync(chat);
         selectedConversationOpen = open;
-        // A first show being prepared waits for this conversation to load (MainWindow.Shell).
-        SelectionOpening?.Invoke(open);
+        // A first show being prepared waits only until the conversation's fresh copy is drawn (MainWindow.Shell).
+        SelectionOpening?.Invoke(drawn);
         await open;
     }
     // The reads start at the click and the picture of the conversation being left is taken while they run, not a frame or
     // more in front of them. The history is covered only once the view model says this opening is still the current one:
     // an older one finishing its picture late would cover what a newer one showed.
-    private Task OpenSelectedAsync(ChatItemViewModel chat)
+    private (Task Open, Task Drawn) OpenSelectedAsync(ChatItemViewModel chat)
     {
         ImageSource? picture = null;
-        return History.OpenAsync(chat.Chat, async () =>
+        var drawn = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var open = History.OpenAsync(chat.Chat, async () =>
         {
             picture = await Conversation.PictureConversationAsync();
             return ChatList.SelectedItem == chat; // Another chat was selected while the picture was taken.
-        }, () => Conversation.BeginConversationSwitch(picture));
+        }, () => Conversation.BeginConversationSwitch(picture), () => drawn.TrySetResult());
+        return (open, drawn.Task);
     }
     private void SetScope(InboxScope scope)
     {

@@ -105,6 +105,8 @@ internal static class ShellFoundationChecks
         Check(FirstShowPlan.For(everShown: true, heldForLaunch: false) == FirstShowStep.ShowNow);
         Check(FirstShowPlan.For(everShown: false, heldForLaunch: true) == FirstShowStep.ShowAfterReveal);
         Check(FirstShowPlan.For(everShown: true, heldForLaunch: true) == FirstShowStep.ShowAfterReveal);
+        Check(FirstShowPlan.HoldFor("notification") == FirstShowPlan.NotificationHold && FirstShowPlan.NotificationHold < FirstShowPlan.MaximumHold);
+        Check(FirstShowPlan.HoldFor("tray") == FirstShowPlan.MaximumHold);
         Console.WriteLine("PASS A window still drawing is shown by its reveal, one seen before at once, and one never shown only once prepared");
 
         foreach (var origin in new[] { "tray", "hotkey", "redirect", "jumplist", "launch" })

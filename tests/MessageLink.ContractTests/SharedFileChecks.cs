@@ -257,6 +257,20 @@ internal static class SharedFileChecks
         await Task.Delay(50);
         Check(sender.Sends == 0 && !outbox.HasUnsettled && outbox.ForChat("messenger:chosen").Count == 0);
 
+        // The person opens another conversation while the chosen one's attachment check is pending: nothing is staged or
+        // said in either, whether or not the other one allows attachments.
+        foreach (var otherAllows in new[] { true, false })
+        {
+            var switched = new SwitchingComposer("messenger:chosen", "messenger:other", SwitchingComposer.Moment.AttachPending, otherAllows);
+            var waiting = new SteppingClock { OnFirstWait = switched.OpenOther };
+            Check(await ShareHandOff.StageAsync(switched, "messenger:chosen", share, waiting) == ShareOutcome.NotReady);
+            Check(switched.Staged.Count == 0 && switched.Appended.Count == 0 && switched.StatusText is null);
+        }
+        // Or while the files are being staged: they stay in the chosen conversation, and the link is not added to the other.
+        var movedOn = new SwitchingComposer("messenger:chosen", "messenger:other", SwitchingComposer.Moment.Staging, otherAllows: true);
+        Check(await ShareHandOff.StageAsync(movedOn, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.NotReady);
+        Check(movedOn.Staged.SequenceEqual(["messenger:chosen"]) && movedOn.Appended.Count == 0 && movedOn.StatusText is null);
+
         // Attachments the service does not allow: said in the composer after a bounded wait, and nothing added.
         var refused = new FakeComposer("messenger:chosen") { CanAttach = false };
         Check(await ShareHandOff.StageAsync(refused, "messenger:chosen", share, new SteppingClock()) == ShareOutcome.NoAttachments);
@@ -316,10 +330,39 @@ internal static class SharedFileChecks
         public Task<bool> StageFilesAsync(IReadOnlyList<string> paths) { Staged.Add(paths); return Task.FromResult(StageResult); }
     }
 
+    // One view whose conversation changes under a share, as ConversationView's does when the person opens another: what
+    // is staged or appended lands in whichever conversation the view shows at that moment, recorded by its id.
+    private sealed class SwitchingComposer(string chosen, string other, SwitchingComposer.Moment switchAt, bool otherAllows) : IShareComposer
+    {
+        public enum Moment { AttachPending, Staging }
+        public string? StatusText;
+        public readonly List<string> Staged = [];
+        public readonly List<string> Appended = [];
+        private string? switchedTo;
+        private string Current => switchedTo ?? chosen;
+        public void OpenOther() => switchedTo = other;
+        public bool IsReadyFor(string target) => target == Current;
+        public bool IsShown(string target) => target == Current;
+        public bool HasReply => false;
+        // At AttachPending the chosen conversation's attachment check never finishes; the test opens the other one
+        // during the hand-off's wait for it.
+        public bool CanAttach => Current == chosen ? switchAt != Moment.AttachPending : otherAllows;
+        public string Status { set => StatusText = value; }
+        public ComposerInsertion.Staged AppendText(string text) { Appended.Add(Current); return ComposerInsertion.Staged.Inserted; }
+        public Task<bool> StageFilesAsync(IReadOnlyList<string> paths)
+        {
+            Staged.Add(Current);
+            if (switchAt == Moment.Staging) OpenOther();
+            return Task.FromResult(true);
+        }
+    }
+
     // Each wait moves time on by exactly what it asked for and returns at once, so the hand-off's bounds cost nothing.
     private sealed class SteppingClock : TimeProvider
     {
         private long ticks;
+        // Runs when the first wait starts, as something the person does while the hand-off waits.
+        public Action? OnFirstWait;
         public TimeSpan Elapsed => TimeSpan.FromTicks(Interlocked.Read(ref ticks));
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
         public override long GetTimestamp() => Interlocked.Read(ref ticks);
@@ -327,6 +370,7 @@ internal static class SharedFileChecks
         public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
         {
             if (dueTime > TimeSpan.Zero && dueTime != Timeout.InfiniteTimeSpan) Interlocked.Add(ref ticks, dueTime.Ticks);
+            Interlocked.Exchange(ref OnFirstWait, null)?.Invoke();
             return System.CreateTimer(callback, state, dueTime == Timeout.InfiniteTimeSpan ? dueTime : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
         }
     }

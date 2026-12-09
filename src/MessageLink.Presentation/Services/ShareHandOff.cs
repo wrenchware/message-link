@@ -29,7 +29,9 @@ public static class ShareHandOff
     public const string NoAttachments = "Attachments aren't available in this conversation right now.";
 
     // Waits for the chosen conversation's composer as Forward does (ComposerInsertion.KeepWaiting), then stages the files
-    // and appends any links on a line of their own. Files first: if they cannot be staged, nothing is added at all.
+    // and appends any links on a line of their own. Files first: if they cannot be staged, nothing is added at all. The
+    // composer adds to whatever conversation its view shows, so after every wait the chosen one must still be ready:
+    // if the person has opened another, nothing more is added or said and the share ends as not ready.
     public static Task<ShareOutcome> StageAsync(IShareComposer composer, string target, ShareCheck share, TimeProvider clock, CancellationToken cancellationToken = default) =>
         StageAsync(composer, target, share.AttachmentPaths is { Count: > 0 } paths ? () => composer.StageFilesAsync(paths) : null, share.Text, clock, cancellationToken);
 
@@ -49,16 +51,17 @@ public static class ShareHandOff
         {
             if (composer.HasReply) { composer.Status = ReplyBlocks; return ShareOutcome.Reply; }
             var ready = clock.GetTimestamp();
-            while (!composer.CanAttach)
+            while (true)
             {
-                if (clock.GetElapsedTime(ready) > AttachWait || !composer.IsReadyFor(target))
-                { composer.Status = NoAttachments; return ShareOutcome.NoAttachments; }
+                if (!composer.IsReadyFor(target)) return ShareOutcome.NotReady;
+                if (composer.CanAttach) break;
+                if (clock.GetElapsedTime(ready) > AttachWait) { composer.Status = NoAttachments; return ShareOutcome.NoAttachments; }
                 await Task.Delay(TimeSpan.FromMilliseconds(100), clock, cancellationToken);
             }
             if (!await stageAttachments()) return ShareOutcome.FilesRefused;
         }
         if (text is not null)
-            switch (composer.AppendText(text))
+            switch (composer.IsReadyFor(target) ? composer.AppendText(text) : ComposerInsertion.Staged.NotReady)
             {
                 case ComposerInsertion.Staged.TooLong: return ShareOutcome.TooLong;
                 case ComposerInsertion.Staged.NotReady: return ShareOutcome.NotReady;

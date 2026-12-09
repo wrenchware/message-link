@@ -18,7 +18,7 @@ internal static class DevelopmentStart
         "--photo-transition-probe", "--crash-probe", "--shell-navigation-probe"];
 
     public const string RefusalText = "Start this development build with tools\\Run-DevBuild.ps1.\n\n"
-        + "It was started without MESSAGELINK_DATA_ROOT, so it would open the default data folder, which the installed app uses. It doesn't start without one.";
+        + "It was started without MESSAGELINK_DATA_ROOT, so it would open the default data folder. It needs a data folder of its own.";
 
     // arguments as Environment.GetCommandLineArgs gives them, the program's own path first.
     public static Folder Choose(IReadOnlyList<string> arguments, string? dataRoot) =>

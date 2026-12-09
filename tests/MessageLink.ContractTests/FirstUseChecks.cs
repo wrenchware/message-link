@@ -26,7 +26,9 @@ internal static class FirstUseChecks
         SetupRules();
         WelcomeRules();
         SampleRules();
+#if DEBUG
         DevelopmentStartRules();
+#endif
         Preferences();
         HelperWords();
         TimeFormats();
@@ -439,8 +441,10 @@ internal static class FirstUseChecks
         Console.WriteLine("PASS The welcome is wired before the first frame, answers every shell request and launch command, carries the notice bar's words and holds the tour back");
     }
 
+#if DEBUG
     // A development build started with no data folder of its own (Windows starting it again from its taskbar button,
-    // Explorer, a shortcut) is refused; one given a folder runs on it, and a probe picks a scratch one.
+    // Explorer, a shortcut) is refused; one given a folder runs on it, and a probe picks a scratch one. Release builds
+    // compile no DevelopmentStart.
     private static void DevelopmentStartRules()
     {
         const string exe = @"C:\dev\MessageLink.exe";
@@ -460,6 +464,7 @@ internal static class FirstUseChecks
         Check(DevelopmentStart.Choose(["--history-layout-probe"], null) == DevelopmentStart.Folder.Refused);
         Console.WriteLine("PASS A probe started without a data folder picks a scratch one, and a folder it is given still wins");
     }
+#endif
 
     private static void SampleRules()
     {

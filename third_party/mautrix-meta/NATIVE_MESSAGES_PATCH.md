@@ -1,6 +1,6 @@
 # Pinned Messenger library source
 
-This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261208133313-8c7b1a015908` (upstream `main` at 8c7b1a0,
+This is the source of `go.mau.fi/mautrix-meta v0.2611.1-0.20261208215138-21a442f2c710` (upstream `main` at 21a442f,
 2026-12-08), exported from the upstream repository. It remains AGPL-3.0; upstream `LICENSE` and `LICENSE.exceptions`
 are retained, and `go.mod` and `go.sum` are upstream's own except that they ask for the brotli and compress releases that fix
 GO-2026-6888 and GO-2026-6865, which the helpers build with. The helpers' `go.mod` files replace that module with this
@@ -41,6 +41,20 @@ Limited to `pkg/messagix/syncManager.go`, `pkg/messagix/client.go`, `pkg/messagi
   sign-in that met one, with no account check, as `connection_failed`, which the app retries within its own limits.
 
 ## Syncing
+
+2026-12-08, from 8c7b1a0 to 21a442f: the local changes applied without conflict, and none of the four commits touches
+`pkg/messagix` or `pkg/instameow`. `f442b69` (ffmpeg demuxers) and `51a07f4` change `pkg/msgconv`, `21a442f` the
+bridge's disappearing timers and `e4b226c` its Instagram sign-in, none of which either helper links. What reaches the
+helpers is upstream's `go.mod`, which both now follow with `go get`: `go.mau.fi/util` acd4f4c, `x/net` v0.63.0,
+`x/exp` 32bfc67 and `goid` 637b57f, and in the Messenger helper `whatsmeow` 2e604102, from the 3fe87b23 it had moved
+to alone.
+- whatsmeow's `SendFBMessage` now takes a nil message (metadata only); the helper always passes one. Its plain
+  downloads read media whose encrypted and plain hashes match as unencrypted; the helper downloads through
+  `DownloadFB`, which did not change. Group creation adds `member_share_group_history_mode`; no helper creates WhatsApp
+  groups. There is no device-store upgrade, so `deviceSchema()` is unchanged.
+- go-util's changes are in `ffmpeg`, `lottie`, `exos` and `shlex`, which neither helper links, new `exmaps` and
+  `exsync` helpers, and formatting. `exmime.ExtensionFromMimetype` now lowercases a type and trims its spaces before
+  its override table. `RingBuffer.PushOrReplace`, new, takes its lock twice, but nothing either helper links calls it.
 
 2026-12-08, from 3517074 to 8c7b1a0: the local changes applied to upstream's tree without conflict, and `go.mod` is
 unchanged. Nineteen commits touch `pkg/messagix` or `pkg/instameow`, all taken; `e099b3d` and its revert `f010988`
@@ -144,4 +158,4 @@ upstream's `go.mod`, then `go get` the new pseudo-version (and the packages it n
 run `go mod tidy` on the Messenger helper. The helper build scripts run these package tests through the helpers'
 dependency graphs. Remove the replacement only after verifying upstream supplies equivalent safety.
 
-Source: https://github.com/mautrix/meta/tree/8c7b1a0159081cee80b16e2dabdf6372c5ea6609
+Source: https://github.com/mautrix/meta/tree/21a442f2c7105f98fb04fb2eba96a1281df09450

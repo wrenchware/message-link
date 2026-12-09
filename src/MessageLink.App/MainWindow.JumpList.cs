@@ -26,18 +26,11 @@ public sealed partial class MainWindow
     {
         // Only a copy on the default data folder keeps one: a development copy's, a probe's or the welcome's sample's row
         // would start a plain copy there (TaskbarJumpList.Part).
-        switch (TaskbarJumpList.Part)
+        if (TaskbarJumpList.Part != JumpListPart.Kept)
         {
-            case JumpListPart.None: return;
-            case JumpListPart.Withdrawn:
-                DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () =>
-                {
-                    var withdrawn = TaskbarJumpList.Withdraw();
-                    // Its pictures went with it: none is shown from here.
-                    var removed = withdrawn ? App.Ports.JumpListIcons?.Keep([]) ?? 0 : 0;
-                    AppLog.Write($"jump list withdrawn outcome={(withdrawn ? "removed" : "refused")} pictures={removed}");
-                });
-                return;
+            // Shell COM, so after the window's first work rather than in its way.
+            DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, () => TaskbarJumpList.Withdraw(App.Ports.JumpListIcons));
+            return;
         }
         jumpListTimer = DispatcherQueue.CreateTimer();
         jumpListTimer.IsRepeating = false;

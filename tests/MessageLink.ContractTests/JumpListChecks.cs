@@ -86,32 +86,22 @@ internal static class JumpListChecks
 
     // Explorer starts a row as the program and its argument, without the copy's MESSAGELINK_DATA_ROOT, so a row of a copy
     // with a folder of its own would start a plain copy on the default data folder. Only a copy on the default folder keeps a
-    // list. One with its own folder withdraws the list its folder records committing, but only unpackaged: a package's copy
-    // shares the installed package's list. A sample of the installed program has a new folder, so it never withdraws that list.
+    // list. An unpackaged development build with its own folder withdraws the list Windows keeps for its path; an installed
+    // program (Release) never does, since its sample shares its list, and neither does a package's copy, which shares the
+    // installed package's.
     private static void OwnFolder()
     {
-        var path = MessageLink.App.Services.AppPaths.Combine("jump-list-own-folder", "jump-list.sha256");
-        var directory = Path.GetDirectoryName(path)!;
-        var record = new MessageLink.App.Services.ShownJumpList(path);
-        Check(!record.Recorded);
+        static MessageLink.App.Services.JumpListPart Part(bool ownFolder, bool packaged, bool developmentBuild) =>
+            MessageLink.App.Services.ShownJumpList.Part(ownFolder, packaged, developmentBuild);
         foreach (var packaged in new[] { false, true })
-        foreach (var recorded in new[] { false, true })
-            Check(MessageLink.App.Services.ShownJumpList.Part(ownFolder: false, packaged, recorded) == MessageLink.App.Services.JumpListPart.Kept);
-        Check(MessageLink.App.Services.ShownJumpList.Part(ownFolder: true, packaged: false, recorded: false) == MessageLink.App.Services.JumpListPart.None);
-        Check(MessageLink.App.Services.ShownJumpList.Part(ownFolder: true, packaged: true, recorded: true) == MessageLink.App.Services.JumpListPart.None);
-        Check(MessageLink.App.Services.ShownJumpList.Part(ownFolder: true, packaged: false, recorded: true) == MessageLink.App.Services.JumpListPart.Withdrawn);
-
-        // An earlier build's commit is recorded; once withdrawn, the record is gone and the next run has nothing to withdraw.
-        record.Committed(ShownJumpListHash, []);
-        Check(record.Recorded && new MessageLink.App.Services.ShownJumpList(path).Recorded);
-        record.Forget();
-        Check(!record.Recorded && !record.Holds(ShownJumpListHash) && record.Pictures is null && !File.Exists(path));
-        Check(!new MessageLink.App.Services.ShownJumpList(path).Recorded);
-        Directory.Delete(directory);
-        Console.WriteLine("PASS A copy with a data folder of its own keeps no jump list, and withdraws one it committed unless it is a package's");
+        foreach (var development in new[] { false, true })
+            Check(Part(ownFolder: false, packaged, development) == MessageLink.App.Services.JumpListPart.Kept);
+        Check(Part(ownFolder: true, packaged: false, developmentBuild: true) == MessageLink.App.Services.JumpListPart.Withdrawn);
+        Check(Part(ownFolder: true, packaged: false, developmentBuild: false) == MessageLink.App.Services.JumpListPart.None);
+        Check(Part(ownFolder: true, packaged: true, developmentBuild: true) == MessageLink.App.Services.JumpListPart.None);
+        Check(Part(ownFolder: true, packaged: true, developmentBuild: false) == MessageLink.App.Services.JumpListPart.None);
+        Console.WriteLine("PASS A copy with a data folder of its own keeps no jump list, and only an unpackaged development build withdraws one");
     }
-
-    private static readonly string ShownJumpListHash = MessageLink.App.Services.ShownJumpList.Hash("C:\\Messages\\MessageLink.exe\n1\n");
 
     // Windows gives the list a number of slots; the suggestions keep their three and the pins have the rest, up to
     // nine. Only the pictures of what this chooses are kept (TaskbarJumpList.Update returns those of the entries

@@ -4,7 +4,7 @@ using System.Text;
 namespace MessageLink.App.Services;
 
 // What a copy does with the taskbar jump list Windows keeps for its program (ShownJumpList.Part): commits its own, has none,
-// or removes the one an earlier build committed.
+// or removes one an earlier build committed.
 internal enum JumpListPart { Kept, None, Withdrawn }
 
 // The taskbar jump list Windows holds (TaskbarJumpList): this run's last commit, or until one succeeds, the last run's,
@@ -31,27 +31,14 @@ internal sealed class ShownJumpList(string path)
 
     /// <summary>Whether a copy keeps a jump list. Explorer starts a row as the program and its argument alone, in
     /// Explorer's environment, so a row of a copy with a data folder of its own (MESSAGELINK_DATA_ROOT: a development
-    /// copy, a probe, the welcome's sample) would start a plain copy on the default folder. Such a copy keeps none, and
-    /// withdraws the list its folder records committing (an earlier build's). Windows keeps one list per taskbar
-    /// identity: an unpackaged program's is its path, which a development build shares with no installed copy, while a
-    /// package's copy shares the installed package's, so that one is never withdrawn. A folder with no record leaves the
-    /// list alone: the welcome's sample of an installed program has a new folder and shares that program's list.</summary>
-    public static JumpListPart Part(bool ownFolder, bool packaged, bool recorded) =>
-        !ownFolder ? JumpListPart.Kept : !packaged && recorded ? JumpListPart.Withdrawn : JumpListPart.None;
-
-    /// <summary>Whether this folder records a list committed, whatever it holds.</summary>
-    public bool Recorded => File.Exists(path);
-
-    /// <summary>The list was withdrawn: nothing is recorded or held from here.</summary>
-    public void Forget()
-    {
-        lock (gate)
-        {
-            loaded = true;
-            held = null;
-            try { File.Delete(path); } catch (Exception) { }
-        }
-    }
+    /// copy, a probe, the welcome's sample) would start a plain copy on the default folder. Such a copy keeps none.
+    /// Windows keeps one list per taskbar identity, an unpackaged program's being its path, and keeps it after the
+    /// program exits, so an unpackaged development build (Debug, which no installed copy is) withdraws whatever list an
+    /// earlier build of the same path committed, at every start, since several data folders and worktrees can share one
+    /// path or one folder. An installed program never withdraws: its sample shares its list, and so does a package's copy
+    /// with a folder of its own.</summary>
+    public static JumpListPart Part(bool ownFolder, bool packaged, bool developmentBuild) =>
+        !ownFolder ? JumpListPart.Kept : !packaged && developmentBuild ? JumpListPart.Withdrawn : JumpListPart.None;
 
     /// <summary>Whether the list with this hash is the one Windows holds, so there is nothing to commit.</summary>
     public bool Holds(string hash) { lock (gate) return Held()?.Hash == hash; }

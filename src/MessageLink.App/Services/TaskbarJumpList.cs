@@ -18,6 +18,7 @@ internal static class TaskbarJumpList
     /// null when that list is not known, so every picture is kept until one commits.</summary>
     public static IReadOnlyCollection<string>? Update(IEnumerable<Entry> pinnedChats, IEnumerable<Entry> suggestedChats)
     {
+        if (Part != JumpListPart.Kept) return null;
         var pinned = Items(pinnedChats).OrderBy(c => c.Title, StringComparer.CurrentCultureIgnoreCase).ThenBy(c => c.Argument, StringComparer.Ordinal).ToArray();
         var suggested = Items(suggestedChats).Where(c => pinned.All(p => p.Argument != c.Argument)).ToArray();
         var exe = Environment.ProcessPath;
@@ -46,17 +47,26 @@ internal static class TaskbarJumpList
     /// <summary>Every picture was removed (JumpListIcons.Clear): none is kept for the list Windows holds from here.</summary>
     public static void PicturesCleared() => listed.PicturesCleared();
 
-    /// <summary>Whether this copy keeps a list (ShownJumpList.Part): only Update when Kept, only Withdraw when Withdrawn.</summary>
-    public static JumpListPart Part => ShownJumpList.Part(AppPaths.IsIsolated, AppPaths.IsPackaged, listed.Recorded);
+    /// <summary>Whether this copy keeps a list (ShownJumpList.Part): Update commits only when Kept.</summary>
+    public static JumpListPart Part => ShownJumpList.Part(AppPaths.IsIsolated, AppPaths.IsPackaged, DevelopmentBuild);
 
-    /// <summary>Removes the list Windows keeps for this process's taskbar identity, then its record; false when Windows
-    /// refused, so the record stays and the next run tries again.</summary>
-    public static bool Withdraw()
+#if DEBUG
+    private const bool DevelopmentBuild = true;
+#else
+    private const bool DevelopmentBuild = false;
+#endif
+
+    /// <summary>For Withdrawn: removes the list Windows keeps for this process's taskbar identity, and in a scratch folder
+    /// the pictures an earlier build drew for it, again at every start until none is left. A folder that is the real data
+    /// keeps its pictures, which the installed copy's list may show.</summary>
+    public static void Withdraw(JumpListIcons? icons)
     {
+        if (Part != JumpListPart.Withdrawn) return;
+        var outcome = "removed";
         try { ((ICustomDestinationList)new DestinationList()).DeleteList(null); }
-        catch (Exception) { return false; }
-        listed.Forget();
-        return true;
+        catch (Exception e) { outcome = "failed error=" + e.GetType().Name; }
+        var pictures = AppPaths.IsScratch ? icons?.Keep([]) ?? 0 : 0;
+        AppLog.Write($"jump list withdrawn outcome={outcome} pictures={pictures}");
     }
 
     private static string[] Pictures(IEnumerable<Item> items) => items.Select(c => c.Icon).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToArray();

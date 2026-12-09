@@ -229,7 +229,7 @@ public sealed class ConsoleLineFormatter(MergedConversations? merges = null, Tim
     {
         var newest = entries.OrderBy(e => e.At).ThenBy(e => e.Sequence).Last();
         var count = entries.Count;
-        var body = "· " + count.ToString(CultureInfo.CurrentCulture) + (count == 1 ? " new message from " : " new messages from ") +
+        var body = "· " + ConsoleCells.Count(count, "new message") + " from " +
             Conversation(newest) + " while disconnected" + (newest.Message is { } message ? ": " + Words(message) : "");
         return Build(seq, newest.At, ConsoleLineKind.Event, newest.Network, newest.Message?.Transport, body, newest.ChatId, newest.DisplayChatId,
             newest.Message?.Id, entries.Any(e => e.IsMuted), entries.Any(e => e.IsArchived), null, withDate);

@@ -63,7 +63,7 @@ public sealed partial class ConsoleSessionViewModel
         Out(InfoKey("services"), new ConsoleSpan(string.Join(", ", target.Networks.Where(n => n.Length > 0).Distinct())),
             new ConsoleSpan(target.Members.Count > 1 ? " · linked, " + ConsoleCells.Count(target.Members.Count, "conversation") : "", ConsoleTone.Dim));
         var people = target.Members.Max(m => Math.Max(m.ParticipantCount, m.Participants.Count));
-        Out(InfoKey("kind"), new ConsoleSpan((target.IsGroup ? "group" : "one-to-one") + (people > 0 ? $" · {people.ToString(CultureInfo.CurrentCulture)} people" : "")));
+        Out(InfoKey("kind"), new ConsoleSpan((target.IsGroup ? "group" : "one-to-one") + (people > 0 ? " · " + ConsoleCells.Count(people, "person", "people") : "")));
         var flags = new List<ConsoleSpan>();
         void Flag(string text, ConsoleTone tone = ConsoleTone.Default) { if (flags.Count > 0) flags.Add(new ConsoleSpan(" · ", ConsoleTone.Dim)); flags.Add(new ConsoleSpan(text, tone)); }
         var unread = target.Members.Sum(m => m.UnreadCount);
@@ -124,13 +124,9 @@ public sealed partial class ConsoleSessionViewModel
         attachment.IsVoiceNote ? "voice" : attachment.IsSticker ? "sticker" : attachment.IsGif ? "gif" : attachment.Link is not null && attachment.Play ? "reel"
         : attachment.Type.ToLowerInvariant() switch { "img" or "image" or "photo" => "photo", "video" => "video", "audio" => "audio", "link" => "link", var t => t.Length == 0 ? "file" : t };
 
-    // A kind's word in the media table is a tag; counted, "voice" and "audio" read as notes and clips ("2 voice notes").
-    private static string KindCount(int n, string kind) => kind switch
-    {
-        "voice" => ConsoleCells.Count(n, "voice note"),
-        "audio" => ConsoleCells.Count(n, "audio clip"),
-        _ => ConsoleCells.Count(n, kind),
-    };
+    // A kind's word is the media table's tag; "voice" and "audio" take no s ("2 photos, 2 voice").
+    private static string KindCount(int n, string kind) =>
+        kind is "voice" or "audio" ? ConsoleCells.Count(n, kind, kind) : ConsoleCells.Count(n, kind);
 
     private void Media(ChatTarget target, IReadOnlyList<ChatMessage> held)
     {
@@ -215,7 +211,7 @@ public sealed partial class ConsoleSessionViewModel
         var media = held.Count(m => m.Attachments.Count > 0);
         var reactions = held.Sum(m => m.Reactions.Count);
         var edits = held.Count(m => m.EditedAt is not null);
-        Out(new ConsoleSpan("  ", ConsoleTone.Dim), new ConsoleSpan($"{media.ToString("N0", CultureInfo.CurrentCulture)} with media · {ConsoleCells.Count(reactions, "reaction")} ·" +
+        Out(new ConsoleSpan("  ", ConsoleTone.Dim), new ConsoleSpan($"{media.ToString("N0", CultureInfo.CurrentCulture)} with media · {ConsoleCells.Count(reactions, "reaction")} · " +
             $"{edits.ToString("N0", CultureInfo.CurrentCulture)} edited · {ConsoleCells.Count(held.Count(m => m.ReplyToId is not null), "reply", "replies")} to a message", ConsoleTone.Dim));
         var busiest = held.GroupBy(m => formatter.LocalDate(m.Timestamp)).OrderByDescending(g => g.Count()).First();
         Out(new ConsoleSpan("  busiest day ", ConsoleTone.Dim), new ConsoleSpan(busiest.Key.ToString("d MMM yyyy", CultureInfo.CurrentCulture), ConsoleTone.Strong),

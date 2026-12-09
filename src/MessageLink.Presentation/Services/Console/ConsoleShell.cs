@@ -142,7 +142,7 @@ public static class ConsoleShell
                     break;
                 case "copy":
                     copy(string.Join(Environment.NewLine, current.Select(line => line.Text)));
-                    return [ConsoleOutLine.Plain($"Copied {Lines(current.Count)}.", ConsoleTone.Dim)];
+                    return [ConsoleOutLine.Plain($"Copied {ConsoleCells.Count(current.Count, "line")}.", ConsoleTone.Dim)];
                 case "less":
                     pager(current);
                     return null;
@@ -151,7 +151,6 @@ public static class ConsoleShell
         return current;
     }
 
-    private static string Lines(int count) => count == 1 ? "1 line" : count.ToString(CultureInfo.CurrentCulture) + " lines";
 
     // "20", "-20" or "-n 20".
     private static int? Count(IReadOnlyList<string> args, int fallback)

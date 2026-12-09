@@ -260,9 +260,9 @@ internal static partial class ChatConsoleChecks
         var session = env.Start();
         Check(session.WelcomeStatus == "0 chats · 0 unread · 0 pending sends");
 
-        var alex = env.Add(Chat("messenger:alex", "Messenger", "Alex") with { Participants = [new("them", "Alex")] });
+        var alex = env.Add(Chat("messenger:alex", "Messenger", "Alex") with { Participants = [new("them", "Alex")], ParticipantCount = 1 });
         var photos = Msg("h1", alex.Id, "morning", at: T0.AddHours(-3)) with { Attachments = [new MessageAttachment("a.jpg", "img", "image/jpeg", 1_000, false, false, false),
-            new MessageAttachment("b.jpg", "img", "image/jpeg", 1_000, false, false, false)] };
+            new MessageAttachment("b.jpg", "img", "image/jpeg", 1_000, false, false, false), new MessageAttachment("v.m4a", "audio", "audio/mp4", 1_000, true, false, false)] };
         env.Host.Saved[alex.Id] = new HistorySnapshot(alex, [photos], null, false, new HashSet<string>());
         env.Host.SystemStatus = new("test", [], 1);
         Check(session.WelcomeStatus == "1 chat · 0 unread · 1 pending send");
@@ -270,12 +270,14 @@ internal static partial class ChatConsoleChecks
         Check(Bodies(session).Last().StartsWith("1 chat · * pinned", StringComparison.Ordinal));
         await session.SubmitAsync("/thread info Alex");
         Check(Bodies(session).Any(b => b.StartsWith("held here", StringComparison.Ordinal) && b.Contains(" 1 message since ")));
+        Check(Bodies(session).Any(b => b.StartsWith("kind", StringComparison.Ordinal) && b.EndsWith("one-to-one · 1 person", StringComparison.Ordinal)));
         await session.SubmitAsync("/thread stats Alex");
         Check(Bodies(session).Any(b => b.StartsWith("Alex · 1 message over ", StringComparison.Ordinal)));
+        Check(Bodies(session).Contains("  1 with media · 0 reactions · 0 edited · 0 replies to a message"));
         await session.SubmitAsync("/thread members Alex");
         Check(Bodies(session).Contains("Alex · 1 person"));
         await session.SubmitAsync("/thread media Alex");
-        Check(Bodies(session).Last() == "2 here: 2 photos");
+        Check(Bodies(session).Last() == "3 here: 2 photos, 1 voice");
 
         env.Add(Chat("instagram:sam", "Instagram", "Sam") with { UnreadCount = 1 });
         env.Host.SystemStatus = new("test", [], 2);

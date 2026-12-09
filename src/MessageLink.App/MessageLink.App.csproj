@@ -70,7 +70,7 @@
     <Content Include="Assets\PoweredByGiphy.png" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\AppIcon.ico" CopyToOutputDirectory="PreserveNewest"/>
     <Content Include="Assets\AppIcon.png" CopyToOutputDirectory="PreserveNewest"/>
-    <Content Include="Assets\EmptyConversation.png" CopyToOutputDirectory="PreserveNewest"/>
+    <Content Include="Assets\Logo.png" CopyToOutputDirectory="PreserveNewest"/>
     <!-- The setup pages' made-up sender: the sample's "Becca" face (android\app\src\main\resources\sample-faces, Unsplash License), 144 px. -->
     <Content Include="Assets\SetupSamplePhoto.jpg" CopyToOutputDirectory="PreserveNewest"/>
     <!-- The sample's pictures (SampleConversations.Pictures): its people's faces, kept once with the phone's, and the photos sent in its

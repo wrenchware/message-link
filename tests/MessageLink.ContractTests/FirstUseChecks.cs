@@ -509,7 +509,7 @@ internal static class FirstUseChecks
         Check(sample > 0 && sample < app.IndexOf("StartActivityServices(services);", StringComparison.Ordinal) &&
             app.IndexOf("window.Closed += (_, _) => Shutdown(\"close\");", sample, StringComparison.Ordinal) is > 0 and var shut && shut < app.IndexOf("return;", sample, StringComparison.Ordinal));
         Check(Source("src/MessageLink.App/MainWindow.Tray.cs").Contains("if (!SampleMode.Active)", StringComparison.Ordinal) &&
-            Source("src/MessageLink.App/MainWindow.JumpList.cs").Contains("if (SampleMode.Active) return;", StringComparison.Ordinal));
+            Source("src/MessageLink.App/MainWindow.JumpList.cs").Contains("if (TaskbarJumpList.Part != JumpListPart.Kept)", StringComparison.Ordinal));
         var fixture = Source("src/MessageLink.App/SampleConversations.cs");
         // The welcome's sample shows the ordinary-looking people, merged and labelled; the plain preview the probe
         // counts keeps its own.

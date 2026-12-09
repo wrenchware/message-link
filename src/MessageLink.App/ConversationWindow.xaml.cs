@@ -43,15 +43,26 @@ public sealed partial class ConversationWindow : Window
         InitializeComponent();
         // The surface's color rather than black for the moment before its first frame (WindowBackground).
         Services.WindowBackground.Install(this, () => Services.WindowBackground.Of(Root));
+        (headerTitle, headerButtons) = view.MoveHeaderToTitleBar((Style)Root.Resources["TitleBarButton"], 14);
+        headerTitle.HorizontalAlignment = HorizontalAlignment.Left; headerTitle.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(headerTitle, 0);
+        headerButtons.VerticalAlignment = VerticalAlignment.Top;
+        Grid.SetColumn(headerButtons, 1);
+        AppTitleBar.Children.Add(headerTitle);
+        AppTitleBar.Children.Add(headerButtons);
         PlaceView();
         view.OuterEdgesChanged += OuterEdgesChanged;
         Host.Children.Add(view);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        // Tall window buttons, centered 24 px down (ConversationWindow.xaml). No backdrop: the surface covers the whole window.
+        // Tall window buttons, 48 px. No backdrop: the surface covers the whole window.
         AppWindow.TitleBar.PreferredHeightOption = TitleBarHeightOption.Tall;
         MatchCaptionButtons();
-        AppTitleBar.ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(MatchCaptionButtons);
+        TitleBarArea.ActualThemeChanged += (_, _) => DispatcherQueue.TryEnqueue(MatchCaptionButtons);
+        AppTitleBar.SizeChanged += TitleBarPart_SizeChanged;
+        headerTitle.SizeChanged += TitleBarPart_SizeChanged;
+        headerButtons.SizeChanged += TitleBarPart_SizeChanged;
+        Root.Loaded += (_, _) => { if (!closed) Root.XamlRoot.Changed += XamlRoot_Changed; };
         if (Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon.ico") is var icon && File.Exists(icon)) AppWindow.SetIcon(icon);
         // 560 × 780 at the display's scale (Resize takes pixels), no larger than its work area; a restored window is then
         // put back at its saved bounds (PlaceForRestore).
@@ -136,6 +147,7 @@ public sealed partial class ConversationWindow : Window
             // The history outlives this window by a moment: it is disposed after Closed, and a closed window cannot take a title.
             View.History.PropertyChanged -= History_PropertyChanged;
             View.OuterEdgesChanged -= OuterEdgesChanged;
+            if (Root.XamlRoot is { } xamlRoot) xamlRoot.Changed -= XamlRoot_Changed;
             DetachEngagement();
             photoWindow?.Close();
             // Another window takes focus next and sets this again; leaving it true would hold back notifications.
@@ -143,23 +155,59 @@ public sealed partial class ConversationWindow : Window
         };
     }
 
+    // The view's name and number, and its filter and ⋯, which this window's title bar holds (ConversationView.TitleBar.cs).
+    private readonly FrameworkElement headerTitle, headerButtons;
+
+    // The box top that puts the name's letters 20 px below the window's top at 100%, as they sit 20 px in from its left.
+    private const double NameTop = 15;
+    // Between the name and the filter, so a long name ends before the buttons.
+    private const double NameGap = 8;
+
     // The view carries a gutter on its right and bottom that lies outside the main window's surface (12 px, 4 in its compact
-    // layout); here it lies outside the window, so the composer, the name and the history keep the distances from the window's
-    // edges that they have from that surface's (20 px for the composer, 10 when compact). Its header's top padding goes up
-    // under the drag strip, so the header's content starts where the strip ends in either layout.
+    // layout); here it lies outside the window, so the composer and the history keep the distances from the window's edges
+    // that they have from that surface's (20 px for the composer, 10 when compact). The title bar is spaced as the view's
+    // header is, in either layout: the name as far in from the left, the history as far below the number.
     private void PlaceView()
     {
         var edges = View.OuterEdges;
-        View.Margin = new Thickness(0, -edges.HeaderTop, -edges.Gutter, -edges.Gutter);
+        View.Margin = new Thickness(0, 0, -edges.Gutter, -edges.Gutter);
+        headerTitle.Margin = new Thickness(edges.Header.Left, NameTop, NameGap, edges.Header.Bottom);
     }
     private void OuterEdgesChanged(object? sender, EventArgs args) { if (!closed) PlaceView(); }
 
-    // The window buttons in the conversation's icon color, as its ⋯ beside them, and the same behind another window as in
-    // front (CaptionButtons): faded when inactive, they nearly vanished on the light surface. The title bar carries
-    // ChromeIconBrush for them and for its one button.
+    private void TitleBarPart_SizeChanged(object sender, SizeChangedEventArgs args) => UpdateTitleBarRegions();
+    private void XamlRoot_Changed(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateTitleBarRegions();
+
+    // The whole bar is the window's caption (SetTitleBar): it drags the window, and right-clicking it opens the window's
+    // menu. The name and the buttons are cut out of it so they take clicks. The buttons end where the window buttons begin,
+    // whose width Windows gives.
+    private void UpdateTitleBarRegions()
+    {
+        if (closed || Root.XamlRoot is not { } xamlRoot) return;
+        var scale = xamlRoot.RasterizationScale;
+        var captionWidth = AppWindow.TitleBar.RightInset / scale;
+        if (captionWidth > 0 && Math.Abs(CaptionButtonsColumn.Width.Value - captionWidth) > .5)
+        {
+            CaptionButtonsColumn.Width = new GridLength(captionWidth);
+            // The buttons move without changing size: looked at again once they have.
+            DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateTitleBarRegions);
+            return;
+        }
+        Windows.Graphics.RectInt32 Physical(FrameworkElement element)
+        {
+            var box = element.TransformToVisual(Root).TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+            return new((int)Math.Round(box.X * scale), (int)Math.Round(box.Y * scale), (int)Math.Round(box.Width * scale), (int)Math.Round(box.Height * scale));
+        }
+        Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
+            .SetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough, [Physical(headerTitle), Physical(headerButtons)]);
+    }
+
+    // The window buttons in the conversation's icon color, as the filter and ⋯ beside them, and the same behind another
+    // window as in front (CaptionButtons): faded when inactive, they nearly vanished on the light surface. The title bar
+    // carries ChromeIconBrush for them.
     private void MatchCaptionButtons()
     {
-        if (!closed) Services.CaptionButtons.Match(AppWindow, AppTitleBar.Foreground, Root.Background);
+        if (!closed) Services.CaptionButtons.Match(AppWindow, TitleBarArea.Foreground, Root.Background);
     }
 
     // Only a window that counts as read marks its messages read (ConversationView.IsWindowActive).
@@ -201,14 +249,15 @@ public sealed partial class ConversationWindow : Window
     internal bool ProbeEngaged => attention.Engaged;
     internal (bool HoldingBelow, int Replacements) ProbeRestoreOrder => (keepBelow != 0, placedBelowAgain);
     internal event Action<string, bool, int>? ProbePlacedBelow;
-    // For its plain-window case: where Move to main window's glyph sits against the window buttons, in view pixels.
-    internal (Windows.Foundation.Rect Glyph, double CaptionCenter, Windows.Foundation.Rect Name) ProbeMoveButton()
+    // For its plain-window case: the title bar, its height, where the window buttons begin and the regions that take
+    // clicks, in view pixels.
+    internal (FrameworkElement Root, FrameworkElement Bar, double CaptionLeft, Windows.Foundation.Rect[] Passthrough) ProbeTitleBar()
     {
-        var glyph = (FrameworkElement)MoveToMainWindow.Content;
-        var box = glyph.TransformToVisual(Root).TransformBounds(new(0, 0, glyph.ActualWidth, glyph.ActualHeight));
-        var title = (FrameworkElement)View.FindName("ConversationTitle");
-        var name = title.TransformToVisual(Root).TransformBounds(new(0, 0, title.ActualWidth, title.ActualHeight));
-        return (box, AppWindow.TitleBar.Height / Root.XamlRoot.RasterizationScale / 2, name);
+        var scale = Root.XamlRoot.RasterizationScale;
+        var regions = Microsoft.UI.Input.InputNonClientPointerSource.GetForWindowId(AppWindow.Id)
+            .GetRegionRects(Microsoft.UI.Input.NonClientRegionKind.Passthrough)?
+            .Select(rect => new Windows.Foundation.Rect(rect.X / scale, rect.Y / scale, rect.Width / scale, rect.Height / scale)).ToArray() ?? [];
+        return (Root, AppTitleBar, Root.ActualWidth - AppWindow.TitleBar.RightInset / scale, regions);
     }
 #endif
 
@@ -507,20 +556,15 @@ public sealed partial class ConversationWindow : Window
         await ShowPhotoWindowAsync(photos => photos.ShowAsync(selection, openFrom), returned);
     }
 
-    // The conversation and the title bar's button wait while the photo window is open, as the main window's do.
+    // The conversation and the title bar wait while the photo window is open, as the main window's do.
     private Task ShowPhotoWindowAsync(Func<MediaWindow, Task> show, Action? returned = null)
     {
-        View.IsEnabled = false; AppTitleBar.IsEnabled = false;
+        View.IsEnabled = false; TitleBarArea.IsEnabled = false;
         photoWindow = new MediaWindow(this);
-        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; AppTitleBar.IsEnabled = true; View.Uncovered(); returned?.Invoke(); };
+        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; TitleBarArea.IsEnabled = true; View.Uncovered(); returned?.Invoke(); };
         return show(photoWindow);
     }
 
-    // The title bar's button, as Move to main window in the ⋯ menu.
-    private async void MoveToMainWindow_Click(object sender, RoutedEventArgs args)
-    {
-        if (App.Ports.Main is { } main) await main.MoveToMainWindowAsync(ChatId);
-    }
 
     // Saves the draft, hands any staged attachment back to the main window, then closes. False when the window stayed
     // open — a dialog, a transfer or a draft that could not be saved — so quitting the app can stop rather than lose it.

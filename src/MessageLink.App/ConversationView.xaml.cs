@@ -237,7 +237,7 @@ public sealed partial class ConversationView : UserControl
     private void PhoneLink_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
     {
         if (closed) return;
-        if (args.PropertyName == nameof(PhoneLinkStatus.Visible)) PhoneConnectionStatus.Visibility = phoneLink.Visible ? Visibility.Visible : Visibility.Collapsed;
+        if (args.PropertyName == nameof(PhoneLinkStatus.Visible)) ShowPhoneStatus(phoneLink.Visible);
         else if (args.PropertyName == nameof(PhoneLinkStatus.Text)) PhoneConnectionText.Text = phoneLink.Text;
         else if (args.PropertyName == nameof(PhoneLinkStatus.Admitted)) UpdateComposeTransport();
     }
@@ -249,9 +249,9 @@ public sealed partial class ConversationView : UserControl
     private void ConversationPane_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         var compact = e.NewSize.Width < 520;
-        var edges = compact ? new ViewEdges(12, 4) : new ViewEdges(16, 12);
+        var edges = compact ? Compact : Wide;
         if (edges != OuterEdges) { OuterEdges = edges; OuterEdgesChanged?.Invoke(this, EventArgs.Empty); }
-        ConversationHeader.Padding = compact ? new Thickness(12, 12, 15, 8) : new Thickness(20, 16, 23, 12);
+        ConversationHeader.Padding = edges.Header;
         ComposerArea.Padding = compact ? new Thickness(10, 4, 14, 14) : new Thickness(20, 4, 32, 32);
         MessageList.Margin = compact ? new Thickness(0, 0, 4, 0) : new Thickness(0, 0, 12, 0);
         JumpToLatest.Margin = compact ? new Thickness(0, 0, 14, 10) : new Thickness(0, 0, 32, 12);

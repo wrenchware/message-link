@@ -26,10 +26,12 @@ public sealed partial class ConversationView
     // with the conversation, so the main window does not pop the conversation out under it (it would go on, hidden).
     internal bool HoldsRecording => IsHoldingRecording;
 
-    // The header's top padding and the gutter on the view's right and bottom, outside the main window's surface: a
-    // conversation window lays them outside itself (ConversationWindow). They change with the compact layout.
-    internal readonly record struct ViewEdges(double HeaderTop, double Gutter);
-    internal ViewEdges OuterEdges { get; private set; } = new(16, 12);
+    // The header's padding, and the gutter on the view's right and bottom, outside the main window's surface: a
+    // conversation window lays the gutter outside itself and spaces its title bar by the header's left and bottom
+    // (ConversationWindow). They change with the compact layout.
+    internal readonly record struct ViewEdges(Thickness Header, double Gutter);
+    internal ViewEdges OuterEdges { get; private set; } = Wide;
+    private static readonly ViewEdges Wide = new(new Thickness(20, 16, 23, 12), 12), Compact = new(new Thickness(12, 12, 15, 8), 4);
     internal event EventHandler? OuterEdgesChanged;
 
     internal void FocusComposer() { if (!closed) ComposeBox.Focus(FocusState.Programmatic); }

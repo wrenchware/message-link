@@ -518,7 +518,8 @@ Click the conversation's title, or **Details** in its menu, for a panel beside t
 
 - **Open in new window** (<kbd>Ctrl+Shift+N</kbd>) opens a conversation in its own window, and you write to it there: its draft goes with it.
 - The main window still shows the conversation. In place of the box, **This conversation is open in another window** switches to that window. **Reply** and **Edit message** there switch to it too.
-- **Keep on top** in its menu keeps it above other windows (not remembered). **Move to main window**, in either window's menu or as the button at the pop-out's top left, closes the window and you write in the main window again.
+- The pop-out's title bar shows the conversation's name and number. Its **Show one service** and **⋯** buttons sit beside minimize.
+- **Keep on top** in its menu keeps it above other windows (not remembered). **Move to main window**, in either window's menu, closes the window and you write in the main window again.
 - Windows open when you quit come back next time, behind the main window and without marking anything read, on a monitor that still exists.
 
 ## 10. Merged conversations {#linked-conversations}

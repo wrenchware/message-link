@@ -28,7 +28,7 @@
                     <TextBlock Text="{x:Bind History.Title, Mode=OneWay}" FontSize="16" FontWeight="SemiBold" Foreground="{ThemeResource NameTextBrush}" TextTrimming="CharacterEllipsis"/>
                     <!-- The number, and for a merged conversation a link badge counting what it links, which opens Details
                          (ConversationView.MergeBadge.cs). 16 px tall, the subtitle's own line, so the header never changes height. -->
-                    <StackPanel Orientation="Horizontal" Spacing="4">
+                    <StackPanel x:Name="NumberLine" Orientation="Horizontal" Spacing="4">
                         <TextBlock x:Name="ConversationSubtitle" Text="{x:Bind History.Subtitle, Mode=OneWay}" FontSize="12" Foreground="{ThemeResource MetadataTextBrush}" TextTrimming="CharacterEllipsis"/>
                         <Button x:Name="MergeBadge" Click="MergeBadge_Click" Style="{StaticResource RailButton}" Height="16" MinWidth="0" MinHeight="0" Padding="0" CornerRadius="3" VerticalAlignment="Center" Visibility="Collapsed">
                             <!-- The number's grey at rest, the title's ink under the pointer. Two copies, so each
@@ -54,10 +54,11 @@
                     </StackPanel>
                 </StackPanel>
                 <!-- A merged conversation's "Show": all services, or one on its own (ConversationView.SourceFilter.cs). As tall as
-                     the options button beside it, so the header never changes height when it comes or goes. -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
+                     the options button beside it, so the header never changes height when it comes or goes. Bound with x:Bind,
+                     not the data context: a conversation window moves this panel into its title bar (ConversationView.TitleBar.cs). -->
+                <StackPanel x:Name="HeaderButtons" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center">
                     <Button x:Name="SourceFilterButton" Click="SourceFilter_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" Visibility="Collapsed" AutomationProperties.Name="Show messages from: All services" ToolTipService.ToolTip="Show one service"><Grid><FontIcon x:Name="SourceFilterGlyph" Glyph="&#xE71C;" FontSize="16"/><FontIcon x:Name="SourceFilterActiveGlyph" Glyph="&#xE71C;" FontSize="16" Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}" Opacity="0"/></Grid></Button>
-                    <Button Click="ConversationMore_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" AutomationProperties.Name="Conversation options" ToolTipService.ToolTip="Conversation options" Visibility="{Binding History.HasConversation, Converter={StaticResource VisibleWhenTrue}}"><FontIcon Glyph="&#xE712;" FontSize="16"/></Button>
+                    <Button x:Name="ConversationOptionsButton" Click="ConversationMore_Click" Style="{StaticResource RailButton}" Width="32" Height="32" Padding="6" VerticalAlignment="Center" AutomationProperties.Name="Conversation options" ToolTipService.ToolTip="Conversation options" Visibility="{x:Bind History.HasConversation, Mode=OneWay, Converter={StaticResource VisibleWhenTrue}}"><FontIcon x:Name="ConversationOptionsGlyph" Glyph="&#xE712;" FontSize="16"/></Button>
                 </StackPanel>
             </Grid>
         </Border>

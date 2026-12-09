@@ -297,15 +297,74 @@ internal sealed partial class HistoryLayoutProbe
         plain.Activate();
         await history.OpenAsync(chat);
         await Task.Delay(1000);
-        // Move to main window, in the title bar's top left: its glyph on the window buttons' line, above the name and in its column.
-        var (glyph, captionCenter, name) = plain.ProbeMoveButton();
-        var glyphCenter = glyph.Y + glyph.Height / 2;
-        Check(glyph.Width > 0 && Math.Abs(glyphCenter - captionCenter) <= 1 && glyph.Bottom < name.Y && Math.Abs(glyph.X - name.X) <= 1,
-            $"Move to main window's glyph sat at {glyph}, centered {glyphCenter:0.#} px down; the window buttons are centered {captionCenter:0.#} px down and the name starts at {name}.");
-        report.AppendLine($"PASS a conversation window's Move to main window sits on the window buttons' line (glyph center {glyphCenter:0.#} px, buttons {captionCenter:0.#} px, glyph left {glyph.X:0.#}, name left {name.X:0.#})");
+        await CheckWindowTitleBarAsync(plain, view);
         await plain.CloseAsync();
         chats.Dispose(); outbox.Dispose();
         await Task.Delay(300);
         return new(view);
+    }
+
+    // A conversation window's title bar is the conversation's header: the name's letters 20 px from the window's top and
+    // left, the filter and ⋯ the window buttons' size at the top edge and flush left of minimize, the name and the buttons
+    // taking clicks while the rest drags, and the phone's status in the number's place without the bar changing height.
+    private async Task CheckWindowTitleBarAsync(ConversationWindow window, ConversationView view)
+    {
+        var (title, number, status, filter, options) = view.ProbeHeaderParts;
+        var name = (FrameworkElement)title.Children[0];
+        // A merged conversation's filter, shown here for its place; the plain conversation has none.
+        filter.Visibility = Visibility.Visible;
+        try
+        {
+            await Task.Delay(300);
+            var (root, bar, captionLeft, passthrough) = window.ProbeTitleBar();
+            Windows.Foundation.Rect Box(FrameworkElement element) =>
+                element.TransformToVisual(root).TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+            var ink = await InkAsync(name, Box(name));
+            Check(Math.Abs(ink.X - 20) <= 1 && Math.Abs(ink.Y - 20) <= 1,
+                $"the name's letters start at {ink.X:0.##}, {ink.Y:0.##} px from the window's left and top, not 20, 20");
+            var (shownFilter, shownOptions) = (Box(filter), Box(options));
+            static bool Near(double a, double b) => Math.Abs(a - b) <= .5;
+            Check(Near(shownFilter.Width, 46) && Near(shownFilter.Height, 48) && Near(shownOptions.Width, 46) && Near(shownOptions.Height, 48)
+                && Near(shownFilter.Y, 0) && Near(shownOptions.Y, 0) && Near(shownFilter.Right, shownOptions.X) && Near(shownOptions.Right, captionLeft),
+                $"the filter sat at {shownFilter} and ⋯ at {shownOptions}; the window buttons begin at {captionLeft:0.#}");
+            static bool In(Windows.Foundation.Rect[] rects, Windows.Foundation.Point point) => rects.Any(rect => rect.Contains(point));
+            static Windows.Foundation.Point Center(Windows.Foundation.Rect rect) => new(rect.X + rect.Width / 2, rect.Y + rect.Height / 2);
+            var titleBox = Box(title);
+            var between = new Windows.Foundation.Point((titleBox.Right + shownFilter.X) / 2, 24);
+            Check(In(passthrough, Center(Box(name))) && In(passthrough, Center(Box(number))) && In(passthrough, Center(shownFilter))
+                && In(passthrough, Center(shownOptions)) && between.X > titleBox.Right && !In(passthrough, between),
+                $"the title bar's click regions were {string.Join(", ", passthrough)}; the name sat at {titleBox}, the filter at {shownFilter}");
+            var height = bar.ActualHeight;
+            var numberTop = Box(number).Y;
+            view.ProbeShowPhoneStatus(true, "Phone not connected");
+            await Task.Delay(300);
+            var statusBox = Box(status);
+            Check(Near(bar.ActualHeight, height) && Near(statusBox.Y, numberTop) && Near(statusBox.Height, number.ActualHeight)
+                && number.Visibility == Visibility.Collapsed,
+                $"with the phone's status shown the bar was {bar.ActualHeight:0.#} px tall (was {height:0.#}) and the status sat at {statusBox}; the number line was at {numberTop:0.#}");
+            report.AppendLine($"PASS a conversation window's title bar holds the header: name ink at {ink.X:0.#}, {ink.Y:0.#}; filter and ⋯ 46 x 48 left of the window buttons; bar {height:0.#} px with the phone's status in the number's place");
+        }
+        finally
+        {
+            view.ProbeShowPhoneStatus(false, "");
+            filter.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    // Where an element's ink begins, in view pixels: its first column and row with a pixel more than a quarter opaque,
+    // rendered on its own (transparent around the letters).
+    private static async Task<Windows.Foundation.Point> InkAsync(FrameworkElement element, Windows.Foundation.Rect box)
+    {
+        var bitmap = new Microsoft.UI.Xaml.Media.Imaging.RenderTargetBitmap();
+        await bitmap.RenderAsync(element);
+        var buffer = await bitmap.GetPixelsAsync();
+        using var reader = Windows.Storage.Streams.DataReader.FromBuffer(buffer);
+        var pixels = new byte[buffer.Length]; reader.ReadBytes(pixels);
+        int width = bitmap.PixelWidth, height = bitmap.PixelHeight, left = width, top = height;
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+                if (pixels[(y * width + x) * 4 + 3] > 64) { left = Math.Min(left, x); top = Math.Min(top, y); }
+        var scale = width / Math.Max(1, element.ActualWidth);
+        return new(box.X + left / scale, box.Y + top / scale);
     }
 }

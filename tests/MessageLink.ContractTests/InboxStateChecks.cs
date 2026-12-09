@@ -15,6 +15,7 @@ internal static class InboxStateChecks
         await UnreadAsync();
         await PinnedAsync();
         await MergedRowsAsync();
+        await FindLoadedAsync();
     }
 
     // What a shown row stands for, as the window's list asks it once per row: a merge's members are shown only through its row, a filter matches the
@@ -185,6 +186,36 @@ internal static class InboxStateChecks
         Check(Ids(again.PinnedChats).SequenceEqual(["c", "a", "b"]), "the saved order is read back");
         Check(await again.ForgetPinnedAsync(id => id == "a") == 1 && again.PinnedOrderIds.SequenceEqual(["c", "b"]), "a forgotten pin leaves the saved order");
         Console.WriteLine("PASS Inbox state: the pinned list follows the saved order, new pins go first, moves are saved, and it is announced only when it changes");
+    }
+
+    private static async Task FindLoadedAsync()
+    {
+        var state = new PrivateState(new MemoryState(), new FakeTokens("synthetic-credential"));
+        var merges = new MergedConversations(state);
+        var readHere = new ReadHereMarks(state);
+        var a = Person("gm:a", "Google Messages"); var b = Person("ms:b", "Messenger");
+        var archived = Chat("archived", 5) with { IsArchived = true };
+        var unreadAtService = Chat("private-read", 10) with { UnreadCount = 2 };
+        await readHere.EnsureLoadedAsync();
+        readHere.Mark(unreadAtService.Id, unreadAtService.LastActivity!.Value);
+        await readHere.LastSave;
+        var merged = await merges.MergeAsync("Synthetic person", [a, b]);
+        using var inbox = new InboxState(new Reader([a, b, archived, unreadAtService]), state, merges, readHere: readHere);
+        Check(inbox.FindLoaded(merged) is null && inbox.FindLoaded("archived") is null, "nothing is found before the inbox has loaded");
+        await inbox.RefreshAsync(announce: false);
+        Check(inbox.FindLoaded(merged)?.Id == merged, "a merged conversation is found by its merged id");
+        Check(inbox.FindLoaded("gm:a")?.Id == "gm:a", "a member conversation is found by its own id");
+        Check(inbox.FindLoaded("archived")?.IsArchived == true, "an archived conversation is found regardless of view scope");
+        Check(inbox.FindLoaded("missing") is null, "an unknown conversation returns null");
+        // Plain rows returned by FindLoaded keep the service's own counts, so passing them back to Include does not
+        // make readHere.Settle mistake a private read for the service catching up and drop the shared mark.
+        var found = inbox.FindLoaded(unreadAtService.Id);
+        Check(found is { UnreadCount: 2 } && Row(inbox, unreadAtService.Id).UnreadCount == 0, "FindLoaded keeps service counts while the snapshot shows it read");
+        inbox.Include(found!);
+        inbox.Publish();
+        Check(readHere.Through(unreadAtService.Id) == unreadAtService.LastActivity && Row(inbox, unreadAtService.Id).UnreadCount == 0,
+            "Include with FindLoaded preserves the read-here mark and keeps the row shown as read");
+        Console.WriteLine("PASS Inbox state: FindLoaded resolves loaded plain, archived, member and merged rows without leaking presented state into Include");
     }
 
     private static async Task<string[]> ReadOrder(PrivateState state) =>

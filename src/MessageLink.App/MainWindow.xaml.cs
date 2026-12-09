@@ -201,7 +201,12 @@ public sealed partial class MainWindow : Window
         startupConversation.Cancel();
         if (record.IsReminder && await OpenReminderAsync(record)) return;
         await Merges.EnsureLoadedAsync();
-        var chat = await chatReader.GetChatAsync(Merges.DisplayId(record.ChatId));
+        if (closed) return;
+        var displayId = Merges.DisplayId(record.ChatId);
+        // Use the loaded inbox row when it is already in memory rather than fanning out chats.get across every member
+        // of a merge before opening; History.OpenAsync refreshes details alongside the messages.
+        var chat = Chats.Inbox.FindLoaded(displayId) ?? await chatReader.GetChatAsync(displayId);
+        if (closed) return;
         ShowSettings(false); showingConversation = true; UpdateLayoutMode();
         // A conversation open in its own window comes forward there; selecting its row shows it here too.
         if (conversationWindows.IsOpen(chat.Id)) conversationWindows.Show(chat.Id);

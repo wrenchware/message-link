@@ -59,6 +59,27 @@ public sealed partial class InboxState(IChatReader reader, PrivateState? state =
     public IReadOnlyList<ChatSummary> AllShownChats => [.. loaded.Select(Present)];
 
     /// <summary>
+    /// The loaded conversation with <paramref name="chatId"/> across every scope, or null when not loaded: for a plain
+    /// conversation, the service's own row (never the presented copy, so passing it back to <see cref="Include"/>
+    /// cannot overwrite <c>loaded</c> with local read-here or in-flight read state); for a merged conversation, the
+    /// snapshot's projected merged row once the inbox has loaded.
+    /// </summary>
+    public ChatSummary? FindLoaded(string chatId)
+    {
+        if (!MergedConversations.IsMerged(chatId))
+        {
+            foreach (var row in loaded)
+                if (row.Id == chatId) return row;
+            return null;
+        }
+        var current = Snapshot;
+        if (current.Loaded == 0) return null;
+        foreach (var row in current.Rows)
+            if (row.Id == chatId) return row;
+        return null;
+    }
+
+    /// <summary>
     /// The account this PC is signed in as on a service, as that service itself names it. Every provider already
     /// marks the account's own participant in a conversation — Google Messages from <c>IsMe</c>, Messenger and
     /// Instagram from their <c>self</c> flag — so this needs no call, no new protocol field and nothing kept in

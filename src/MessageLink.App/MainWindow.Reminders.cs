@@ -18,7 +18,7 @@ public sealed partial class MainWindow
                 await App.Ports.SavedMessages.GetAsync(scope, record.ChatId, record.MessageId) is not { } saved ||
                 !await App.Ports.IsSavedMessageAccountCurrentAsync(saved))
             { AppLog.Write($"message-reminder opened id={tag} result=conversation reason=unsaved"); return false; }
-            var chat = await chatReader.GetChatAsync(saved.Chat.Id);
+            var chat = Chats.Inbox.FindLoaded(saved.Chat.Id) ?? await chatReader.GetChatAsync(saved.Chat.Id);
             if (closed) return true;
             await OpenSearchHitAsync(new(chat, saved.Message));
             var displayId = Merges.DisplayId(chat.Id);

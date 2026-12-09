@@ -213,10 +213,13 @@ public sealed partial class MainWindow
         var revealed = false;
         if (row is null)
         {
-            ChatSummary chat;
-            try { chat = await chatReader.GetChatAsync(chatId); }
-            catch (Exception) { ShowChatListNotice("Could not open that conversation. Check the connection; it may also have been deleted."); return; }
-            if (closed) return;
+            var chat = Chats.Inbox.FindLoaded(chatId);
+            if (chat is null)
+            {
+                try { chat = await chatReader.GetChatAsync(chatId); }
+                catch (Exception) { ShowChatListNotice("Could not open that conversation. Check the connection; it may also have been deleted."); return; }
+                if (closed) return;
+            }
             row = RevealChat(chat, "open");
             if (row is null) return;
             revealed = true;

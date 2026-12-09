@@ -518,6 +518,7 @@ public partial class App : Application
             window?.CancelStartupConversation();
             var settings = services!.GetRequiredService<NotificationSettings>();
             settings.IsHandlingAction = true;
+            var createdForOpen = false;
             try
             {
                 var (action, id) = WindowsNotifications.Parse(argument);
@@ -538,7 +539,21 @@ public partial class App : Application
                         window.BringToFrontForNotification();
                         broughtEarly = true;
                     }
-                    var record = await router.OpenAsync(id);
+                    // On a cold start, run the record and account lookup on the thread pool while MainWindow constructs
+                    // (~365-400 ms on the UI thread), so neither file/DPAPI nor server-connect I/O waits on XAML. Open
+                    // always needs MainWindow when no pop-outs exist, even if the record is out of date or a test.
+                    var openingRecord = window is null ? Task.Run(() => router.OpenAsync(id)) : router.OpenAsync(id);
+                    if (window is null)
+                    {
+                        try { EnsureWindow(); createdForOpen = true; }
+                        catch
+                        {
+                            _ = openingRecord.ContinueWith(static t => _ = t.Exception, TaskContinuationOptions.OnlyOnFaulted);
+                            throw;
+                        }
+                    }
+                    var record = await openingRecord;
+                    if (shuttingDown) return;
                     if (record is null)
                     {
                         settings.Status = "That notification is out of date.";
@@ -559,7 +574,13 @@ public partial class App : Application
                 else await router.HandleAsync(id, action, text);
             }
             catch (Exception)
-            { settings.Status = "That couldn't be finished from the notification. Check the conversation before sending your reply again: it may already have gone."; }
+            {
+                settings.Status = "That couldn't be finished from the notification. Check the conversation before sending your reply again: it may already have gone.";
+                // If cold-start overlap already created the main window for an open click, show it rather than leaving
+                // the process running with a hidden window.
+                if (createdForOpen && window is { } created && !shuttingDown)
+                    _ = created.OpenFromShellAsync(new("notification"));
+            }
             finally
             {
                 pendingActions--; settings.IsHandlingAction = pendingActions > 0;

@@ -9,8 +9,23 @@
         <!-- No window title, like the main window; the conversation header names the chat. The window buttons are tall ones,
              centered 24 px down; this drag strip ends at 42 px, where the header's content begins (the view's top padding lies
              under the strip, ConversationWindow.PlaceView), so the name, filter and ⋯ are never under it. Measured at 100%:
-             19 px of surface above the buttons' glyphs and 20 px between them and the name. -->
-        <TitleBar x:Name="AppTitleBar" Height="42" MinHeight="42" Foreground="{ThemeResource ChromeIconBrush}"/>
+             19 px of surface above the buttons' glyphs and 20 px between them and the name. Move to main window sits at
+             the left, as the main window's list toggle does: centered on the window buttons' line, as the title bar's
+             header slot places it, and its glyph in the name's column, 20 px in. Like the window buttons
+             (CaptionButtons), it doesn't fade behind another window. -->
+        <TitleBar x:Name="AppTitleBar" Height="42" MinHeight="42" Foreground="{ThemeResource ChromeIconBrush}">
+            <TitleBar.Resources>
+                <x:Double x:Key="TitleBarDeactivatedOpacity">1</x:Double>
+                <!-- Disabled while the photo window is open; a transparent toolbar button would otherwise turn into a gray square. -->
+                <SolidColorBrush x:Key="ButtonBackgroundDisabled" Color="Transparent"/>
+            </TitleBar.Resources>
+            <TitleBar.LeftHeader>
+                <Button x:Name="MoveToMainWindow" Style="{StaticResource ToolbarButton}" Margin="10,0,0,0" Click="MoveToMainWindow_Click"
+                        AutomationProperties.Name="Move to main window" ToolTipService.ToolTip="Move to main window">
+                    <FontIcon Glyph="&#xE73F;" FontSize="16"/>
+                </Button>
+            </TitleBar.LeftHeader>
+        </TitleBar>
         <Grid x:Name="Host" Grid.Row="1"/>
     </Grid>
 </Window>

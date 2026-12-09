@@ -141,7 +141,7 @@ public sealed partial class MainWindow
         if (!closed && IsShownHere(chatId)) Conversation.ComposerHolderChanged();
     }
 
-    private async Task MoveToMainWindowAsync(string chatId)
+    internal async Task MoveToMainWindowAsync(string chatId)
     {
         await conversationWindows.CloseAsync(chatId);
         // Closing waits for an attachment or dialog in that window to finish.

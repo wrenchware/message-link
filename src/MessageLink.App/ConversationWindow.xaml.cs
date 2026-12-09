@@ -156,7 +156,7 @@ public sealed partial class ConversationWindow : Window
 
     // The window buttons in the conversation's icon color, as its ⋯ beside them, and the same behind another window as in
     // front (CaptionButtons): faded when inactive, they nearly vanished on the light surface. The title bar carries
-    // ChromeIconBrush for this alone; it holds nothing else.
+    // ChromeIconBrush for them and for its one button.
     private void MatchCaptionButtons()
     {
         if (!closed) Services.CaptionButtons.Match(AppWindow, AppTitleBar.Foreground, Root.Background);
@@ -201,6 +201,15 @@ public sealed partial class ConversationWindow : Window
     internal bool ProbeEngaged => attention.Engaged;
     internal (bool HoldingBelow, int Replacements) ProbeRestoreOrder => (keepBelow != 0, placedBelowAgain);
     internal event Action<string, bool, int>? ProbePlacedBelow;
+    // For its plain-window case: where Move to main window's glyph sits against the window buttons, in view pixels.
+    internal (Windows.Foundation.Rect Glyph, double CaptionCenter, Windows.Foundation.Rect Name) ProbeMoveButton()
+    {
+        var glyph = (FrameworkElement)MoveToMainWindow.Content;
+        var box = glyph.TransformToVisual(Root).TransformBounds(new(0, 0, glyph.ActualWidth, glyph.ActualHeight));
+        var title = (FrameworkElement)View.FindName("ConversationTitle");
+        var name = title.TransformToVisual(Root).TransformBounds(new(0, 0, title.ActualWidth, title.ActualHeight));
+        return (box, AppWindow.TitleBar.Height / Root.XamlRoot.RasterizationScale / 2, name);
+    }
 #endif
 
     // ---- Where it is, for the saved list (ConversationWindows) ----
@@ -481,30 +490,36 @@ public sealed partial class ConversationWindow : Window
     public async Task OpenMediaAsync(MessageAttachment attachment, Views.PhotoOpenOrigin? openFrom = null)
     {
         if (closed || App.Ports.MessageActions.Dialogs.IsHeld || photoWindow is not null) return;
-        View.IsEnabled = false;
-        photoWindow = new MediaWindow(this);
-        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; View.Uncovered(); };
-        await photoWindow.ShowAsync(attachment, View.History, openFrom);
+        await ShowPhotoWindowAsync(photos => photos.ShowAsync(attachment, View.History, openFrom));
     }
 
     // Opened from the gallery, which stays open underneath it, so its tile is still there to grow out of.
     internal async Task OpenMediaFromGalleryAsync(Views.PhotoGallerySelection selection, Views.PhotoOpenOrigin? openFrom)
     {
         if (closed || App.Ports.MessageActions.Dialogs is { IsHeld: true } dialogs && !dialogs.IsHeldBy(MainWindow.GalleryDialog) || photoWindow is not null) return;
-        View.IsEnabled = false;
-        photoWindow = new MediaWindow(this);
-        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; View.Uncovered(); };
-        await photoWindow.ShowAsync(selection, openFrom);
+        await ShowPhotoWindowAsync(photos => photos.ShowAsync(selection, openFrom));
     }
 
     // Photos waiting in the composer, before they are sent; returned hands focus back to the composer once it closes.
     internal async Task OpenStagedPhotosAsync(Views.PhotoGallerySelection selection, Views.PhotoOpenOrigin? openFrom, Action returned)
     {
         if (closed || App.Ports.MessageActions.Dialogs.IsHeld || photoWindow is not null) return;
-        View.IsEnabled = false;
+        await ShowPhotoWindowAsync(photos => photos.ShowAsync(selection, openFrom), returned);
+    }
+
+    // The conversation and the title bar's button wait while the photo window is open, as the main window's do.
+    private Task ShowPhotoWindowAsync(Func<MediaWindow, Task> show, Action? returned = null)
+    {
+        View.IsEnabled = false; AppTitleBar.IsEnabled = false;
         photoWindow = new MediaWindow(this);
-        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; View.Uncovered(); returned(); };
-        await photoWindow.ShowAsync(selection, openFrom);
+        photoWindow.Closed += (_, _) => { photoWindow = null; View.IsEnabled = true; AppTitleBar.IsEnabled = true; View.Uncovered(); returned?.Invoke(); };
+        return show(photoWindow);
+    }
+
+    // The title bar's button, as Move to main window in the ⋯ menu.
+    private async void MoveToMainWindow_Click(object sender, RoutedEventArgs args)
+    {
+        if (App.Ports.Main is { } main) await main.MoveToMainWindowAsync(ChatId);
     }
 
     // Saves the draft, hands any staged attachment back to the main window, then closes. False when the window stayed

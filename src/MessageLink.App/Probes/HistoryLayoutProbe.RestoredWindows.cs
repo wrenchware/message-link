@@ -297,6 +297,12 @@ internal sealed partial class HistoryLayoutProbe
         plain.Activate();
         await history.OpenAsync(chat);
         await Task.Delay(1000);
+        // Move to main window, in the title bar's top left: its glyph on the window buttons' line, above the name and in its column.
+        var (glyph, captionCenter, name) = plain.ProbeMoveButton();
+        var glyphCenter = glyph.Y + glyph.Height / 2;
+        Check(glyph.Width > 0 && Math.Abs(glyphCenter - captionCenter) <= 1 && glyph.Bottom < name.Y && Math.Abs(glyph.X - name.X) <= 1,
+            $"Move to main window's glyph sat at {glyph}, centered {glyphCenter:0.#} px down; the window buttons are centered {captionCenter:0.#} px down and the name starts at {name}.");
+        report.AppendLine($"PASS a conversation window's Move to main window sits on the window buttons' line (glyph center {glyphCenter:0.#} px, buttons {captionCenter:0.#} px, glyph left {glyph.X:0.#}, name left {name.X:0.#})");
         await plain.CloseAsync();
         chats.Dispose(); outbox.Dispose();
         await Task.Delay(300);

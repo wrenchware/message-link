@@ -27,8 +27,8 @@ public sealed partial class ConversationView
     internal bool HoldsRecording => IsHoldingRecording;
 
     // The header's padding, and the gutter on the view's right and bottom, outside the main window's surface: a
-    // conversation window lays the gutter outside itself and spaces its title bar by the header's left and bottom
-    // (ConversationWindow). They change with the compact layout.
+    // conversation window lays the gutter outside itself and ends its title bar the header's bottom padding below the
+    // number (ConversationWindow). They change with the compact layout.
     internal readonly record struct ViewEdges(Thickness Header, double Gutter);
     internal ViewEdges OuterEdges { get; private set; } = Wide;
     private static readonly ViewEdges Wide = new(new Thickness(20, 16, 23, 12), 12), Compact = new(new Thickness(12, 12, 15, 8), 4);

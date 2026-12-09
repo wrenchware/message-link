@@ -158,20 +158,21 @@ public sealed partial class ConversationWindow : Window
     // The view's name and number, and its filter and ⋯, which this window's title bar holds (ConversationView.TitleBar.cs).
     private readonly FrameworkElement headerTitle, headerButtons;
 
-    // The box top that puts the name's letters 20 px below the window's top at 100%, as they sit 20 px in from its left.
-    private const double NameTop = 15;
+    // The name's box, placed so its letters start 20 px below the window's top and 20 px in from its left at 100%, in
+    // either layout: the window buttons beside it keep their height however narrow the window is.
+    private const double NameLeft = 20, NameTop = 15;
     // Between the name and the filter, so a long name ends before the buttons.
     private const double NameGap = 8;
 
     // The view carries a gutter on its right and bottom that lies outside the main window's surface (12 px, 4 in its compact
     // layout); here it lies outside the window, so the composer and the history keep the distances from the window's edges
-    // that they have from that surface's (20 px for the composer, 10 when compact). The title bar is spaced as the view's
-    // header is, in either layout: the name as far in from the left, the history as far below the number.
+    // that they have from that surface's (20 px for the composer, 10 when compact). The history sits as far below the
+    // number as it does below the view's own header.
     private void PlaceView()
     {
         var edges = View.OuterEdges;
         View.Margin = new Thickness(0, 0, -edges.Gutter, -edges.Gutter);
-        headerTitle.Margin = new Thickness(edges.Header.Left, NameTop, NameGap, edges.Header.Bottom);
+        headerTitle.Margin = new Thickness(NameLeft, NameTop, NameGap, edges.Header.Bottom);
     }
     private void OuterEdgesChanged(object? sender, EventArgs args) { if (!closed) PlaceView(); }
 

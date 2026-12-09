@@ -8,8 +8,7 @@ namespace MessageLink.App;
 // on the name, the number's menu, the filter's menu and the ⋯ menu.
 public sealed partial class ConversationView
 {
-    // The number line's height. The phone's status takes the line's place in a title bar, at this height, so the bar
-    // never changes height (ConversationView.xaml).
+    // The number line's height at the default text size (ConversationView.xaml), until it has been laid out.
     private const double NumberLineHeight = 16;
     private bool headerInTitleBar;
 
@@ -29,15 +28,17 @@ public sealed partial class ConversationView
         }
         SourceFilterGlyph.FontSize = SourceFilterActiveGlyph.FontSize = ConversationOptionsGlyph.FontSize = glyphSize;
         headerInTitleBar = true;
-        PhoneConnectionStatus.Height = NumberLineHeight;
+        PhoneConnectionStatus.MinHeight = NumberLineHeight;
         ShowPhoneStatus(phoneLink.Visible);
         return (ConversationTitle, HeaderButtons);
     }
 
     // The phone's dot and status: on a line of its own under the number in the main window, in the number's place in a
-    // window's title bar.
+    // window's title bar. There it is at least as tall as the number line was, which Windows' text size changes, so the bar
+    // keeps its height.
     private void ShowPhoneStatus(bool shown)
     {
+        if (headerInTitleBar && NumberLine.ActualHeight > 0) PhoneConnectionStatus.MinHeight = NumberLine.ActualHeight;
         PhoneConnectionStatus.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
         NumberLine.Visibility = shown && headerInTitleBar ? Visibility.Collapsed : Visibility.Visible;
     }

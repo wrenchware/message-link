@@ -335,14 +335,35 @@ internal sealed partial class HistoryLayoutProbe
                 && In(passthrough, Center(shownOptions)) && between.X > titleBox.Right && !In(passthrough, between),
                 $"the title bar's click regions were {string.Join(", ", passthrough)}; the name sat at {titleBox}, the filter at {shownFilter}");
             var height = bar.ActualHeight;
-            var numberTop = Box(number).Y;
+            var (numberTop, numberHeight) = (Box(number).Y, number.ActualHeight);
             view.ProbeShowPhoneStatus(true, "Phone not connected");
             await Task.Delay(300);
             var statusBox = Box(status);
-            Check(Near(bar.ActualHeight, height) && Near(statusBox.Y, numberTop) && Near(statusBox.Height, number.ActualHeight)
+            Check(Near(bar.ActualHeight, height) && Near(statusBox.Y, numberTop) && Near(statusBox.Height, numberHeight)
                 && number.Visibility == Visibility.Collapsed,
                 $"with the phone's status shown the bar was {bar.ActualHeight:0.#} px tall (was {height:0.#}) and the status sat at {statusBox}; the number line was at {numberTop:0.#}");
-            report.AppendLine($"PASS a conversation window's title bar holds the header: name ink at {ink.X:0.#}, {ink.Y:0.#}; filter and ⋯ 46 x 48 left of the window buttons; bar {height:0.#} px with the phone's status in the number's place");
+            view.ProbeShowPhoneStatus(false, "");
+            // Larger number text, as a larger Windows text size draws it: the status still takes the number's height.
+            var digits = (Microsoft.UI.Xaml.Controls.TextBlock)((Microsoft.UI.Xaml.Controls.Panel)number).Children[0];
+            digits.FontSize = 18;
+            await Task.Delay(300);
+            var (largeHeight, largeBar) = (number.ActualHeight, bar.ActualHeight);
+            view.ProbeShowPhoneStatus(true, "Phone not connected");
+            await Task.Delay(300);
+            var (largeStatus, largeShownBar) = (status.ActualHeight, bar.ActualHeight);
+            view.ProbeShowPhoneStatus(false, "");
+            digits.FontSize = 12;
+            Check(largeHeight > numberHeight + 2 && Near(largeStatus, largeHeight) && Near(largeShownBar, largeBar),
+                $"with larger number text ({largeHeight:0.#} px) the status was {largeStatus:0.#} px and the bar {largeShownBar:0.#} px (was {largeBar:0.#})");
+            // Narrow enough for the conversation's compact layout: the name stays where it was.
+            var size = window.AppWindow.Size;
+            window.AppWindow.Resize(new(size.Width * 480 / Math.Max(1, (int)Math.Round(root.ActualWidth)), size.Height));
+            await Task.Delay(300);
+            var (narrow, narrowWidth) = (await InkAsync(name, Box(name)), root.ActualWidth);
+            window.AppWindow.Resize(size);
+            Check(narrowWidth < 520 && Math.Abs(narrow.X - 20) <= 1 && Math.Abs(narrow.Y - 20) <= 1,
+                $"in a {narrowWidth:0} px window the name's letters start at {narrow.X:0.##}, {narrow.Y:0.##} px from its left and top, not 20, 20");
+            report.AppendLine($"PASS a conversation window's title bar holds the header: name ink at {ink.X:0.#}, {ink.Y:0.#} (and {narrow.X:0.#}, {narrow.Y:0.#} when narrow); filter and ⋯ 46 x 48 left of the window buttons; bar {height:0.#} px with the phone's status in the number's place");
         }
         finally
         {

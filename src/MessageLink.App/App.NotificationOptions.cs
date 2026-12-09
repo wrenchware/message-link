@@ -53,10 +53,11 @@ public partial class App
         _ = photos.RunAsync(toasts.LiveIdsAsync, snoozeLifetime.Token);
     }
 
-    // Clicking a notification, or one of its buttons, ends it: its photo goes.
+    // Clicking a notification, or one of its buttons, ends it: its photo goes off the UI thread.
     private void ReleaseNotificationPhoto(string? id)
     {
-        if (id is not null) services?.GetService<NotificationPhotos>()?.Release(id);
+        if (id is not null && services?.GetService<NotificationPhotos>() is { } photos)
+            _ = Task.Run(() => photos.Release(id));
     }
 
     partial void HandleNotificationActionFirst(string action, string id, ref bool handled)

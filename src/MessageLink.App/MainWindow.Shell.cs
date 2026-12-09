@@ -8,7 +8,7 @@ namespace MessageLink.App;
 
 // Something outside the window asking for it: what asked, and what to show. Origin is one of
 // tray | hotkey | notification | redirect | jumplist | console | launch, and is written to app.log as it is.
-internal sealed record ShellRequest(string Origin, LaunchCommand? Command = null, NotificationRecord? Notification = null, ShareRequest? Share = null, bool AlreadyShown = false);
+internal sealed record ShellRequest(string Origin, LaunchCommand? Command = null, NotificationRecord? Notification = null, ShareRequest? Share = null, bool AlreadyShown = false, Action<string>? OnShown = null);
 
 // The one way the tray, a notification click, a redirected launch, the global shortcut and the console bring Message Link
 // forward. Most of the time that is BringToFront and the target. The case this exists for is a window started in the
@@ -109,6 +109,7 @@ public sealed partial class MainWindow
         {
             case FirstShowStep.ShowAfterReveal:
                 RequestShowAfterLaunch();
+                request.OnShown?.Invoke("after_reveal");
                 // A background launch arms no first conversation; asked for while still drawing, it opens the one an
                 // ordinary launch would, unless a notification asked (FirstShowPlan.OpensFirstConversation). The reveal
                 // shows the window once it has drawn.
@@ -119,7 +120,7 @@ public sealed partial class MainWindow
             case FirstShowStep.ShowNow:
                 // A share comes forward for its picker, not for the conversation that happens to be open behind it.
                 if (request.Share is not null) Conversation.HoldReadsUntilEngaged();
-                if (!request.AlreadyShown) BringToFront();
+                if (!request.AlreadyShown) { BringToFront(); request.OnShown?.Invoke("show_now"); }
                 await RunShellTargetAsync(request);
                 break;
             default:
@@ -206,6 +207,7 @@ public sealed partial class MainWindow
                 $"frames={frames} reason={(limited ? "limit" : "frames")}");
             // Its first show: BringToFront applies a saved maximize as it shows, and Windows plays the open animation.
             BringToFront();
+            request.OnShown?.Invoke("first_show");
             WindowBackground.PaintNow(this);
             // Focus needs a window on screen.
             if (request.Command is { Action: LaunchAction.Search } search) RunLaunchCommand(search, request.Origin);

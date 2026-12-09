@@ -21,6 +21,7 @@ internal static class InstagramRestoreChecks
         HelperExits();
         await SavedSessionProblems();
         await SavedListBesideConnect();
+        await BackToBackChatReadsDeduplicate();
         AccountPort();
     }
 
@@ -225,6 +226,49 @@ internal static class InstagramRestoreChecks
         }
         finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
         Console.WriteLine("PASS Instagram's saved list never replaces the list a launch reads beside it");
+    }
+
+    // Back-to-back GetChatAsync reads of the same Instagram thread within ListFreshness reuse the ui.chat answer
+    // instead of firing duplicate live helper reads, and a mutation marking the list stale lets the next read refresh.
+    private static async Task BackToBackChatReadsDeduplicate()
+    {
+        var directory = Path.Combine(Path.GetTempPath(), "messages-ig-dedupe-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(directory);
+        try
+        {
+            var protector = new AesProtector();
+            var store = new InstagramSessionStore(directory, protector);
+            await store.SaveSessionAsync(Envelope(Account));
+            var uiChats = 0;
+            await using var backend = new InstagramBackend(protector, new Present(), store);
+            backend.Helper.Launcher = new FakeHelper((method, _, _) => Task.FromResult<object?>(method switch
+            {
+                "hello" => new { protocol = 2 },
+                "session" => new { accountKey = Account, seqID = 1 },
+                "ui.chats" => System.Text.Json.JsonDocument.Parse(Row("thread-1", "Thread One")).RootElement,
+                "ui.sendText" => new { id = "sent-1" },
+                "ui.chat" => IncrementAndReturn(),
+                _ => new { },
+            }));
+            object IncrementAndReturn()
+            {
+                Interlocked.Increment(ref uiChats);
+                return System.Text.Json.JsonDocument.Parse("""{"id":"thread-1","title":"Thread One Fresh","participants":[],"at":2,"folder":"inbox"}""").RootElement;
+            }
+            Check(await Within(backend.ResumeAsync(automatic: true)) == 1 && backend.IsConnected);
+            var chatId = (await Within(backend.GetChatsAsync())).Items.Single().Id;
+            // Mark the whole list stale via a send, then read the same chat twice in a row.
+            await Within(backend.SendTextAsync(chatId, "synthetic"));
+            var first = await Within(backend.GetChatAsync(chatId));
+            var second = await Within(backend.GetChatAsync(chatId));
+            Check(first.Title == "Thread One Fresh" && second.Title == "Thread One Fresh" && uiChats == 1);
+            // Another mutation clears per-chat freshness too, so the next read asks ui.chat again.
+            await Within(backend.SendTextAsync(chatId, "synthetic 2"));
+            _ = await Within(backend.GetChatAsync(chatId));
+            Check(uiChats == 2);
+        }
+        finally { try { Directory.Delete(directory, true); } catch (Exception) { } }
+        Console.WriteLine("PASS Back-to-back Instagram GetChatAsync calls reuse one ui.chat read within ListFreshness until stale");
     }
 
     private static string Row(string id, string title) =>

@@ -520,17 +520,18 @@ internal sealed partial class InstagramBackend : IChatBackend, IChatReader, IRea
         var native = known.NativeChat(chatId);
         // The poll has just read every conversation, and the list asks for each one it was told about. Going back to
         // Instagram for each of those would be a round trip per changed row every cycle, for an answer already in
-        // hand; the list is only ever told about a conversation because this read it a moment ago.
-        if (list.ReadWithin(ListFreshness)
+        // hand; likewise back-to-back reads of the same conversation within ListFreshness reuse the ui.chat answer.
+        if (list.ChatReadWithin(native, ListFreshness)
             && chats.FirstOrDefault(chat => chat.Id == native) is { } current) return known.Map(current);
         if (IsConnected && helper is { } started && askedReads.TryTake(DateTimeOffset.UtcNow, "chat"))
         {
+            var stamp = list.FreshnessStamp;
             try
             {
                 var result = await started.CallAsync("ui.chat", new { chatId = native }, cancellationToken);
                 if (result.Deserialize<InstagramChat>(Json) is { } fresh)
                 {
-                    list.Update(held => [.. held.Where(chat => chat.Id != fresh.Id), fresh]);
+                    list.Update(held => [.. held.Where(chat => chat.Id != fresh.Id), fresh], readChatId: fresh.Id, readStamp: stamp);
                     AdoptReads([fresh], announce: true);
                     return known.Map(fresh);
                 }

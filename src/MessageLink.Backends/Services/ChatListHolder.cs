@@ -25,6 +25,8 @@ internal sealed class ChatListHolder<TChat>
     private bool seedOver;
     private Task? seed;
     private DateTimeOffset readAt;
+    private long freshnessStamp;
+    private readonly Dictionary<string, DateTimeOffset> chatReadAt = new(StringComparer.Ordinal);
 
     // load: the saved list's bytes, or null for none. save: writes the bytes given. forStorage: what is kept of each
     // conversation. seeded: told of a saved list as it is taken.
@@ -43,8 +45,31 @@ internal sealed class ChatListHolder<TChat>
     // Whether a helper's whole list was read within the window, so a caller may answer from it rather than ask again.
     public bool ReadWithin(TimeSpan window) { lock (gate) return DateTimeOffset.UtcNow - readAt <= window; }
 
+    // Bumped whenever MarkStale, Take or Forget invalidates earlier reads, so an in-flight single-chat read started
+    // before a change never marks that chat fresh after the change.
+    public long FreshnessStamp { get { lock (gate) return freshnessStamp; } }
+
+    // Whether either the whole list or this specific conversation was read from the helper within the window.
+    public bool ChatReadWithin(string id, TimeSpan window)
+    {
+        if (window <= TimeSpan.Zero) return false;
+        lock (gate)
+        {
+            var now = DateTimeOffset.UtcNow;
+            return now - readAt <= window || chatReadAt.TryGetValue(id, out var at) && now - at <= window;
+        }
+    }
+
     // Something moved that the list held may not show yet: the next reader asks the helper again.
-    public void MarkStale() { lock (gate) readAt = default; }
+    public void MarkStale()
+    {
+        lock (gate)
+        {
+            readAt = default;
+            freshnessStamp++;
+            chatReadAt.Clear();
+        }
+    }
 
     // Reads the saved list once a run, and takes it if nothing has set the list or signed out meanwhile.
     // Every caller waits for that one read, so none sees the empty list while it is under way. A list that cannot be
@@ -111,18 +136,23 @@ internal sealed class ChatListHolder<TChat>
             seedOver = true;
             version++;
             readAt = DateTimeOffset.UtcNow;
+            freshnessStamp++;
+            chatReadAt.Clear();
         }
     }
 
     // A change to the list held (one conversation added, replaced or removed), applied to the list as it stands, so a
-    // whole list taken meanwhile is changed rather than lost. Returns the list it left.
-    public TChat[] Update(Func<TChat[], TChat[]> change)
+    // whole list taken meanwhile is changed rather than lost. Returns the list it left. When readChatId is given,
+    // records that this conversation itself was just read fresh from the helper unless freshnessStamp moved since readStamp.
+    public TChat[] Update(Func<TChat[], TChat[]> change, string? readChatId = null, long? readStamp = null)
     {
         lock (gate)
         {
             chats = change(chats);
             seedOver = true;
             version++;
+            if (readChatId is not null && (readStamp is null || readStamp.Value == freshnessStamp))
+                chatReadAt[readChatId] = DateTimeOffset.UtcNow;
             return chats;
         }
     }
@@ -152,6 +182,8 @@ internal sealed class ChatListHolder<TChat>
             seedOver = true;
             version++;
             readAt = default;
+            freshnessStamp++;
+            chatReadAt.Clear();
         }
     }
 }

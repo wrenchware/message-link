@@ -23,7 +23,7 @@ public partial class App : Application
 #endif
     private MainWindow? window;
     private WindowsNotifications? notifications;
-    private IUiDispatcher? dispatcher;
+    private UiDispatcher? dispatcher;
     private int pendingActions;
     // Read from the thread a redirected launch arrives on as well as this one.
     private volatile bool shuttingDown;
@@ -201,7 +201,7 @@ public partial class App : Application
         // The composition fixture's inventory of this container (App.CompositionInventory.cs): written, and the run ends, before anything below starts.
         if (WriteCompositionInventory(collection, services)) return;
 #endif
-        dispatcher = services.GetRequiredService<IUiDispatcher>();
+        dispatcher = (UiDispatcher)services.GetRequiredService<IUiDispatcher>();
         // With `local`, the server is attached to or started from here, in the background; nothing below waits for it.
         StartLocalProtocol(services);
         // The message text patterns, built off the interface thread while the window is made (MessageText.Warm).
@@ -508,17 +508,30 @@ public partial class App : Application
     }
     private void NotificationInvoked(object? sender, AppNotificationActivatedEventArgs args)
     {
+        var invokedAt = System.Diagnostics.Stopwatch.GetTimestamp();
         var argument = args.Argument;
         var text = args.UserInput.TryGetValue("reply", out var value) ? value : null;
-        _ = dispatcher!.InvokeAsync(async () =>
+        _ = dispatcher!.InvokeHighAsync(async () =>
         {
+            static long ElapsedMs(long since) => (long)System.Diagnostics.Stopwatch.GetElapsedTime(since).TotalMilliseconds;
             // Its action may be a reply, which cannot be replayed into another process the way a launch can.
             if (shuttingDown) { MessageLink.App.Services.AppLog.Write("notification during_shutdown dropped"); return; }
+            var queueMs = ElapsedMs(invokedAt);
             receivedActivation = true; pendingActions++;
             window?.CancelStartupConversation();
             var settings = services!.GetRequiredService<NotificationSettings>();
             settings.IsHandlingAction = true;
             var createdForOpen = false;
+            var isOpen = false;
+            var failed = false;
+            long routeMs = 0, showMs = -1;
+            var step = "none";
+            var kind = "none";
+            void MarkShown(string how)
+            {
+                step = how;
+                if (how != "after_reveal" && showMs < 0) showMs = ElapsedMs(invokedAt);
+            }
             try
             {
                 var (action, id) = WindowsNotifications.Parse(argument);
@@ -531,6 +544,7 @@ public partial class App : Application
                 var router = services!.GetRequiredService<NotificationActionRouter>();
                 if (action == "open")
                 {
+                    isOpen = true;
                     var broughtEarly = false;
                     // When the main window has already been shown and no pop-out window could claim this notification,
                     // bring it forward while Windows' foreground grant is fresh instead of waiting behind record I/O.
@@ -538,10 +552,12 @@ public partial class App : Application
                     {
                         window.BringToFrontForNotification();
                         broughtEarly = true;
+                        MarkShown("early");
                     }
                     // On a cold start, run the record and account lookup on the thread pool while MainWindow constructs
                     // (~365-400 ms on the UI thread), so neither file/DPAPI nor server-connect I/O waits on XAML. Open
                     // always needs MainWindow when no pop-outs exist, even if the record is out of date or a test.
+                    var routeStart = System.Diagnostics.Stopwatch.GetTimestamp();
                     var openingRecord = window is null ? Task.Run(() => router.OpenAsync(id)) : router.OpenAsync(id);
                     if (window is null)
                     {
@@ -553,28 +569,36 @@ public partial class App : Application
                         }
                     }
                     var record = await openingRecord;
-                    if (shuttingDown) return;
+                    routeMs = ElapsedMs(routeStart);
+                    if (shuttingDown) { step = "shutdown"; return; }
                     if (record is null)
                     {
+                        kind = "stale";
                         settings.Status = "That notification is out of date.";
-                        await EnsureWindow().OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly));
+                        await EnsureWindow().OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly, OnShown: MarkShown));
                         return;
                     }
+                    kind = record.IsTest ? "test" : record.IsReminder ? "reminder" : "chat";
                     // A conversation with its own window comes to the front there rather than in the main window. A message
                     // reminder goes on to its message, which the main window's opening does in either place.
-                    if (!record.IsTest && !record.IsReminder && record.ReplyText is null && OpenConversations?.Show(record.ChatId) == true) return;
+                    if (!record.IsTest && !record.IsReminder && record.ReplyText is null && OpenConversations?.Show(record.ChatId) == true)
+                    {
+                        MarkShown("popout");
+                        return;
+                    }
                     var main = EnsureWindow();
                     if (record.IsTest)
                     {
                         settings.Status = "Opened from a notification. Nothing was changed.";
-                        await main.OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly));
+                        await main.OpenFromShellAsync(new("notification", AlreadyShown: broughtEarly, OnShown: MarkShown));
                     }
-                    else await main.OpenFromShellAsync(new("notification", Notification: record, AlreadyShown: broughtEarly));
+                    else await main.OpenFromShellAsync(new("notification", Notification: record, AlreadyShown: broughtEarly, OnShown: MarkShown));
                 }
                 else await router.HandleAsync(id, action, text);
             }
             catch (Exception)
             {
+                failed = true;
                 settings.Status = "That couldn't be finished from the notification. Check the conversation before sending your reply again: it may already have gone.";
                 // If cold-start overlap already created the main window for an open click, show it rather than leaving
                 // the process running with a hidden window.
@@ -583,6 +607,8 @@ public partial class App : Application
             }
             finally
             {
+                if (isOpen)
+                    MessageLink.App.Services.AppLog.Write($"notification open kind={kind} step={step} failed={(failed ? 1 : 0)} queue_ms={queueMs} route_ms={routeMs} show_ms={showMs} total_ms={ElapsedMs(invokedAt)}");
                 pendingActions--; settings.IsHandlingAction = pendingActions > 0;
                 if (window is null) _ = ExitWhenIdleAsync();
             }

@@ -170,8 +170,27 @@ internal static class ChatListHolderChecks
         Check(!holder.ReadWithin(TimeSpan.FromMinutes(1)));
         // A change to one conversation is not a read of the whole list.
         holder.Update(held => [.. held, new("created")]);
+        Check(!holder.ReadWithin(TimeSpan.FromMinutes(1)) && !holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)));
+        // A single-chat read marks only that conversation fresh without marking the whole list fresh.
+        var stamp = holder.FreshnessStamp;
+        holder.Update(held => held, readChatId: "created", readStamp: stamp);
         Check(!holder.ReadWithin(TimeSpan.FromMinutes(1)));
-        Console.WriteLine("PASS The conversation list counts as fresh only after a helper's whole read, until marked stale");
+        Check(holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)) && !holder.ChatReadWithin("other", TimeSpan.FromMinutes(1)));
+        Check(!holder.ChatReadWithin("created", TimeSpan.Zero));
+        // MarkStale clears per-chat freshness and prevents an earlier in-flight read from re-stamping it fresh.
+        holder.MarkStale();
+        Check(!holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)));
+        holder.Update(held => held, readChatId: "created", readStamp: stamp);
+        Check(!holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)));
+        // A fresh stamp works again, and Forget clears it.
+        holder.Update(held => held, readChatId: "created", readStamp: holder.FreshnessStamp);
+        Check(holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)));
+        holder.Forget();
+        Check(!holder.ChatReadWithin("created", TimeSpan.FromMinutes(1)));
+        // A whole-list read covers every chat and replaces earlier per-chat stamps.
+        holder.Take([new("fresh")]);
+        Check(holder.ChatReadWithin("fresh", TimeSpan.FromMinutes(1)) && holder.ChatReadWithin("other", TimeSpan.FromMinutes(1)));
+        Console.WriteLine("PASS The conversation list counts as fresh only after a helper's whole read, and per-chat freshness covers only the read chat until cleared");
     }
 
     // Reads a row as the default would, after running `during` once.

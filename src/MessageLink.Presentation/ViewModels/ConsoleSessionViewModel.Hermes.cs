@@ -84,7 +84,7 @@ public sealed partial class ConsoleSessionViewModel
             if (waiting.Length > 1)
             {
                 lock (gate) approvalRefs = (chatId, [.. waiting.Select(m => m.Message.Id)]);
-                Out(new ConsoleSpan($"{waiting.Length.ToString(CultureInfo.CurrentCulture)} requests wait in {HermesTitle(chatId)}", ConsoleTone.Strong));
+                Out(new ConsoleSpan($"{ConsoleCells.Count(waiting.Length, "request")} wait in {HermesTitle(chatId)}", ConsoleTone.Strong));
                 for (var i = 0; i < waiting.Length; i++)
                     Out(new ConsoleSpan((i + 1).ToString(CultureInfo.InvariantCulture).PadRight(3), ConsoleTone.Accent), new ConsoleSpan(waiting[i].Message.Approval!.Command));
                 Out($"/{verb} 1 answers the first.", ConsoleTone.Dim);

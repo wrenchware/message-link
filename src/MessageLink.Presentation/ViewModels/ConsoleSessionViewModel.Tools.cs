@@ -147,7 +147,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
         var entries = stream.Snapshot();
         int Messages(TimeSpan span) => entries.Count(e => e.Kind == ActivityKind.Message && !e.IsBackfill && now - e.At <= span);
         var connected = host.SystemStatus.Processes.Count(p => p.State is ConsoleServiceState.Connected);
-        Out($" {clock.GetLocalNow():HH:mm:ss} up {ConsoleCells.Duration(up)},  {connected.ToString(CultureInfo.CurrentCulture)} service{(connected == 1 ? "" : "s")} connected,  " +
+        Out($" {clock.GetLocalNow():HH:mm:ss} up {ConsoleCells.Duration(up)},  {ConsoleCells.Count(connected, "service")} connected,  " +
             $"messages: {Messages(TimeSpan.FromMinutes(1))}, {Messages(TimeSpan.FromMinutes(5))}, {Messages(TimeSpan.FromMinutes(15))}");
     }
 
@@ -172,7 +172,7 @@ public sealed partial class ConsoleSessionViewModel : IConsoleAppHost
         }
         info.Add(("Services", new ConsoleSpan($"{status.Processes.Count(p => p.State is ConsoleServiceState.Connected)} of {status.Processes.Count(p => p.State is not ConsoleServiceState.Unconfigured)} connected")));
         info.Add(("Chats", new ConsoleSpan($"{chats.Count} · {chats.Count(c => c.Unread())} unread")));
-        info.Add(("Shell", new ConsoleSpan("messages console · " + Aliases.Count + " aliases")));
+        info.Add(("Shell", new ConsoleSpan("messages console · " + ConsoleCells.Count(Aliases.Count, "alias", "aliases"))));
         info.Add(("Theme", new ConsoleSpan(Theme)));
         // The picture only where it fits beside the facts; a narrow window gets the facts alone.
         var art = Columns < 70 ? [] : new[]

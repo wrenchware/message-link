@@ -57,7 +57,7 @@ public sealed partial class ConsoleSessionViewModel
         {
             var max = all ? MsgsAllMax : MsgsMax;
             if (!int.TryParse(countText, NumberStyles.None, CultureInfo.InvariantCulture, out count) || count < 1 || count > max)
-            { Fail($"Show between 1 and {max.ToString(CultureInfo.CurrentCulture)} messages{(all ? " from each conversation" : "")}."); return; }
+            { Fail($"Show between 1 and {ConsoleCells.Count(max, "message")}{(all ? " from each conversation" : "")}."); return; }
         }
         if (all) { await MsgsEverywhereAsync(count); return; }
         ChatTarget? target;
@@ -96,7 +96,7 @@ public sealed partial class ConsoleSessionViewModel
         lock (gate) messageRefs = [.. shown];
         log($"console msgs conversations={chats.Length.ToString(CultureInfo.InvariantCulture)} held={shown.Length.ToString(CultureInfo.InvariantCulture)} empty={empty.ToString(CultureInfo.InvariantCulture)}");
         for (var i = 0; i < shown.Length; i++) Emit(MessageLine(i + 1, shown[i], withConversation: true));
-        var note = empty == 0 ? "" : $"{empty.ToString(CultureInfo.CurrentCulture)} conversation{(empty == 1 ? " has" : "s have")} nothing held here yet: /msgs name reads one from the server. ";
+        var note = empty == 0 ? "" : $"{ConsoleCells.Count(empty, "conversation")} {(empty == 1 ? "has" : "have")} nothing held here yet: /msgs name reads one from the server. ";
         Out(note + "/search words looks deeper: Messenger's full store and Google's archive.", ConsoleTone.Dim);
     }
 
@@ -172,7 +172,7 @@ public sealed partial class ConsoleSessionViewModel
             var theirs = (await KeptAsync(target, named: true)).Where(m => !m.Message.IsOutgoing && !m.Message.IsDeleted).Reverse().ToArray();
             if (n < 1 || n > theirs.Length)
             {
-                Fail(theirs.Length == 0 ? $"Nothing from {target.Title} on the server yet." : $"There's no {word}: {theirs.Length.ToString(CultureInfo.CurrentCulture)} message{(theirs.Length == 1 ? "" : "s")} from {target.Title} on the server.");
+                Fail(theirs.Length == 0 ? $"Nothing from {target.Title} on the server yet." : $"There's no {word}: {ConsoleCells.Count(theirs.Length, "message")} from {target.Title} on the server.");
                 return null;
             }
             return theirs[n - 1];
@@ -224,7 +224,7 @@ public sealed partial class ConsoleSessionViewModel
                 if (string.IsNullOrWhiteSpace(words)) { Fail("That message has no words to copy."); return; }
                 try { host.Copy(words); } catch (Exception) { Fail("The clipboard is busy. Try again."); return; }
                 log("console act name=copy provider=" + provider + " outcome=done");
-                Out($"Copied the words of {Whose(item)} ({words.Length.ToString(CultureInfo.CurrentCulture)} characters).", ConsoleTone.Dim);
+                Out($"Copied the words of {Whose(item)} ({ConsoleCells.Count(words.Length, "character")}).", ConsoleTone.Dim);
                 return;
             case "save":
                 if (item.Message.IsDeleted || item.Message.IsHidden) { Fail("A deleted message can't be saved."); return; }
@@ -469,7 +469,7 @@ public sealed partial class ConsoleSessionViewModel
             log($"console confirm name={act.Verb} kind={(message ? "message" : "chat")} provider={provider}");
             Out(question, ConsoleTone.Warn);
             Out(new ConsoleSpan("Type ", ConsoleTone.Dim), new ConsoleSpan($"/{act.Verb} {typed} yes", ConsoleTone.Strong),
-                new ConsoleSpan($" within {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds to {act.Verb} it.", ConsoleTone.Dim));
+                new ConsoleSpan($" within {ConsoleCells.Count((int)ConfirmWindow.TotalSeconds, "second")} to {act.Verb} it.", ConsoleTone.Dim));
             return;
         }
         Confirmation? waiting;
@@ -477,7 +477,7 @@ public sealed partial class ConsoleSessionViewModel
         if (waiting is null || waiting.Verb != act.Verb || !string.Equals(waiting.Typed, typed, StringComparison.OrdinalIgnoreCase))
         { log($"console confirm name={act.Verb} outcome=nothing_waiting"); Fail($"Nothing is waiting for that yes. Type /{act.Verb} {typed} first: it says what will happen."); return; }
         if (now - waiting.At > ConfirmWindow)
-        { log($"console confirm name={act.Verb} outcome=expired"); Fail($"That waited more than {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds. Type /{act.Verb} {typed} again."); return; }
+        { log($"console confirm name={act.Verb} outcome=expired"); Fail($"That waited more than {ConsoleCells.Count((int)ConfirmWindow.TotalSeconds, "second")}. Type /{act.Verb} {typed} again."); return; }
         if (waiting.Key != key)
         { log($"console confirm name={act.Verb} outcome=changed"); Fail($"{typed} means something else now (the list changed). Nothing was {(act.Verb == "block" ? "blocked" : "deleted")}. Type /{act.Verb} {typed} again."); return; }
         Report(act.Verb, provider, await Safely(action), done, failed);
@@ -537,10 +537,10 @@ public sealed partial class ConsoleSessionViewModel
                 1 => ", on " + services[0],
                 _ => ", on " + string.Join(", ", services[..^1]) + " and " + services[^1],
             };
-            var count = set.Count == 1 ? "1 conversation" : set.Count.ToString(CultureInfo.CurrentCulture) + " conversations";
+            var count = ConsoleCells.Count(set.Count, "conversation");
             Out($"Mark {count} read{where}? The other people may see that you've read their messages." + leftOut, ConsoleTone.Warn);
             Out(new ConsoleSpan("Type ", ConsoleTone.Dim), new ConsoleSpan(typed + " yes", ConsoleTone.Strong),
-                new ConsoleSpan($" within {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds to mark {(set.Count == 1 ? "it" : "them")} read.", ConsoleTone.Dim));
+                new ConsoleSpan($" within {ConsoleCells.Count((int)ConfirmWindow.TotalSeconds, "second")} to mark {(set.Count == 1 ? "it" : "them")} read.", ConsoleTone.Dim));
             return;
         }
         Confirmation? waiting;
@@ -548,7 +548,7 @@ public sealed partial class ConsoleSessionViewModel
         if (waiting is null || waiting.Verb != "read all" || !string.Equals(waiting.Typed, typed, StringComparison.OrdinalIgnoreCase))
         { log("console confirm name=read_all outcome=nothing_waiting"); Fail($"Nothing is waiting for that yes. Type {typed} first: it says what will happen."); return; }
         if (now - waiting.At > ConfirmWindow)
-        { log("console confirm name=read_all outcome=expired"); Fail($"That waited more than {((int)ConfirmWindow.TotalSeconds).ToString(CultureInfo.CurrentCulture)} seconds. Type {typed} again."); return; }
+        { log("console confirm name=read_all outcome=expired"); Fail($"That waited more than {ConsoleCells.Count((int)ConfirmWindow.TotalSeconds, "second")}. Type {typed} again."); return; }
         // The set as it is now: what /ls unread would list at this moment, not when the question was asked.
         var unread = UnreadToRead(network);
         if (unread.Count == 0) { log("console read_all chats=0"); Out("Nothing unread now.", ConsoleTone.Dim); return; }
@@ -559,7 +559,7 @@ public sealed partial class ConsoleSessionViewModel
         finally { lock (gate) readingAll = false; }
         log($"console read_all chats={unread.Count.ToString(CultureInfo.InvariantCulture)} complete={counts.Complete.ToString(CultureInfo.InvariantCulture)} " +
             $"nothing={counts.NothingUnread.ToString(CultureInfo.InvariantCulture)} unavailable={counts.Unavailable.ToString(CultureInfo.InvariantCulture)} failed={counts.Failed.ToString(CultureInfo.InvariantCulture)}");
-        var marked = counts.Complete == 1 ? "Marked 1 conversation read." : $"Marked {counts.Complete.ToString(CultureInfo.CurrentCulture)} conversations read.";
+        var marked = $"Marked {ConsoleCells.Count(counts.Complete, "conversation")} read.";
         var couldnt = counts.Unavailable + counts.Failed;
         if (couldnt == 0) { Out(marked, ConsoleTone.Ok); return; }
         Out(marked + $" {couldnt.ToString(CultureInfo.CurrentCulture)} couldn't be: {(couldnt == 1 ? "its service isn't available or didn't confirm it" : "their services aren't available or didn't confirm them")}. Nothing was retried.",

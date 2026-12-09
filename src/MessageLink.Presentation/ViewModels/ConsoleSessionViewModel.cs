@@ -182,7 +182,7 @@ public sealed partial class ConsoleSessionViewModel : ObservableObject, IDisposa
     public static readonly TimeSpan CommandHistoryBudget = TimeSpan.FromSeconds(10);
 
     private static string Hours(TimeSpan span) => span == ConsoleHistory.DefaultSpan ? "day"
-        : $"{((int)span.TotalHours).ToString(CultureInfo.CurrentCulture)} hours";
+        : ConsoleCells.Count((int)span.TotalHours, "hour");
 
     // The span ends where the stream's own lines begin, so the two meet: at its oldest entry, or now when it holds none.
     // The stream keeps a bounded number, so after a long run that is later than the launch, and history fills the gap.

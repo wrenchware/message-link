@@ -249,6 +249,45 @@ internal static partial class ChatConsoleChecks
         Console.WriteLine("PASS Console apps: top's pages, chats (Enter or t targets, mute; read only after y), the log pager and matrix; a pipe prints one screen");
     }
 
+    // A count names its noun in the singular for one only: the welcome status, /ls and /thread read right for 0, 1 and 2.
+    private static async Task CountWordsAsync()
+    {
+        Check(ConsoleCells.Count(0, "chat") == "0 chats" && ConsoleCells.Count(1, "chat") == "1 chat" && ConsoleCells.Count(2, "chat") == "2 chats");
+        Check(ConsoleCells.Count(1, "person", "people") == "1 person" && ConsoleCells.Count(2, "person", "people") == "2 people");
+
+        await using var env = await Env.CreateAsync();
+        env.Host.SystemStatus = new("test", [], 0);
+        var session = env.Start();
+        Check(session.WelcomeStatus == "0 chats · 0 unread · 0 pending sends");
+
+        var alex = env.Add(Chat("messenger:alex", "Messenger", "Alex") with { Participants = [new("them", "Alex")] });
+        var photos = Msg("h1", alex.Id, "morning", at: T0.AddHours(-3)) with { Attachments = [new MessageAttachment("a.jpg", "img", "image/jpeg", 1_000, false, false, false),
+            new MessageAttachment("b.jpg", "img", "image/jpeg", 1_000, false, false, false)] };
+        env.Host.Saved[alex.Id] = new HistorySnapshot(alex, [photos], null, false, new HashSet<string>());
+        env.Host.SystemStatus = new("test", [], 1);
+        Check(session.WelcomeStatus == "1 chat · 0 unread · 1 pending send");
+        await session.SubmitAsync("/ls");
+        Check(Bodies(session).Last().StartsWith("1 chat · * pinned", StringComparison.Ordinal));
+        await session.SubmitAsync("/thread info Alex");
+        Check(Bodies(session).Any(b => b.StartsWith("held here", StringComparison.Ordinal) && b.Contains(" 1 message since ")));
+        await session.SubmitAsync("/thread stats Alex");
+        Check(Bodies(session).Any(b => b.StartsWith("Alex · 1 message over ", StringComparison.Ordinal)));
+        await session.SubmitAsync("/thread members Alex");
+        Check(Bodies(session).Contains("Alex · 1 person"));
+        await session.SubmitAsync("/thread media Alex");
+        Check(Bodies(session).Last() == "2 here: 2 photos");
+
+        env.Add(Chat("instagram:sam", "Instagram", "Sam") with { UnreadCount = 1 });
+        env.Host.SystemStatus = new("test", [], 2);
+        Check(session.WelcomeStatus == "2 chats · 1 unread · 2 pending sends");
+        await session.SubmitAsync("/ls");
+        Check(Bodies(session).Last().StartsWith("2 chats · * pinned", StringComparison.Ordinal));
+        await session.SubmitAsync("/ls unread");
+        Check(Bodies(session).Last().StartsWith("1 chat · * pinned", StringComparison.Ordinal));
+        Check(env.Sender.Sends == 0 && env.Reads.Marks.Count == 0);
+        Console.WriteLine("PASS Console counts: one chat, pending send, message and person read in the singular, others in the plural");
+    }
+
     private static async Task ToolsAsync()
     {
         await using var env = await Env.CreateAsync();

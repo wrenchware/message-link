@@ -61,7 +61,7 @@ public sealed partial class ConsoleSessionViewModel
         var family = target.Networks.Count == 1 ? BubbleColours.TagFamily(target.Networks[0], target.Members.FirstOrDefault()?.ExpectedTransport) : (BubbleFamily?)null;
         Out(ConsoleSpan.For(target.Title, family), new ConsoleSpan(target.Label != target.Title ? "  " + target.Label : "", ConsoleTone.Dim));
         Out(InfoKey("services"), new ConsoleSpan(string.Join(", ", target.Networks.Where(n => n.Length > 0).Distinct())),
-            new ConsoleSpan(target.Members.Count > 1 ? $" · linked, {target.Members.Count.ToString(CultureInfo.CurrentCulture)} conversations" : "", ConsoleTone.Dim));
+            new ConsoleSpan(target.Members.Count > 1 ? " · linked, " + ConsoleCells.Count(target.Members.Count, "conversation") : "", ConsoleTone.Dim));
         var people = target.Members.Max(m => Math.Max(m.ParticipantCount, m.Participants.Count));
         Out(InfoKey("kind"), new ConsoleSpan((target.IsGroup ? "group" : "one-to-one") + (people > 0 ? $" · {people.ToString(CultureInfo.CurrentCulture)} people" : "")));
         var flags = new List<ConsoleSpan>();
@@ -86,7 +86,7 @@ public sealed partial class ConsoleSessionViewModel
         Out(InfoKey("activity"), new ConsoleSpan("last " + ConsoleCells.Age(target.LastActivity, now) + (target.LastActivity is null ? "" : " ago")),
             new ConsoleSpan(readUpTo is { } r ? " · read up to " + formatter.Time(r, formatter.LocalDate(r) != formatter.LocalDate(now)) : "", ConsoleTone.Dim));
         Out(InfoKey("held here"), new ConsoleSpan(held.Count == 0 ? "nothing here yet · /msgs reads it from the server" :
-            $"{held.Count.ToString("N0", CultureInfo.CurrentCulture)} messages since {formatter.ShortDate(held[0].Timestamp)}" +
+            $"{ConsoleCells.Count(held.Count, "message")} since {formatter.ShortDate(held[0].Timestamp)}" +
             $" · {held.Count(m => m.Attachments.Count > 0).ToString("N0", CultureInfo.CurrentCulture)} with media"), new ConsoleSpan(held.Count == 0 ? "" : " · /thread stats", ConsoleTone.Dim));
         ConsoleRoute route;
         lock (gate) route = sender.Route(target, null, NewestByDisplay);
@@ -113,7 +113,7 @@ public sealed partial class ConsoleSessionViewModel
         var people = target.Members.SelectMany(m => m.Participants.Select(p => (Member: m, Person: p)))
             .GroupBy(x => x.Person.DisplayName + "\n" + x.Member.Network).Select(g => g.First()).ToArray();
         if (people.Length == 0) { Out("The server hasn't said who is in it.", ConsoleTone.Dim); return; }
-        Out(new ConsoleSpan(target.Title, ConsoleTone.Strong), new ConsoleSpan($" · {people.Length.ToString(CultureInfo.CurrentCulture)} people", ConsoleTone.Dim));
+        Out(new ConsoleSpan(target.Title, ConsoleTone.Strong), new ConsoleSpan(" · " + ConsoleCells.Count(people.Length, "person", "people"), ConsoleTone.Dim));
         foreach (var (member, person) in people.OrderByDescending(x => x.Person.IsSelf == true).ThenBy(x => x.Person.DisplayName, StringComparer.CurrentCultureIgnoreCase))
             Out(new ConsoleSpan("  "), ConsoleSpan.For(ConsoleCells.Pad(ConsoleLineFormatter.Tag(member.Network), 10), BubbleColours.TagFamily(member.Network, null)),
                 new ConsoleSpan(string.IsNullOrWhiteSpace(person.DisplayName) ? "Someone" : person.DisplayName, person.IsSelf == true ? ConsoleTone.Accent : ConsoleTone.Default),
@@ -123,6 +123,14 @@ public sealed partial class ConsoleSessionViewModel
     private static string KindOf(MessageAttachment attachment) =>
         attachment.IsVoiceNote ? "voice" : attachment.IsSticker ? "sticker" : attachment.IsGif ? "gif" : attachment.Link is not null && attachment.Play ? "reel"
         : attachment.Type.ToLowerInvariant() switch { "img" or "image" or "photo" => "photo", "video" => "video", "audio" => "audio", "link" => "link", var t => t.Length == 0 ? "file" : t };
+
+    // A kind's word in the media table is a tag; counted, "voice" and "audio" read as notes and clips ("2 voice notes").
+    private static string KindCount(int n, string kind) => kind switch
+    {
+        "voice" => ConsoleCells.Count(n, "voice note"),
+        "audio" => ConsoleCells.Count(n, "audio clip"),
+        _ => ConsoleCells.Count(n, kind),
+    };
 
     private void Media(ChatTarget target, IReadOnlyList<ChatMessage> held)
     {
@@ -142,7 +150,7 @@ public sealed partial class ConsoleSessionViewModel
         Rows(table.Render(Columns));
         // A file deleted where it was kept is listed (by name) but not counted: it is no longer here.
         var kept = items.Where(x => !AttachmentAvailability.IsDeleted(x.Attachment)).ToArray();
-        var kinds = kept.GroupBy(x => KindOf(x.Attachment)).OrderByDescending(g => g.Count()).Select(g => $"{g.Count().ToString(CultureInfo.CurrentCulture)} {g.Key}");
+        var kinds = kept.GroupBy(x => KindOf(x.Attachment)).OrderByDescending(g => g.Count()).Select(g => KindCount(g.Count(), g.Key));
         Out($"{kept.Length.ToString(CultureInfo.CurrentCulture)} here: {string.Join(", ", kinds)}" +
             (shown.Length < items.Length ? $" · newest {shown.Length.ToString(CultureInfo.CurrentCulture)} shown (| less shows all)" : ""), ConsoleTone.Dim);
     }
@@ -151,7 +159,7 @@ public sealed partial class ConsoleSessionViewModel
     {
         if (held.Count == 0) { Out($"Nothing here for {target.Title} yet. /msgs reads its history from the server.", ConsoleTone.Dim); return; }
         var span = held[^1].Timestamp - held[0].Timestamp;
-        Out(new ConsoleSpan(target.Title, ConsoleTone.Strong), new ConsoleSpan($" · {held.Count.ToString("N0", CultureInfo.CurrentCulture)} messages over {ConsoleCells.Duration(span)} " +
+        Out(new ConsoleSpan(target.Title, ConsoleTone.Strong), new ConsoleSpan($" · {ConsoleCells.Count(held.Count, "message")} over {ConsoleCells.Duration(span)} " +
             $"({formatter.ShortDate(held[0].Timestamp)} – {formatter.ShortDate(held[^1].Timestamp)})", ConsoleTone.Dim));
         Blank();
         // Who writes: a bar each, longest first.
@@ -207,8 +215,8 @@ public sealed partial class ConsoleSessionViewModel
         var media = held.Count(m => m.Attachments.Count > 0);
         var reactions = held.Sum(m => m.Reactions.Count);
         var edits = held.Count(m => m.EditedAt is not null);
-        Out(new ConsoleSpan("  ", ConsoleTone.Dim), new ConsoleSpan($"{media.ToString("N0", CultureInfo.CurrentCulture)} with media · {reactions.ToString("N0", CultureInfo.CurrentCulture)} reactions · " +
-            $"{edits.ToString("N0", CultureInfo.CurrentCulture)} edited · {held.Count(m => m.ReplyToId is not null).ToString("N0", CultureInfo.CurrentCulture)} replies to a message", ConsoleTone.Dim));
+        Out(new ConsoleSpan("  ", ConsoleTone.Dim), new ConsoleSpan($"{media.ToString("N0", CultureInfo.CurrentCulture)} with media · {ConsoleCells.Count(reactions, "reaction")} ·" +
+            $"{edits.ToString("N0", CultureInfo.CurrentCulture)} edited · {ConsoleCells.Count(held.Count(m => m.ReplyToId is not null), "reply", "replies")} to a message", ConsoleTone.Dim));
         var busiest = held.GroupBy(m => formatter.LocalDate(m.Timestamp)).OrderByDescending(g => g.Count()).First();
         Out(new ConsoleSpan("  busiest day ", ConsoleTone.Dim), new ConsoleSpan(busiest.Key.ToString("d MMM yyyy", CultureInfo.CurrentCulture), ConsoleTone.Strong),
             new ConsoleSpan($" with {busiest.Count().ToString(CultureInfo.CurrentCulture)}", ConsoleTone.Dim));
@@ -243,7 +251,7 @@ public sealed partial class ConsoleSessionViewModel
             Field("capabilities", $"reply={N(caps.Reply)} edit={N(caps.Edit)} delete={N(caps.Delete)} reaction={N(caps.Reaction)} receipts={B(caps.ReadReceipts)} typing={B(caps.TypingNotifications)} max_text={N(caps.MaxTextLength)}");
             HistorySnapshot? snapshot = null;
             try { snapshot = await host.SavedHistoryAsync(member.Id); } catch (Exception) { }
-            Field("held", snapshot is null ? "nothing" : $"{snapshot.Messages.Count} messages · has_more={B(snapshot.HasMore)} at_limit={B(snapshot.AtLimit)}");
+            Field("held", snapshot is null ? "nothing" : $"{ConsoleCells.Count(snapshot.Messages.Count, "message")} · has_more={B(snapshot.HasMore)} at_limit={B(snapshot.AtLimit)}");
             if (snapshot?.Messages.LastOrDefault() is { } newest) Field("newest", $"{newest.Id} · sort={newest.SortKey} · {newest.Timestamp.ToString("u", CultureInfo.InvariantCulture)}");
         }
         static string N(int? v) => v?.ToString(CultureInfo.InvariantCulture) ?? "?";

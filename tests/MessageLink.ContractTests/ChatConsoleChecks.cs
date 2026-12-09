@@ -71,6 +71,7 @@ internal static partial class ChatConsoleChecks
         await ShellAsync();
         await AppsAsync();
         await ToolsAsync();
+        await CountWordsAsync();
         ActParser();
         await MessageRefsAsync();
         await MessageActionsAsync();

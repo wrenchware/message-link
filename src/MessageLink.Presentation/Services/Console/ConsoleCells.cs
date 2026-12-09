@@ -105,15 +105,19 @@ public static class ConsoleCells
             : $"{(int)span.TotalHours}:{span.Minutes:00}:{span.Seconds:00}";
     }
 
+    /// <summary>"1 chat", "0 chats", "2 people": a count and its noun, singular for one only. Every count the console
+    /// prints names its noun through this. <paramref name="many"/> is for a plural that isn't the noun plus "s".</summary>
+    public static string Count(int n, string one, string? many = null) =>
+        n.ToString("N0", CultureInfo.CurrentCulture) + " " + (n == 1 ? one : many ?? one + "s");
+
     /// <summary>"3 hours, 12 minutes", as uptime(1) words it.</summary>
     public static string Duration(TimeSpan span)
     {
-        string Part(int n, string unit) => n.ToString(CultureInfo.CurrentCulture) + " " + unit + (n == 1 ? "" : "s");
-        if (span.TotalMinutes < 1) return Part(Math.Max(0, (int)span.TotalSeconds), "second");
+        if (span.TotalMinutes < 1) return Count(Math.Max(0, (int)span.TotalSeconds), "second");
         var parts = new List<string>();
-        if (span.Days > 0) parts.Add(Part(span.Days, "day"));
-        if (span.Hours > 0) parts.Add(Part(span.Hours, "hour"));
-        if (span.Days == 0 && span.Minutes > 0) parts.Add(Part(span.Minutes, "minute"));
+        if (span.Days > 0) parts.Add(Count(span.Days, "day"));
+        if (span.Hours > 0) parts.Add(Count(span.Hours, "hour"));
+        if (span.Days == 0 && span.Minutes > 0) parts.Add(Count(span.Minutes, "minute"));
         return string.Join(", ", parts);
     }
 

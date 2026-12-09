@@ -31,7 +31,7 @@ public sealed partial class ConsoleSessionViewModel
         {
             var chats = targets.Everything();
             var unread = chats.Count(c => c.Unread());
-            return $"{chats.Count.ToString(CultureInfo.CurrentCulture)} chats · {unread.ToString(CultureInfo.CurrentCulture)} unread · {host.SystemStatus.PendingSends.ToString(CultureInfo.CurrentCulture)} pending sends";
+            return $"{ConsoleCells.Count(chats.Count, "chat")} · {unread.ToString(CultureInfo.CurrentCulture)} unread · {ConsoleCells.Count(host.SystemStatus.PendingSends, "pending send")}";
         }
     }
 
@@ -133,7 +133,7 @@ public sealed partial class ConsoleSessionViewModel
                 var mine = chats.Where(c => c.Networks.Contains(network)).ToArray();
                 var unread = mine.Count(c => c.Unread(network));
                 var helper = process.Running ? "up " + (process.Uptime is { } up ? ConsoleCells.Uptime(up) : "?") : "stopped";
-                if (process.Restarts > 0) helper += $" · {process.Restarts.ToString(CultureInfo.InvariantCulture)} restart" + (process.Restarts == 1 ? "" : "s");
+                if (process.Restarts > 0) helper += " · " + ConsoleCells.Count(process.Restarts, "restart");
                 if (!process.Running && process.LastExit is { } exit) helper += " · exit " + exit.ToString(CultureInfo.InvariantCulture);
                 table.Add(ConsoleSpan.For(process.Name, BubbleColours.TagFamily(network, null)), TopApp.State(process),
                     new(helper, process.Restarts > 0 ? ConsoleTone.Warn : ConsoleTone.Dim), new(ConsoleCells.Age(process.LastEvent, now)),
@@ -149,7 +149,7 @@ public sealed partial class ConsoleSessionViewModel
             status.PendingSends > 0 ? ConsoleTone.Warn : ConsoleTone.Default));
         int kept;
         lock (gate) kept = history.Count;
-        Out(label("console"), new ConsoleSpan("Events: " + Verbosity.ToString().ToLowerInvariant() + $" · filter {(Hint ?? "none")} · {kept.ToString(CultureInfo.CurrentCulture)} inputs saved", ConsoleTone.Dim));
+        Out(label("console"), new ConsoleSpan("Events: " + Verbosity.ToString().ToLowerInvariant() + $" · filter {(Hint ?? "none")} · {ConsoleCells.Count(kept, "input")} saved", ConsoleTone.Dim));
     }
 
     // ---- /ls ----
@@ -191,7 +191,7 @@ public sealed partial class ConsoleSessionViewModel
                 new(ConsoleCells.Age(chat.LastActivity, now), ConsoleTone.Dim));
         }
         Rows(table.Render(Columns, header: false));
-        Out($"{rows.Length.ToString(CultureInfo.CurrentCulture)} chats" + (shown.Length < rows.Length ? $", first {shown.Length.ToString(CultureInfo.CurrentCulture)} shown" : "") +
+        Out(ConsoleCells.Count(rows.Length, "chat") + (shown.Length < rows.Length ? $", first {shown.Length.ToString(CultureInfo.CurrentCulture)} shown" : "") +
             " · * pinned · u unread · m muted · a archived · /to N, /msgs N, /thread N", ConsoleTone.Dim);
     }
 
@@ -254,7 +254,7 @@ public sealed partial class ConsoleSessionViewModel
         ConsoleRoute route;
         lock (gate) route = sender.Route(target, service, NewestByDisplay);
         Out(new ConsoleSpan("route to ", ConsoleTone.Dim), new ConsoleSpan(target.Title, ConsoleTone.Strong),
-            new ConsoleSpan(target.Members.Count > 1 ? $" · linked across {target.Members.Count.ToString(CultureInfo.CurrentCulture)} conversations" : "", ConsoleTone.Dim));
+            new ConsoleSpan(target.Members.Count > 1 ? " · linked across " + ConsoleCells.Count(target.Members.Count, "conversation") : "", ConsoleTone.Dim));
         void Hop(int n, string what, params ConsoleSpan[] detail) =>
             Out([new ConsoleSpan($" {n.ToString(CultureInfo.InvariantCulture),2}  ", ConsoleTone.Accent), new ConsoleSpan(what.PadRight(9), ConsoleTone.Dim), .. detail]);
         var services = string.Join(", ", target.Networks.Where(n => n.Length > 0).Distinct());
